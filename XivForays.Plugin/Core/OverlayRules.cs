@@ -483,6 +483,16 @@ internal static class ConditionCheck
     }
 }
 
+/// <summary>When the collector overlay must not draw at all (its window, world markers and map layer).</summary>
+internal static class OverlayVisibility
+{
+    /// <summary>
+    /// Hidden in GPose (screenshots and photo tools must show the scene, not markers, rings or labels) and while a
+    /// cutscene plays. Recording is not affected: only the drawing stops.
+    /// </summary>
+    public static bool Suppressed(bool inGpose, bool inCutscene) => inGpose || inCutscene;
+}
+
 /// <summary>Where the collector overlay has a point catalogue: the four Eureka field maps only.</summary>
 internal static class OverlayZones
 {
