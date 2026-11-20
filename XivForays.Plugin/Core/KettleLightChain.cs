@@ -41,10 +41,15 @@ internal static class KettleLightChain
     public const int MaxYield = 999;
 
     /// <summary>
-    /// How many bar points make one yield (the rollover size). Not known yet, so deltas across a yield change are not
-    /// computed; the raw values are recorded so they can be worked out later.
+    /// How many bar points make one yield (the rollover size): the bar runs 0 to 100 and the next light carries over into
+    /// the next yield. Worked out from 40 rollovers in the maintainer's own light log (job 2336L): with 100 every feeble,
+    /// gentle and bright wrap lands inside the range of the same grade measured without a wrap. The bar is held at 100
+    /// once the yield reaches <see cref="FullYield"/> (whatever was left over is lost), so a gain that fills the kettle is only a lower bound.
     /// </summary>
-    public static readonly int? BarCap = null;
+    public static readonly int? BarCap = 100;
+
+    /// <summary>A full kettle: yield 9 with the bar held at 100 (9027 "cannot accumulate any more").</summary>
+    public const int FullYield = 9;
 
     /// <summary>User-mode pointer sanity: not null, not in the first 64 KiB, below the 47 bit limit.</summary>
     public static bool PlausiblePointer(ulong p) => p >= 0x10000 && p < 0x0000_8000_0000_0000UL;
@@ -77,7 +82,29 @@ internal static class KettleLightChain
             return a.Bar - b.Bar;
         return cap is { } c ? (a.Yield - b.Yield) * c + a.Bar - b.Bar : null;
     }
+
+    /// <summary>
+    /// The light one gain added between two readings. Exact when the yield rose by whole rollovers and the kettle did not
+    /// fill. When the reading after is a full kettle (yield 9, bar held at 100) the true gain may be larger than what
+    /// fitted, so only a lower bound is given. A drop (the forge) or a missing reading gives neither.
+    /// </summary>
+    public static GainAmount Gain(KettleReading? before, KettleReading? after, int? cap)
+    {
+        var delta = Delta(before, after, cap);
+        if (delta is not { } d || before is not { } b || after is not { } a || a.Yield < b.Yield || d < 0)
+            return new GainAmount(null, null);
+        var full = cap is { } c && a.Yield >= FullYield && a.Bar >= c;
+        var wasFull = cap is { } c2 && b.Yield >= FullYield && b.Bar >= c2;
+        if (!full || wasFull)
+            return new GainAmount(d, null);
+        // Reaching yield 9 sets the bar to 100 whatever was left over, so the bar after says nothing: the gain was at least
+        // what it took to roll into the last yield (seen: 8/93 to 9/100 on a feeble, 8/41 to 9/100 on a bright).
+        return new GainAmount(null, (a.Yield - b.Yield) * cap!.Value - b.Bar);
+    }
 }
+
+/// <summary>The light a gain added: exact, or at least a number (the kettle filled and the rest was lost), or neither.</summary>
+internal readonly record struct GainAmount(int? Amount, int? AtLeast);
 
 /// <summary>
 /// Decides whether the offsets may be used on this game build. They were checked on one build only; on any other the source

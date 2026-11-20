@@ -31,8 +31,11 @@ not yet confirmed. Re-check after a relog and a zone change (step 11 below).
 
 Scale: one yield is a number of bar points that is not yet known (the bar is allowed 0 to 120). Records therefore carry the
 raw values and the delta is `(yieldAfter - yieldBefore) * cap + barAfter - barBefore`. With the yield unchanged no cap is
-needed; with a yield change and an unknown cap `lightDelta` is absent and `lightCap` is absent. Work the cap out from the
-first records with a rollover and put it in `KettleLightChain.BarCap`.
+needed. The cap is 100 (0.0.0.20, job 2336L): the bar runs 0 to 100 and the next light carries over into the next yield, so a
+gain that crosses the max is exact: for example bar 85 yield 0 to bar 2 yield 1 is 17, bar 47 yield 1 to bar 29 yield 2 is 82.
+At yield 9 the bar is set to 100 and what was left over is lost, so that gain is only a lower bound (`gainAtLeast` on kind 22).
+Checked on 40 rollovers in the maintainer's own log: every feeble, gentle and bright gain that wrapped lands inside the range
+the same grade has without a wrap, except where two gains shared one sample window. A forge drop has no `lightDelta`.
 
 #### Guard (why it may switch itself off)
 
@@ -70,7 +73,8 @@ built then).
 ## Linking
 
 Candidates are the kills (own or party, kind 13) and FATE completions (first time a FATE is seen at 100 % or ended) in the
-3.5 seconds before the light message or value change (the window used in the log study). One candidate is linked. Several
+3.5 seconds before the light message or value change (the window used in the log study); a FATE completion noted up to 2 s
+after it still counts, because the FATE table is polled once a second and the reward window can open just after the light message. One candidate is linked. Several
 are `lightLink` 3 with the count and the kill track ids; nothing is guessed. A record is finished 1.6 s after the notice so a
 defeat whose enemy is still being looked up can link. A notice and a value change within 1 s are one record.
 
@@ -90,4 +94,4 @@ Needs a build installed by the maintainer; nothing here is done by the plugin fo
 8. Fill the kettle and kill again: a 9027 record with `lightFull` true.
 9. Convert at the Crystal Forge: a record with `forgeEmptied` true (row 3743). If the value source is on, `lightBarAfter` and `lightYieldAfter` drop (usually to 0).
 10. Leave for Anemos or Hydatos: no kind 20 records. Untick Eureka: none either.
-11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)". On any other build it says it is off and why. If the value source is on, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. Note the cap (bar points per yield) from the first rollover.
+11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)". On any other build it says it is off and why. If the value source is on, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount.

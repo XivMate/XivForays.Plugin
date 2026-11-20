@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Eurekan light from a FATE: completing a FATE now records the light as coming from that FATE (its id and your gold, silver or bronze tier) instead of from nothing. It used to show no cause because only kills were looked at.
+- Light that carries over into the next kettle yield is now worked out exactly (the bar runs 0 to 100), so those gains no longer show an unknown amount. A gain that fills the kettle shows the least it can have been.
+- The local light table and light-gains.csv gain the source, FATE id, FATE tier and FATE name, and the least amount when the kettle filled.
+
 ## 0.0.0.19
 
 - FATE rewards: for each FATE you complete, the plugin records the FATE's id and level, your participation rank (gold, silver or bronze), the rewards the game lists, every item you actually received (so rare drops can be counted per player), whether any listed item did not arrive (for example a full inventory), your job and level, your elemental level and your party size. Numbers only: no names, no chat text. Items you received that the reward window does not list are kept and marked as such, and each record notes whether the FATE was in Eureka, Bozja or the Occult Crescent. The reward window is only checked when the game opens it, or for a few seconds after a FATE you stood in has ended, never constantly. A numbers-only copy is also kept in `fate-rewards.log` in the plugin's own folder.

@@ -275,7 +275,7 @@ public class KettleLightTests
         Assert.Equal(5, root.GetProperty("lightYieldBefore").GetInt32());
         Assert.Equal(5, root.GetProperty("lightYieldAfter").GetInt32());
         Assert.Equal(12, root.GetProperty("lightDelta").GetInt32());
-        Assert.False(root.TryGetProperty("lightCap", out _));
+        Assert.Equal(100, root.GetProperty("lightCap").GetInt32());
         Assert.False(root.TryGetProperty("fateRewardId", out _));
         foreach (var p in root.EnumerateObject())
             if (p.Value.ValueKind == JsonValueKind.String)
