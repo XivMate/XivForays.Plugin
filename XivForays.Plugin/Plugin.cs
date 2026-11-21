@@ -208,16 +208,19 @@ public sealed class Plugin : IDalamudPlugin
 #if DEV_SCANNER
         devScanner?.Dispose();
 #endif
+        // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
+        PluginInterface.UiBuilder.Draw -= DrawUI;
+        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
+        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        CommandManager.RemoveHandler(CommandName);
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
         MainWindow.Dispose();
 
-        CommandManager.RemoveHandler(CommandName);
         provider.Dispose();
-        PluginInterface.UiBuilder.Draw -= DrawUI;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        // Local log lines still queued for the worker are written before the plugin goes (no task left behind).
+        Core.LineAppender.Flush(1000);
     }
 
     private void OnCommand(string command, string args)
