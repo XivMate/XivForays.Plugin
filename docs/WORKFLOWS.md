@@ -2,9 +2,9 @@
 
 ## Dev build path (standing rule)
 
-Every dev build of the friends plugin is built into this working tree, never into a new folder:
+Every dev build of the friends plugin is built into this main working tree, never into a new folder or a worktree (the old wt-1527-plugin worktree was removed on 21 Nov):
 
-    C:\Users\zimme\RiderProjects\wt-1527-plugin\XivForays.Plugin\bin\x64\Release\XivForays.Plugin.dll
+    C:\Users\zimme\RiderProjects\XivMate.DataGathering.Forays.Dalamud\XivForays.Plugin\bin\x64\Release\XivForays.Plugin.dll
 
 This is the path Dalamud loads as a dev plugin, so the path never has to be changed. Build with:
 
