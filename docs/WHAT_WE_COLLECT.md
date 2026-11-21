@@ -9,22 +9,50 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
   mutation/adaptation, when it appears, dies and respawns, and when it starts fighting.
 - **FATEs, critical engagements, treasure coffers, pots and bunnies:** which one, where, and its progress.
+- **Baldesion Arsenal portals (Hydatos):** when a blue (Unstable) or red (Stable) Aetherial Node appears or goes away on
+  the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
+  a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
   never read. Each kill notice says which monster was defeated (the same game ids as above), and each drop and chain
   notice says which kill it came after, your chain at that moment, and whether a FATE had just finished (so FATE
   rewards are not counted as monster drops).
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member.
+- **Eurekan kettle light (Pagos and Pyros only, under the Eureka recording toggle):** when your kettle gets light, the
+  plugin records the game's message number for that notice (which grade of light, or "full", or a forge conversion; the
+  message text is not read), the kettle's counter and light bar (numbers) before and after when the game exposes them, and the light gained, which monster kill or FATE
+  completion just before it most likely caused it (monster id, level, whether it was mutated or adapted, your chain at
+  the kill, kill by you or a party member as a category), and how many people are in your party. If several kills could
+  have caused it, the record says so instead of guessing. Numbers only.
+- **Your FATE rewards (kind 24):** each time a FATE finishes and you were in it, the FATE's game id and
+  level, your participation rank (gold, silver or bronze) and the rewards the game's own reward window lists (item ids,
+  amounts, experience), every item you actually received after it (item id and amount, read from the same game
+  notices as your other drops), which listed items did not arrive with a reason code (at its cap, inventory full, unique already owned or unknown, taken from
+  the game's "cannot carry any more", inventory full and unique notices; only the item id and a number are kept), the
+  window's left-hand currency rows (such as tomestones, paid straight in with no notice, counted as received unless the
+  cap notice names that currency), whether you stood
+  inside the FATE circle when it ended, your own job and level, your elemental level, your party size, the zone and the
+  time, and whether the FATE was in Eureka, Bozja or the Occult Crescent. Items you received that the window does not list are kept and marked. It exists so rare FATE drop rates can be measured from many players, each of whom rolls separately.
+  Numbers only: no FATE name, no chat text, no player names. The plugin reads the reward window's data from game
+  memory (read only); it does not click, close or change the window, and it looks only when the game opens the window or for a few seconds after a FATE you were in has ended, never constantly. A numbers-only copy is kept in
+  `fate-rewards.log` in the plugin's own folder on your PC.
 - **Whether drop recording is on:** the 30 second position record says whether the plugin is listening for drops, so
   "nothing dropped" can be told apart from "not recording".
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,
   the chain timer, whether you are dead or mounted, and a short list of foray buffs (sprint, sneak, logos/lost/phantom
-  actions, food, raise/weakness).
+  actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
+  Elemental Blessing, Elemental Harmony).
+- **Eureka light gains (Pagos, Pyros):** each time the kettle gets light, the kind of light message, the kettle's
+  value before and after (read from game memory, read only), the kill that caused it, your chain, your party as
+  numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
+  recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
+  that crosses the kettle's maximum is worked out exactly. Plus, in Eureka zones, a small throttled list of other game
+  message numbers (ids and numbers only, never text).
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
   they are synced; in Bozja and Zadnor their resistance rank; in the Occult Crescent their knowledge level and the
   level they are synced to.
-- **Context:** zone, the world (server) you are on, weather, game version, plugin version and times.
+- **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. Your world (server) is not sent.
 
 ## What it never sends
 

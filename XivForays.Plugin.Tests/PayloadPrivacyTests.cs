@@ -19,6 +19,7 @@ public class PayloadPrivacyTests
         TerritoryId = 827,
         MapId = 520,
         WeatherId = 3,
+        ShownWeatherId = 2,
         PlayerElementalLevel = 60,
         PlayerEffectiveElementalLevel = 60,
         PlayerElementalSynced = false
@@ -84,7 +85,7 @@ public class PayloadPrivacyTests
         string[] allowed =
         [
             "kind", "mapId", "observedAtMs", "playerEffectiveElementalLevel", "playerElementalLevel",
-            "playerElementalSynced", "territoryId", "visitId", "weatherId", "x", "y", "z"
+            "playerElementalSynced", "shownWeatherId", "territoryId", "visitId", "weatherId", "x", "y", "z"
         ];
         Assert.Equal(allowed.Order(), keys);
         Assert.Equal(14, document.RootElement.GetProperty("kind").GetInt32());
@@ -141,6 +142,11 @@ public class PayloadPrivacyTests
         Assert.Equal(17, (int)ObservationKind.EnemyIdleTrack);
         Assert.Equal(18, (int)ObservationKind.EnemyAggro);
         Assert.Equal(19, (int)ObservationKind.PlayerContext);
-        Assert.Equal(Enumerable.Range(1, 19), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(20, (int)ObservationKind.KettleLight);
+        Assert.Equal(21, (int)ObservationKind.Portal);
+        Assert.Equal(22, (int)ObservationKind.LightGain);
+        Assert.Equal(23, (int)ObservationKind.Notice);
+        Assert.Equal(24, (int)ObservationKind.FateReward);
+        Assert.Equal(Enumerable.Range(1, 24), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

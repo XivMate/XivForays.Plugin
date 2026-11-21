@@ -55,6 +55,9 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService]
     internal static IPartyList PartyList { get; private set; } = null!;
 
+    [PluginService]
+    internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+
     private const string CommandName = "/xivforays";
 
     public Configuration.Configuration Configuration { get; init; }
@@ -65,6 +68,9 @@ public sealed class Plugin : IDalamudPlugin
     private MainWindow MainWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
+#if DEV_SCANNER
+    private Dev.ScannerHost? devScanner;
+#endif
 
     public Plugin()
     {
@@ -85,6 +91,10 @@ public sealed class Plugin : IDalamudPlugin
         
         
         RegisterCommands();
+#if DEV_SCANNER
+        // Developer-only read-only value scanner; not part of the published build.
+        devScanner = new Dev.ScannerHost(Framework, CommandManager, Log, GameGui, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "dev-scanner"));
+#endif
 
         var tabs = provider.GetServices<ITab>();
         ConfigWindow = new ConfigWindow(this, tabs, Log);
@@ -142,13 +152,43 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(PartyList);
         services.AddSingleton(Log);
         services.AddSingleton(GameGui);
+        services.AddSingleton(AddonLifecycle);
         services.AddSingleton<Core.FateRewardWindow>();
+        services.AddSingleton<Core.FateRewardTracker>();
+        services.AddSingleton(_ =>
+        {
+            string? path = null;
+            try
+            {
+                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "fate-rewards.log");
+            }
+            catch (Exception)
+            {
+                // Local file is optional.
+            }
+
+            return new Core.FateRewardLog(path);
+        });
         services.AddSingleton<FateModule>();
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<TerritoryService>();
         services.AddSingleton<ApiService>();
         services.AddSingleton<PoseCaptureService>();
         services.AddSingleton<PlayerContextSampler>();
+        services.AddSingleton(_ =>
+        {
+            string? path = null;
+            try
+            {
+                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "light-gains.log");
+            }
+            catch (Exception)
+            {
+                // Local file is optional.
+            }
+
+            return new Core.LightGainLog(path);
+        });
         services.AddSingleton<EnemyTrackingService>();
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
@@ -165,6 +205,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+#if DEV_SCANNER
+        devScanner?.Dispose();
+#endif
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();

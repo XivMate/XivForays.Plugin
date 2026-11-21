@@ -36,7 +36,22 @@ internal enum ObservationKind
     EnemyAggro = 18,
 
     /// <summary>The local player's foray context (levels, magia board, chain, group jobs, allow-listed statuses, instance).</summary>
-    PlayerContext = 19
+    PlayerContext = 19,
+
+    /// <summary>Eurekan kettle light (Pagos, Pyros): a light notice, a change of the kettle value, or a forge conversion, linked to its cause. See docs/WHAT_WE_COLLECT.md.</summary>
+    KettleLight = 20,
+
+    /// <summary>Baldesion Arsenal portal (Hydatos field map): an Unstable (blue) or Stable (red) Aetherial Node entering the object table (state 1) or leaving it (state 0). See docs/WHAT_WE_COLLECT.md.</summary>
+    Portal = 21,
+
+    /// <summary>One Eureka light gain (Pagos, Pyros): the light notice row, the kettle value before and after, the linked kill, chain, party, EXP buffs and EXP. See docs/CAPTURE_SPEC.md.</summary>
+    LightGain = 22,
+
+    /// <summary>Discovery net (Eureka zones): a LogMessage row id with its integer parameters. Numbers only, throttled and deduped.</summary>
+    Notice = 23,
+
+    /// <summary>One FATE reward for the local player (0.0.0.19): rank and listed rewards from the game's reward window, every item received from the "You obtain" notices, the FATE level, the player's level and job, and the party size. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
+    FateReward = 24
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -54,7 +69,10 @@ internal sealed record Observation
     public Guid VisitId { get; init; }
     public uint TerritoryId { get; init; }
     public uint MapId { get; init; }
+    /// <summary>Calculated weather (UTC time and the zone's weather rate table), not the client's displayed weather.</summary>
     public byte? WeatherId { get; init; }
+    /// <summary>The weather the client is showing; differs from WeatherId when the game overrides it (Hydatos Ovni NM).</summary>
+    public byte? ShownWeatherId { get; init; }
     public uint? PlayerElementalLevel { get; init; }
     public uint? PlayerEffectiveElementalLevel { get; init; }
     public bool? PlayerElementalSynced { get; init; }
@@ -183,9 +201,211 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill.</summary>
+    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill. Kinds 20 and 22: the FATE completion the light is linked to.</summary>
     public uint? FateRewardId { get; init; }
 
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }
+
+    // Kettle light (kind 20). Row ids and numbers only: the notice text is never read. Also uses gameId (bnpc id),
+    // enemyCombatLevel, enemyElementalLevel, form, isMutated, isAdapted, defeatBy, defeatTrackId, chainNumber and
+    // chainAgeMs (all of the linked kill), fateRewardId (the linked FATE), and noticeRow.
+
+    /// <summary>Kind 20: the kettle yield counter (whole kettles) before the change; absent when it cannot be read.</summary>
+    public int? LightYieldBefore { get; init; }
+
+    /// <summary>Kind 20: the kettle light bar before the change (last 1 s sample before the notice).</summary>
+    public int? LightBarBefore { get; init; }
+
+    /// <summary>Kind 20: the yield counter after the change.</summary>
+    public int? LightYieldAfter { get; init; }
+
+    /// <summary>Kind 20: the light bar after the change.</summary>
+    public int? LightBarAfter { get; init; }
+
+    /// <summary>Kind 20: light gained, (yieldAfter - yieldBefore) * cap + barAfter - barBefore; negative at the forge. Absent when the yield changed and the cap is unknown.</summary>
+    public int? LightDelta { get; init; }
+
+    /// <summary>Kind 20: bar points per yield (the rollover size); absent while unknown.</summary>
+    public int? LightCap { get; init; }
+
+    /// <summary>Kind 20: the grade of the notice row: 1 feeble, 2 gentle, 3 bright, 4 brilliant, 5 blinding, 6 newborn star, 7 exploding star. Absent without a grade notice.</summary>
+    public byte? LightTier { get; init; }
+
+    /// <summary>Kind 20: true when the "cannot accumulate any more" notice came (the kettle was full).</summary>
+    public bool? LightFull { get; init; }
+
+    /// <summary>Kind 20: true when the crystal forge converted the light (the kettle was emptied).</summary>
+    public bool? ForgeEmptied { get; init; }
+
+    /// <summary>Kind 20: what produced the record: 1 notice only, 2 value change only, 3 both.</summary>
+    public byte? LightSource { get; init; }
+
+    /// <summary>Kind 20: 0 no cause found, 1 one kill, 2 one FATE completion, 3 ambiguous (several candidates, none chosen).</summary>
+    public byte? LightLink { get; init; }
+
+    /// <summary>Kind 20: how many kills and FATE completions were candidates in the window.</summary>
+    public byte? LightCandidates { get; init; }
+
+    /// <summary>Kind 20, ambiguous only: the track ids of the candidate kills (at most 8, newest first).</summary>
+    public Guid[]? LightCandidateTracks { get; init; }
+
+    /// <summary>Kind 20: ms from the linked kill or FATE completion to the notice or value change.</summary>
+    public uint? LightLinkAgeMs { get; init; }
+
+    /// <summary>Kind 20, FATE link: 1 when the player stood inside the FATE radius at completion (a proxy for credit), 0 outside.</summary>
+    public byte? LightFateCredit { get; init; }
+
+    /// <summary>Kind 20: the player's party size (1 = solo), a number only.</summary>
+    public byte? GroupSize { get; init; }
+
+    /// <summary>Kind 21: a random id for one portal object in this visit (never the game's object id).</summary>
+    public Guid? ObjectTrackId { get; init; }
+
+    /// <summary>Kind 21: 1 = blue (Unstable Aetherial Node), 2 = red (Stable Aetherial Node).</summary>
+    public byte? PortalColour { get; init; }
+
+    /// <summary>Kind 21 gone record: ms from first to last sighting.</summary>
+    public uint? VisibleMs { get; init; }
+
+    // Light gain (kind 22) and notice net (kind 23). Row ids and numbers only: the notice text is never read. Kind 22 also
+    // uses noticeRow, gameId, isMutated, isAdapted, form, defeatBy, defeatTrackId (the linked kill), chainNumber, chainAgeMs
+    // and situation (the player context at the notice: chain timer, party rows, level, EXP buff statuses, EXP).
+
+    /// <summary>Kind 22: 1 feeble, 2 gentle, 3 bright, 4 brilliant, 5 blinding, 6 newborn star, 7 exploding star, 8 kettle full, 9 forge converted.</summary>
+    public byte? GainType { get; init; }
+
+    /// <summary>Kinds 22, 23: the LogMessage integer parameters (at most 6), numbers only.</summary>
+    public int[]? NoticeParams { get; init; }
+
+    /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
+    public byte? GainSource { get; init; }
+
+    /// <summary>Kind 22, FATE source: the reward tier from the kind 24 reward window: 1 gold, 2 silver, 3 bronze, 4 critical engagement. The FATE id is in <see cref="FateRewardId"/>.</summary>
+    public byte? GainFateRank { get; init; }
+
+    /// <summary>Kind 22, FATE source: ms from the FATE completion being noted to the light notice (negative when it was noted after the notice).</summary>
+    public int? GainFateGapMs { get; init; }
+
+    /// <summary>Kind 22: the light this gain added, from the kettle value before and after with 100 bar points per yield; absent when the value could not be read or the kettle filled.</summary>
+    public int? GainAmount { get; init; }
+
+    /// <summary>Kind 22: set instead of <see cref="GainAmount"/> when the kettle filled during the gain, so the true amount is at least this (the rest was lost at the cap).</summary>
+    public int? GainAtLeast { get; init; }
+
+    /// <summary>Kind 22: ms from the linked kill to the notice (0 to 3000); absent when no kill came in the 3 s before.</summary>
+    public uint? GainKillGapMs { get; init; }
+
+    /// <summary>Kind 22: kettle yield counter, from the last sample at or before the kill (else the notice).</summary>
+    public int? GainYieldBefore { get; init; }
+
+    /// <summary>Kind 22: kettle light bar, same sample.</summary>
+    public int? GainBarBefore { get; init; }
+
+    /// <summary>Kind 22: kettle yield read about 1 s after the notice. Absent when the memory read is off.</summary>
+    public int? GainYieldAfter { get; init; }
+
+    /// <summary>Kind 22: kettle light bar read about 1 s after the notice.</summary>
+    public int? GainBarAfter { get; init; }
+
+    /// <summary>Kind 22: elemental level before the kill or notice.</summary>
+    public uint? GainElementalLevelBefore { get; init; }
+
+    /// <summary>Kind 22: effective (synced) elemental level before.</summary>
+    public uint? GainEffectiveLevelBefore { get; init; }
+
+    /// <summary>Kind 22: elemental level synced flag before.</summary>
+    public bool? GainSyncedBefore { get; init; }
+
+    /// <summary>Kind 22: Eureka EXP before.</summary>
+    public uint? GainExperienceBefore { get; init; }
+
+    /// <summary>Kind 22: Eureka EXP needed for the level before.</summary>
+    public uint? GainExperienceNeededBefore { get; init; }
+
+    /// <summary>Kind 22: elemental level about 1 s after the notice.</summary>
+    public uint? GainElementalLevelAfter { get; init; }
+
+    /// <summary>Kind 22: effective elemental level after.</summary>
+    public uint? GainEffectiveLevelAfter { get; init; }
+
+    /// <summary>Kind 22: elemental level synced flag after.</summary>
+    public bool? GainSyncedAfter { get; init; }
+
+    /// <summary>Kind 22: Eureka EXP after.</summary>
+    public uint? GainExperienceAfter { get; init; }
+
+    /// <summary>Kind 22: Eureka EXP needed after.</summary>
+    public uint? GainExperienceNeededAfter { get; init; }
+
+    // FATE reward (kind 24). Numbers only: no FATE name, no player name or id. Also uses gameId (the FATE id), outcome,
+    // outcomeInferred, startedAt (the FATE's game start), groupSize, playerElementalLevel / playerEffectiveElementalLevel
+    // (from the shared context), x / y / z (the FATE centre) and observedAtMs (the FATE end, or the window when no end was seen).
+
+    /// <summary>Kind 24: the FATE's level (FateContext.Level), absent when the FATE was never read.</summary>
+    public byte? FateLevel { get; init; }
+
+    /// <summary>Kind 24: the player's own job (ClassJob row id) at the end.</summary>
+    public byte? PlayerClassJobId { get; init; }
+
+    /// <summary>Kind 24: the player's own job level at the end.</summary>
+    public byte? PlayerJobLevel { get; init; }
+
+    /// <summary>Kind 24: participation rank from the reward window: 1 gold, 2 silver, 3 bronze, 4 critical engagement. Absent when no window was read or its medal value was not 0 to 3 (see <see cref="RewardMedalRaw"/>).</summary>
+    public byte? RewardRank { get; init; }
+
+    /// <summary>Kind 24: the window's medal field exactly as the game holds it, so a rank can be re-derived later.</summary>
+    public uint? RewardMedalRaw { get; init; }
+
+    /// <summary>Kind 24: the reward window data was read (the list of rewards and the rank are then present).</summary>
+    public bool? RewardWindowSeen { get; init; }
+
+    /// <summary>Kind 24: the FATE was seen reaching its end in the FATE table.</summary>
+    public bool? RewardEndSeen { get; init; }
+
+    /// <summary>Kind 24: the player stood inside the FATE radius when it ended (a proxy for taking part).</summary>
+    public bool? InsideFateRadius { get; init; }
+
+    /// <summary>Kind 24: ms from the FATE end to the window read (negative when the window came first).</summary>
+    public int? WindowAfterEndMs { get; init; }
+
+    /// <summary>Kind 24: experience shown in the window.</summary>
+    public uint? RewardExperience { get; init; }
+
+    /// <summary>Kind 24: the window's flag byte for the experience line, raw.</summary>
+    public byte? RewardExperienceFlags { get; init; }
+
+    /// <summary>Kind 24: the window's currency amount (gil or similar), raw.</summary>
+    public uint? RewardCurrency { get; init; }
+
+    /// <summary>Kind 24: items listed in the window: [[itemId, amount, flags]].</summary>
+    public int[][]? RewardItems { get; init; }
+
+    /// <summary>Kind 24: the window's additional (bonus) item rows: [[itemId, amount]].</summary>
+    public int[][]? RewardExtraItems { get; init; }
+
+    /// <summary>Kind 24: every item the "You obtain" notices gave in the reward period: [[itemId, total quantity, notices]].</summary>
+    public int[][]? ReceivedItems { get; init; }
+
+    /// <summary>
+    /// Kind 24: window items (or amounts) not received: [[itemId, missing quantity, reason]]. Reason 1 capped ("You cannot
+    /// carry any more [item]." for that item), 2 inventory full, 3 unique already owned, 4 unknown (no notice explains it).
+    /// Currency rows (window left side) appear here only with reason 1.
+    /// </summary>
+    public int[][]? NotReceived { get; init; }
+
+    /// <summary>Kind 24: the window's currency rows (left side, flag 64, e.g. tomestones) paid straight into the currency, taken as received unless capped: [[itemId, amount]].</summary>
+    public int[][]? CurrencyPaid { get; init; }
+
+    /// <summary>Kind 24: items the notices gave that the reward window does not list: [[itemId, quantity]]. Present only when the window was read.</summary>
+    public int[][]? ReceivedNotInWindow { get; init; }
+
+    /// <summary>Kind 24: zone kind of the FATE: 1 Eureka, 2 Bozja or Zadnor, 3 Occult Crescent, 0 other.</summary>
+    public byte? RewardZone { get; init; }
+
+    /// <summary>Kind 24: how many "inventory full" notices came in the reward period.</summary>
+    public byte? InventoryFullNotices { get; init; }
+
+    /// <summary>Kind 24: how many other FATE completions were in their reward period at the same time (0 = none).</summary>
+    public byte? OverlapCount { get; init; }
 }

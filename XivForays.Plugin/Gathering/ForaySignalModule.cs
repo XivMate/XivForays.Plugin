@@ -5,6 +5,8 @@ using System.Linq;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using Dalamud.Game;
+using Dalamud.Game.Addon.Lifecycle;
+using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -34,6 +36,11 @@ internal sealed partial class ForaySignalModule(
     EnemyTrackingService enemies,
     FateRewardWindow fateRewards,
     SchedulerService scheduler,
+    ICommandManager commands,
+    LightGainLog lightLog,
+    FateRewardTracker rewardTracker,
+    FateRewardLog rewardLog,
+    IAddonLifecycle addonLifecycle,
     IPluginLog log) : IModule
 {
     /// <summary>How often an unresolved defeat notice looks for its enemy again.</summary>
@@ -41,12 +48,25 @@ internal sealed partial class ForaySignalModule(
 
     private readonly NoticePairing pairing = new();
     private readonly DropLinker linker = new();
+    private readonly LightTracker light = new();
+    private readonly FateCompletionWatch fateWatch = new();
+    private readonly KettleLightValueSource lightSource = new(log, () => data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null, EurekaDirectorAddress);
+#if DEV_SCANNER
+    // Developer builds only: one Dalamud log line per kettle record and /xfkettle (local chat echo of the last 5).
+    private Dev.KettleDevLog? kettleDev = new(commands, chatGui, log);
+#endif
     private readonly Lazy<long?> gameVersion = new(() =>
         LogNotices.GameVersionNumber(data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null));
     private Dictionary<ulong, (uint BaseId, Vector3 Position)> treasures = new();
     private Dictionary<ushort, Observation> encounters = new();
+    private readonly PortalTracker portals = new();
     private Guid visitId;
     private long lastHeartbeat;
+    private long lastPortalScan;
+    private long lastContextRead;
+    private readonly TreasureClassCache treasureClasses = new();
+    private Dictionary<ulong, (uint BaseId, Vector3 Position)> treasureSpare = new();
+    private readonly List<PortalSnapshot> portalTable = new();
     private bool lootListening;
 
     public bool Enabled { get; private set; }
@@ -61,6 +81,8 @@ internal sealed partial class ForaySignalModule(
         {
             chatGui.ChatMessage += OnGameNotice;
             chatGui.LogMessage += OnLogMessage;
+            addonLifecycle.RegisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
+            addonLifecycle.RegisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(SignalTick, StreamRates.SignalScanMs);
             scheduler.ScheduleOnFrameworkThread(ResolveTick, DefeatResolveMs);
@@ -69,9 +91,16 @@ internal sealed partial class ForaySignalModule(
         {
             chatGui.ChatMessage -= OnGameNotice;
             chatGui.LogMessage -= OnLogMessage;
+            addonLifecycle.UnregisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
+            addonLifecycle.UnregisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
             lootListening = false;
+            rewardTracker.Clear();
+            lastRewardSignature = null;
             pairing.Clear();
             linker.Clear();
+            light.Clear();
+            fateWatch.Observe(Guid.Empty, [], 0, 0, 0);
+            ClearGains();
             fateRewards.Clear();
             scheduler.CancelScheduledTask(SignalTick);
             scheduler.CancelScheduledTask(ResolveTick);
@@ -99,6 +128,21 @@ internal sealed partial class ForaySignalModule(
             int? Int(int index) => message.TryGetIntParameter(index, out var value) ? value : null;
             var row = message.LogMessageId;
             var now = Environment.TickCount64;
+            if (InventoryFullRows.IsFull(row))
+            {
+                var fullContext = observations.GetContext();
+                rewardTracker.NoteInventoryFull(fullContext.VisitId, fullContext.ObservedAtMs);
+                return;
+            }
+
+            if (LightGainRows.Type(row) is { } gainType)
+            {
+                RecordGainNotice(row, gainType, NoticeParameters(message));
+                if (KettleRows.IsKettleRow(row))
+                    RecordKettleNotice(row, player.Position);
+                return;
+            }
+
             if (LogNotices.Chain(row, Int) is { } chain)
             {
                 pairing.Structured((int)ObservationKind.Chain, now);
@@ -127,7 +171,11 @@ internal sealed partial class ForaySignalModule(
                 if (by == (byte)ObjectCategory.Self)
                     pairing.Structured((int)ObservationKind.SelfDefeat, now);
                 RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId));
+                return;
             }
+
+            if (ForayZones.IsEureka(observations.GetContext().TerritoryId))
+                RecordNotice(row, NoticeParameters(message));
         }
         catch (Exception ex)
         {
@@ -141,6 +189,7 @@ internal sealed partial class ForaySignalModule(
         {
             Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft
         };
+        NoteChainNotice(number, chainRecord.ObservedAtMs);
         linker.Chain(chainRecord, Emit);
         playerContext.NoteChain(number, chainRecord.ObservedAtMs);
     }
@@ -148,7 +197,17 @@ internal sealed partial class ForaySignalModule(
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
     private void RecordDefeat(byte by, uint? enemyNameId)
     {
-        var defeat = observations.GetContext() with { Kind = ObservationKind.SelfDefeat, DefeatBy = by };
+        var context = observations.GetContext();
+        // Kettle light links to the chain at the kill, so the kill carries it (Pagos and Pyros only).
+        var chainAtKill = KettleRows.InKettleZone(context.TerritoryId) ? playerContext.ChainAt(context.ObservedAtMs) : default;
+        var defeat = context with
+        {
+            Kind = ObservationKind.SelfDefeat,
+            DefeatBy = by,
+            ChainNumber = chainAtKill.Number,
+            ChainAgeMs = chainAtKill.AgeMs
+        };
+        NoteDefeatNotice(defeat, enemyNameId);
         linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit);
     }
 
@@ -195,17 +254,88 @@ internal sealed partial class ForaySignalModule(
     /// <summary>Records only while the record's content (Eureka, Bozja, Occult Crescent) is ticked.</summary>
     private void Emit(Observation observation)
     {
-        if (forayService.IsContentEnabled(observation.TerritoryId))
-            observations.Record(observation);
+        if (!forayService.IsContentEnabled(observation.TerritoryId))
+            return;
+        if (observation.Kind == ObservationKind.SelfDefeat && KettleRows.InKettleZone(observation.TerritoryId))
+            light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
+        // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
+        if (FateRewardTracker.IsRewardLoot(observation))
+            rewardTracker.NoteLoot(observation);
+        observations.Record(observation);
+    }
+
+    private LightSnapshot LightNow(long nowMs)
+    {
+        var chain = playerContext.ChainAt(nowMs);
+        return new LightSnapshot(chain.Number, chain.AgeMs, (byte)Math.Max(1, partyList.Length));
+    }
+
+    /// <summary>A kettle LogMessage row (grade, full, forge). Row id only: the message text is never read.</summary>
+    private void RecordKettleNotice(uint row, Vector3 playerPosition)
+    {
+        var context = observations.GetContext();
+        if (!KettleRows.InKettleZone(context.TerritoryId))
+            return;
+        light.Notice(context.ObservedAtMs, context.VisitId, context.TerritoryId, row, LightNow(context.ObservedAtMs));
+    }
+
+    /// <summary>Kind 20 housekeeping: finished events out, the kettle value polled, FATE completions noted.</summary>
+    private void LightTick(Observation context, Vector3 playerPosition)
+    {
+        var now = context.ObservedAtMs;
+        lastLightReading = null;
+        if (!KettleRows.InKettleZone(context.TerritoryId))
+        {
+            EmitLight(light.Flush(), context);
+            return;
+        }
+
+        foreach (var fate in fateWatch.Observe(context.VisitId, CurrentFates(context.TerritoryId), now, playerPosition.X,
+                     playerPosition.Z))
+        {
+            light.NoteFate(context.VisitId, context.TerritoryId, fate);
+            NoteGainFate(fate.FateId, now, null);
+        }
+
+        lastLightReading = lightSource.Read();
+        light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(now));
+        EmitLight(light.Tick(now), context);
+    }
+
+    private void EmitLight(List<LightEvent> events, Observation context)
+    {
+        foreach (var evt in events)
+        {
+#if DEV_SCANNER
+            kettleDev?.Record(evt);
+#endif
+            Emit(evt.ToObservation(context));
+        }
+    }
+
+    /// <summary>
+    /// The active content director's address when it is the Eureka director, else 0. Read each sample (never cached). Uses
+    /// the FFXIVClientStructs static instance and its type field only; nothing is called that changes game state.
+    /// </summary>
+    private static unsafe ulong EurekaDirectorAddress()
+    {
+        var events = EventFramework.Instance();
+        var director = events == null ? null : events->DirectorModule.ActiveContentDirector;
+        if (director == null)
+            return 0;
+        return ((PublicContentDirector*)director)->Type == PublicContentDirectorType.Eureka ? (ulong)director : 0;
     }
 
     private void ResolveTick()
     {
-        if (!Enabled || linker.PendingCount == 0)
+        if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0)
             return;
         try
         {
-            linker.Tick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), enemies.IdentifyDefeat, Emit);
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            linker.Tick(nowMs, enemies.IdentifyDefeat, Emit);
+            if (light.PendingCount > 0)
+                EmitLight(light.Tick(nowMs), observations.GetContext());
         }
         catch (Exception ex)
         {
@@ -243,6 +373,25 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            if (EnglishNotices.IsCannotCarry(text))
+            {
+                var capItem = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().FirstOrDefault();
+                if (capItem != null && capItem.ItemId != 0)
+                {
+                    var capContext = observations.GetContext();
+                    rewardTracker.NoteCapped(capContext.VisitId, capItem.ItemId, capContext.ObservedAtMs);
+                }
+
+                return;
+            }
+
+            if (EnglishNotices.IsUniqueOwned(text))
+            {
+                var uniqueContext = observations.GetContext();
+                rewardTracker.NoteUnique(uniqueContext.VisitId, uniqueContext.ObservedAtMs);
+                return;
+            }
+
             if (chat.TargetKind is (XivChatRelationKind.EngagedEnemy or XivChatRelationKind.UnengagedEnemy) &&
                 EnglishNotices.IsSelfDefeat(text) && pairing.FallbackRecords((int)ObservationKind.SelfDefeat, now))
                 RecordDefeat((byte)ObjectCategory.Self, null);
@@ -259,8 +408,74 @@ internal sealed partial class ForaySignalModule(
         RecordLoot(items[0].ItemId, EnglishNotices.LootQuantity(text), null, objects.LocalPlayer!.Position);
     }
 
+    private const string FateRewardAddon = "FateReward";
+    private string? lastRewardSignature;
+    private bool rewardReadFailed;
+
+    private void OnRewardAddon(AddonEvent type, AddonArgs args)
+    {
+        if (Enabled && framework.IsInFrameworkUpdateThread)
+            ReadRewardWindow();
+    }
+
+    /// <summary>Kind 24: reads the reward entry of the reward window (the front of the game's reward queue) when one is there.</summary>
+    private void ReadRewardWindow()
+    {
+        try
+        {
+            if (objects.LocalPlayer == null || !forayService.IsInRecordableTerritory())
+                return;
+            var read = FateRewardReader.ReadFront();
+            if (read == null)
+                return;
+            var context = observations.GetContext();
+            if (!forayService.IsContentEnabled(context.TerritoryId))
+                return;
+            if (read.Signature != lastRewardSignature)
+            {
+                lastRewardSignature = read.Signature;
+                rewardLog.Add(FateRewardLog.Line(read));
+            }
+
+            byte? level = null;
+            foreach (var fate in fateTable)
+                if (fate.FateId == read.FateId && fate.Level > 0)
+                    level = fate.Level;
+            var job = playerContext.CurrentJob();
+            rewardTracker.NoteWindow(context, read, level, job?.Job, job?.Level, (byte)Math.Max(1, partyList.Length));
+            if (read.IsPlausible)
+                NoteGainFate(read.FateId, context.ObservedAtMs, read.Rank);
+        }
+        catch (Exception ex)
+        {
+            if (!rewardReadFailed)
+            {
+                rewardReadFailed = true;
+                log.Warning($"FATE reward reading failed ({ex.GetType().Name}); further failures are not logged.");
+            }
+        }
+    }
+
+    private void EmitReward(Observation record)
+    {
+        rewardLog.Add(FateRewardLog.Line(record));
+        Emit(record);
+    }
+
     private void SignalTick()
     {
+        if (Enabled)
+        {
+            try
+            {
+                rewardTracker.Tick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), EmitReward);
+            }
+            catch (Exception ex)
+            {
+                log.Warning($"FATE reward finishing failed ({ex.GetType().Name}).");
+            }
+        }
+
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;
 
@@ -273,11 +488,18 @@ internal sealed partial class ForaySignalModule(
             var context = observations.GetContext();
             if (visitId != context.VisitId)
             {
+                rewardTracker.FlushOtherVisits(context.VisitId, EmitReward);
                 linker.Flush(Emit);
+                EmitLight(light.Flush(), context);
+                GainTick(context, true);
+                gainKills.Clear();
+                gainSamples.Clear();
                 visitId = context.VisitId;
                 treasures.Clear();
                 encounters.Clear();
                 lastHeartbeat = 0;
+                lastPortalScan = 0;
+                lastContextRead = 0;
             }
 
             // Coverage heartbeat: own position + context, grouped by VisitId (no name, no content ID).
@@ -288,11 +510,18 @@ internal sealed partial class ForaySignalModule(
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening));
             }
 
+            if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                ReadRewardWindow();
             SampleTreasure(context);
+            if (Throttle.Due(now, ref lastPortalScan, StreamRates.PortalScanMs))
+                SamplePortals(context);
             if (ForayZones.HasCriticalEngagements(context.TerritoryId))
                 SampleEncounters(context);
+            LightTick(context, player.Position);
+            GainTick(context, false);
             // Kind 19 player context: on change (at most every 5 s) or every 60 s.
-            playerContext.Tick(context, observations.Record);
+            if (Throttle.Due(now, ref lastContextRead, StreamRates.PlayerContextReadMs))
+                playerContext.Tick(context, observations.Record);
         }
         catch (Exception ex)
         {
@@ -300,9 +529,30 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
+    /// <summary>Kind 21: Baldesion Arsenal portals (event objects 2009726 / 2009727) on the Hydatos field map.</summary>
+    private void SamplePortals(Observation context)
+    {
+        var table = portalTable;
+        table.Clear();
+        if (PortalTracker.InScope(context.TerritoryId, context.MapId))
+        {
+            foreach (var obj in objects)
+                if (obj.ObjectKind == ObjectKind.EventObj && PortalTracker.IsPortal(obj.BaseId))
+                    table.Add(new PortalSnapshot(obj.GameObjectId, obj.BaseId, obj.Position.X, obj.Position.Y,
+                        obj.Position.Z));
+        }
+        else if (portals.IsIdle)
+        {
+            return;
+        }
+
+        portals.Sample(context, table, Emit);
+    }
+
     private void SampleTreasure(Observation context)
     {
-        var current = new Dictionary<ulong, (uint BaseId, Vector3 Position)>();
+        var current = treasureSpare;
+        current.Clear();
         foreach (var obj in objects)
         {
             if (obj.BaseId == 0)
@@ -335,10 +585,20 @@ internal sealed partial class ForaySignalModule(
             });
         }
 
+        treasureSpare = treasures;
         treasures = current;
     }
 
     private (byte Kind, byte? Grade) ClassifyTreasure(IGameObject obj)
+    {
+        // Only treasure-like kinds can classify; the rest never reach the cache or a sheet.
+        if (obj.ObjectKind is not (ObjectKind.Treasure or ObjectKind.EventObj) && obj is not IBattleNpc)
+            return (0, null);
+        var key = obj is IBattleNpc npc ? npc.NameId : obj.BaseId;
+        return treasureClasses.Get((int)obj.ObjectKind, key, () => ClassifyTreasureUncached(obj));
+    }
+
+    private (byte Kind, byte? Grade) ClassifyTreasureUncached(IGameObject obj)
     {
         if (obj.ObjectKind == ObjectKind.Treasure)
         {
@@ -455,5 +715,12 @@ internal sealed partial class ForaySignalModule(
 
 
 
-    public void Dispose() => LoadConfig(new Configuration.Configuration());
+    public void Dispose()
+    {
+        LoadConfig(new Configuration.Configuration());
+#if DEV_SCANNER
+        kettleDev?.Dispose();
+        kettleDev = null;
+#endif
+    }
 }
