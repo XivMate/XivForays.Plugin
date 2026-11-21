@@ -276,6 +276,7 @@ internal sealed class LightGainLog(string? filePath = null)
     private readonly List<string> lines = [];
     public const int Keep = 5;
     private readonly List<LightRow> rows = [];
+    private bool csvChecked;
     private readonly string? csvPath = filePath == null ? null : Path.ChangeExtension(filePath, ".csv");
 
     public static readonly string[] TypeNames =
@@ -302,8 +303,10 @@ internal sealed class LightGainLog(string? filePath = null)
             if (csvPath != null)
                 try
                 {
-                    var header = !File.Exists(csvPath);
-                    File.AppendAllText(csvPath, (header ? LightRow.CsvHeader + Environment.NewLine : "") + row.Csv() + Environment.NewLine);
+                    // Written on a worker thread (job 1350F); the header check is made once, here, for the first row.
+                    var header = !csvChecked && !File.Exists(csvPath);
+                    csvChecked = true;
+                    LineAppender.Append(csvPath, (header ? LightRow.CsvHeader + Environment.NewLine : "") + row.Csv() + Environment.NewLine);
                 }
                 catch (Exception)
                 {
@@ -327,7 +330,7 @@ internal sealed class LightGainLog(string? filePath = null)
                 return;
             try
             {
-                File.AppendAllText(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
+                LineAppender.Append(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
             }
             catch (Exception)
             {

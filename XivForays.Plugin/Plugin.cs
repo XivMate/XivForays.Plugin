@@ -229,10 +229,15 @@ public sealed class Plugin : IDalamudPlugin
             ToggleMainUI();
     }
 
+    // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.
+    private System.Action? drawWindows, drawOverlay; // cached: no delegate allocation per frame
+    private Core.HandlerTimer? drawTimerField;
+    private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message));
+
     private void DrawUI()
     {
-        WindowSystem.Draw();
-        CollectorOverlay.Draw();
+        drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
+        drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
     }
 
     public void ToggleConfigUI() => ConfigWindow.Toggle();
