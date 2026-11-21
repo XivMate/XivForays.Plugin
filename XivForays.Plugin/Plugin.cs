@@ -64,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("XivMate");
     private ServiceProvider provider;
+    private Core.MemoryReport? memoryReport;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
@@ -115,6 +116,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
+        memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        memoryReport.Start();
     }
 
     private void InitializeModules()
@@ -218,6 +221,7 @@ public sealed class Plugin : IDalamudPlugin
         ConfigWindow.Dispose();
         MainWindow.Dispose();
 
+        memoryReport?.Dispose();
         provider.Dispose();
         // Local log lines still queued for the worker are written before the plugin goes (no task left behind).
         Core.LineAppender.Flush(1000);
