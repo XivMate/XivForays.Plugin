@@ -7,8 +7,8 @@ namespace XivForays.Plugin.Tests;
 
 /// <summary>
 /// Job 2210P: in-memory robustness of the observations queue. A server outage (like 22 Nov 18:12 to 20:13) must not
-/// give batches up, the queue is bounded and drops enemy samples first, a batch the working server keeps refusing is
-/// dropped in the end, and every batch carries the capture revision.
+/// cost batches, the queue is bounded and drops enemy samples first, a batch the working server keeps refusing is
+/// dropped in the end without blocking others, and every batch carries the capture revision.
 /// </summary>
 public class UploadRobustnessTests
 {
@@ -31,31 +31,137 @@ public class UploadRobustnessTests
         return outcome;
     }
 
-    [Fact]
-    public void AnOutageOfAnyLengthLosesNothingWhileTheQueueHasRoom()
+    private static uint?[] Ids(List<ObservationBatch> stored) =>
+        stored.SelectMany(b => b.Observations).Select(o => o.GameId).OrderBy(i => i).ToArray();
+
+    [Theory]
+    [InlineData(UploadOutcome.Unreachable)] // server down, network error, timeout
+    [InlineData(UploadOutcome.Retry)]       // API up but every request answers 5xx (MySQL down on 22 Nov)
+    public void AnOutageOfAnyLengthLosesNothingWhileTheQueueHasRoom(object outcome)
     {
+        var down = (UploadOutcome)outcome;
         var batcher = new ObservationBatcher(_ => 50, maxRecords: 10);
         var policy = new UploadPolicy();
         var stored = new List<ObservationBatch>();
         for (var i = 0; i < 35; i++)
             batcher.Enqueue(Record(i));
 
-        // 200 failed attempts (with the 60 s cap that is over 3 hours of outage).
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < 300; i++)
         {
-            Assert.Equal(UploadOutcome.Retry, Attempt(batcher, policy, _ => UploadOutcome.Retry, stored));
+            Assert.Equal(down, Attempt(batcher, policy, _ => down, stored));
             if (i % 10 == 0)
                 batcher.Enqueue(Record(1000 + i)); // the game keeps recording meanwhile
         }
 
-        Assert.True(batcher.HasParked); // the first batch was parked after MaxAttempts and the next one tried
+        Assert.True(batcher.RetryBatches <= ObservationBatcher.MaxRetryBatches);
         while (batcher.HasWork)
             Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
 
-        var ids = stored.SelectMany(b => b.Observations).Select(o => o.GameId).ToList();
-        Assert.Equal(35 + 20, ids.Count);
-        Assert.Equal(ids.Count, ids.Distinct().Count());
+        var ids = Ids(stored);
+        Assert.Equal(35 + 30, ids.Length);
+        Assert.Equal(ids.Length, ids.Distinct().Count());
         Assert.Equal(0, batcher.DroppedQueueFull + batcher.DroppedRefused + batcher.DroppedTooLarge);
+    }
+
+    [Fact]
+    public void ABatchThatFailedBeforeAndAfterARecoveryIsNotDroppedByASecondOutage()
+    {
+        // Astra 1: A fails, B is accepted, then the server goes down again (5xx for everything). A must survive.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 1; i <= 3; i++)
+            batcher.Enqueue(Record(i));
+        Attempt(batcher, policy, _ => UploadOutcome.Retry, stored);    // A (1) fails
+        Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored); // B (2) accepted
+        for (var i = 0; i < 50; i++)
+            Attempt(batcher, policy, _ => UploadOutcome.Retry, stored); // second outage: 5xx for all
+        Assert.Equal(0, batcher.DroppedRefused);
+        while (batcher.HasWork)
+            Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
+        Assert.Equal(new uint?[] { 1, 2, 3 }, Ids(stored));
+    }
+
+    [Fact]
+    public void TwoPoisonBatchesDoNotBlockTheOthersAndAreDroppedInTheEnd()
+    {
+        // Astra 2: batches 1 and 2 always fail with 5xx, the rest is fine.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 1; i <= 8; i++)
+            batcher.Enqueue(Record(i));
+        UploadOutcome Server(ObservationBatch b) => b.Observations[0].GameId is 1 or 2 ? UploadOutcome.Retry : UploadOutcome.Accepted;
+
+        // The game keeps recording: a new healthy record every attempt for a while, then the queue drains.
+        for (var i = 0; i < 60; i++)
+        {
+            batcher.Enqueue(Record(100 + i));
+            Attempt(batcher, policy, Server, stored);
+        }
+
+        var guard = 0;
+        while (batcher.HasWork && guard++ < 200)
+            Attempt(batcher, policy, Server, stored);
+
+        Assert.False(batcher.HasWork);
+        Assert.Equal(2, batcher.DroppedRefused);
+        Assert.Equal(new uint?[] { 3, 4, 5, 6, 7, 8 }.Concat(Enumerable.Range(100, 60).Select(i => (uint?)i)), Ids(stored));
+    }
+
+    [Fact]
+    public void APoisonBatchFoundAfterAnOutageIsDroppedAndTheRecoverableOnesGetThrough()
+    {
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 1; i <= 6; i++)
+            batcher.Enqueue(Record(i));
+        for (var i = 0; i < 40; i++)
+            Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored);
+        UploadOutcome Server(ObservationBatch b) => b.Observations[0].GameId == 3 ? UploadOutcome.Retry : UploadOutcome.Accepted;
+        for (var i = 0; i < 40; i++)
+        {
+            batcher.Enqueue(Record(100 + i));
+            Attempt(batcher, policy, Server, stored);
+        }
+
+        var guard = 0;
+        while (batcher.HasWork && guard++ < 200)
+            Attempt(batcher, policy, Server, stored);
+        Assert.False(batcher.HasWork);
+        Assert.Equal(1, batcher.DroppedRefused);
+        Assert.Equal(new uint?[] { 1, 2, 4, 5, 6 }.Concat(Enumerable.Range(100, 40).Select(i => (uint?)i)), Ids(stored));
+    }
+
+    [Fact]
+    public void APoisonBatchLeftAloneStaysInTheBoundedRingUntilOtherBatchesAreAccepted()
+    {
+        // With nothing else accepted there is no proof the server works, so it is kept (one try per backoff).
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        batcher.Enqueue(Record(1));
+        for (var i = 0; i < 50; i++)
+            Attempt(batcher, policy, _ => UploadOutcome.Retry, stored);
+        Assert.Equal(0, batcher.DroppedRefused);
+        Assert.Equal(1, batcher.RetryBatches);
+    }
+
+    [Fact]
+    public void UnreachableNeverCountsAgainstABatch()
+    {
+        // The server accepts others but this batch's request always times out: a network problem, not its content.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 1; i <= 40; i++)
+            batcher.Enqueue(Record(i));
+        UploadOutcome Server(ObservationBatch b) => b.Observations[0].GameId == 1 ? UploadOutcome.Unreachable : UploadOutcome.Accepted;
+        for (var i = 0; i < 60; i++)
+            Attempt(batcher, policy, Server, stored);
+        Assert.Equal(0, batcher.DroppedRefused);
+        Assert.Equal(1, batcher.RetryBatches);
     }
 
     [Fact]
@@ -94,40 +200,17 @@ public class UploadRobustnessTests
     }
 
     [Fact]
-    public void ABatchTheWorkingServerKeepsRefusingIsDroppedInTheEnd()
+    public void TheRetryRingIsBounded()
     {
-        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2);
         var policy = new UploadPolicy();
         var stored = new List<ObservationBatch>();
-        batcher.Enqueue(Record(1)); // the poison record: the server fails on it every time
-        for (var i = 2; i <= 4; i++)
-            batcher.Enqueue(Record(i));
-        UploadOutcome Server(ObservationBatch b) => b.Observations[0].GameId == 1 ? UploadOutcome.Retry : UploadOutcome.Accepted;
-
-        var guard = 0;
-        while (batcher.HasWork && guard++ < 100)
-            Attempt(batcher, policy, Server, stored);
-
-        Assert.False(batcher.HasWork);
-        Assert.Equal(1, batcher.DroppedRefused);
-        Assert.Equal(new uint?[] { 2, 3, 4 }, stored.Select(b => b.Observations[0].GameId).ToArray());
-        Assert.True(guard <= UploadPolicy.MaxAttempts + ObservationBatcher.FinalAttempts + 3);
-    }
-
-    [Fact]
-    public void AParkedBatchIsNotDroppedWhileTheServerIsStillDown()
-    {
-        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
-        var policy = new UploadPolicy();
-        var stored = new List<ObservationBatch>();
-        for (var i = 1; i <= 3; i++)
-            batcher.Enqueue(Record(i));
         for (var i = 0; i < 100; i++)
-            Attempt(batcher, policy, _ => UploadOutcome.Retry, stored);
-        Assert.Equal(0, batcher.DroppedRefused);
-        while (batcher.HasWork)
-            Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
-        Assert.Equal(3, stored.Count);
+            batcher.Enqueue(Record(i));
+        for (var i = 0; i < 50; i++)
+            Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored);
+        Assert.Equal(ObservationBatcher.MaxRetryBatches, batcher.RetryBatches);
+        Assert.Equal(100 - ObservationBatcher.MaxRetryBatches * 2, batcher.PendingCount);
     }
 
     [Fact]

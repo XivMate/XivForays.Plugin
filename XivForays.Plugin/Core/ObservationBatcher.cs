@@ -13,11 +13,12 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// so a long server outage costs the bulk samples first and keeps the rare records. A new batch takes main records
 /// first, then bulk, at most <see cref="UploadPolicy.MaxBatchSize"/> records and <see cref="UploadPolicy.MaxBatchBytes"/>
 /// of serialized JSON (well under the live server's 512 KB request limit).
-/// <para>Retries (job 2210P): a batch refused with a transient error (server down, 5xx, timeout) is kept and resent
-/// with the same batch id (the server stores a batch id once, so a resend after a lost answer is harmless). It is never
-/// given up just because the server is down. After <see cref="UploadPolicy.MaxAttempts"/> failed attempts it is parked
-/// and the next batch is tried; only when another batch is accepted after that (so the server works) and the parked
-/// batch still fails <see cref="FinalAttempts"/> more times is it dropped, as a batch the server cannot take.</para>
+/// <para>Retries (job 2210P): a batch that fails with a transient error goes into a retry ring of at most
+/// <see cref="MaxRetryBatches"/> batches and is resent with the same batch id (the server stores a batch id once, so a
+/// resend after a lost answer is harmless). Attempts alternate between the ring and a new batch (a new batch only
+/// while the ring has room), so one bad batch never blocks the others. A batch is never dropped because the server is
+/// down or unreachable: it gets a strike only for a server error (5xx) answered while the server accepted another batch
+/// since this batch last failed, and it is dropped after <see cref="StrikesToDrop"/> strikes.</para>
 /// Not thread safe: the caller locks. Dependency-free for tests.
 /// </summary>
 internal sealed class ObservationBatcher
@@ -25,11 +26,22 @@ internal sealed class ObservationBatcher
     /// <summary>The batch envelope around the records: {"schemaVersion":1,"batchId":"...","captureRevision":6,"observations":[...]}.</summary>
     public const int EnvelopeBytes = 128;
 
-    /// <summary>Attempts a parked batch gets once the server is known to work again, before it is dropped.</summary>
-    public const int FinalAttempts = 3;
+    /// <summary>Failed batches kept for a retry (at most this many times <see cref="UploadPolicy.MaxBatchSize"/> records).</summary>
+    public const int MaxRetryBatches = 4;
+
+    /// <summary>Server errors, each while the server was accepting other batches, after which a batch is dropped.</summary>
+    public const int StrikesToDrop = 5;
+
+    private sealed class Entry(ObservationBatch batch)
+    {
+        public ObservationBatch Batch { get; } = batch;
+        public int Strikes;
+        public long AcceptedAtLastFailure = -1;
+    }
 
     private readonly Queue<Observation> pending = new();
     private readonly Queue<Observation> bulk = new();
+    private readonly Queue<Entry> retry = new();
 
     // Halves of a 413'd batch, sent before any new records (oldest first).
     private readonly LinkedList<Observation[]> split = new();
@@ -38,14 +50,9 @@ internal sealed class ObservationBatcher
     private readonly int maxBytes;
     private readonly int maxPending;
     private readonly int maxBulk;
-    private ObservationBatch? current;
-    private int currentAttempts;
-
-    // A batch that failed MaxAttempts times, waiting while other batches are tried.
-    private ObservationBatch? parked;
-    private int parkedFinalFailures;
-    private bool acceptedSinceParked;
-    private bool currentIsParked;
+    private Entry? current;
+    private bool preferNew;
+    private long acceptedBatches;
 
     public ObservationBatcher(Func<Observation, int>? sizeOf = null, int maxRecords = UploadPolicy.MaxBatchSize,
         int maxBytes = UploadPolicy.MaxBatchBytes, int maxPending = UploadPolicy.MaxPending,
@@ -61,19 +68,24 @@ internal sealed class ObservationBatcher
     /// <summary>Records waiting for a batch (main and bulk queues).</summary>
     public int PendingCount => pending.Count + bulk.Count;
 
-    /// <summary>Records in batches that are out, retried, split or parked.</summary>
+    /// <summary>Records in batches that are out, waiting for a retry, or split.</summary>
     public int InFlightCount
     {
         get
         {
-            var n = (current?.Observations.Length ?? 0) + (parked?.Observations.Length ?? 0);
+            var n = current?.Batch.Observations.Length ?? 0;
+            foreach (var entry in retry)
+                n += entry.Batch.Observations.Length;
             foreach (var half in split)
                 n += half.Length;
             return n;
         }
     }
 
-    public bool HasWork => current != null || parked != null || split.Count > 0 || pending.Count > 0 || bulk.Count > 0;
+    /// <summary>Batches waiting for a retry (the one being sent not counted).</summary>
+    public int RetryBatches => retry.Count;
+
+    public bool HasWork => current != null || retry.Count > 0 || split.Count > 0 || pending.Count > 0 || bulk.Count > 0;
 
     /// <summary>Records dropped because a single record alone was refused as too large.</summary>
     public int DroppedTooLarge { get; private set; }
@@ -84,13 +96,11 @@ internal sealed class ObservationBatcher
     /// <summary>Enemy sample records dropped because the bulk queue was full.</summary>
     public int DroppedBulkFull { get; private set; }
 
-    /// <summary>Records dropped with a batch the working server kept refusing, or refused for good (4xx).</summary>
+    /// <summary>Records dropped with a batch the server refused for good (4xx) or kept failing while it accepted others.</summary>
     public int DroppedRefused { get; private set; }
 
     /// <summary>Records accepted by the server since the plugin started.</summary>
     public long Accepted { get; private set; }
-
-    public bool HasParked => parked != null;
 
     public static int SerializedSize(Observation observation) =>
         JsonSerializer.SerializeToUtf8Bytes(observation, ObservationJson.Options).Length;
@@ -100,19 +110,18 @@ internal sealed class ObservationBatcher
         pending.Clear();
         bulk.Clear();
         split.Clear();
+        retry.Clear();
         current = null;
-        currentAttempts = 0;
-        currentIsParked = false;
-        ResetParked();
     }
 
     public void Enqueue(Observation observation)
     {
-        var queue = observation.Kind == ObservationKind.EnemySample ? bulk : pending;
-        if (queue.Count >= (ReferenceEquals(queue, bulk) ? maxBulk : maxPending))
+        var isBulk = observation.Kind == ObservationKind.EnemySample;
+        var queue = isBulk ? bulk : pending;
+        if (queue.Count >= (isBulk ? maxBulk : maxPending))
         {
             queue.Dequeue();
-            if (ReferenceEquals(queue, bulk))
+            if (isBulk)
                 DroppedBulkFull++;
             else
                 DroppedQueueFull++;
@@ -122,42 +131,36 @@ internal sealed class ObservationBatcher
     }
 
     /// <summary>
-    /// The batch to send now: the one being retried, else the parked batch once the server has accepted another one,
-    /// else a split half, else a new capped batch, else the parked batch (nothing else to send).
+    /// The batch to send now: a split half first, then, taking turns, a batch from the retry ring and a new batch (a
+    /// new batch only while the ring has room); whichever exists when the other does not.
     /// </summary>
     public ObservationBatch? Next()
     {
         if (current != null)
-            return current;
-
-        if (parked != null && acceptedSinceParked)
-            return TakeParked();
+            return current.Batch;
 
         if (split.First is { } half)
         {
             split.RemoveFirst();
-            currentAttempts = 0;
-            return current = NewBatch(half.Value);
+            return (current = new Entry(NewBatch(half.Value))).Batch;
         }
 
-        if (pending.Count == 0 && bulk.Count == 0)
-            return parked != null ? TakeParked() : null;
+        var canNew = (pending.Count > 0 || bulk.Count > 0) && retry.Count < MaxRetryBatches;
+        preferNew = !preferNew;
+        if (canNew && (preferNew || retry.Count == 0))
+            return (current = new Entry(NewBatch(Take()))).Batch;
+        if (retry.Count > 0)
+            return (current = retry.Dequeue()).Batch;
+        return null;
+    }
 
+    private Observation[] Take()
+    {
         var records = new List<Observation>();
         var bytes = EnvelopeBytes;
         Fill(pending, records, ref bytes);
         Fill(bulk, records, ref bytes);
-        currentAttempts = 0;
-        return current = NewBatch(records.ToArray());
-    }
-
-    private ObservationBatch TakeParked()
-    {
-        current = parked;
-        parked = null;
-        currentIsParked = true;
-        currentAttempts = 0;
-        return current!;
+        return records.ToArray();
     }
 
     private void Fill(Queue<Observation> from, List<Observation> records, ref int bytes)
@@ -182,26 +185,20 @@ internal sealed class ObservationBatcher
     /// </summary>
     public void Complete(ObservationBatch batch, UploadOutcome outcome, bool keep)
     {
-        if (!ReferenceEquals(batch, current))
+        if (current == null || !ReferenceEquals(batch, current.Batch))
             return;
-        var wasParked = currentIsParked;
+        var entry = current;
         current = null;
-        currentIsParked = false;
 
         if (outcome == UploadOutcome.Accepted)
         {
             Accepted += batch.Observations.Length;
-            if (wasParked)
-                ResetParked();
-            else if (parked != null)
-                acceptedSinceParked = true;
+            acceptedBatches++;
             return;
         }
 
         if (outcome == UploadOutcome.TooLarge)
         {
-            if (wasParked)
-                ResetParked();
             var records = batch.Observations;
             if (records.Length <= 1)
             {
@@ -218,45 +215,20 @@ internal sealed class ObservationBatcher
         if (!keep)
         {
             // Refused for good (4xx) or the route or key is missing: the server will never take this batch.
-            if (wasParked)
-                ResetParked();
             DroppedRefused += batch.Observations.Length;
             return;
         }
 
-        if (wasParked)
+        // A strike only for a server error while the server was accepting other batches: never for "down" or
+        // "unreachable" (timeouts, network errors, 408, 429), and never while nothing at all is accepted.
+        if (outcome == UploadOutcome.Retry && entry.AcceptedAtLastFailure >= 0 && acceptedBatches > entry.AcceptedAtLastFailure &&
+            ++entry.Strikes >= StrikesToDrop)
         {
-            // The server accepted another batch since this one was parked, so it is refused for what it holds.
-            if (acceptedSinceParked && ++parkedFinalFailures >= FinalAttempts)
-            {
-                ResetParked();
-                DroppedRefused += batch.Observations.Length;
-                return;
-            }
-
-            // Back in the parking slot: other batches go first again.
-            parked = batch;
+            DroppedRefused += batch.Observations.Length;
             return;
         }
 
-        currentAttempts++;
-        if (currentAttempts >= UploadPolicy.MaxAttempts && parked == null &&
-            (split.Count > 0 || pending.Count > 0 || bulk.Count > 0))
-        {
-            parked = batch;
-            parkedFinalFailures = 0;
-            acceptedSinceParked = false;
-            currentAttempts = 0;
-            return;
-        }
-
-        current = batch;
-    }
-
-    private void ResetParked()
-    {
-        parked = null;
-        parkedFinalFailures = 0;
-        acceptedSinceParked = false;
+        entry.AcceptedAtLastFailure = acceptedBatches;
+        retry.Enqueue(entry);
     }
 }

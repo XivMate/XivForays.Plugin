@@ -7,7 +7,7 @@ internal enum UploadOutcome
     /// <summary>2xx: the batch is done.</summary>
     Accepted,
 
-    /// <summary>5xx, 408, 429, timeout or network error: keep the batch and retry after a backoff.</summary>
+    /// <summary>5xx (the server answered with an error): keep the batch and retry after a backoff.</summary>
     Retry,
 
     /// <summary>Any other 4xx: the server will never accept this batch, so drop it (never retried).</summary>
@@ -20,7 +20,13 @@ internal enum UploadOutcome
     Unauthorized,
 
     /// <summary>413: the request body is over the server's limit. Split the batch in two and send both halves (no backoff).</summary>
-    TooLarge
+    TooLarge,
+
+    /// <summary>
+    /// Timeout, network error, 408 or 429: the server could not be reached or asked to wait. Retried like
+    /// <see cref="Retry"/>, but never held against the batch's content (job 2210P).
+    /// </summary>
+    Unreachable
 }
 
 /// <summary>
@@ -29,8 +35,8 @@ internal enum UploadOutcome
 /// <see cref="MaxBatchSize"/> records and holds at most <see cref="MaxPending"/> (plus <see cref="MaxPendingBulk"/>
 /// enemy samples) in memory, oldest dropped. Nothing is written to disk. Retries back off exponentially from
 /// <see cref="BaseBackoffMs"/> to <see cref="MaxBackoffMs"/> and go on while the server is down (job 2210P: a batch
-/// is no longer given up after <see cref="MaxAttempts"/>; the observations queue parks it instead, see
-/// ObservationBatcher). The legacy streams (FATE, enemy positions) keep their own small queues.
+/// is no longer given up while the server is down; see ObservationBatcher for the retry ring). The legacy streams (FATE,
+/// enemy positions) keep their own small queues.
 /// </summary>
 internal sealed class UploadPolicy
 {
@@ -57,8 +63,6 @@ internal sealed class UploadPolicy
     /// <summary>At most one attempt a minute while the server is down (was 5 minutes), so uploads resume soon after it is back.</summary>
     public const long MaxBackoffMs = 60 * 1000;
 
-    /// <summary>Failed attempts after which the observations queue parks a batch and tries the next one.</summary>
-    public const int MaxAttempts = 8;
 
     /// <summary>Pause after 401/403/404, which only an operator can fix, so the client does not poll the server.</summary>
     public const long PermanentFailurePauseMs = 5 * 60 * 1000;
@@ -72,12 +76,14 @@ internal sealed class UploadPolicy
     public static UploadOutcome Classify(int? statusCode, bool timedOut)
     {
         if (timedOut || statusCode == null)
-            return UploadOutcome.Retry;
+            return UploadOutcome.Unreachable;
 
         var status = statusCode.Value;
         if (status is >= 200 and < 300)
             return UploadOutcome.Accepted;
-        if (status is 408 or 429 || status >= 500)
+        if (status is 408 or 429)
+            return UploadOutcome.Unreachable;
+        if (status >= 500)
             return UploadOutcome.Retry;
         if (status == 404)
             return UploadOutcome.EndpointMissing;
@@ -104,7 +110,7 @@ internal sealed class UploadPolicy
     /// <summary>Records the result of one attempt. Returns true when the current batch should be kept for a retry.</summary>
     public bool Record(UploadOutcome outcome, long nowMs)
     {
-        if (outcome != UploadOutcome.Retry)
+        if (outcome is not (UploadOutcome.Retry or UploadOutcome.Unreachable))
         {
             consecutiveFailures = 0;
             nextAttemptAtMs = outcome is UploadOutcome.EndpointMissing or UploadOutcome.Unauthorized

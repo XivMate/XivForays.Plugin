@@ -20,8 +20,8 @@ public class UploadPolicyTests
     [InlineData(500, UploadOutcome.Retry)]
     [InlineData(502, UploadOutcome.Retry)]
     [InlineData(503, UploadOutcome.Retry)]
-    [InlineData(408, UploadOutcome.Retry)]
-    [InlineData(429, UploadOutcome.Retry)]
+    [InlineData(408, UploadOutcome.Unreachable)]
+    [InlineData(429, UploadOutcome.Unreachable)]
     [InlineData(400, UploadOutcome.Drop)]
     [InlineData(413, UploadOutcome.TooLarge)]
     [InlineData(422, UploadOutcome.Drop)]
@@ -35,8 +35,11 @@ public class UploadPolicyTests
     [Fact]
     public void TimeoutsAndNetworkErrorsAreRetried()
     {
-        Assert.Equal(UploadOutcome.Retry, UploadPolicy.Classify(null, timedOut: true));
-        Assert.Equal(UploadOutcome.Retry, UploadPolicy.Classify(null, timedOut: false));
+        Assert.Equal(UploadOutcome.Unreachable, UploadPolicy.Classify(null, timedOut: true));
+        Assert.Equal(UploadOutcome.Unreachable, UploadPolicy.Classify(null, timedOut: false));
+        var policy = new UploadPolicy();
+        Assert.True(policy.Record(UploadOutcome.Unreachable, 0));
+        Assert.Equal(1, policy.ConsecutiveFailures);
     }
 
     [Fact]

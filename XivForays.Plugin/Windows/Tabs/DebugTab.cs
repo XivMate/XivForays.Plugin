@@ -275,7 +275,7 @@ internal class DebugTab(
             $"Uploads: last accepted {last}, last result {s.LastOutcome?.ToString() ?? "-"}, failures in a row {s.ConsecutiveFailures}" +
             (s.NextAttemptInSeconds > 0 ? $", next try in {s.NextAttemptInSeconds} s" : ""));
         ImGui.TextUnformatted(
-            $"Queue: {s.Pending} waiting, {s.InFlight} in batches{(s.Parked ? " (one parked)" : "")}, {s.Accepted} accepted; dropped: " +
+            $"Queue: {s.Pending} waiting, {s.InFlight} in batches ({s.RetryBatches} waiting to retry), {s.Accepted} accepted; dropped: " +
             $"{s.DroppedQueueFull} queue full, {s.DroppedBulkFull} enemy samples, {s.DroppedRefused} refused, {s.DroppedTooLarge} too large");
     }
 }
