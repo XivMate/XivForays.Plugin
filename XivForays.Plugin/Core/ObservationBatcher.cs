@@ -144,10 +144,17 @@ internal sealed class ObservationBatcher
                 bulk.Dequeue();
                 DroppedBulkFull++;
             }
-            else if (retry.Count > 0 && (pending.Count == 0 ||
-                                         retry.Peek().Batch.Observations[0].ObservedAtMs <= pending.Peek().ObservedAtMs))
+            else if (OldestRetry() is { } oldest && (pending.Count == 0 ||
+                                                     FirstAt(oldest) <= pending.Peek().ObservedAtMs))
             {
-                var oldest = retry.Dequeue();
+                // Remove that batch and keep the others in their retry order.
+                for (var n = retry.Count; n > 0; n--)
+                {
+                    var entry = retry.Dequeue();
+                    if (!ReferenceEquals(entry, oldest))
+                        retry.Enqueue(entry);
+                }
+
                 retryRecords -= oldest.Batch.Observations.Length;
                 DroppedQueueFull += oldest.Batch.Observations.Length;
             }
@@ -157,6 +164,18 @@ internal sealed class ObservationBatcher
                 DroppedQueueFull++;
             }
         }
+    }
+
+    private static long FirstAt(Entry entry) => entry.Batch.Observations[0].ObservedAtMs;
+
+    /// <summary>The retry batch whose first record is the oldest (the ring is in retry order, not age order).</summary>
+    private Entry? OldestRetry()
+    {
+        Entry? oldest = null;
+        foreach (var entry in retry)
+            if (oldest == null || FirstAt(entry) < FirstAt(oldest))
+                oldest = entry;
+        return oldest;
     }
 
     /// <summary>
