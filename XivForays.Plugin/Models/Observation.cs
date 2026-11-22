@@ -2,7 +2,12 @@ using System;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Models;
 
-internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations);
+/// <summary>
+/// One upload. <see cref="CaptureRevision"/> (job 2210P) is the capture logic version (Core.ContextRules.CaptureRevision)
+/// of every record in the batch, so the server can tell old and new capture rules apart for every kind, not only kind 19.
+/// The server keeps unknown envelope members in RawIngest (Envelope, on the batch's first document).
+/// </summary>
+internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations, int? CaptureRevision = null);
 
 internal enum ObservationKind
 {

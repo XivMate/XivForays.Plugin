@@ -14,7 +14,8 @@ internal class DebugTab(
     EnemyTrackingService enemyTrackingService,
     PoseCaptureService poseCapture,
     PlayerContextSampler playerContext,
-    Core.LightGainLog lightGains) : ITab
+    Core.LightGainLog lightGains,
+    ObservationService observations) : ITab
 {
     private bool Debug;
 
@@ -42,6 +43,7 @@ internal class DebugTab(
             poseCapture.CapturePass = capturePass;
         }
 
+        RenderUploads();
         RenderPoseTable();
 
         ImGui.TextUnformatted("Last light gains (newest first): " + lightGains.Source);
@@ -262,5 +264,18 @@ internal class DebugTab(
                 ImGui.TextUnformatted(dateTime.ToString("HH:mm:ss"));
             }
         }
+    }
+
+    // Upload queue (job 2210P): numbers only, read from memory.
+    private void RenderUploads()
+    {
+        var s = observations.Status();
+        var last = s.LastAcceptedAt is { } at ? $"{(int)(DateTimeOffset.UtcNow - at).TotalSeconds} s ago" : "not yet";
+        ImGui.TextUnformatted(
+            $"Uploads: last accepted {last}, last result {s.LastOutcome?.ToString() ?? "-"}, failures in a row {s.ConsecutiveFailures}" +
+            (s.NextAttemptInSeconds > 0 ? $", next try in {s.NextAttemptInSeconds} s" : ""));
+        ImGui.TextUnformatted(
+            $"Queue: {s.Pending} waiting, {s.InFlight} in batches{(s.Parked ? " (one parked)" : "")}, {s.Accepted} accepted; dropped: " +
+            $"{s.DroppedQueueFull} queue full, {s.DroppedBulkFull} enemy samples, {s.DroppedRefused} refused, {s.DroppedTooLarge} too large");
     }
 }
