@@ -76,6 +76,19 @@ What it does and does not do:
 
 The in-game test checklist is [docs/COLLECTOR_OVERLAY_TEST.md](docs/COLLECTOR_OVERLAY_TEST.md).
 
+## Documentation index
+
+| Document | Read when |
+|---|---|
+| [docs/WHAT_WE_COLLECT.md](docs/WHAT_WE_COLLECT.md) | You want the full list of what the plugin records and sends. |
+| [docs/CAPTURE_SPEC.md](docs/CAPTURE_SPEC.md) | You need the exact capture rules and record formats. |
+| [docs/CAPTURE_DESIGN.md](docs/CAPTURE_DESIGN.md) | You want the reasoning behind how capture is structured. |
+| [docs/INSTANCE_MATCHING.md](docs/INSTANCE_MATCHING.md) | You are working on how observations are matched to an instance. |
+| [docs/COLLECTOR_OVERLAY_TEST.md](docs/COLLECTOR_OVERLAY_TEST.md) | You are testing the collector overlay in game. |
+| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | You are publishing a release. |
+
+When behaviour, capture rules or what is sent changes, update the matching document in the same change.
+
 ## Build and release
 
 **Server:** the web ingest at `web.xivforays.com` must accept `/observations`. If it returns 404 the plugin drops those batches and logs one warning saying so.
