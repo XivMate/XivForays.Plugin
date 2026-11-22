@@ -627,6 +627,10 @@ internal sealed class CollectorOverlayService : IDisposable
             return;
         if (features.HideInCombat && condition[ConditionFlag.InCombat])
             return;
+        if (OverlayVisibility.Suppressed(clientState.IsGPosing,
+                condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78] ||
+                condition[ConditionFlag.OccupiedInCutSceneEvent]))
+            return;
         try
         {
             DrawWindow();
