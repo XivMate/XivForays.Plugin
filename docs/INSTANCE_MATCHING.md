@@ -44,13 +44,13 @@ contain the hook until the test below has passed.
 
 1. Both clients: `/xivforays` Debug tab open; check dalamud.log has "zone server hook on" for each client.
 2. Same instance: player A enters Anemos; player B joins A's party and enters through the same instance (party
-   entry). Wait 2 minutes. Note the time (both type the same `/xivforays` nothing, just the clock time).
+   entry). Wait 2 minutes and note the clock time.
 3. Different instance: B leaves and re-enters alone until B is in another instance (a different instance shows other
    NM timers or FATEs than A sees). Wait 2 minutes, note the time.
 4. Repeat 2 and 3 in a second zone (Pagos) and once after a zone change inside the same run (leave to the base, come
    back).
 5. Then a job checks RawIngest (counts only): in each "same" window both keys' kind 19 and 14 records have the same
-   `zoneServerId`; in each "different" window they differ; no record has it outside Eureka zones' last zone-in.
+   `zoneServerId`; in each "different" window they differ; no record carries it for a territory other than the client's last zone-in.
 6. Pass: all same windows equal and all different windows differ. Then the hook can go into a release build (remove
    the `#if XIVFORAYS_DEV` around the hook in `Plugin.cs` and `Services/ZoneServerHook.cs`, document it in
    WHAT_WE_COLLECT.md and the changelog, bump CaptureRevision). Fail (equal across different instances): the id is
