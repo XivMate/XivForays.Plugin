@@ -212,6 +212,9 @@ internal sealed record Observation
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }
 
+    /// <summary>Kind 14, dev builds only (job 2318S): the zone server id from the last zone-in packet for this territory.</summary>
+    public ushort? ZoneServerId { get; init; }
+
     // Kettle light (kind 20). Row ids and numbers only: the notice text is never read. Also uses gameId (bnpc id),
     // enemyCombatLevel, enemyElementalLevel, form, isMutated, isAdapted, defeatBy, defeatTrackId, chainNumber and
     // chainAgeMs (all of the linked kill), fateRewardId (the linked FATE), and noticeRow.

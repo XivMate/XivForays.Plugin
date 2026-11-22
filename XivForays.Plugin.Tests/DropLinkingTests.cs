@@ -368,5 +368,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIsSixForTheFateRewardRecord() => Assert.Equal(6, ContextRules.CaptureRevision);
+    public void CaptureRevisionIsSevenForRelease0020() => Assert.Equal(7, ContextRules.CaptureRevision);
 }

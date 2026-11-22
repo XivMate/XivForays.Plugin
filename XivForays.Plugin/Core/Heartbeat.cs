@@ -34,6 +34,7 @@ internal static class Heartbeat
         Y = position.Y,
         Z = position.Z,
         GameVersion = gameVersion,
-        LootListening = lootListening
+        LootListening = lootListening,
+        ZoneServerId = ZoneServer.For(context.TerritoryId)
     };
 }

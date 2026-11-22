@@ -241,6 +241,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             DirectorRowId = directorRow,
             PublicInstanceId = publicInstance,
             CurrentWorldId = local.CurrentWorld.RowId == 0 ? null : local.CurrentWorld.RowId,
+            ZoneServerId = ZoneServer.For(context.TerritoryId),
             ClassJobId = state->CurrentClassJobId,
             Level = state->CurrentLevel,
             SyncedLevel = state->SyncedLevel,
