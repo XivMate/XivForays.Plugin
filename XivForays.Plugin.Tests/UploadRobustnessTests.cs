@@ -258,6 +258,27 @@ public class UploadRobustnessTests
     }
 
     [Fact]
+    public void TheOldestRetryBatchIsDroppedEvenWhenTheRingIsInAnotherOrder()
+    {
+        // Review finding: retries rotate the ring, so its head is not always the oldest batch.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1, maxPending: 3, maxBulk: 0);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        batcher.Enqueue(Record(1));
+        batcher.Enqueue(Record(2));
+        Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored); // new batch 1 fails: ring [1]
+        Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored); // retry of 1 fails: ring [1]
+        Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored); // new batch 2 fails: ring [1, 2]
+        Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored); // retry of 1 fails: ring [2, 1]
+        batcher.Enqueue(Record(3));
+        batcher.Enqueue(Record(4)); // over the limit of 3: record 1 (the oldest) must go, not 2
+        while (batcher.HasWork)
+            Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
+        Assert.Equal(new uint?[] { 2, 3, 4 }, Ids(stored));
+        Assert.Equal(1, batcher.DroppedQueueFull);
+    }
+
+    [Fact]
     public void ManyBadBatchesDoNotBlockFreshRecords()
     {
         // Review finding: six batches that always get 5xx must not stop new records from being sent.
