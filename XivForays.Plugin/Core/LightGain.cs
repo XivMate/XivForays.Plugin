@@ -276,8 +276,10 @@ internal sealed class LightGainLog(string? filePath = null)
     private readonly List<string> lines = [];
     public const int Keep = 5;
     private readonly List<LightRow> rows = [];
+#if XIVFORAYS_DEV
     private bool csvChecked;
     private readonly string? csvPath = filePath == null ? null : Path.ChangeExtension(filePath, ".csv");
+#endif
 
     public static readonly string[] TypeNames =
         ["?", "feeble", "gentle", "bright", "brilliant", "blinding", "newborn star", "exploding star", "kettle full", "forge converted"];
@@ -300,6 +302,8 @@ internal sealed class LightGainLog(string? filePath = null)
             rows.Insert(0, row);
             if (rows.Count > 8)
                 rows.RemoveAt(rows.Count - 1);
+#if XIVFORAYS_DEV
+            // Dev builds only (job 2318S): release builds have no code that writes light-gains.csv.
             if (csvPath != null)
                 try
                 {
@@ -312,6 +316,7 @@ internal sealed class LightGainLog(string? filePath = null)
                 {
                     // The local file is a convenience; never let it break recording.
                 }
+#endif
         }
 
         Add(line);
@@ -326,6 +331,10 @@ internal sealed class LightGainLog(string? filePath = null)
             lines.Insert(0, line);
             if (lines.Count > Keep)
                 lines.RemoveAt(lines.Count - 1);
+#if !XIVFORAYS_DEV
+            _ = filePath; // release builds keep the table in memory only
+#else
+            // Dev builds only (job 2318S): release builds have no code that writes light-gains.log.
             if (filePath == null)
                 return;
             try
@@ -336,6 +345,7 @@ internal sealed class LightGainLog(string? filePath = null)
             {
                 // The local file is a convenience; never let it break recording.
             }
+#endif
         }
     }
 

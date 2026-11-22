@@ -22,7 +22,7 @@
     <PropertyGroup Condition="'$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true'">
         <XivForaysDev>true</XivForaysDev>
     </PropertyGroup>
-    <PropertyGroup Condition="'$(XivForaysDev)' == 'true'">
+    <PropertyGroup Condition="'$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true'">
         <DefineConstants>$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
     </PropertyGroup>
 

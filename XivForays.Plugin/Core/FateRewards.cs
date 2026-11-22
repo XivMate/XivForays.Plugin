@@ -431,6 +431,8 @@ internal sealed class FateRewardLog(string? filePath)
 
     public void Add(string line)
     {
+#if XIVFORAYS_DEV
+        // Dev builds only (job 2318S): release builds have no code that writes this file.
         if (filePath == null)
             return;
         lock (gate)
@@ -444,6 +446,11 @@ internal sealed class FateRewardLog(string? filePath)
                 // The local file is a convenience; never let it break recording.
             }
         }
+#else
+        _ = line;
+        _ = filePath;
+        _ = gate;
+#endif
     }
 
     public static string Line(RewardWindowRead w) =>

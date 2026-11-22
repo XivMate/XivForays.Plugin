@@ -2,7 +2,7 @@
 
 ## 0.0.0.20
 
-- Uploads survive a server outage: what the plugin has recorded is kept in memory and sent again about once a minute until the server is back, instead of being given up after a few tries. It holds about an hour of play, and if it fills up, the frequent monster position updates are dropped first so kills, drops and FATE rewards are kept. Nothing is written to your disk for this. The Debug tab shows how many records are waiting and whether any were dropped.
+- Uploads survive a server outage: what the plugin has recorded is kept in memory and sent again about once a minute until the server is back, instead of being given up after a few tries. It holds about an hour of play. The frequent monster position updates are kept apart and dropped first, so kills, drops and FATE rewards last longer; if the server stays away even longer, the oldest records are dropped. Nothing is written to your disk for this. The Debug tab shows how many records are waiting and whether any were dropped.
 - The plugin no longer writes its log files (fate-rewards.log, light-gains.log, light-gains.csv) to your PC. Only its settings, and the public coverage files while the collector overlay is on, are kept in its folder.
 - Eurekan light from a FATE: completing a FATE now records the light as coming from that FATE (its id and your gold, silver or bronze tier) instead of from nothing. It used to show no cause because only kills were looked at.
 - Light that carries over into the next kettle yield is now worked out exactly (the bar runs 0 to 100), so those gains no longer show an unknown amount. A gain that fills the kettle shows the least it can have been.

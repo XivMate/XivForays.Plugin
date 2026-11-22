@@ -46,7 +46,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   value before and after (read from game memory, read only), the kill that caused it, your chain, your party as
   numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
   recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
-  that crosses the kettle's maximum is worked out exactly. Plus, in Eureka zones, a small throttled list of other game
+  that rolls over into the next kettle yield is worked out exactly (one that fills the kettle records the least it can have been). Plus, in Eureka zones, a small throttled list of other game
   message numbers (ids and numbers only, never text).
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether

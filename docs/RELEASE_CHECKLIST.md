@@ -27,21 +27,21 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    Check first that no file or commit holds a key or private data.
 2. Tag and push:
    ```
-   git tag friends-v0.0.0.19
-   git push origin master friends-v0.0.0.19
+   git tag friends-v0.0.0.20
+   git push origin master friends-v0.0.0.20
    ```
 3. The "Publish Friends Release" workflow (`.github/workflows/release.yml`) builds, tests, writes `repo.json` with
-   `releases/download/friends-v0.0.0.19/XivForays.Plugin.zip` and publishes the release as Latest.
+   `releases/download/friends-v0.0.0.20/XivForays.Plugin.zip` and publishes the release as Latest.
 4. Check without signing in (private browser window or curl):
-   `curl -sL https://github.com/XivMate/XivForays/releases/latest/download/repo.json`
-   must return the JSON with `"AssemblyVersion": "0.0.0.19"`.
+   `curl -sL https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json`
+   must return the JSON with `"AssemblyVersion": "0.0.0.20"`.
 
 ## 3. Publish: option B, host on web.xivforays.com (repo stays private)
 
 1. Build the package locally (step 1.4); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
 2. Make the listing:
    ```
-   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.19 -Repository XivMate/XivForays `
+   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.20 -Repository XivMate/XivForays `
      -Package XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip -OutputDirectory out/friends
    ```
    Then edit `out/friends/repo.json`: set `DownloadLinkInstall` and `DownloadLinkUpdate` to
@@ -54,7 +54,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 ## 4. How friends install
 
 1. In game: `/xlsettings` -> Experimental -> Custom Plugin Repositories.
-2. Paste `https://github.com/XivMate/XivForays/releases/latest/download/repo.json` (option A) or
+2. Paste `https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json` (option A) or
    `https://web.xivforays.com/plugin/repo.json` (option B), click **+**, tick **Enabled**, Save and Close.
 3. `/xlplugins` -> search "XivMate Foray Data Gathering" -> Install.
 4. `/xivforays config`: paste the personal API key, tick **Crowdsource data**.

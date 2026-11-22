@@ -13,21 +13,18 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// so a long server outage costs the bulk samples first and keeps the rare records. A new batch takes main records
 /// first, then bulk, at most <see cref="UploadPolicy.MaxBatchSize"/> records and <see cref="UploadPolicy.MaxBatchBytes"/>
 /// of serialized JSON (well under the live server's 512 KB request limit).
-/// <para>Retries (job 2210P): a batch that fails with a transient error goes into a retry ring of at most
-/// <see cref="MaxRetryBatches"/> batches and is resent with the same batch id (the server stores a batch id once, so a
-/// resend after a lost answer is harmless). Attempts alternate between the ring and a new batch (a new batch only
-/// while the ring has room), so one bad batch never blocks the others. A batch is never dropped because the server is
-/// down or unreachable: it gets a strike only for a server error (5xx) answered while the server accepted another batch
-/// since this batch last failed, and it is dropped after <see cref="StrikesToDrop"/> strikes.</para>
+/// <para>Retries (job 2210P): a batch that fails with a transient error goes into a retry ring and is resent with the
+/// same batch id (the server stores a batch id once, so a resend after a lost answer is harmless). Attempts alternate
+/// between the ring and a new batch whenever new records wait, so any number of bad batches never blocks the others.
+/// The ring's records count against the main queue's limit, so the total held stays bounded. A batch is never dropped
+/// because the server is down or unreachable: it gets a strike only for a server error (5xx) answered while the server
+/// accepted another batch since this batch last failed, and it is dropped after <see cref="StrikesToDrop"/> strikes.</para>
 /// Not thread safe: the caller locks. Dependency-free for tests.
 /// </summary>
 internal sealed class ObservationBatcher
 {
-    /// <summary>The batch envelope around the records: {"schemaVersion":1,"batchId":"...","captureRevision":6,"observations":[...]}.</summary>
+    /// <summary>The batch envelope around the records: {"schemaVersion":1,"batchId":"...","observations":[...],"captureRevision":7}.</summary>
     public const int EnvelopeBytes = 128;
-
-    /// <summary>Failed batches kept for a retry (at most this many times <see cref="UploadPolicy.MaxBatchSize"/> records).</summary>
-    public const int MaxRetryBatches = 4;
 
     /// <summary>Server errors, each while the server was accepting other batches, after which a batch is dropped.</summary>
     public const int StrikesToDrop = 5;
@@ -53,6 +50,7 @@ internal sealed class ObservationBatcher
     private Entry? current;
     private bool preferNew;
     private long acceptedBatches;
+    private int retryRecords;
 
     public ObservationBatcher(Func<Observation, int>? sizeOf = null, int maxRecords = UploadPolicy.MaxBatchSize,
         int maxBytes = UploadPolicy.MaxBatchBytes, int maxPending = UploadPolicy.MaxPending,
@@ -111,28 +109,45 @@ internal sealed class ObservationBatcher
         bulk.Clear();
         split.Clear();
         retry.Clear();
+        retryRecords = 0;
         current = null;
     }
 
     public void Enqueue(Observation observation)
     {
-        var isBulk = observation.Kind == ObservationKind.EnemySample;
-        var queue = isBulk ? bulk : pending;
-        if (queue.Count >= (isBulk ? maxBulk : maxPending))
+        if (observation.Kind == ObservationKind.EnemySample)
         {
-            queue.Dequeue();
-            if (isBulk)
+            if (bulk.Count >= maxBulk)
+            {
+                bulk.Dequeue();
                 DroppedBulkFull++;
-            else
-                DroppedQueueFull++;
+            }
+
+            bulk.Enqueue(observation);
+            return;
         }
 
-        queue.Enqueue(observation);
+        // The retry ring's records count against this limit too, so the total held stays bounded.
+        while (pending.Count > 0 && pending.Count + retryRecords >= maxPending)
+        {
+            pending.Dequeue();
+            DroppedQueueFull++;
+        }
+
+        // The ring alone fills the limit: its oldest batches go, so the newest records are kept.
+        while (retry.Count > 0 && retryRecords >= maxPending)
+        {
+            var oldest = retry.Dequeue();
+            retryRecords -= oldest.Batch.Observations.Length;
+            DroppedQueueFull += oldest.Batch.Observations.Length;
+        }
+
+        pending.Enqueue(observation);
     }
 
     /// <summary>
-    /// The batch to send now: a split half first, then, taking turns, a batch from the retry ring and a new batch (a
-    /// new batch only while the ring has room); whichever exists when the other does not.
+    /// The batch to send now: a split half first, then, taking turns, a batch from the retry ring and a new batch;
+    /// whichever exists when the other does not.
     /// </summary>
     public ObservationBatch? Next()
     {
@@ -145,13 +160,15 @@ internal sealed class ObservationBatcher
             return (current = new Entry(NewBatch(half.Value))).Batch;
         }
 
-        var canNew = (pending.Count > 0 || bulk.Count > 0) && retry.Count < MaxRetryBatches;
+        var canNew = pending.Count > 0 || bulk.Count > 0;
         preferNew = !preferNew;
         if (canNew && (preferNew || retry.Count == 0))
             return (current = new Entry(NewBatch(Take()))).Batch;
-        if (retry.Count > 0)
-            return (current = retry.Dequeue()).Batch;
-        return null;
+        if (retry.Count == 0)
+            return null;
+        current = retry.Dequeue();
+        retryRecords -= current.Batch.Observations.Length;
+        return current.Batch;
     }
 
     private Observation[] Take()
@@ -230,5 +247,6 @@ internal sealed class ObservationBatcher
 
         entry.AcceptedAtLastFailure = acceptedBatches;
         retry.Enqueue(entry);
+        retryRecords += batch.Observations.Length;
     }
 }

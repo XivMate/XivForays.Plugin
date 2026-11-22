@@ -53,7 +53,6 @@ public class UploadRobustnessTests
                 batcher.Enqueue(Record(1000 + i)); // the game keeps recording meanwhile
         }
 
-        Assert.True(batcher.RetryBatches <= ObservationBatcher.MaxRetryBatches);
         while (batcher.HasWork)
             Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
 
@@ -200,17 +199,51 @@ public class UploadRobustnessTests
     }
 
     [Fact]
-    public void TheRetryRingIsBounded()
+    public void WhatIsHeldStaysBoundedDuringALongOutage()
     {
-        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2);
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2, maxPending: 20);
         var policy = new UploadPolicy();
         var stored = new List<ObservationBatch>();
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 500; i++)
+        {
             batcher.Enqueue(Record(i));
-        for (var i = 0; i < 50; i++)
-            Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored);
-        Assert.Equal(ObservationBatcher.MaxRetryBatches, batcher.RetryBatches);
-        Assert.Equal(100 - ObservationBatcher.MaxRetryBatches * 2, batcher.PendingCount);
+            if (i % 3 == 0)
+                Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored);
+            Assert.True(batcher.PendingCount + batcher.InFlightCount <= 20 + 2);
+        }
+
+        Assert.True(batcher.DroppedQueueFull > 0);
+        while (batcher.HasWork)
+            Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
+        var ids = Ids(stored);
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+        Assert.Contains((uint?)499, ids); // the newest records are the ones kept
+    }
+
+    [Fact]
+    public void ManyBadBatchesDoNotBlockFreshRecords()
+    {
+        // Review finding: six batches that always get 5xx must not stop new records from being sent.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 1; i <= 6; i++)
+            batcher.Enqueue(Record(i));
+        UploadOutcome Server(ObservationBatch b) => b.Observations[0].GameId <= 6 ? UploadOutcome.Retry : UploadOutcome.Accepted;
+        for (var i = 0; i < 12; i++)
+            Attempt(batcher, policy, Server, stored); // all six fail at least once, nothing else waits yet
+        for (var i = 0; i < 80; i++)
+        {
+            batcher.Enqueue(Record(100 + i));
+            Attempt(batcher, policy, Server, stored);
+        }
+
+        var guard = 0;
+        while (batcher.HasWork && guard++ < 300)
+            Attempt(batcher, policy, Server, stored);
+        Assert.False(batcher.HasWork);
+        Assert.Equal(6, batcher.DroppedRefused);
+        Assert.Equal(Enumerable.Range(100, 80).Select(i => (uint?)i), Ids(stored));
     }
 
     [Fact]
