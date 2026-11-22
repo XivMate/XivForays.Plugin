@@ -52,7 +52,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
   they are synced; in Bozja and Zadnor their resistance rank; in the Occult Crescent their knowledge level and the
   level they are synced to.
-- **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. The one exception is the record that describes your own situation (kind 19), which carries the id of the world you are currently on, as a number. It is used only to tell whether two records come from the same instance. Your home world and other players' worlds are not sent.
+- **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. The one exception is the record that describes your own situation (kind 19, about once a minute), which also carries the number of the world your character is on right now (`currentWorldId`; this is your home world unless you have travelled to another world) and the number of the zone's content (`directorRowId`, the same for everyone in that zone). The world number is used only as a hint when telling whether two people's records could come from the same instance: an instance holds players from many worlds (a whole data centre, and since same-region matching in patch 7.58 possibly a whole region), so it does not identify an instance. Two more instance numbers the game has (`instanceStartTs`, `publicInstanceId`) are sent only when the game fills them in, which it has not done in foray zones (none of the 30,693 stored kind 19 records has them, 22 Nov). The light gain records (kind 22) carry the same situation without the world. The older FATE upload has a field called `instanceId`: it is a random number made by the plugin for each zone entry (the same as `visitId`), not a game instance. Other players' worlds are never sent.
 
 ## What it never sends
 
@@ -67,6 +67,12 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - Uploads go over HTTPS to web.xivforays.com with your personal API key. The key identifies the uploads as yours, so
   they can be removed on request.
 - The plugin only reads game memory. It does not change the game, send game packets or automate anything.
+- Records waiting to be sent are kept in memory only. If the server cannot be reached they are retried, and they are
+  lost if the game or the plugin closes first.
+- Files on your PC, in the plugin's own folder only: `fate-rewards.log` (your FATE rewards, numbers only),
+  `light-gains.log` and `light-gains.csv` (your Eureka light gains, the same table the Debug tab shows), and, only
+  while the collector overlay is on, the last public coverage files. Nothing else is written. These files are not
+  uploaded.
 
 ## Collector overlay (optional, off by default)
 
