@@ -115,34 +115,48 @@ internal sealed class ObservationBatcher
 
     public void Enqueue(Observation observation)
     {
-        if (observation.Kind == ObservationKind.EnemySample)
+        (observation.Kind == ObservationKind.EnemySample ? bulk : pending).Enqueue(observation);
+        Trim();
+    }
+
+    /// <summary>Records held now: waiting, and in the retry ring (the batch being sent and 413 halves not counted).</summary>
+    public int HeldCount => pending.Count + bulk.Count + retryRecords;
+
+    /// <summary>
+    /// Keeps what is held within the limits, on every path that adds records (job 2318S review): enemy samples waiting
+    /// at most <c>maxBulk</c>; everything held (waiting, both queues, and the retry ring) at most <c>maxPending +
+    /// maxBulk</c>. Over the total, waiting enemy samples go first, then the oldest of the main queue's head and the
+    /// retry ring's oldest batch (by the time of its first record), so the newest records are the ones kept.
+    /// </summary>
+    private void Trim()
+    {
+        while (bulk.Count > maxBulk)
         {
-            if (bulk.Count >= maxBulk)
+            bulk.Dequeue();
+            DroppedBulkFull++;
+        }
+
+        var limit = maxPending + maxBulk;
+        while (HeldCount > limit)
+        {
+            if (bulk.Count > 0)
             {
                 bulk.Dequeue();
                 DroppedBulkFull++;
             }
-
-            bulk.Enqueue(observation);
-            return;
+            else if (retry.Count > 0 && (pending.Count == 0 ||
+                                         retry.Peek().Batch.Observations[0].ObservedAtMs <= pending.Peek().ObservedAtMs))
+            {
+                var oldest = retry.Dequeue();
+                retryRecords -= oldest.Batch.Observations.Length;
+                DroppedQueueFull += oldest.Batch.Observations.Length;
+            }
+            else
+            {
+                pending.Dequeue();
+                DroppedQueueFull++;
+            }
         }
-
-        // The retry ring's records count against this limit too, so the total held stays bounded.
-        while (pending.Count > 0 && pending.Count + retryRecords >= maxPending)
-        {
-            pending.Dequeue();
-            DroppedQueueFull++;
-        }
-
-        // The ring alone fills the limit: its oldest batches go, so the newest records are kept.
-        while (retry.Count > 0 && retryRecords >= maxPending)
-        {
-            var oldest = retry.Dequeue();
-            retryRecords -= oldest.Batch.Observations.Length;
-            DroppedQueueFull += oldest.Batch.Observations.Length;
-        }
-
-        pending.Enqueue(observation);
     }
 
     /// <summary>
@@ -248,5 +262,6 @@ internal sealed class ObservationBatcher
         entry.AcceptedAtLastFailure = acceptedBatches;
         retry.Enqueue(entry);
         retryRecords += batch.Observations.Length;
+        Trim();
     }
 }

@@ -191,33 +191,70 @@ public class UploadRobustnessTests
 
         for (var i = 0; i < 3; i++)
             batcher.Enqueue(Record(200 + i, ObservationKind.Loot));
-        Assert.Equal(2, batcher.DroppedQueueFull); // rare records go only when their own queue is full, oldest first
+        Assert.Equal(9, batcher.DroppedBulkFull); // over the total limit (5 + 3): waiting samples go first
+        Assert.Equal(0, batcher.DroppedQueueFull);
+        for (var i = 0; i < 3; i++)
+            batcher.Enqueue(Record(300 + i, ObservationKind.Loot));
+        Assert.Equal(2, batcher.DroppedQueueFull); // no samples left: the oldest main records go
+        Assert.Equal(8, batcher.HeldCount);
 
         var batch = batcher.Next()!;
         Assert.Equal(ObservationKind.EnemyFormChange, batch.Observations[0].Kind); // main queue first, then samples
-        Assert.Equal(ObservationKind.EnemySample, batch.Observations[^1].Kind);
+        Assert.DoesNotContain(batch.Observations, o => o.GameId == 100 || o.GameId == 101); // the oldest went
     }
 
     [Fact]
     public void WhatIsHeldStaysBoundedDuringALongOutage()
     {
-        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2, maxPending: 20);
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2, maxPending: 20, maxBulk: 5);
         var policy = new UploadPolicy();
         var stored = new List<ObservationBatch>();
         for (var i = 0; i < 500; i++)
         {
-            batcher.Enqueue(Record(i));
+            batcher.Enqueue(Record(i, i % 2 == 0 ? ObservationKind.EnemySample : ObservationKind.EnemyDied));
             if (i % 3 == 0)
                 Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored);
-            Assert.True(batcher.PendingCount + batcher.InFlightCount <= 20 + 2);
+            Assert.True(batcher.HeldCount <= 25);
+            Assert.True(batcher.PendingCount + batcher.InFlightCount <= 25 + 2);
         }
 
-        Assert.True(batcher.DroppedQueueFull > 0);
+        Assert.True(batcher.DroppedQueueFull + batcher.DroppedBulkFull > 0);
         while (batcher.HasWork)
             Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
         var ids = Ids(stored);
         Assert.Equal(ids.Length, ids.Distinct().Count());
         Assert.Contains((uint?)499, ids); // the newest records are the ones kept
+    }
+
+    [Fact]
+    public void ABulkOnlyOutageStaysBounded()
+    {
+        // Review finding: batches made only of enemy samples used to pile up in the retry ring without limit.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 2, maxPending: 20, maxBulk: 3);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        for (var i = 0; i < 1000; i++)
+        {
+            batcher.Enqueue(Record(i, ObservationKind.EnemySample));
+            Attempt(batcher, policy, _ => UploadOutcome.Retry, stored);
+            Assert.True(batcher.HeldCount <= 23);
+        }
+    }
+
+    [Fact]
+    public void TheNewestRecordsAreKeptAcrossTheRingAndTheQueue()
+    {
+        // Review finding: an old record in the retry ring outlived newer waiting ones.
+        var batcher = new ObservationBatcher(_ => 50, maxRecords: 1, maxPending: 3, maxBulk: 0);
+        var policy = new UploadPolicy();
+        var stored = new List<ObservationBatch>();
+        batcher.Enqueue(Record(0));
+        Attempt(batcher, policy, _ => UploadOutcome.Unreachable, stored); // record 0 is now in the ring
+        for (var i = 1; i <= 5; i++)
+            batcher.Enqueue(Record(i));
+        while (batcher.HasWork)
+            Attempt(batcher, policy, _ => UploadOutcome.Accepted, stored);
+        Assert.Equal(new uint?[] { 3, 4, 5 }, Ids(stored));
     }
 
     [Fact]
