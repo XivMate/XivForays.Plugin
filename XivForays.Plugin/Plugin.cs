@@ -58,6 +58,9 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService]
     internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
 
+    [PluginService]
+    internal static IGameInteropProvider GameInterop { get; private set; } = null!;
+
     private const string CommandName = "/xivforays";
 
     public Configuration.Configuration Configuration { get; init; }
@@ -72,9 +75,16 @@ public sealed class Plugin : IDalamudPlugin
 #if DEV_SCANNER
     private Dev.ScannerHost? devScanner;
 #endif
+#if XIVFORAYS_DEV
+    private readonly Services.ZoneServerHook? zoneServerHook;
+#endif
 
     public Plugin()
     {
+#if XIVFORAYS_DEV
+        // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
+        zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
+#endif
         Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
                         new Configuration.Configuration();
         if (Configuration.MigrateOverlay())
@@ -210,6 +220,9 @@ public sealed class Plugin : IDalamudPlugin
     {
 #if DEV_SCANNER
         devScanner?.Dispose();
+#endif
+#if XIVFORAYS_DEV
+        zoneServerHook?.Dispose();
 #endif
         // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
         PluginInterface.UiBuilder.Draw -= DrawUI;

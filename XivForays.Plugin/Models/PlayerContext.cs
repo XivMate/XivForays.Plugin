@@ -35,6 +35,9 @@ internal sealed record PlayerContext
     /// <summary>The local player's own current world (World row id), for instance matching. Never another player's.</summary>
     public uint? CurrentWorldId { get; init; }
 
+    /// <summary>Dev builds only (job 2318S): the zone server id from the last zone-in packet for this territory (Core.ZoneServer).</summary>
+    public ushort? ZoneServerId { get; init; }
+
     public byte ClassJobId { get; init; }
     public short Level { get; init; }
     public short SyncedLevel { get; init; }

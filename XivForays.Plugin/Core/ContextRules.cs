@@ -57,7 +57,7 @@ internal static class ContextRules
         if (a.Dead != b.Dead)
             bits |= DeadBit;
         if (a.InstanceStartTs != b.InstanceStartTs || a.PublicInstanceId != b.PublicInstanceId || a.DirectorRowId != b.DirectorRowId ||
-            a.CurrentWorldId != b.CurrentWorldId)
+            a.CurrentWorldId != b.CurrentWorldId || a.ZoneServerId != b.ZoneServerId)
             bits |= InstanceBit;
         if (a.Occult?.SupportJob != b.Occult?.SupportJob || !Same(a.Occult?.SupportJobLevels, b.Occult?.SupportJobLevels) ||
             a.Occult?.KnowledgeLevelSync != b.Occult?.KnowledgeLevelSync)
