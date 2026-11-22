@@ -2,7 +2,12 @@ using System;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Models;
 
-internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations);
+/// <summary>
+/// One upload. <see cref="CaptureRevision"/> (job 2210P) is the capture logic version (Core.ContextRules.CaptureRevision)
+/// of every record in the batch, so the server can tell old and new capture rules apart for every kind, not only kind 19.
+/// The server keeps unknown envelope members in RawIngest (Envelope, on the batch's first document).
+/// </summary>
+internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations, int? CaptureRevision = null);
 
 internal enum ObservationKind
 {
@@ -201,7 +206,7 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill.</summary>
+    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill. Kinds 20 and 22: the FATE completion the light is linked to.</summary>
     public uint? FateRewardId { get; init; }
 
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
@@ -277,6 +282,21 @@ internal sealed record Observation
 
     /// <summary>Kinds 22, 23: the LogMessage integer parameters (at most 6), numbers only.</summary>
     public int[]? NoticeParams { get; init; }
+
+    /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
+    public byte? GainSource { get; init; }
+
+    /// <summary>Kind 22, FATE source: the reward tier from the kind 24 reward window: 1 gold, 2 silver, 3 bronze, 4 critical engagement. The FATE id is in <see cref="FateRewardId"/>.</summary>
+    public byte? GainFateRank { get; init; }
+
+    /// <summary>Kind 22, FATE source: ms from the FATE completion being noted to the light notice (negative when it was noted after the notice).</summary>
+    public int? GainFateGapMs { get; init; }
+
+    /// <summary>Kind 22: the light this gain added, from the kettle value before and after with 100 bar points per yield; absent when the value could not be read or the kettle filled.</summary>
+    public int? GainAmount { get; init; }
+
+    /// <summary>Kind 22: set instead of <see cref="GainAmount"/> when the kettle filled during the gain, so the true amount is at least this (the rest was lost at the cap).</summary>
+    public int? GainAtLeast { get; init; }
 
     /// <summary>Kind 22: ms from the linked kill to the notice (0 to 3000); absent when no kill came in the 3 s before.</summary>
     public uint? GainKillGapMs { get; init; }

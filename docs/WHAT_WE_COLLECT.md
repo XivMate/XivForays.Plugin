@@ -34,8 +34,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   inside the FATE circle when it ended, your own job and level, your elemental level, your party size, the zone and the
   time, and whether the FATE was in Eureka, Bozja or the Occult Crescent. Items you received that the window does not list are kept and marked. It exists so rare FATE drop rates can be measured from many players, each of whom rolls separately.
   Numbers only: no FATE name, no chat text, no player names. The plugin reads the reward window's data from game
-  memory (read only); it does not click, close or change the window, and it looks only when the game opens the window or for a few seconds after a FATE you were in has ended, never constantly. A numbers-only copy is kept in
-  `fate-rewards.log` in the plugin's own folder on your PC.
+  memory (read only); it does not click, close or change the window, and it looks only when the game opens the window or for a few seconds after a FATE you were in has ended, never constantly. Nothing about it is written to your PC by the released plugin (from 0.0.0.20; developer builds keep a numbers-only
+  copy in `fate-rewards.log`).
 - **Whether drop recording is on:** the 30 second position record says whether the plugin is listening for drops, so
   "nothing dropped" can be told apart from "not recording".
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,
@@ -44,7 +44,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   Elemental Blessing, Elemental Harmony).
 - **Eureka light gains (Pagos, Pyros):** each time the kettle gets light, the kind of light message, the kettle's
   value before and after (read from game memory, read only), the kill that caused it, your chain, your party as
-  numbers, your EXP buffs and your EXP before and after. Plus, in Eureka zones, a small throttled list of other game
+  numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
+  recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
+  that crosses the kettle's maximum is worked out exactly. Plus, in Eureka zones, a small throttled list of other game
   message numbers (ids and numbers only, never text).
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
@@ -67,10 +69,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - The plugin only reads game memory. It does not change the game, send game packets or automate anything.
 - Records waiting to be sent are kept in memory only. If the server cannot be reached they are retried, and they are
   lost if the game or the plugin closes first.
-- Files on your PC, in the plugin's own folder only: `fate-rewards.log` (your FATE rewards, numbers only),
-  `light-gains.log` and `light-gains.csv` (your Eureka light gains, the same table the Debug tab shows), and, only
-  while the collector overlay is on, the last public coverage files. Apart from its settings, nothing else is written. These files are not
-  uploaded.
+- Files on your PC (from 0.0.0.20): the released plugin writes only its settings and, while the collector overlay
+  is on, the last public coverage files, in its own folder. The local log files `fate-rewards.log`,
+  `light-gains.log` and `light-gains.csv` exist only in developer builds; the released plugin has no code that
+  writes them. None of these files are uploaded.
 
 ## Collector overlay (optional, off by default)
 

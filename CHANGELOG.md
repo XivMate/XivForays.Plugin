@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.0.20
+
+- Uploads survive a server outage: what the plugin has recorded is kept in memory and sent again about once a minute until the server is back, instead of being given up after a few tries. It holds about an hour of play, and if it fills up, the frequent monster position updates are dropped first so kills, drops and FATE rewards are kept. Nothing is written to your disk for this. The Debug tab shows how many records are waiting and whether any were dropped.
+- The plugin no longer writes its log files (fate-rewards.log, light-gains.log, light-gains.csv) to your PC. Only its settings, and the public coverage files while the collector overlay is on, are kept in its folder.
+- Eurekan light from a FATE: completing a FATE now records the light as coming from that FATE (its id and your gold, silver or bronze tier) instead of from nothing. It used to show no cause because only kills were looked at.
+- Light that carries over into the next kettle yield is now worked out exactly (the bar runs 0 to 100), so those gains no longer show an unknown amount. A gain that fills the kettle shows the least it can have been.
+- The light table in the Debug tab shows the source, FATE id, FATE tier and FATE name, and the least amount when the kettle filled.
+- Lighter on the game: the plugin times its own work every frame and warns in the log if any step takes longer than 2 ms, and shuts down more cleanly when it is unloaded.
+- The collector overlay is hidden while you are in group pose.
+- Each upload now says which version of the capture rules made it (capture revision 7).
+
 ## 0.0.0.19
 
 - FATE rewards: for each FATE you complete, the plugin records the FATE's id and level, your participation rank (gold, silver or bronze), the rewards the game lists, every item you actually received (so rare drops can be counted per player), whether any listed item did not arrive (for example a full inventory), your job and level, your elemental level and your party size. Numbers only: no names, no chat text. Items you received that the reward window does not list are kept and marked as such, and each record notes whether the FATE was in Eureka, Bozja or the Occult Crescent. The reward window is only checked when the game opens it, or for a few seconds after a FATE you stood in has ended, never constantly. A numbers-only copy is also kept in `fate-rewards.log` in the plugin's own folder.

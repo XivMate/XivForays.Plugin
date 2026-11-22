@@ -292,7 +292,11 @@ internal sealed partial class ForaySignalModule(
 
         foreach (var fate in fateWatch.Observe(context.VisitId, CurrentFates(context.TerritoryId), now, playerPosition.X,
                      playerPosition.Z))
+        {
             light.NoteFate(context.VisitId, context.TerritoryId, fate);
+            NoteGainFate(fate.FateId, now, null);
+        }
+
         lastLightReading = lightSource.Read();
         light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(now));
         EmitLight(light.Tick(now), context);
@@ -439,6 +443,8 @@ internal sealed partial class ForaySignalModule(
                     level = fate.Level;
             var job = playerContext.CurrentJob();
             rewardTracker.NoteWindow(context, read, level, job?.Job, job?.Level, (byte)Math.Max(1, partyList.Length));
+            if (read.IsPlausible)
+                NoteGainFate(read.FateId, context.ObservedAtMs, read.Rank);
         }
         catch (Exception ex)
         {

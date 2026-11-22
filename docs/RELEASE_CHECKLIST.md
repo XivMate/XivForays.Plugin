@@ -1,12 +1,17 @@
-# Friends release checklist (0.0.0.19)
+# Friends release checklist (0.0.0.20)
 
 Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 1. Before tagging
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
-2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.19</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 6` (0.0.0.19). Bump both whenever capture logic changes.
+2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.20</Version>`; `Core/ContextRules.cs` has
+   `CaptureRevision = 7` (0.0.0.20). Bump both whenever capture logic changes.
+   The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
+   is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
+   build unless `-p:XivForaysDev=false` is given.
+   Release 0.0.0.20 was made by squashing the dev line `feature/collector-overlay` into one commit on `master`, so
+   only that commit's message is public.
 3. `dotnet test XivForays.Plugin.Tests -c Release -p:Platform=x64` is green.
 4. Build `dotnet build XivForays.Plugin/XivForays.Plugin.csproj -c Release -p:Platform=x64` and check one session in game:
    - the Debug tab shows pose and player-context lines, and dalamud.log has no `[XivForays.Plugin]` warnings;

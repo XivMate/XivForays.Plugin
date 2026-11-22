@@ -62,10 +62,13 @@ internal static class LightLinker
     /// <summary>The window used by the log study (3.5 s from the kill to the light message).</summary>
     public const long WindowMs = 3500;
 
+    /// <summary>A FATE completion noted this long after the light still counts (the FATE table is polled once a second).</summary>
+    public const long FateLateMs = 2000;
+
     public static LightLinkResult Link(long atMs, IReadOnlyList<LightKill> kills, IReadOnlyList<LightFate> fates)
     {
         var k = kills.Where(x => atMs - x.AtMs is >= 0 and <= WindowMs).OrderByDescending(x => x.AtMs).ToList();
-        var f = fates.Where(x => atMs - x.AtMs is >= 0 and <= WindowMs).OrderByDescending(x => x.AtMs).ToList();
+        var f = fates.Where(x => atMs - x.AtMs is >= -FateLateMs and <= WindowMs).OrderByDescending(x => x.AtMs).ToList();
         var count = k.Count + f.Count;
         if (count == 0)
             return new LightLinkResult(LightLinkKind.None, 0, null, null, null, null);
@@ -89,7 +92,7 @@ internal sealed record LightEvent(
     KettleReading? After, LightSnapshot Snapshot, LightLinkResult Link)
 {
     public byte Source => (byte)((Row != null ? 1 : 0) | (Before != null || After != null ? 2 : 0));
-    public int? Delta => KettleLightChain.Delta(Before, After, KettleLightChain.BarCap);
+    public int? Delta => After is { } a && Before is { } b && a.Yield < b.Yield ? null : KettleLightChain.Delta(Before, After, KettleLightChain.BarCap);
 
     /// <summary>The kind 20 record on top of <paramref name="context"/> (zone, map, weather, levels).</summary>
     public Observation ToObservation(Observation context)

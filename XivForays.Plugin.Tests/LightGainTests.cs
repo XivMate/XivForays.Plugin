@@ -162,4 +162,157 @@ public class LightGainTests
         Assert.Equal(22, (int)ObservationKind.LightGain);
         Assert.Equal(23, (int)ObservationKind.Notice);
     }
+
+    // ---- Job 2336L: the Horus FATE completion and the kettle wrap, replayed in the order seen on 20 Nov (23:33:50 UTC).
+
+    private const long Notice = 5_000_000;
+
+    private static PendingGain Pending(uint row = 9022, byte type = 3) =>
+        new(Notice, Notice + 1800, new Observation { Kind = ObservationKind.LightGain, TerritoryId = ForayZones.EurekaPyros }, null, row, type, []);
+
+    private static GainSample Sample(long at, int yield, int bar) => new(at, yield, bar, null, null, null, null, null);
+
+    [Fact]
+    public void FateCompletionNotedSeventyMsAfterTheNoticeStillLinks()
+    {
+        var fates = new GainFates();
+        fates.Upsert(new GainFate(Notice + 67, 1359, 1)); // reward window opened 67 ms after the light notice
+        var found = fates.Find(Notice);
+        Assert.NotNull(found);
+        Assert.Equal(1359u, found!.Value.Fate.FateId);
+        Assert.Equal((byte)1, found.Value.Fate.Rank);
+        Assert.Equal(-67, found.Value.GapMs);
+    }
+
+    [Fact]
+    public void FatePolledBeforeTheNoticeLinksAndRankIsMergedLater()
+    {
+        var fates = new GainFates();
+        fates.Upsert(new GainFate(Notice - 900, 1359)); // the FATE table poll, once a second
+        fates.Upsert(new GainFate(Notice + 67, 1359, 1)); // the reward window, same FATE
+        var found = fates.Find(Notice)!.Value;
+        Assert.Equal(Notice - 900, found.Fate.AtMs);
+        Assert.Equal((byte)1, found.Fate.Rank);
+        Assert.Equal(900, found.GapMs);
+    }
+
+    [Fact]
+    public void FateOutsideTheWindowDoesNotLink()
+    {
+        var fates = new GainFates();
+        fates.Upsert(new GainFate(Notice - GainFates.BeforeMs - 1, 7));
+        fates.Upsert(new GainFate(Notice + GainFates.AfterMs + 1, 8));
+        Assert.Null(fates.Find(Notice));
+    }
+
+    [Fact]
+    public void FateGainReplayNamesTheFateAndNotNone()
+    {
+        // 23:33:50: bright light, no kill in 3 s, yield 1 bar 47 before, yield 2 bar 29 after, then the gold reward window.
+        var fate = (new GainFate(Notice + 67, 1359, 1), -67L);
+        var record = GainRecords.Build(Pending(), Sample(Notice + 1800, 2, 29), null, Sample(Notice - 700, 1, 47), fate);
+        Assert.Equal(GainSources.Fate, record.GainSource);
+        Assert.Equal(1359u, record.FateRewardId);
+        Assert.Equal((byte)1, record.GainFateRank);
+        Assert.Equal(-67, record.GainFateGapMs);
+        Assert.Null(record.GameId);
+        Assert.Equal(82, record.GainAmount);
+        Assert.Null(record.GainAtLeast);
+        var line = LightGainLog.Line(record);
+        Assert.Contains("amount 82", line);
+        Assert.Contains("source FATE", line);
+        Assert.Contains("fate 1359 gold", line);
+        Assert.Contains("kill none", line);
+    }
+
+    [Fact]
+    public void KillGainIsSourceKillAndKillPlusFateIsBoth()
+    {
+        var kill = (new GainKill(Notice - 100, 77, false, false, 0, 1, Guid.NewGuid()), 100u);
+        var killOnly = GainRecords.Build(Pending(9020, 1), Sample(Notice + 1800, 0, 62), kill, Sample(Notice - 700, 0, 49), null);
+        Assert.Equal(GainSources.Kill, killOnly.GainSource);
+        Assert.Null(killOnly.FateRewardId);
+        Assert.Equal(13, killOnly.GainAmount);
+        var both = GainRecords.Build(Pending(), Sample(Notice + 1800, 0, 62), kill, Sample(Notice - 700, 0, 49), (new GainFate(Notice, 5, 2), 0L));
+        Assert.Equal(GainSources.Both, both.GainSource);
+        Assert.Equal(77u, both.GameId);
+        Assert.Equal(5u, both.FateRewardId);
+    }
+
+    [Fact]
+    public void NothingLinkedIsSourceNone()
+    {
+        var record = GainRecords.Build(Pending(9020, 1), Sample(Notice + 1800, 0, 20), null, Sample(Notice - 700, 0, 10), null);
+        Assert.Equal(GainSources.None, record.GainSource);
+        Assert.Equal(10, record.GainAmount);
+    }
+
+    [Theory]
+    [InlineData(0, 85, 1, 2, 17)] // 23:19:48 feeble kill: bar 85 wraps to 2 with the yield 0 to 1
+    [InlineData(1, 47, 2, 29, 82)] // 23:33:50 Horus FATE, bright
+    [InlineData(4, 65, 5, 18, 53)] // 22:39 bright: inside the bright range seen without a wrap (50 to 90)
+    public void WrapIsExactWithOneHundredBarPointsPerYield(int y0, int b0, int y1, int b1, int expected)
+    {
+        var gain = KettleLightChain.Gain(new KettleReading(y0, b0), new KettleReading(y1, b1), KettleLightChain.BarCap);
+        Assert.Equal(expected, gain.Amount);
+        Assert.Null(gain.AtLeast);
+    }
+
+    [Fact]
+    public void FillingTheKettleGivesOnlyALowerBound()
+    {
+        // 22:59:54 bright 98 -> yield 9 bar 100: the bar is held at 100, whatever was left over is lost.
+        var gain = KettleLightChain.Gain(new KettleReading(8, 98), new KettleReading(9, 100), 100);
+        Assert.Null(gain.Amount);
+        Assert.Equal(2, gain.AtLeast);
+        var full = KettleLightChain.Gain(new KettleReading(9, 100), new KettleReading(9, 100), 100);
+        Assert.Equal(0, full.Amount);
+    }
+
+    [Fact]
+    public void ForgeDropAndMissingReadingsAreNotGains()
+    {
+        Assert.Equal(new GainAmount(null, null), KettleLightChain.Gain(new KettleReading(9, 100), new KettleReading(0, 0), 100));
+        Assert.Equal(new GainAmount(null, null), KettleLightChain.Gain(null, new KettleReading(1, 5), 100));
+        Assert.Equal(new GainAmount(null, null), KettleLightChain.Gain(new KettleReading(1, 5), new KettleReading(2, 5), null));
+    }
+
+    [Fact]
+    public void WrappedKillGainIsNotWrapQuestionMark()
+    {
+        var wrapped = GainRecords.Build(Pending(9020, 1), Sample(Notice + 1800, 1, 2), null, Sample(Notice - 700, 0, 85), null);
+        Assert.Equal(17, wrapped.GainAmount);
+        Assert.Contains("amount 17", LightGainLog.Line(wrapped));
+    }
+
+    [Fact]
+    public void KettleFillingGainIsShownAsAtLeast()
+    {
+        var full = GainRecords.Build(Pending(), Sample(Notice + 1800, 9, 100), null, Sample(Notice - 700, 8, 98), null);
+        Assert.Null(full.GainAmount);
+        Assert.Equal(2, full.GainAtLeast);
+        Assert.Contains("(at least 2)", LightGainLog.Line(full));
+    }
+
+    [Fact]
+    public void TableAndCsvShowTheFateAndTheTier()
+    {
+        var row = new LightRow(DateTimeOffset.UtcNow, null, null, 3, 82, false, "", false, false, null, null, 3, "", "1732", 47, 29, 1, 2, null, null, null, null,
+            null, 9022, GainSources.Fate, 1359, 1, "Horus, the Test", null);
+        Assert.Equal("FATE Horus, the Test (gold)", row.EnemyText);
+        Assert.Equal("82", row.AmountText);
+        Assert.Equal(LightRow.CsvHeader.Split(',').Length + 1, row.Csv().Split(',').Length); // the name holds one quoted comma
+        Assert.Equal("FATE id 1359", (row with { FateName = "", FateRank = null }).EnemyText);
+        Assert.Equal(">=2", (row with { Amount = null, AmountMin = 2, Wrapped = true }).AmountText);
+        Assert.Equal("none", (row with { FateId = null, Source = 0 }).EnemyText);
+    }
+
+    [Fact]
+    public void KettleLinkerCountsAFateNotedAfterTheLightChange()
+    {
+        var late = LightLinker.Link(10_000, [], [new LightFate(10_800, 1359, 1)]);
+        Assert.Equal(LightLinkKind.Fate, late.Kind);
+        Assert.Equal(0u, late.AgeMs);
+        Assert.Equal(LightLinkKind.None, LightLinker.Link(10_000, [], [new LightFate(10_000 + LightLinker.FateLateMs + 1, 1359, 1)]).Kind);
+    }
 }

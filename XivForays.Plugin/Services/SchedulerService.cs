@@ -8,11 +8,14 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDisposable
 {
+    // Job 1350F: warns (rate limited, once per handler) when a framework handler takes over 2 ms.
+    private readonly Core.HandlerTimer timer = new(message => log.Warning(message));
     private readonly Dictionary<Delegate, Action> stopActions = new();
 
     public void ScheduleOnFrameworkThread(Action action, int intervalMs)
     {
         long nextTick = 0;
+        var name = Core.HandlerTimer.NameOf(action);
         void Tick(IFramework _)
         {
             var now = Environment.TickCount64;
@@ -20,7 +23,7 @@ public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDi
                 return;
 
             nextTick = now + intervalMs;
-            action();
+            timer.Measure(name, action);
         }
 
         stopActions.Add(action, () => framework.Update -= Tick);

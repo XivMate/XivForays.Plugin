@@ -437,7 +437,7 @@ internal sealed class FateRewardLog(string? filePath)
         {
             try
             {
-                System.IO.File.AppendAllText(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
+                LineAppender.Append(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
             }
             catch (Exception)
             {

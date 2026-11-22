@@ -64,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("XivMate");
     private ServiceProvider provider;
+    private Core.MemoryReport? memoryReport;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
@@ -115,6 +116,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
+        memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        memoryReport.Start();
     }
 
     private void InitializeModules()
@@ -125,6 +128,24 @@ public sealed class Plugin : IDalamudPlugin
             module.LoadConfig(Configuration);
         }
     }
+
+    /// <summary>
+    /// The local log file in the plugin's folder, in dev builds only (XIVFORAYS_DEV, job 2318S). Release builds do not
+    /// compile it: FateRewardLog and LightGainLog get no path, keep their tables in memory and write nothing to disk.
+    /// </summary>
+#if XIVFORAYS_DEV
+    private static string? DevLogPath(string name)
+    {
+        try
+        {
+            return System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), name);
+        }
+        catch (Exception)
+        {
+            return null; // the local file is optional
+        }
+    }
+#endif
 
     private void RegisterCommands()
     {
@@ -155,40 +176,22 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(AddonLifecycle);
         services.AddSingleton<Core.FateRewardWindow>();
         services.AddSingleton<Core.FateRewardTracker>();
-        services.AddSingleton(_ =>
-        {
-            string? path = null;
-            try
-            {
-                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "fate-rewards.log");
-            }
-            catch (Exception)
-            {
-                // Local file is optional.
-            }
-
-            return new Core.FateRewardLog(path);
-        });
+#if XIVFORAYS_DEV
+        services.AddSingleton(_ => new Core.FateRewardLog(DevLogPath("fate-rewards.log")));
+#else
+        services.AddSingleton(_ => new Core.FateRewardLog(null)); // release: in memory only, no local file
+#endif
         services.AddSingleton<FateModule>();
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<TerritoryService>();
         services.AddSingleton<ApiService>();
         services.AddSingleton<PoseCaptureService>();
         services.AddSingleton<PlayerContextSampler>();
-        services.AddSingleton(_ =>
-        {
-            string? path = null;
-            try
-            {
-                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "light-gains.log");
-            }
-            catch (Exception)
-            {
-                // Local file is optional.
-            }
-
-            return new Core.LightGainLog(path);
-        });
+#if XIVFORAYS_DEV
+        services.AddSingleton(_ => new Core.LightGainLog(DevLogPath("light-gains.log")));
+#else
+        services.AddSingleton(_ => new Core.LightGainLog(null)); // release: in memory only, no local file
+#endif
         services.AddSingleton<EnemyTrackingService>();
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
@@ -208,16 +211,20 @@ public sealed class Plugin : IDalamudPlugin
 #if DEV_SCANNER
         devScanner?.Dispose();
 #endif
+        // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
+        PluginInterface.UiBuilder.Draw -= DrawUI;
+        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
+        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        CommandManager.RemoveHandler(CommandName);
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
         MainWindow.Dispose();
 
-        CommandManager.RemoveHandler(CommandName);
+        memoryReport?.Dispose();
         provider.Dispose();
-        PluginInterface.UiBuilder.Draw -= DrawUI;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        // Local log lines still queued for the worker are written before the plugin goes (no task left behind).
+        Core.LineAppender.Flush(1000);
     }
 
     private void OnCommand(string command, string args)
@@ -229,10 +236,15 @@ public sealed class Plugin : IDalamudPlugin
             ToggleMainUI();
     }
 
+    // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.
+    private System.Action? drawWindows, drawOverlay; // cached: no delegate allocation per frame
+    private Core.HandlerTimer? drawTimerField;
+    private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message));
+
     private void DrawUI()
     {
-        WindowSystem.Draw();
-        CollectorOverlay.Draw();
+        drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
+        drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
     }
 
     public void ToggleConfigUI() => ConfigWindow.Toggle();
