@@ -10,7 +10,8 @@ public class UploadPolicyTests
     {
         Assert.Equal(2000, UploadPolicy.WorkerIntervalMs);
         Assert.Equal(256, UploadPolicy.MaxBatchSize);
-        Assert.Equal(4096, UploadPolicy.MaxPending);
+        Assert.Equal(16384, UploadPolicy.MaxPending);
+        Assert.Equal(4096, UploadPolicy.MaxPendingBulk);
     }
 
     [Theory]
@@ -45,17 +46,18 @@ public class UploadPolicyTests
         Assert.Equal(2_000, UploadPolicy.BackoffMs(1));
         Assert.Equal(4_000, UploadPolicy.BackoffMs(2));
         Assert.Equal(8_000, UploadPolicy.BackoffMs(3));
-        Assert.Equal(256_000, UploadPolicy.BackoffMs(8));
-        Assert.Equal(300_000, UploadPolicy.BackoffMs(9));
-        Assert.Equal(300_000, UploadPolicy.BackoffMs(1000));
+        Assert.Equal(32_000, UploadPolicy.BackoffMs(5));
+        Assert.Equal(60_000, UploadPolicy.BackoffMs(6));
+        Assert.Equal(60_000, UploadPolicy.BackoffMs(1000));
     }
 
     [Fact]
-    public void TransientFailuresKeepTheBatchUntilTheAttemptLimitThenBackOffStill()
+    public void TransientFailuresAlwaysKeepTheBatchAndBackOff()
     {
+        // Job 2210P: a server outage never gives a batch up (the queue is bounded instead).
         var policy = new UploadPolicy();
         long now = 1_000;
-        for (var attempt = 1; attempt < UploadPolicy.MaxAttempts; attempt++)
+        for (var attempt = 1; attempt <= 50; attempt++)
         {
             Assert.True(policy.CanAttempt(now));
             Assert.True(policy.Record(UploadOutcome.Retry, now));
@@ -63,9 +65,7 @@ public class UploadPolicyTests
             now += UploadPolicy.BackoffMs(attempt);
         }
 
-        Assert.False(policy.Record(UploadOutcome.Retry, now));
-        Assert.False(policy.CanAttempt(now + 1));
-
+        Assert.Equal(50, policy.ConsecutiveFailures);
         Assert.False(policy.Record(UploadOutcome.Accepted, now));
         Assert.True(policy.CanAttempt(now));
         Assert.Equal(0, policy.ConsecutiveFailures);

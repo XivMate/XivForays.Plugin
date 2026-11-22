@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Uploads survive a server outage better: records are kept in memory and retried about once a minute until the server is back (before, a batch was given up after 8 tries and the queue held about 10 minutes of a busy session). The queue now holds about an hour, drops the frequent enemy position samples first, and nothing is written to your disk. The Debug tab shows the upload queue, and each upload says which capture revision made it.
 - Eurekan light from a FATE: completing a FATE now records the light as coming from that FATE (its id and your gold, silver or bronze tier) instead of from nothing. It used to show no cause because only kills were looked at.
 - Light that carries over into the next kettle yield is now worked out exactly (the bar runs 0 to 100), so those gains no longer show an unknown amount. A gain that fills the kettle shows the least it can have been.
 - The local light table and light-gains.csv gain the source, FATE id, FATE tier and FATE name, and the least amount when the kettle filled.
