@@ -13,7 +13,8 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    Release 0.0.0.20 was made by squashing the dev line `feature/collector-overlay` into one commit on `master`, so
    only that commit's message is public.
 3. `dotnet test XivForays.Plugin.Tests -c Release -p:Platform=x64` is green.
-4. Build `dotnet build XivForays.Plugin/XivForays.Plugin.csproj -c Release -p:Platform=x64` and check one session in game:
+4. Build `dotnet build XivForays.Plugin/XivForays.Plugin.csproj -c Release -p:Platform=x64` (a dev build, for the in-game check;
+   add `-p:XivForaysDev=false` for exactly what friends get) and check one session in game:
    - the Debug tab shows pose and player-context lines, and dalamud.log has no `[XivForays.Plugin]` warnings;
    - in a party in Eureka, the Debug tab "Group" line shows each member's effective/current elemental level as the
      party list does (and "synced" while a member is synced to a FATE or NM); in Bozja the resistance rank; in the
@@ -23,7 +24,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 2. Publish: option A, public GitHub repo (chosen)
 
-1. On GitHub: `XivMate/XivForays` -> Settings -> General -> Danger Zone -> Change repository visibility -> Public.
+1. On GitHub: `XivMate/XivForays.Plugin` -> Settings -> General -> Danger Zone -> Change repository visibility -> Public.
    Check first that no file or commit holds a key or private data.
 2. Tag and push:
    ```
@@ -38,10 +39,10 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 3. Publish: option B, host on web.xivforays.com (repo stays private)
 
-1. Build the package locally (step 1.4); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
+1. Build the package locally with `-p:XivForaysDev=false` (step 1.4, never a dev build); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
 2. Make the listing:
    ```
-   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.20 -Repository XivMate/XivForays `
+   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.20 -Repository XivMate/XivForays.Plugin `
      -Package XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip -OutputDirectory out/friends
    ```
    Then edit `out/friends/repo.json`: set `DownloadLinkInstall` and `DownloadLinkUpdate` to
