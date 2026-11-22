@@ -39,7 +39,7 @@ internal sealed class ObservationService(
         lock (gate)
         {
             var now = Environment.TickCount64;
-            return new UploadStatus(batcher.PendingCount, batcher.InFlightCount, batcher.HasParked, batcher.Accepted,
+            return new UploadStatus(batcher.PendingCount, batcher.InFlightCount, batcher.RetryBatches, batcher.Accepted,
                 batcher.DroppedQueueFull, batcher.DroppedBulkFull, batcher.DroppedRefused, batcher.DroppedTooLarge,
                 policy.ConsecutiveFailures, lastOutcome, lastAcceptedAt,
                 policy.NextAttemptAtMs > now ? (int)((policy.NextAttemptAtMs - now) / 1000) : 0);
@@ -186,7 +186,7 @@ internal sealed class ObservationService(
                 if (outcome == UploadOutcome.Accepted)
                     lastAcceptedAt = DateTimeOffset.UtcNow;
                 dropped = DroppedTotal();
-                if (outcome == UploadOutcome.Retry && failures == 0)
+                if (outcome is UploadOutcome.Retry or UploadOutcome.Unreachable && failures == 0)
                     droppedAtFirstFailure = dropped;
             }
 
@@ -213,7 +213,7 @@ internal sealed class ObservationService(
     {
         if (outcome == UploadOutcome.Accepted)
         {
-            if (lastWarned == UploadOutcome.Retry && failuresBeforeRecovery > 0)
+            if (failuresBeforeRecovery > 0)
                 log.Information($"XivForays: uploads work again after {failuresBeforeRecovery} failed attempts; " +
                                 $"{dropped - droppedAtFirstFailure} records were dropped meanwhile (queue full), the rest are being sent.");
             failuresBeforeRecovery = 0;
@@ -255,6 +255,6 @@ internal sealed class ObservationService(
 }
 
 /// <summary>The observations upload queue as numbers (Debug tab). Nothing here is sent anywhere.</summary>
-internal sealed record UploadStatus(int Pending, int InFlight, bool Parked, long Accepted, int DroppedQueueFull,
+internal sealed record UploadStatus(int Pending, int InFlight, int RetryBatches, long Accepted, int DroppedQueueFull,
     int DroppedBulkFull, int DroppedRefused, int DroppedTooLarge, int ConsecutiveFailures, UploadOutcome? LastOutcome,
     DateTimeOffset? LastAcceptedAt, int NextAttemptInSeconds);

@@ -102,15 +102,15 @@ public class ObservationBatcherTests
     [Fact]
     public void RateLimitedBatchesAreKeptAndRetried()
     {
-        Assert.Equal(UploadOutcome.Retry, UploadPolicy.Classify(429, timedOut: false));
+        Assert.Equal(UploadOutcome.Unreachable, UploadPolicy.Classify(429, timedOut: false));
         var policy = new UploadPolicy();
         var batcher = new ObservationBatcher();
         batcher.Enqueue(Record(0));
         var batch = batcher.Next()!;
-        var keep = policy.Record(UploadOutcome.Retry, 10_000);
+        var keep = policy.Record(UploadOutcome.Unreachable, 10_000);
         Assert.True(keep);
         Assert.False(policy.CanAttempt(10_000)); // backs off
-        batcher.Complete(batch, UploadOutcome.Retry, keep);
+        batcher.Complete(batch, UploadOutcome.Unreachable, keep);
         Assert.Same(batch, batcher.Next()); // the same batch (same id) is resent
     }
 }
