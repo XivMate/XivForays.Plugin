@@ -533,6 +533,13 @@ internal sealed partial class ForaySignalModule(
         // Kind 28 (P5): an open death closes on a visit change (also into a zone that is not recorded); cleared when its area is unticked.
         if (Enabled)
             playerContext.CloseDeath(forayService.VisitId, forayService.IsContentEnabled, Emit);
+        // Record in unticked for the zone the player is in: this visit's pending EXP notices (kind 25) and the followed
+        // chain (kind 10 chain end) are dropped unrecorded, so reticking cannot join reads across the gap.
+        if (Enabled && ForayZones.IsUnticked(forayService.TerritoryId, forayService.IsContentEnabled))
+        {
+            ClearExp();
+            chainEnd.Clear();
+        }
 
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;

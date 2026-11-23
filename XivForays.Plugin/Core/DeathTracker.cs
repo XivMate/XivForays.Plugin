@@ -123,7 +123,7 @@ internal sealed class DeathTracker
             return null;
         }
 
-        // The read after the revive read gives the "after" pair; when it has no complete pair, the revive read's.
+        // The read after the revive read gives the "after" pair when it has both values; otherwise the revive read does.
         Observation finished;
         if (sample.Dead)
         {
@@ -133,7 +133,7 @@ internal sealed class DeathTracker
         }
         else
         {
-            finished = Finish(Complete(sample) || !Complete(revive.Value) ? sample : revive.Value);
+            finished = Finish(Complete(sample) ? sample : revive.Value);
             lastAlive = sample;
             LastEdge = 3;
         }

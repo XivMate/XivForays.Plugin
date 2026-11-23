@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -53,6 +54,13 @@ internal static class ForayZones
         IsEureka(territory) ? eureka :
         IsBozja(territory) ? bozja :
         IsOccultCrescent(territory) && occultCrescent;
+
+    /// <summary>
+    /// True when <paramref name="territory"/> is a gated foray zone (Eureka, Bozja, Occult Crescent) whose content is
+    /// not ticked in Record in; false outside the gate.
+    /// </summary>
+    public static bool IsUnticked(uint territory, Func<uint, bool> recordsTerritory) =>
+        (IsEureka(territory) || IsBozja(territory) || IsOccultCrescent(territory)) && !recordsTerritory(territory);
 
     /// <summary>Zones whose critical engagements come from a DynamicEventContainer (Bozja field zones and the Horns).</summary>
     public static bool HasCriticalEngagements(uint territory) =>
