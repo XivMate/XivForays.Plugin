@@ -242,8 +242,11 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chainAtKill.Number,
             ChainAgeMs = chainAtKill.AgeMs
         };
+        // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
+        var expKey = NoteExpDefeatNotice(defeat);
         NoteDefeatNotice(defeat, enemyNameId);
-        linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit);
+        linker.DefeatDone ??= NoteExpDefeatDone;
+        linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit, expKey);
     }
 
     /// <summary>
@@ -291,9 +294,6 @@ internal sealed partial class ForaySignalModule(
     {
         if (!forayService.IsContentEnabled(observation.TerritoryId))
             return;
-        // Kind 25 links an EXP notice to the latest defeat of any category (a gain after someone else's kill is
-        // exactly what the outside-party credit test looks for).
-        NoteExpDefeat(observation, true);
 #if XIVFORAYS_DEV
         if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.OtherPlayer)
             log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}");
@@ -527,6 +527,8 @@ internal sealed partial class ForaySignalModule(
             EmitChainEnd(left);
         // Kind 25 (P1): EXP notices of a departed visit leave here too, before the gate, so a visit into a zone that is
         // not recorded cannot leave them waiting for the next Eureka visit's sample.
+        // The departed visit's defeats are finished first (only those: a defeat already in the new visit keeps
+        // retrying), so their enemy reaches the pinned EXP links before those notices leave.
         if (Enabled)
             FlushDepartedExp(forayService.VisitId);
 
@@ -554,7 +556,7 @@ internal sealed partial class ForaySignalModule(
             if (visitId != context.VisitId)
             {
                 rewardTracker.FlushOtherVisits(context.VisitId, EmitReward);
-                linker.Flush(Emit);
+                linker.FlushOtherVisits(context.VisitId, Emit);
                 EmitLight(light.Flush(), context);
                 GainTick(context, true);
                 gainKills.Clear();

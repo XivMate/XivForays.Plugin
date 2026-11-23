@@ -138,8 +138,8 @@ public class ElementalExpTests
         var defeats = new ExpDefeats();
         var track = Guid.NewGuid();
         defeats.Notice(Defeat(5_000, 1));
-        defeats.Notice(Defeat(8_000, 1));
-        defeats.Finished(Defeat(8_000, 1) with { EnemyTrackId = track, GameId = 7001, EnemyElementalLevel = 56, Form = 1 });
+        var key = defeats.Notice(Defeat(8_000, 1)).Seq;
+        defeats.Finished(key, Defeat(8_000, 1) with { EnemyTrackId = track, GameId = 7001, EnemyElementalLevel = 56, Form = 1 });
         defeats.Notice(Defeat(9_000, 1, OtherVisit));
         defeats.Notice(Defeat(10_500, 1));
 
@@ -310,13 +310,13 @@ public class ElementalExpTests
     {
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
-        q.DefeatNotice(Defeat(9_900, 1));
-        q.DefeatNotice(Defeat(9_900, 1));
+        var first = q.DefeatNotice(Defeat(9_900, 1));
+        var second = q.DefeatNotice(Defeat(9_900, 1));
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
-        q.DefeatFinished(Defeat(9_900, 1) with { GameId = 111 });
-        // The first record fills the first notice only; the pinned (second) one is still being looked up.
+        q.DefeatFinished(first, Defeat(9_900, 1) with { GameId = 111 });
+        // The first defeat's record fills the first notice only; the pinned (second) one is still being looked up.
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
-        q.DefeatFinished(Defeat(9_900, 1) with { GameId = 222 });
+        q.DefeatFinished(second, Defeat(9_900, 1) with { GameId = 222 });
         var done = Assert.Single(q.Sample(Visit, Sample(12_100, 1_200, 55), 12_100));
         Assert.Equal(222u, done.GameId);
         Assert.Equal(100u, done.DefeatAgeMs);
@@ -327,12 +327,12 @@ public class ElementalExpTests
     {
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
-        q.DefeatNotice(Defeat(9_900, 1));
+        var pinned = q.DefeatNotice(Defeat(9_900, 1));
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
         // A burst of later defeats (within the window of the notice time) pushes the pinned entry out of the list.
         for (var i = 0; i < 40; i++)
             q.DefeatNotice(Defeat(9_950, 2));
-        q.DefeatFinished(Defeat(9_900, 1) with { GameId = 333, Form = 2 });
+        q.DefeatFinished(pinned, Defeat(9_900, 1) with { GameId = 333, Form = 2 });
         var done = Assert.Single(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
         Assert.Equal(333u, done.GameId);
         Assert.Equal((byte)1, done.DefeatBy);
@@ -352,6 +352,88 @@ public class ElementalExpTests
         Assert.Null(done.GameId);
     }
 
+    // ---- second review, point 1: reverse completion order through the drop linker ----
+
+    [Fact]
+    public void SameMsDefeatsFinishingInReverseOrderGiveThePinnedNoticeItsOwnEnemy()
+    {
+        var q = new ExpQueue();
+        var linker = new DropLinker { DefeatDone = q.DefeatFinished };
+        var emitted = new List<Observation>();
+        q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
+        var older = Defeat(9_900, 1);
+        var newer = Defeat(9_900, 1);
+        // Neither enemy is found at the notice; each is told apart by the key only.
+        linker.Defeat(older, 11, (_, _, _, _) => null, emitted.Add, q.DefeatNotice(older));
+        linker.Defeat(newer, 22, (_, _, _, _) => null, emitted.Add, q.DefeatNotice(newer));
+        q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
+        // The NEWER defeat (name 22) resolves first, then the older one.
+        linker.Tick(10_000, (d, name, _, _) => name == 22 ? d with { GameId = 222 } : null, emitted.Add);
+        linker.Tick(10_100, (d, name, _, _) => name == 11 ? d with { GameId = 111 } : null, emitted.Add);
+        Assert.Equal([222u, 111u], emitted.Select(o => o.GameId!.Value));
+        var done = Assert.Single(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        Assert.Equal(222u, done.GameId);
+    }
+
+    [Fact]
+    public void LinkerHandsTheKeyBackWhenTheEnemyIsFoundAtOnceOrGivenUp()
+    {
+        var done = new List<(long Key, uint? GameId)>();
+        var linker = new DropLinker { DefeatDone = (k, o) => done.Add((k, o.GameId)) };
+        linker.Defeat(Defeat(1_000, 1), 5, (d, _, _, _) => d with { GameId = 5 }, _ => { }, 7);
+        linker.Defeat(Defeat(1_100, 1), 6, (_, _, _, _) => null, _ => { }, 8);
+        linker.Defeat(Defeat(1_200, 1), 9, (_, _, _, _) => null, _ => { });
+        linker.Tick(1_100 + DropLinker.ResolveMs, (_, _, _, _) => null, _ => { });
+        Assert.Equal([(7L, (uint?)5), (8L, null)], done.ToArray());
+    }
+
+    // ---- second review, point 2: visit-specific departure cleanup ----
+
+    [Fact]
+    public void DepartureFinishesOnlyTheDepartedVisitsDefeatsThenItsExp()
+    {
+        var q = new ExpQueue();
+        var linker = new DropLinker { DefeatDone = q.DefeatFinished };
+        var emitted = new List<Observation>();
+        q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
+        var old = Defeat(9_900, 1);
+        linker.Defeat(old, 1, (_, _, _, _) => null, emitted.Add, q.DefeatNotice(old));
+        q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
+        // A defeat in the NEW visit arrives before the first signal tick: the old one is finished by that call.
+        var fresh = Defeat(30_000, 1, OtherVisit);
+        linker.Defeat(fresh, 2, (_, _, _, _) => null, emitted.Add, q.DefeatNotice(fresh));
+        Assert.Single(emitted);
+        Assert.Equal(1, linker.PendingCount);
+
+        // The visit-change cleanup: only other visits are finished, so the new visit's defeat keeps retrying.
+        linker.FlushOtherVisits(OtherVisit, emitted.Add);
+        Assert.Equal(1, linker.PendingCount);
+        var exp = Assert.Single(q.FlushOtherVisits(OtherVisit));
+        Assert.Equal((byte)1, exp.DefeatBy);
+        Assert.Equal(100u, exp.DefeatAgeMs);
+        linker.Tick(30_100, (d, _, _, _) => d with { GameId = 9 }, emitted.Add);
+        Assert.Equal(9u, emitted.Last().GameId);
+    }
+
+    [Fact]
+    public void DepartedVisitsUnresolvedDefeatReachesTheExpPinBeforeTheFlush()
+    {
+        var q = new ExpQueue();
+        var linker = new DropLinker { DefeatDone = q.DefeatFinished };
+        q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
+        var old = Defeat(9_900, 1);
+        linker.Defeat(old, 1, (_, _, _, _) => null, _ => { }, q.DefeatNotice(old));
+        q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
+        q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100);
+        linker.FlushOtherVisits(OtherVisit, _ => { });
+        var exp = Assert.Single(q.FlushOtherVisits(OtherVisit));
+        // Given up (finished as it is) before the EXP flush: the link is there, resolved, with no enemy.
+        Assert.Equal((byte)1, exp.DefeatBy);
+        Assert.Null(exp.GameId);
+        Assert.Equal(1_200u, exp.ExpAfter);
+        Assert.Equal(0, exp.ExpFlags!.Value & FieldworkRows.ExpFlagReadMissing);
+    }
+
     // ---- review point 5 and the P3 guard: any category ----
 
     [Fact]
@@ -360,11 +442,11 @@ public class ElementalExpTests
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
         q.DefeatNotice(Defeat(8_000, 1));
-        q.DefeatNotice(Defeat(9_900, 3));
+        var nonParty = q.DefeatNotice(Defeat(9_900, 3));
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
         // The after read is ready before the non-party kill's enemy lookup finishes: the record waits for that kill.
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
-        q.DefeatFinished(Defeat(9_900, 3) with { GameId = 444 });
+        q.DefeatFinished(nonParty, Defeat(9_900, 3) with { GameId = 444 });
         var done = Assert.Single(q.Sample(Visit, Sample(12_100, 1_200, 55), 12_100));
         Assert.Equal((byte)3, done.DefeatBy);
         Assert.Equal(444u, done.GameId);

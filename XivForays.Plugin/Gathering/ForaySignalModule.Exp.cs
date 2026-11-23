@@ -15,18 +15,14 @@ internal sealed partial class ForaySignalModule
     private void ClearExp() => expQueue.Clear();
 
     /// <summary>
-    /// A defeat notice (<paramref name="finished"/> false) or a finished kind 13 record (true), Eureka only, ANY category
-    /// including defeatBy 3: an EXP gain after someone else's kill is what the outside-party credit test looks for.
+    /// A defeat notice, Eureka only, ANY category including defeatBy 3 (an EXP gain after someone else's kill is what the
+    /// outside-party credit test looks for). Returns its key for the drop linker (0 outside Eureka).
     /// </summary>
-    private void NoteExpDefeat(Observation defeat, bool finished)
-    {
-        if (defeat.Kind != ObservationKind.SelfDefeat || !ForayZones.IsEureka(defeat.TerritoryId))
-            return;
-        if (finished)
-            expQueue.DefeatFinished(defeat);
-        else
-            expQueue.DefeatNotice(defeat);
-    }
+    private long NoteExpDefeatNotice(Observation defeat) =>
+        defeat.Kind == ObservationKind.SelfDefeat && ForayZones.IsEureka(defeat.TerritoryId) ? expQueue.DefeatNotice(defeat) : 0;
+
+    /// <summary>The drop linker finished the defeat with this key (enemy found or given up): its EXP pins are filled.</summary>
+    private void NoteExpDefeatDone(long key, Observation defeat) => expQueue.DefeatFinished(key, defeat);
 
     /// <summary>An EXP LogMessage row (gain, loss, level up or down, far below): remembered now, finished by <see cref="ExpTick"/>.</summary>
     private void RecordExpNotice(uint row, int[] parameters)
@@ -53,14 +49,17 @@ internal sealed partial class ForaySignalModule
             EmitExp(expQueue.Sample(visit, s, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
     }
 
-    /// <summary>The visit changed (also into a zone that is not recorded): notices of the departed visit leave now.</summary>
+    /// <summary>
+    /// The visit changed (also into a zone that is not recorded): the departed visit's defeats are finished first (only
+    /// those), then that visit's EXP notices leave, so each takes the enemy of its pinned defeat.
+    /// </summary>
     private void FlushDepartedExp(Guid currentVisit)
     {
-        if (expQueue.PendingCount == 0)
-            return;
         try
         {
-            EmitExp(expQueue.FlushOtherVisits(currentVisit));
+            linker.FlushOtherVisits(currentVisit, Emit);
+            if (expQueue.PendingCount > 0)
+                EmitExp(expQueue.FlushOtherVisits(currentVisit));
         }
         catch (Exception ex)
         {

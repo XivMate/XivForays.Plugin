@@ -76,9 +76,6 @@ internal sealed partial class ForaySignalModule
     /// <summary>A defeat notice (own or party): remembered at once, before the enemy is resolved, with the enemy name id.</summary>
     private void NoteDefeatNotice(Observation defeat, uint? nameId)
     {
-        // Kind 25 takes every category, defeatBy 3 included (an EXP gain after someone else's kill is what the
-        // outside-party credit test looks for), so it is noted before the light gate below.
-        NoteExpDefeat(defeat, false);
         // Own and party kills only: a non-party kill (defeatBy 3) never takes a light gain (field work P3).
         if (!ForayZones.IsEureka(defeat.TerritoryId) || !LogNotices.IsOwnOrParty(defeat.DefeatBy))
             return;
