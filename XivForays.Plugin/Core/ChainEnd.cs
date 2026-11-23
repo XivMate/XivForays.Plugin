@@ -14,20 +14,28 @@ internal static class ChainEvents
 
 /// <summary>The raw values behind one chain end (dev debug line only): numbers only.</summary>
 internal readonly record struct ChainEndTrace(
-    byte Cause, uint? Number, float LastRemaining, float LastMax, long LastRunningMs, long SeenEndedMs, long EndAtMs);
+    byte Cause, uint? Number, float LastRemaining, float LastMax, long LastEvidenceMs, long SeenEndedMs, long EndAtMs);
 
 /// <summary>
 /// Chain end (field work P2, job 2356P). Fed with the chain timer (UIState.Chain.RemainingTime / MaxTime) on each
-/// signal sample and with every chain notice. The chain counts as running while the timer reads above
-/// <see cref="FieldworkRows.ChainEndedAtSeconds"/>; the end is the first sample where it no longer runs after it ran.
-/// The end time is the last running sample's time plus its remaining seconds, never later than the sample (or notice)
-/// that saw the end, so it is close to exact even with a 1 s sample interval. A notice with a lower number than the
-/// last one (or chain #1 after chain #1) while the timer ran means the old chain ended between two samples; that end is
-/// recorded before the new chain. Pure (no Dalamud types) so it can be tested.
+/// signal sample and with every chain notice. A chain is followed from its first evidence: a running timer sample
+/// (above <see cref="FieldworkRows.ChainEndedAtSeconds"/>) or a chain notice. Each piece of evidence also updates the
+/// estimated expiry: a sample's time plus its remaining seconds, or a notice's time plus its seconds left (the last
+/// timer maximum when the notice gives none). The end is recorded:
+/// <list type="bullet">
+/// <item>on the first sample where the timer no longer runs after it ran (after a notice alone: once the estimated
+/// expiry, or <see cref="FieldworkRows.ChainNoticeGraceMs"/> when there is none, has passed);</item>
+/// <item>on a notice that starts a new chain (a lower number, or #1 after #1): the old chain ended between samples;</item>
+/// <item>on a visit change: cause 3 while the chain could still run, else cause 1 or 2 at the estimated expiry.</item>
+/// </list>
+/// The end time is the estimated expiry, never earlier than the last evidence and never later than the moment that saw
+/// the end. "Maximum" is only the structured signal (a notice with 0 seconds left). Pure so it can be tested.
 /// </summary>
 internal sealed class ChainEndDetector
 {
-    private Observation? lastRunning;
+    private Observation? lastEvidence;
+    private bool timerSeen;
+    private long? expiryMs;
     private float lastRemaining, lastMax;
     private uint? number;
     private bool maximum;
@@ -35,8 +43,8 @@ internal sealed class ChainEndDetector
     /// <summary>The visit the detector is following (Guid.Empty before the first sample or notice).</summary>
     public Guid VisitId { get; private set; }
 
-    /// <summary>True while the last timer sample saw a running chain.</summary>
-    public bool Running => lastRunning != null;
+    /// <summary>True while a chain is followed (a running timer sample or a chain notice, no end yet).</summary>
+    public bool Running => lastEvidence != null;
 
     /// <summary>The raw values of the last end produced (dev debug line).</summary>
     public ChainEndTrace? LastTrace { get; private set; }
@@ -46,47 +54,68 @@ internal sealed class ChainEndDetector
     /// <summary>One timer sample. Returns the chain end record (kind 10, chainEvent 2) when this sample saw the end.</summary>
     public Observation? Sample(Observation context, float remaining, float max)
     {
-        var moved = Follow(context.VisitId);
+        var now = context.ObservedAtMs;
+        var moved = Follow(context.VisitId, now);
+        if (float.IsFinite(max) && max > 0)
+            lastMax = max;
         if (IsRunning(remaining))
         {
-            lastRunning = context;
+            lastEvidence = context;
+            timerSeen = true;
             lastRemaining = remaining;
-            lastMax = float.IsFinite(max) ? max : 0;
+            expiryMs = now + Ms(remaining);
             return moved;
         }
 
-        if (moved != null || lastRunning == null)
+        if (moved != null || lastEvidence is not { } last)
             return moved;
-        return End(context, maximum ? ChainEvents.MaximumExpired : ChainEvents.TimedOut, context.ObservedAtMs);
+        // After a notice alone the timer may not show the chain yet: wait for the notice's own expiry.
+        if (!timerSeen && now < (expiryMs ?? last.ObservedAtMs + FieldworkRows.ChainNoticeGraceMs))
+            return null;
+        return End(context, EndCause(), now);
     }
 
     /// <summary>
-    /// A chain notice (the structured row or the English fallback; <paramref name="secondsLeft"/> 0 = maximum chain,
-    /// null when unknown). Returns the end of the previous chain when this notice starts a new one.
+    /// A chain notice: <paramref name="secondsLeft"/> as the structured row gives it (0 = maximum chain), null when
+    /// unknown (the English fallback, or the parameter missing). Returns the end of the previous chain when this notice
+    /// starts a new one.
     /// </summary>
     public Observation? Notice(Observation context, uint chainNumber, uint? secondsLeft)
     {
-        var ended = Follow(context.VisitId);
-        if (ended == null && lastRunning != null && number is { } previous &&
+        var now = context.ObservedAtMs;
+        var ended = Follow(context.VisitId, now);
+        if (ended == null && lastEvidence != null && number is { } previous &&
             (chainNumber < previous || chainNumber == 1 && previous == 1))
+            ended = End(context, EndCause(), now);
+
+        lastEvidence = context;
+        // A refresh moves the expiry on; without seconds (maximum or unknown) the last timer maximum is the best guess.
+        var seconds = secondsLeft is > 0 ? secondsLeft.Value : lastMax > 0 ? lastMax : (float?)null;
+        if (seconds is { } s)
         {
-            ended = End(context, maximum ? ChainEvents.MaximumExpired : ChainEvents.TimedOut, context.ObservedAtMs);
-            // The new chain runs from this notice on; the next sample refreshes the timer values.
-            lastRunning = context;
-            lastRemaining = secondsLeft is > 0 ? secondsLeft.Value : lastMax;
+            lastRemaining = s;
+            expiryMs = now + Ms(s);
         }
 
         number = chainNumber;
-        maximum |= secondsLeft == 0 || chainNumber >= FieldworkRows.MaxChain;
+        maximum |= secondsLeft == 0;
         return ended;
     }
 
-    /// <summary>The visit changed (zone change): the running chain's end (cause 3), else null. The detector then follows the new visit.</summary>
-    public Observation? Follow(Guid visit)
+    /// <summary>
+    /// The visit seen now (<paramref name="seenMs"/>). On a change, the followed chain ends: cause 3 when it could still
+    /// run when the change was seen, else cause 1 or 2 at its estimated expiry (the timer ran out first). The record
+    /// keeps the old visit's context. The detector then follows the new visit.
+    /// </summary>
+    public Observation? Follow(Guid visit, long seenMs)
     {
         if (visit == VisitId)
             return null;
-        var ended = lastRunning is { } last ? End(last, ChainEvents.VisitChanged, last.ObservedAtMs) : null;
+        Observation? ended = null;
+        if (lastEvidence is { } last)
+            ended = expiryMs is { } expiry && expiry <= seenMs
+                ? End(last, EndCause(), seenMs)
+                : End(last, ChainEvents.VisitChanged, last.ObservedAtMs);
         Clear();
         VisitId = visit;
         return ended;
@@ -94,19 +123,31 @@ internal sealed class ChainEndDetector
 
     public void Clear()
     {
-        lastRunning = null;
-        lastRemaining = lastMax = 0;
+        ResetChain();
+        lastMax = 0;
+        VisitId = Guid.Empty;
+    }
+
+    private byte EndCause() => maximum ? ChainEvents.MaximumExpired : ChainEvents.TimedOut;
+
+    private static long Ms(float seconds) => (long)Math.Round(Math.Max(0, seconds) * 1000.0);
+
+    /// <summary>Forgets the chain; the timer maximum is kept (it belongs to the visit, not to one chain).</summary>
+    private void ResetChain()
+    {
+        lastEvidence = null;
+        timerSeen = false;
+        expiryMs = null;
+        lastRemaining = 0;
         number = null;
         maximum = false;
-        VisitId = Guid.Empty;
     }
 
     private Observation End(Observation context, byte cause, long seenMs)
     {
-        var last = lastRunning!;
-        var estimate = last.ObservedAtMs + (long)Math.Round(Math.Max(0, lastRemaining) * 1000.0);
-        var endAt = Math.Max(last.ObservedAtMs, Math.Min(estimate, seenMs));
-        LastTrace = new ChainEndTrace(cause, number, lastRemaining, lastMax, last.ObservedAtMs, seenMs, endAt);
+        var lastMs = lastEvidence!.ObservedAtMs;
+        var endAt = Math.Max(lastMs, Math.Min(expiryMs ?? seenMs, seenMs));
+        LastTrace = new ChainEndTrace(cause, number, lastRemaining, lastMax, lastMs, seenMs, endAt);
         var record = context with
         {
             Kind = ObservationKind.Chain,
@@ -116,10 +157,7 @@ internal sealed class ChainEndDetector
             ChainNumber = number,
             ChainSecondsLeft = null
         };
-        lastRunning = null;
-        lastRemaining = lastMax = 0;
-        number = null;
-        maximum = false;
+        ResetChain();
         return record;
     }
 }

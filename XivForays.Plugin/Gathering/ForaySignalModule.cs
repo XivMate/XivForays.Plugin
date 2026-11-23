@@ -224,7 +224,7 @@ internal sealed partial class ForaySignalModule(
     {
 #if XIVFORAYS_DEV
         if (chainEnd.LastTrace is { } t)
-            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last running remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastRunningMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}");
+            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}");
 #endif
         Emit(ended);
     }
@@ -520,8 +520,10 @@ internal sealed partial class ForaySignalModule(
             }
         }
 
-        // Chain end (P2): a chain still running when the visit changed ends with cause 3, also when the new zone is not recorded.
-        if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId && chainEnd.Follow(forayService.VisitId) is { } left)
+        // Chain end (P2): a chain followed when the visit changed ends (cause 3, or 1/2 if its timer had already run
+        // out), also when the new zone is not recorded.
+        if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId &&
+            chainEnd.Follow(forayService.VisitId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is { } left)
             EmitChainEnd(left);
 
         if (!Enabled || !forayService.IsInRecordableTerritory())

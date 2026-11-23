@@ -77,6 +77,14 @@ internal static class FieldworkRows
     public const float ChainEndedAtSeconds = 0f;
 
     /// <summary>
+    /// Chain end (P2): after a chain notice with no known length (the maximum notice or the English fallback before
+    /// any timer sample), a stopped timer counts as the end only this long after the notice, so a timer that has not
+    /// caught up with the notice yet is not read as an end. ASSUMPTION, verify in game: the timer shows a new chain
+    /// within 2 s of its notice.
+    /// </summary>
+    public const long ChainNoticeGraceMs = 2000;
+
+    /// <summary>
     /// Death (P5): dead = local player IsDead or HP 0 (the kind 19 Dead flag); revive = the first sample after that
     /// with Dead false. ASSUMPTION, verify in game: a raise prompt shows the "Raise" status on the dead player, and
     /// Reraise shows "Reraise" (or "Reraiser") before the revive.
