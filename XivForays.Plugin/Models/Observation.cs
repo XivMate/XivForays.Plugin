@@ -457,7 +457,7 @@ internal sealed record Observation
 
     public uint? ExpLevelAfter { get; init; }
 
-    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing.</summary>
+    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
     public int? ExpFlags { get; init; }
 
     /// <summary>Kind 10: 1 chain notice (as before), 2 chain end (field work P2). Absent on records before job 2356P.</summary>
