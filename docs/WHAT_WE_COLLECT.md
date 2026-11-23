@@ -33,6 +33,15 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Field marks (field work build):** if you type `/xivforays mark` followed by two numbers, those two numbers are
   recorded with the time and your zone, so a field test can be lined up with the data around it. No text you type is
   recorded.
+- **Lockbox openings (field work build):** when a Eureka lockbox (Anemos, Pagos, Cold-warped, Pyros, Heat-warped,
+  Hydatos, Moisture-warped) leaves your inventory and items arrive within a few seconds, the plugin records which
+  lockbox it was, the items and amounts you received, how many milliseconds each item came before or after, and
+  whether it happened in a Eureka zone or in Kugane. Game ids and numbers only. A box you throw away or move to
+  another bag is not recorded. Treasure coffers are not recorded as openings yet.
+- **Kugane, only if you tick it:** nothing is recorded in Kugane unless you tick **Record lockbox openings in Kugane**
+  in the General tab (off by default). With it on, the plugin records only lockbox openings there: the lockbox, the
+  items received, the time, the zone and map numbers. Not your position, not your level, not the weather, no other
+  loot, no heartbeat, nothing about other players.
 - **Eurekan kettle light (Pagos and Pyros only, under the Eureka recording toggle):** when your kettle gets light, the
   plugin records the game's message number for that notice (which grade of light, or "full", or a forge conversion; the
   message text is not read), the kettle's counter and light bar (numbers) before and after when the game exposes them, and the light gained, which monster kill or FATE
@@ -79,7 +88,7 @@ server number, not a person.
 - No content ids, account ids, object ids or home worlds of other players.
 - No chat, tells, party chat or free company messages.
 - No other players' positions, jobs or statuses (only your own party members' job, level, role and foray level).
-- Nothing outside the foray zones.
+- Nothing outside the foray zones, except lockbox openings in Kugane when you tick that box (see above).
 
 ## How it is sent
 
