@@ -1,0 +1,186 @@
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using Xunit;
+
+namespace XivForays.Plugin.Tests;
+
+/// <summary>
+/// Chain end (field work P2, job 2356P): a kind 10 record with chainEvent 2 when the chain timer stops after it ran,
+/// timed at the last running sample plus its remaining seconds, never later than the sample that saw the end.
+/// </summary>
+public class ChainEndTests
+{
+    private static readonly Guid Visit = Guid.Parse("4463f91b-5bd4-4d59-8830-261375699a11");
+    private static readonly Guid Other = Guid.Parse("5563f91b-5bd4-4d59-8830-261375699a12");
+    private const long T0 = 1793940205000;
+
+    private static Observation At(long ms, Guid? visit = null) => new()
+    {
+        ObservedAtMs = T0 + ms, VisitId = visit ?? Visit, TerritoryId = 827, MapId = 520, PlayerElementalLevel = 55
+    };
+
+    [Fact]
+    public void NoEndWithoutARunningChain()
+    {
+        var d = new ChainEndDetector();
+        Assert.Null(d.Sample(At(0), 0, 0));
+        Assert.Null(d.Sample(At(1000), 0, 0));
+        Assert.False(d.Running);
+    }
+
+    [Fact]
+    public void TimedOutEndIsTheLastRunningSamplePlusItsRemainingSeconds()
+    {
+        var d = new ChainEndDetector();
+        Assert.Null(d.Notice(At(0), 4, 30));
+        Assert.Null(d.Sample(At(500), 29.5f, 30));
+        Assert.Null(d.Sample(At(29_000), 1.2f, 30));
+        var end = d.Sample(At(30_000), 0, 30);
+        Assert.NotNull(end);
+        Assert.Equal(ObservationKind.Chain, end!.Kind);
+        Assert.Equal(ChainEvents.End, end.ChainEvent);
+        Assert.Equal(ChainEvents.TimedOut, end.ChainEndCause);
+        Assert.Equal(4u, end.ChainNumber);
+        Assert.Null(end.ChainSecondsLeft);
+        Assert.Equal(T0 + 30_000, end.ObservedAtMs); // 29.0 s + 1.2 s = 30.2 s, capped at the sample that saw the end
+        Assert.Equal(55u, end.PlayerElementalLevel); // the shared context is kept
+        Assert.False(d.Running);
+    }
+
+    [Fact]
+    public void EndTimeIsNotCappedWhenTheEstimateIsEarlier()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 2, 30);
+        d.Sample(At(28_000), 0.4f, 30);
+        var end = d.Sample(At(30_000), 0, 30);
+        Assert.Equal(T0 + 28_400, end!.ObservedAtMs);
+    }
+
+    [Fact]
+    public void NegativeOrNaNTimerCountsAsEnded()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 5, 30);
+        Assert.NotNull(d.Sample(At(1000), -1, 30));
+        d.Sample(At(2000), 5, 30);
+        Assert.NotNull(d.Sample(At(3000), float.NaN, 30));
+    }
+
+    [Theory]
+    [InlineData(30u, 0u)] // the maximum chain notice: 0 seconds left
+    [InlineData(30u, null)] // English fallback: number only, at FieldworkRows.MaxChain
+    [InlineData(12u, 0u)]
+    public void MaximumReachedThenExpiredIsCause2(uint number, uint? secondsLeft)
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), number, secondsLeft);
+        d.Sample(At(1000), 10, 30);
+        var end = d.Sample(At(2000), 0, 30);
+        Assert.Equal(ChainEvents.MaximumExpired, end!.ChainEndCause);
+        Assert.Equal(number, end.ChainNumber);
+    }
+
+    [Fact]
+    public void ANewChainBetweenTwoSamplesEndsTheOldOneFirst()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 7, 30);
+        d.Sample(At(29_500), 0.3f, 30);
+        var end = d.Notice(At(30_100), 1, 30);
+        Assert.NotNull(end);
+        Assert.Equal(7u, end!.ChainNumber);
+        Assert.Equal(ChainEvents.TimedOut, end.ChainEndCause);
+        Assert.Equal(T0 + 29_800, end.ObservedAtMs);
+        // The new chain is followed: its own end comes later with its own number.
+        d.Sample(At(31_000), 29, 30);
+        var second = d.Sample(At(61_000), 0, 30);
+        Assert.Equal(1u, second!.ChainNumber);
+        Assert.Equal(ChainEvents.TimedOut, second.ChainEndCause);
+    }
+
+    [Fact]
+    public void ChainOneAfterChainOneIsANewChain()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 1, 30);
+        d.Sample(At(1000), 29, 30);
+        Assert.NotNull(d.Notice(At(31_000), 1, 30));
+    }
+
+    [Fact]
+    public void RisingOrRepeatedMaximumNoticesDoNotEndTheChain()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 29, 30);
+        d.Sample(At(1000), 29, 30);
+        Assert.Null(d.Notice(At(2000), 30, 0));
+        Assert.Null(d.Notice(At(3000), 30, 0));
+        Assert.True(d.Running);
+    }
+
+    [Fact]
+    public void VisitChangeWhileRunningIsCause3OnTheOldVisit()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 5, 30);
+        d.Sample(At(1000), 20, 30);
+        var end = d.Sample(At(9000, Other), 0, 0);
+        Assert.NotNull(end);
+        Assert.Equal(ChainEvents.VisitChanged, end!.ChainEndCause);
+        Assert.Equal(Visit, end.VisitId);
+        Assert.Equal(5u, end.ChainNumber);
+        Assert.Equal(T0 + 1000, end.ObservedAtMs); // the last running sample: the zone change came after it
+        Assert.Equal(Other, d.VisitId);
+        Assert.Null(d.Sample(At(10_000, Other), 0, 0));
+    }
+
+    [Fact]
+    public void FollowEndsARunningChainWhenTheNewZoneIsNotSampled()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 20, 30);
+        var end = d.Follow(Other);
+        Assert.Equal(ChainEvents.VisitChanged, end!.ChainEndCause);
+        Assert.Null(end.ChainNumber); // no notice seen this visit
+        Assert.Null(d.Follow(Other));
+    }
+
+    [Fact]
+    public void VisitChangeWithoutAChainIsSilent()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 0, 0);
+        Assert.Null(d.Sample(At(1000, Other), 0, 0));
+    }
+
+    [Fact]
+    public void ChainEndRecordsAreNeverLinkedToAKill()
+    {
+        // The module emits chain ends directly; the drop linker only sees chain notices. This checks that a chain end
+        // emitted next to a kill keeps no defeat link and that the linker's state is unchanged.
+        var linker = new DropLinker();
+        var emitted = new List<Observation>();
+        var defeat = At(0) with { Kind = ObservationKind.SelfDefeat, DefeatBy = 1 };
+        linker.Defeat(defeat, 7213, (o, _, _, _) => o with { EnemyTrackId = Guid.NewGuid() }, emitted.Add);
+        var d = new ChainEndDetector();
+        d.Notice(At(100), 3, 30);
+        d.Sample(At(200), 0.1f, 30);
+        var end = d.Sample(At(1200), 0, 30)!;
+        Assert.Null(end.DefeatTrackId);
+        Assert.Null(end.DefeatAgeMs);
+        var loot = At(1500) with { Kind = ObservationKind.Loot, GameId = 21801 };
+        linker.Loot(loot, null, emitted.Add);
+        Assert.Equal(defeat.ObservedAtMs, emitted[^1].ObservedAtMs - (long)emitted[^1].DefeatAgeMs!);
+    }
+
+    [Fact]
+    public void ClearForgetsTheChain()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 20, 30);
+        d.Clear();
+        Assert.False(d.Running);
+        Assert.Null(d.Sample(At(1000), 0, 0));
+    }
+}
