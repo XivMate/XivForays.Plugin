@@ -290,7 +290,9 @@ internal static class ElementalExp
             flags |= FieldworkRows.ExpFlagFateSynced;
         if (!shared && levelBefore != null && levelAfter != null && levelBefore != levelAfter)
             flags |= FieldworkRows.ExpFlagLevelChanged;
-        if (early || before?.Experience == null || after?.Experience == null || levelBefore == null || levelAfter == null)
+        // Bit 64 means a read is really missing; a notice flushed early (visit change, queue overflow) that already has
+        // both reads keeps them without 64.
+        if (before?.Experience == null || after?.Experience == null || levelBefore == null || levelAfter == null)
             flags |= FieldworkRows.ExpFlagReadMissing;
         if (shared)
             flags |= FieldworkRows.ExpFlagSharedWindow;

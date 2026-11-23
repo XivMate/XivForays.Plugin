@@ -51,6 +51,7 @@ internal sealed partial class ForaySignalModule(
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
     private readonly ChainEndDetector chainEnd = new();
+    private int lastRecordingVersion;
     private readonly KettleLightValueSource lightSource = new(log, () => data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null, EurekaDirectorAddress);
 #if DEV_SCANNER
     // Developer builds only: one Dalamud log line per kettle record and /xfkettle (local chat echo of the last 5).
@@ -541,6 +542,16 @@ internal sealed partial class ForaySignalModule(
         {
             ClearExp();
             chainEnd.Clear();
+        }
+
+        // A Record in toggle changed since the last tick (also an untick and retick within one tick): the same state is
+        // dropped, so no record joins reads across the change.
+        if (forayService.RecordingVersion != lastRecordingVersion)
+        {
+            lastRecordingVersion = forayService.RecordingVersion;
+            ClearExp();
+            chainEnd.Clear();
+            playerContext.ClearDeath();
         }
 
         if (!Enabled || !forayService.IsInRecordableTerritory())

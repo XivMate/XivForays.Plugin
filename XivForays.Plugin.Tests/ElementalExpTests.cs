@@ -468,6 +468,15 @@ public class ElementalExpTests
         Assert.Equal(ExpQueue.MaxPending, q.PendingCount);
     }
 
+    [Fact]
+    public void AnEarlyFlushWithBothReadsHasNoFlag64()
+    {
+        // Third review: bit 64 only for a read really missing; an early flush that has both reads keeps them.
+        var p = Pending(9051, [0, 500, 0], Context(at: 10_000), before: Sample(9_500, 3_000, 55), after: Sample(11_100, 3_500, 55))
+            with { Early = true };
+        Assert.Equal(0, ElementalExp.Build(p, false).ExpFlags!.Value & FieldworkRows.ExpFlagReadMissing);
+    }
+
     // ---- review point 4: shared sample window ----
 
     [Fact]

@@ -42,6 +42,9 @@ public sealed class ForayService : IDisposable
     /// <summary>True when the user has ticked the content (Eureka, Bozja or Occult Crescent) this territory belongs to.</summary>
     public bool IsContentEnabled(uint territory) => plugin.Configuration.RecordsTerritory(territory);
 
+    /// <summary>Changes whenever a Record in toggle changes (job 2356P).</summary>
+    public int RecordingVersion => plugin.Configuration.RecordingVersion;
+
     /// <summary>The territory the player is in (from TerritoryChanged).</summary>
     public uint TerritoryId => territoryId;
 

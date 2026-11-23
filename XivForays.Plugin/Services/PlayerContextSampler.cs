@@ -68,6 +68,9 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         death.Clear();
     }
 
+    /// <summary>Drops an open death without a record (a Record in toggle changed, job 2356P).</summary>
+    internal void ClearDeath() => death.Clear();
+
     /// <summary>From the "EXP chain #n" game notice (system channel only).</summary>
     internal void NoteChain(uint number, long atMs)
     {
