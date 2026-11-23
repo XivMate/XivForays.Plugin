@@ -7,11 +7,11 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// One "You obtain" notice (row id path or English fallback), as the container matcher keeps it. <paramref name="AtMs"/>
-/// is the Unix ms the kind 9 record of the same notice carries (so a reader can line them up exactly);
+/// One exchange notice (row id path or English fallback). <paramref name="AtMs"/> is the Unix time of the notice;
 /// <paramref name="MonoMs"/> is the plugin's monotonic clock (Environment.TickCount64), used for every window and expiry.
 /// </summary>
-internal readonly record struct ContainerNotice(Guid VisitId, uint ItemId, uint Quantity, long AtMs, long MonoMs);
+internal readonly record struct ContainerNotice(Guid VisitId, uint SourceItem, uint ItemId, uint Quantity, long AtMs,
+    long MonoMs, bool Discarded);
 
 /// <summary>
 /// One lockbox opening (a net count drop of exactly one). <paramref name="Context"/> is the context captured at the
@@ -28,14 +28,13 @@ internal sealed record ContainerOpening(Observation Context, uint LockboxId, byt
 internal sealed record ContainerResult(ContainerOpening Opening, Observation? Record, IReadOnlyList<(ContainerNotice Notice, int Ms)> Matched, byte Flags);
 
 /// <summary>
-/// Kind 26 container opened (field work P4, job 0056C), the pure matching. An opening is matched with the loot notices
-/// of the same visit from <see cref="FieldworkRows.ContainerBeforeMs"/> before it to
+/// Kind 26 container opened (field work P4, job 0056C), the pure matching. An opening is matched with exchange notices
+/// for that lockbox and visit from <see cref="FieldworkRows.ContainerBeforeMs"/> before it to
 /// <see cref="FieldworkRows.ContainerAfterMs"/> after it (the order of the inventory change and the notices is not
 /// known, so both are allowed). A notice inside the windows of two openings goes to the nearer one in time (the
 /// earlier on a tie) and both records get flag 1. An opening is finished only when no later opening can still claim one
 /// of its notices (ContainerAfterMs + ContainerBeforeMs after it), so the choice never depends on timing. An opening
-/// with no notice (a box discarded, sold, moved to another container) records nothing. Lockbox notices never count as
-/// loot from an opening (a box obtained from a kill next to an opening). Kind 9 is not touched or delayed here.
+/// with no notice (a box discarded, sold, moved to another container) records nothing.
 /// <para>Every window and expiry uses the monotonic clock; each list keeps at most <see cref="MaxHeld"/> entries (the
 /// oldest goes first). Not thread safe: the plugin calls it on the framework thread only.</para>
 /// </summary>
@@ -43,7 +42,7 @@ internal sealed class ContainerMatcher
 {
     private sealed class HeldNotice(ContainerNotice notice)
     {
-        public ContainerNotice Notice { get; } = notice;
+        public ContainerNotice Notice { get; set; } = notice;
         public bool Claimed { get; set; }
     }
 
@@ -66,15 +65,25 @@ internal sealed class ContainerMatcher
 
     public int DefeatCount => defeats.Count;
 
-    /// <summary>A loot notice. Lockbox items are ignored (an opening never gives a lockbox).</summary>
-    public void Loot(Guid visit, uint itemId, uint quantity, long atMs, long monoMs)
+    public void Exchange(Guid visit, uint sourceItem, uint itemId, uint quantity, long atMs, long monoMs,
+        bool discarded = false)
     {
-        if (itemId == 0 || FieldworkRows.IsLockbox(itemId))
+        if (!FieldworkRows.IsLockbox(sourceItem) || itemId == 0 || FieldworkRows.IsLockbox(itemId) || quantity == 0)
             return;
         Prune(monoMs);
         if (notices.Count >= MaxHeld)
             notices.RemoveAt(0);
-        notices.Add(new HeldNotice(new ContainerNotice(visit, itemId, Math.Max(1u, quantity), atMs, monoMs)));
+        notices.Add(new HeldNotice(new ContainerNotice(visit, sourceItem, itemId, quantity, atMs, monoMs, discarded)));
+    }
+
+    /// <summary>A separate inventory-full line can mark the latest exchange of the same result in this visit.</summary>
+    public void Discard(Guid visit, uint itemId, long monoMs, uint? sourceItem = null)
+    {
+        var held = notices.FindLast(n => !n.Claimed && n.Notice.VisitId == visit && n.Notice.ItemId == itemId &&
+            (sourceItem == null || n.Notice.SourceItem == sourceItem) &&
+            monoMs - n.Notice.MonoMs is >= 0 and <= FieldworkRows.ContainerAfterMs);
+        if (held != null)
+            held.Notice = held.Notice with { Discarded = true };
     }
 
     /// <summary>A defeat notice (any category): only used for flags 2 and 4.</summary>
@@ -124,7 +133,7 @@ internal sealed class ContainerMatcher
     }
 
     private static bool InWindow(ContainerOpening opening, ContainerNotice notice) =>
-        notice.VisitId == opening.VisitId &&
+        notice.VisitId == opening.VisitId && notice.SourceItem == opening.LockboxId &&
         notice.MonoMs - opening.MonoMs is >= -FieldworkRows.ContainerBeforeMs and <= FieldworkRows.ContainerAfterMs;
 
     private ContainerResult Finish(ContainerOpening opening)
@@ -156,7 +165,8 @@ internal sealed class ContainerMatcher
             if (nearerElsewhere)
                 continue;
             held.Claimed = true;
-            // Wall clock difference, so observedAtMs + this equals the kind 9 record's observedAtMs exactly.
+            if (notice.Discarded)
+                flags |= FieldworkRows.ContainerFlagInventoryFull;
             matched.Add((notice, (int)(notice.AtMs - opening.AtMs)));
         }
 
@@ -176,8 +186,9 @@ internal sealed class ContainerMatcher
 
     private static Observation Record(ContainerOpening opening, List<(ContainerNotice Notice, int Ms)> matched, byte flags)
     {
-        var items = matched.Select(m => new[] { (int)m.Notice.ItemId, (int)m.Notice.Quantity }).ToArray();
-        var offsets = matched.Select(m => m.Ms).ToArray();
+        var received = matched.Where(m => !m.Notice.Discarded).ToArray();
+        var items = received.Select(m => new[] { (int)m.Notice.ItemId, (int)m.Notice.Quantity }).ToArray();
+        var offsets = received.Select(m => m.Ms).ToArray();
         if (opening.Place == FieldworkRows.PlaceKugane)
             return KuganeRecords.Build(opening.Context, opening.LockboxId, items, offsets, flags);
         return opening.Context with
@@ -212,8 +223,8 @@ internal sealed class ContainerMatcher
     {
         var loot = result.Matched.Count == 0
             ? "none (not recorded)"
-            : string.Join(" ", result.Matched.Select(m => string.Format(CultureInfo.InvariantCulture, "{0}x{1}@{2}ms",
-                m.Notice.ItemId, m.Notice.Quantity, m.Ms)));
+            : string.Join(" ", result.Matched.Select(m => string.Format(CultureInfo.InvariantCulture, "{0}x{1}@{2}ms{3}",
+                m.Notice.ItemId, m.Notice.Quantity, m.Ms, m.Notice.Discarded ? " discarded" : "")));
         return string.Format(CultureInfo.InvariantCulture,
             "[dev fieldwork] container opened kind {0} id {1} place {2} loot {3} flags {4}",
             FieldworkRows.ContainerLockbox, result.Opening.LockboxId, result.Opening.Place, loot, result.Flags);
@@ -261,13 +272,14 @@ internal static class KuganeRecords
         o.Kind == ObservationKind.ContainerOpened && o.TerritoryId == FieldworkRows.Kugane &&
         o.Place == FieldworkRows.PlaceKugane && o.ContainerKind == FieldworkRows.ContainerLockbox &&
         o.ContainerItemId is { } id && FieldworkRows.IsLockbox(id) && o.ReceivedItems != null && o.ContainerNoticeMs != null &&
-        o.ContainerFlags != null && WellFormedLoot(o.ReceivedItems, o.ContainerNoticeMs) &&
+        o.ContainerFlags is { } flags && WellFormedLoot(o.ReceivedItems, o.ContainerNoticeMs, flags) &&
         o == Build(Basis(o.ObservedAtMs, o.VisitId, o.MapId), id, o.ReceivedItems, o.ContainerNoticeMs, o.ContainerFlags.Value);
 
-    /// <summary>At least one item; every entry exactly [itemId &gt; 0, quantity &gt; 0]; one notice time per entry.</summary>
-    public static bool WellFormedLoot(int[][] items, int[] noticeMs)
+    /// <summary>One notice time per item. An empty list requires the inventory-full flag.</summary>
+    private static bool WellFormedLoot(int[][] items, int[] noticeMs, byte flags)
     {
-        if (items.Length == 0 || noticeMs.Length != items.Length)
+        if (noticeMs.Length != items.Length ||
+            items.Length == 0 && (flags & FieldworkRows.ContainerFlagInventoryFull) == 0)
             return false;
         foreach (var entry in items)
             if (entry is not { Length: 2 } || entry[0] <= 0 || entry[1] <= 0)

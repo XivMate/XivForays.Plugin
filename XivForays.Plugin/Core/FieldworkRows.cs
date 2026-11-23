@@ -98,10 +98,12 @@ internal static class FieldworkRows
     /// </summary>
     public static readonly string[] RaiseStatusNames = ["Raise"];
 
-    public static readonly string[] ReraiseStatusNames = ["Reraise", "Reraiser", "Lost Reraise"];
+    public const string SpiritOfTheRemembered = "Spirit of the Remembered";
+
+    public static readonly string[] ReraiseStatusNames = ["Reraise", "Reraiser", "Lost Reraise", SpiritOfTheRemembered];
 
     /// <summary>
-    /// Kind 28 RaiseSeen values: 0 none, 1 a Raise status, 2 a Reraise status (2 wins when both are seen while dead).
+    /// Kind 28 RaiseSeen values: 0 none, 1 a Raise status, 2 a Reraise status or Spirit of the Remembered (2 wins).
     /// The EXP and level "after" come from the sample AFTER the revive sample (about 2 s later, the kind 19 read
     /// interval), so a loss applied a moment after the revive is still caught. ASSUMPTION, verify in game: any EXP or
     /// level loss from a death shows in memory by then.
@@ -144,20 +146,20 @@ internal static class FieldworkRows
     public const byte ContainerLockbox = 1;
 
     /// <summary>
-    /// A loot notice up to this long BEFORE the opening counts for it. ASSUMPTION, verify in game: the order of the
-    /// inventory change and the "You obtain" notices is not known, so both orders are allowed.
+    /// An exchange notice up to this long BEFORE the opening counts for it. Both callback orders are allowed.
     /// </summary>
     public const long ContainerBeforeMs = 3000;
 
-    /// <summary>A loot notice up to this long AFTER the opening counts for it. ASSUMPTION, verify in game.</summary>
+    /// <summary>An exchange notice up to this long AFTER the opening counts for it. ASSUMPTION, verify in game.</summary>
     public const long ContainerAfterMs = 3000;
 
     /// <summary>
     /// Kind 26 <c>containerFlags</c>: 1 a matched notice was also inside the window of another opening (it went to the
     /// nearer one in time); 2 a defeat notice came inside the opening's window; 4 a matched notice itself came within
-    /// <see cref="ContainerDefeatNoticeMs"/> of a defeat notice, so it may be a kill drop (readers can drop those).
+    /// <see cref="ContainerDefeatNoticeMs"/> of a defeat notice; 8 the exchange item was discarded because inventory was full.
     /// </summary>
     public const byte ContainerFlagShared = 1, ContainerFlagDefeatNear = 2, ContainerFlagNoticeNearDefeat = 4;
+    public const byte ContainerFlagInventoryFull = 8;
 
     /// <summary>Flag 4: a matched notice this close (either side) to a defeat notice. Plugin rule, same 3 s as the loot link.</summary>
     public const long ContainerDefeatNoticeMs = 3000;

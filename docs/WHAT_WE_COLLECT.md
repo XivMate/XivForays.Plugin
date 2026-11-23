@@ -25,7 +25,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
   monster you had just defeated, if any. No names or text are sent.
 - **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
-  down and when you got back up, whether a Raise or Reraise was offered, and your elemental level and EXP just before
+  down and when you got back up, whether a Raise, Reraise or Spirit of the Remembered status was seen, and your elemental level and EXP just before
   and just after. No names and nothing about other players. It is used to check rules such as "raised within 10
   minutes means no EXP loss".
 - **Chain ends (field work build):** when your EXP chain ends, when it ended, its last number, and whether it timed
@@ -34,14 +34,14 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   recorded with the time and your zone, so a field test can be lined up with the data around it. No text you type is
   recorded.
 - **Lockbox openings (field work build):** when a Eureka lockbox (Anemos, Pagos, Cold-warped, Pyros, Heat-warped,
-  Hydatos, Moisture-warped) leaves your inventory and items arrive within a few seconds, the plugin records which
-  lockbox it was, the items and amounts you received, how many milliseconds each item came before or after, and
-  whether it happened in a Eureka zone or in Kugane. Game ids and numbers only. A box moved to another bag, or a
-  whole stack thrown away, is not recorded; throwing away a single box just as other loot arrives can look like an
-  opening. Treasure coffers are not recorded as openings yet.
+  Hydatos, Moisture-warped) leaves your inventory and the game confirms its exchange within a few seconds, the plugin
+  records which lockbox it was, the item and amount received, when the notice appeared, and whether it happened in
+  a Eureka zone or in Kugane. If the result was discarded because the inventory was full, the record carries a flag.
+  Game ids and numbers only. A box moved between bags, a discarded box, and logogram appraisals are excluded.
+  Treasure coffers are not recorded as openings yet.
 - **Kugane, only if you tick it:** nothing is recorded in Kugane unless you tick **Record lockbox openings in Kugane**
   in the General tab (off by default). With it on, the plugin records only lockbox openings there: the lockbox, the
-  items received, the time, the zone and map numbers. Not your position, not your level, not the weather, no other
+  items received or the full-inventory flag, the time, the zone and map numbers. Not your position, not your level, not the weather, no other
   loot, no heartbeat, nothing about other players.
 - **Eurekan kettle light (Pagos and Pyros only, under the Eureka recording toggle):** when your kettle gets light, the
   plugin records the game's message number for that notice (which grade of light, or "full", or a forge conversion; the

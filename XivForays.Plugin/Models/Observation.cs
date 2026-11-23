@@ -406,8 +406,8 @@ internal sealed record Observation
 
     /// <summary>
     /// Kind 24: every item the "You obtain" notices gave in the reward period: [[itemId, total quantity, notices]].
-    /// Kind 26: one entry per loot notice matched to the opening, in time order: [[itemId, quantity]] (not merged, so
-    /// entry i lines up with <see cref="ContainerNoticeMs"/>[i]).
+    /// Kind 26: one entry per received exchange result in time order, [[itemId, quantity]].
+    /// Entry i lines up with <see cref="ContainerNoticeMs"/>[i].
     /// </summary>
     public int[][]? ReceivedItems { get; init; }
 
@@ -476,7 +476,7 @@ internal sealed record Observation
 
     public long? ReviveAtMs { get; init; }
 
-    /// <summary>Kind 28: 0 none, 1 a Raise status was seen before the revive, 2 a Reraise status (allow-listed status names only).</summary>
+    /// <summary>Kind 28: 0 none, 1 Raise, 2 Reraise or Spirit of the Remembered, seen while dead or on the revive read.</summary>
     public byte? RaiseSeen { get; init; }
 
     /// <summary>Kind 28: EXP lost, from memory (EXP and level before the KO vs after the revive), when it can be worked out.</summary>
@@ -509,9 +509,9 @@ internal sealed record Observation
     /// <summary>Kind 26: where it was opened: 1 a Eureka zone, 2 Kugane (only with the Kugane opt-in).</summary>
     public byte? Place { get; init; }
 
-    /// <summary>Kind 26: ms from the opening to each matched loot notice, same order as receivedItems; negative when the notice came first. Equals the kind 9 record's observedAtMs minus this record's.</summary>
+    /// <summary>Kind 26: ms from the opening to each received item's exchange notice, negative when the notice came first.</summary>
     public int[]? ContainerNoticeMs { get; init; }
 
-    /// <summary>Kind 26: bits (Core.FieldworkRows.ContainerFlag*): 1 a notice was also in another opening's window, 2 a defeat notice came in the window, 4 a matched notice was within 3 s of a defeat notice.</summary>
+    /// <summary>Kind 26: bits 1 exchange inside two matching openings' windows, 2 defeat in the window, 4 exchange near a defeat, 8 exchange result discarded for full inventory.</summary>
     public byte? ContainerFlags { get; init; }
 }

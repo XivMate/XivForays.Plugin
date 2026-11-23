@@ -1,8 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game;
+using Dalamud.Game.Chat;
 using Dalamud.Game.Inventory.InventoryEventArgTypes;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Lumina.Excel.Sheets;
+using Lumina.Text.Expressions;
+using Lumina.Text.Payloads;
+using Lumina.Text.ReadOnly;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
+using LogMessageRow = Lumina.Excel.Sheets.LogMessage;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
@@ -18,7 +28,7 @@ internal sealed partial class ForaySignalModule
     private readonly List<SlotChange> slotChanges = [];
     private bool inventorySubscribed;
     private bool inventoryOffThreadWarned;
-    private byte lockboxPlace;
+    private Dictionary<string, uint>? englishItemNames;
 
     /// <summary>
     /// Each signal tick (framework thread), before the zone gate so it also runs in Kugane: the place now, the inventory
@@ -29,7 +39,6 @@ internal sealed partial class ForaySignalModule
         try
         {
             var place = Enabled ? forayService.LockboxPlace() : (byte)0;
-            lockboxPlace = place;
             SetInventorySubscription(place != 0);
             if (containers.PendingCount > 0 || place != 0)
                 EmitContainers(containers.Tick(Environment.TickCount64));
@@ -52,7 +61,6 @@ internal sealed partial class ForaySignalModule
         void Stop()
         {
             containers.Clear();
-            lockboxPlace = 0;
             SetInventorySubscription(false);
         }
 
@@ -82,7 +90,7 @@ internal sealed partial class ForaySignalModule
 
     /// <summary>
     /// One frame's raw slot changes. A lockbox whose net count over the batch drops by exactly one is an opening; the
-    /// loot notices are matched to it later by <see cref="ContainerTick"/>.
+    /// exchange notices are matched to it later by <see cref="ContainerTick"/>.
     /// </summary>
     private void OnInventoryChangedRaw(IReadOnlyCollection<InventoryEventArgs> events)
     {
@@ -145,19 +153,139 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    /// <summary>A loot notice in a Eureka zone (the kind 9 record's own time and visit, so a reader can line them up exactly).</summary>
-    private void NoteContainerLoot(Observation loot)
+    /// <summary>Reads item and quantity parameters from the English template, independently of the client language.</summary>
+    private void NoteContainerExchange(ILogMessage message)
     {
-        if (lockboxPlace == FieldworkRows.PlaceEureka && ForayZones.IsEureka(loot.TerritoryId) && loot.GameId is { } item)
-            containers.Loot(loot.VisitId, item, loot.Quantity ?? 1, loot.ObservedAtMs, Environment.TickCount64);
+        if (forayService.LockboxPlace() == 0 ||
+            !data.GetExcelSheet<LogMessageRow>(ClientLanguage.English).TryGetRow(message.LogMessageId, out var row))
+            return;
+
+        uint Number(ReadOnlySeExpression expression, bool itemLink = false)
+        {
+            if (expression.TryGetUInt(out var literal))
+                return literal;
+            if (!expression.TryGetParameterExpression(out var type, out var index) ||
+                !index.TryGetUInt(out var slot) || slot == 0 || slot > message.ParameterCount)
+                return 0;
+
+            if (type == (byte)ExpressionType.LocalNumber &&
+                message.TryGetIntParameter((int)slot - 1, out var value) && value > 0)
+                return (uint)value;
+            if (itemLink && type == (byte)ExpressionType.LocalString &&
+                message.TryGetStringParameter((int)slot - 1, out var link))
+                return SeString.Parse(link.Data.Span).Payloads.OfType<ItemPayload>().FirstOrDefault()?.ItemId ?? 0;
+            return 0;
+        }
+
+        uint source = 0, printedAmount = 0;
+        foreach (var payload in row.Text)
+        {
+            if (payload.MacroCode == MacroCode.Num && payload.TryGetExpression(out var number))
+            {
+                printedAmount = Number(number);
+                continue;
+            }
+
+            uint item, quantity;
+            if (payload.MacroCode == MacroCode.EnNoun &&
+                payload.TryGetExpression(out var sheet, out _, out var itemExpression, out var amount) &&
+                sheet.TryGetString(out var name) && name.ExtractText() == "Item")
+            {
+                item = Number(itemExpression, itemLink: true);
+                quantity = printedAmount != 0 ? printedAmount : Number(amount);
+            }
+            else if (payload.MacroCode == MacroCode.String && payload.TryGetExpression(out var itemLink) &&
+                     (item = Number(itemLink, itemLink: true)) != 0)
+            {
+                quantity = printedAmount;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (source != 0)
+            {
+                if (item != 0 && quantity > 0 && !FieldworkRows.IsLockbox(item))
+                    RecordContainerExchange(LootPairing.Route.Structured, source, item, quantity,
+                        message.LogMessageId == LogNotices.ExchangeDiscardedRow);
+                return;
+            }
+
+            if (!FieldworkRows.IsLockbox(item) || quantity != 1)
+                return;
+            source = item;
+            printedAmount = 0;
+        }
     }
 
-    /// <summary>A loot notice in Kugane with the opt-in on: it feeds the matcher only; nothing else is recorded there.</summary>
-    private void NoteKuganeLoot(uint itemId, uint? quantity)
+    private void NoteContainerFallback(ReadOnlySeString message)
     {
-        if (lockboxPlace == FieldworkRows.PlaceKugane && forayService.IsInKuganeOptIn())
-            containers.Loot(forayService.VisitId, itemId, quantity ?? 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Environment.TickCount64);
+        if (forayService.LockboxPlace() == 0)
+            return;
+        var text = message.ExtractText().Trim();
+        var discarded = EnglishNotices.InventoryDiscardedItem(text);
+        if (discarded == null && !text.StartsWith("1 ", StringComparison.Ordinal))
+            return;
+
+        var links = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Select(p => p.ItemId).Distinct().ToArray();
+        if (discarded != null)
+        {
+            if (containers.NoticeCount > 0)
+            {
+                var item = links.Length > 0 ? links[^1] : EnglishItemId(discarded);
+                if (item != 0)
+                    containers.Discard(forayService.VisitId, item, Environment.TickCount64);
+            }
+        }
+        else if (EnglishNotices.LockboxExchange(text, links, EnglishLockboxId, EnglishItemId) is { } exchange)
+        {
+            RecordContainerExchange(LootPairing.Route.Fallback, exchange.SourceItem, exchange.Item, exchange.Quantity,
+                exchange.Discarded);
+        }
+    }
+
+    private void RecordContainerExchange(LootPairing.Route route, uint source, uint item, uint quantity, bool discarded)
+    {
+        var visit = forayService.VisitId;
+        var now = Environment.TickCount64;
+        if (lootPairing.Records(route, visit, item, quantity, now, source))
+            containers.Exchange(visit, source, item, quantity, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), now,
+                discarded);
+        else if (discarded)
+            containers.Discard(visit, item, now, source);
+    }
+
+    private uint EnglishLockboxId(string name)
+    {
+        var sheet = data.GetExcelSheet<Item>(ClientLanguage.English);
+        foreach (var id in FieldworkRows.Lockboxes)
+            if (sheet.TryGetRow(id, out var item) && string.Equals(item.Singular.ExtractText(), name, StringComparison.OrdinalIgnoreCase))
+                return id;
+        return 0;
+    }
+
+    private uint EnglishItemId(string name)
+    {
+        if (englishItemNames == null)
+        {
+            var names = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+            void Add(string key, uint id)
+            {
+                if (key.Length != 0 && !names.TryAdd(key, id) && names[key] != id)
+                    names[key] = 0;
+            }
+
+            foreach (var item in data.GetExcelSheet<Item>(ClientLanguage.English))
+            {
+                Add(item.Singular.ExtractText(), item.RowId);
+                Add(item.Plural.ExtractText(), item.RowId);
+            }
+
+            englishItemNames = names;
+        }
+
+        return englishItemNames.GetValueOrDefault(name);
     }
 
     /// <summary>A defeat notice in Eureka (flags 2 and 4 only).</summary>

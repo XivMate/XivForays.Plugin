@@ -415,6 +415,36 @@ public class DropLinkingTests
         Assert.Equal(((uint?)null, (uint?)null), ChainNow.At(null, null, true, T0)); // running, no notice seen
     }
 
+    [Fact]
+    public void AChainEndClearsTheNumberUntilTheNextNoticeEvenIfTheTimerIsRunning()
+    {
+        var chain = new ChainNow();
+        chain.Note(Visit, 12, T0);
+        chain.End(Visit, Visit);
+
+        Assert.Equal((0u, (uint?)null), chain.At(Visit, true, T0 + 1000));
+        Assert.Equal((0u, (uint?)null), chain.At(Visit, null, T0 + 1000));
+        Assert.Null(chain.LastNumber);
+        Assert.Null(chain.LastAtMs);
+
+        chain.Note(Visit, 1, T0 + 1000);
+        Assert.Equal((1u, 500u), chain.At(Visit, true, T0 + 1500));
+    }
+
+    [Fact]
+    public void APreviousVisitEndCannotClearTheNewVisitsNotice()
+    {
+        var chain = new ChainNow();
+        var nextVisit = Guid.NewGuid();
+        chain.Note(Visit, 12, T0);
+        Assert.Equal(((uint?)null, (uint?)null), chain.At(nextVisit, true, T0 + 1000));
+
+        chain.Note(nextVisit, 1, T0 + 1000);
+        chain.End(nextVisit, Visit);
+        chain.Follow(nextVisit);
+        Assert.Equal((1u, 500u), chain.At(nextVisit, true, T0 + 1500));
+    }
+
     // ---- FATE reward window ----
 
     [Theory]

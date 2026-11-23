@@ -49,8 +49,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     private Observation? lastTop;
     private long lastMs;
     private Guid visitId;
-    private uint? lastChain;
-    private long? lastChainAtMs;
+    private readonly ChainNow sampledChain = new();
 
     internal int Recorded { get; private set; }
     internal string LastLine { get; private set; } = "";
@@ -62,8 +61,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     {
         last = null;
         lastTop = null;
-        lastChain = null;
-        lastChainAtMs = null;
+        sampledChain.Clear();
         visitId = Guid.Empty;
         death.Clear();
     }
@@ -72,23 +70,22 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     internal void ClearDeath() => death.Clear();
 
     /// <summary>From the "EXP chain #n" game notice (system channel only).</summary>
-    internal void NoteChain(uint number, long atMs)
-    {
-        lastChain = number;
-        lastChainAtMs = atMs;
-    }
+    internal void NoteChain(Guid currentVisit, uint number, long atMs) => sampledChain.Note(currentVisit, number, atMs);
+
+    internal void NoteChainEnd(Guid currentVisit, Guid endedVisit) => sampledChain.End(currentVisit, endedVisit);
+
+    internal void ClearChain() => sampledChain.Clear();
 
     /// <summary>
-    /// The player's chain now (kinds 3 and 9): the last chain notice number while the UIState chain timer runs, 0 when
-    /// no chain runs (see <see cref="ChainNow"/>).
+    /// The last chain notice in this visit while the UIState timer runs. A stopped timer or a recorded end gives
+    /// zero until the next chain notice (see <see cref="ChainNow"/>).
     /// </summary>
-    internal unsafe (uint? Number, uint? AgeMs) ChainAt(long nowMs)
+    internal unsafe (uint? Number, uint? AgeMs) ChainAt(Guid currentVisit, long nowMs)
     {
         var ui = UIState.Instance();
-        if (ui == null)
-            return (null, null);
-        var remaining = ui->Chain.RemainingTime;
-        return ChainNow.At(lastChain, lastChainAtMs, float.IsFinite(remaining) && remaining > 0, nowMs);
+        var remaining = ui == null ? (float?)null : ui->Chain.RemainingTime;
+        return sampledChain.At(currentVisit, remaining is { } seconds ? float.IsFinite(seconds) && seconds > 0 : null,
+            nowMs);
     }
 
     internal void Tick(Observation context, Action<Observation> record)
@@ -96,10 +93,13 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         if (visitId != context.VisitId)
         {
             // Kind 28: an open death of the old visit was already closed by CloseDeath (called before every tick).
-            Reset();
+            last = null;
+            lastTop = null;
+            death.Clear();
             visitId = context.VisitId;
         }
 
+        sampledChain.Follow(context.VisitId);
         var current = Read(context);
         if (current == null)
             return;
@@ -301,8 +301,8 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             Bozja = bozja,
             Occult = occult,
             Chain = chain,
-            LastChainNumber = lastChain,
-            LastChainAtMs = lastChainAtMs,
+            LastChainNumber = sampledChain.LastNumber,
+            LastChainAtMs = sampledChain.LastAtMs,
             GroupSize = Math.Max(1, partyList.Length),
             Alliance = partyList.IsAlliance,
             Group = ContextRules.SortRows(group),

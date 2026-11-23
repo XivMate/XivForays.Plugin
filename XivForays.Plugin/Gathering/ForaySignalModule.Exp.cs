@@ -30,7 +30,7 @@ internal sealed partial class ForaySignalModule
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
             return;
-        var chain = playerContext.ChainAt(context.ObservedAtMs);
+        var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
         var group = (byte)Math.Clamp(snapshot?.GroupSize ?? partyList.Length, 1, byte.MaxValue);
         EmitExp(expQueue.Notice(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context,

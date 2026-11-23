@@ -24,6 +24,12 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
+    // English LogMessage sheet: "[quantity] [item] exchanged for [quantity] [item]."
+    public static bool IsExchange(uint rowId) => rowId is 1946 or 1948 or ExchangeDiscardedRow;
+
+    // The exchange line and "[item] was discarded due to lack of inventory space." are in the same row.
+    public const uint ExchangeDiscardedRow = 3980;
+
     public static (uint Number, uint? SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
     {
         if (rowId != ChainRow || intParameter(0) is not { } number || number <= 0)
@@ -122,6 +128,34 @@ internal static partial class EnglishNotices
 
     public static bool IsLoot(string text) => text.StartsWith("You obtain ", StringComparison.Ordinal);
 
+    public static (uint SourceItem, uint Item, uint Quantity, bool Discarded)? LockboxExchange(
+        string text, IReadOnlyList<uint> itemLinks, Func<string, uint> lockboxByName, Func<string, uint> itemByName)
+    {
+        var match = ExchangeNotice().Match(text);
+        if (!match.Success || !uint.TryParse(match.Groups[2].ValueSpan, NumberStyles.AllowThousands,
+                CultureInfo.InvariantCulture, out var quantity) || quantity == 0)
+            return null;
+
+        var source = itemLinks.Count >= 2 || itemLinks.Count == 1 && FieldworkRows.IsLockbox(itemLinks[0])
+            ? itemLinks[0]
+            : lockboxByName(match.Groups[1].Value);
+        if (!FieldworkRows.IsLockbox(source))
+            return null;
+
+        var item = itemLinks.Count > 0 && itemLinks[^1] != source
+            ? itemLinks[^1]
+            : itemByName(match.Groups[3].Value);
+        return item == 0 || FieldworkRows.IsLockbox(item)
+            ? null
+            : (source, item, quantity, InventoryDiscardedItem(text[match.Length..].TrimStart()) != null);
+    }
+
+    public static string? InventoryDiscardedItem(string text)
+    {
+        var match = InventoryDiscard().Match(text);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
     public static uint? LootQuantity(string text)
     {
         if (text.StartsWith("You obtain a ", StringComparison.Ordinal) || text.StartsWith("You obtain an ", StringComparison.Ordinal))
@@ -136,6 +170,14 @@ internal static partial class EnglishNotices
 
     [GeneratedRegex(@"^You obtain ([0-9,]+) ", RegexOptions.CultureInvariant)]
     private static partial Regex Quantity();
+
+    [GeneratedRegex(@"^1 (.+?) exchanged for ([0-9,]+) ([^\r\n]+?)\.(?=\s*(?:[^\r\n]+ was discarded due to lack of inventory space\.)?$)",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex ExchangeNotice();
+
+    [GeneratedRegex(@"^(?:The )?([^\r\n]+) was discarded due to lack of inventory space\.$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex InventoryDiscard();
 }
 
 /// <summary>
@@ -187,7 +229,8 @@ internal sealed class NoticePairing
 
 /// <summary>
 /// Pairs the two loot paths (the structured LogMessage row and the English chat fallback) by the notice itself: visit,
-/// item id and quantity, within <see cref="TokenMs"/> on the monotonic clock. Whichever path sees a notice first records
+/// item id and quantity (also the source item id for exchanges), within <see cref="TokenMs"/> on the monotonic clock.
+/// Whichever path sees a notice first records
 /// it and leaves a token; the other path then finds that token and does not record. So the order of the two callbacks
 /// does not matter, two identical drops in a row are two records, and a token of one item never hides another item.
 /// Each path keeps at most <see cref="MaxTokens"/> tokens. Item ids are compared without the HQ (1,000,000) and
@@ -205,21 +248,21 @@ internal sealed class LootPairing
         Fallback = 2
     }
 
-    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs);
+    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem);
 
     private readonly List<Token> tokens = new();
 
     public int Count => tokens.Count;
 
     /// <summary>True when this path should record the notice (the other path has not taken it).</summary>
-    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs)
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null)
     {
         tokens.RemoveAll(t => monoMs - t.AtMs > TokenMs);
         var item = BaseItem(itemId);
         for (var i = 0; i < tokens.Count; i++)
         {
             var t = tokens[i];
-            if (t.Path == path || t.Visit != visit || t.Item != item ||
+            if (t.Path == path || t.Visit != visit || t.Item != item || t.SourceItem != sourceItem ||
                 t.Quantity is { } q && quantity is { } mine && q != mine)
                 continue;
             tokens.RemoveAt(i);
@@ -228,7 +271,7 @@ internal sealed class LootPairing
 
         if (tokens.Count(t => t.Path == path) >= MaxTokens)
             tokens.RemoveAt(tokens.FindIndex(t => t.Path == path));
-        tokens.Add(new Token(path, visit, item, quantity, monoMs));
+        tokens.Add(new Token(path, visit, item, quantity, monoMs, sourceItem));
         return true;
     }
 

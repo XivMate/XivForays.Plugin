@@ -70,6 +70,50 @@ public class LogNoticeTests
     }
 
     [Fact]
+    public void ExchangeRowsAreSeparateFromOrdinaryLootRows()
+    {
+        Assert.True(LogNotices.IsExchange(1946));
+        Assert.True(LogNotices.IsExchange(1948));
+        Assert.True(LogNotices.IsExchange(3980));
+        Assert.Equal(3980u, LogNotices.ExchangeDiscardedRow);
+        Assert.All(LogNotices.LootRows, row => Assert.False(LogNotices.IsExchange(row)));
+    }
+
+    [Fact]
+    public void LockboxExchangeUsesTheSourceLinkAndTheLastResultLink()
+    {
+        const string notice = "1 Test box exchanged for 2 Test items.";
+        Assert.Equal((24848u, 502u, 2u, false),
+            EnglishNotices.LockboxExchange(notice, [24848, 502], _ => 0, _ => 0));
+        Assert.Null(EnglishNotices.LockboxExchange(notice, [500, 502], _ => 24848, _ => 0));
+        Assert.Null(EnglishNotices.LockboxExchange(notice, [500, 24848], _ => 24848, _ => 0));
+    }
+
+    [Fact]
+    public void LockboxExchangeFallsBackToNamesAndReadsAnInventoryDiscard()
+    {
+        const string notice = "1 Test box exchanged for 1 Test item.\nThe Test item was discarded due to lack of inventory space.";
+        uint Box(string name) => name == "Test box" ? 24848u : 0;
+        uint Item(string name) => name == "Test item" ? 502u : 0;
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [], Box, Item));
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [502], Box, Item));
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [24848, 502, 502], Box, Item));
+        Assert.Null(EnglishNotices.LockboxExchange("1 Test logogram exchanged for 1 Test item.", [502], Box, Item));
+        Assert.Equal("Test item", EnglishNotices.InventoryDiscardedItem("The Test item was discarded due to lack of inventory space."));
+    }
+
+    [Fact]
+    public void ExchangePairingUsesTheSourceAndDoesNotConsumeOrdinaryLoot()
+    {
+        var visit = Guid.NewGuid();
+        var pairing = new LootPairing();
+        Assert.True(pairing.Records(LootPairing.Route.Structured, visit, 502, 1, 1, sourceItem: 24848));
+        Assert.True(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 2));
+        Assert.True(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 2, sourceItem: 24849));
+        Assert.False(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 3, sourceItem: 24848));
+    }
+
+    [Fact]
     public void SelfDefeatNeedsTheLocalPlayerAsSourceAndANonPlayerTarget()
     {
         Assert.True(LogNotices.SelfDefeat(LogNotices.DefeatRow, sourceIsLocalPlayer: true, targetIsPlayer: false));

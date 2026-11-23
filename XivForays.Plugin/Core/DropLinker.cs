@@ -278,8 +278,59 @@ internal sealed class DropLinker
 }
 
 /// <summary>The player's chain at a moment (kinds 3 and 9): the last chain notice while the chain timer runs.</summary>
-internal static class ChainNow
+internal sealed class ChainNow
 {
+    private Guid visit;
+    private bool ended;
+
+    public uint? LastNumber { get; private set; }
+    public long? LastAtMs { get; private set; }
+
+    public void Follow(Guid currentVisit)
+    {
+        if (visit == currentVisit)
+            return;
+        Clear();
+        visit = currentVisit;
+    }
+
+    public void Note(Guid currentVisit, uint number, long atMs)
+    {
+        Follow(currentVisit);
+        ended = false;
+        LastNumber = number;
+        LastAtMs = atMs;
+    }
+
+    public void End(Guid currentVisit, Guid endedVisit)
+    {
+        if (endedVisit != currentVisit)
+            return;
+        Follow(currentVisit);
+        ended = true;
+        LastNumber = null;
+        LastAtMs = null;
+    }
+
+    public void Clear()
+    {
+        visit = Guid.Empty;
+        ended = false;
+        LastNumber = null;
+        LastAtMs = null;
+    }
+
+    public (uint? Number, uint? AgeMs) At(Guid currentVisit, bool? chainRunning, long nowMs)
+    {
+        if (visit == currentVisit && ended)
+            return (0, null);
+        if (chainRunning == null)
+            return (null, null);
+        return visit == currentVisit
+            ? At(LastNumber, LastAtMs, chainRunning.Value, nowMs)
+            : At(null, null, chainRunning.Value, nowMs);
+    }
+
     /// <summary>
     /// (chainNumber, chainAgeMs): the last notice number while the timer runs, 0 when no chain runs, null number when
     /// a chain runs but no notice was seen this visit.

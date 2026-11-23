@@ -332,6 +332,23 @@ public class DeathTrackerTests
     }
 
     [Fact]
+    public void SpiritOfTheRememberedIsAllowListedAndReportsReraiseWithZeroExpLoss()
+    {
+        const string name = "Spirit of the Remembered";
+        const int remembered = 73;
+        Assert.Contains(name, FieldworkRows.ReraiseStatusNames);
+        Assert.True(ContextRules.IsAllowedStatusName(name));
+
+        var ko = S(2, true, statuses: [remembered]) with
+        {
+            Raise = DeathTracker.RaiseKind([remembered], RaiseIds, new HashSet<uint> { remembered })
+        };
+        var death = Assert.Single(Feed(new DeathTracker(), S(0, false), ko, S(4, false), S(6, false)));
+        Assert.Equal((byte)2, death.RaiseSeen);
+        Assert.Equal(0, death.ExpLost);
+    }
+
+    [Fact]
     public void RaiseFirstSeenOnTheReviveReadCounts()
     {
         var tracker = new DeathTracker();

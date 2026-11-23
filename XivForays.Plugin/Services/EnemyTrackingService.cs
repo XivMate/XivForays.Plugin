@@ -140,7 +140,7 @@ public sealed class EnemyTrackingService(
                     if (Overlay != null)
                         OverlaySafe(() => overlay!.Died(current.Id, current.Position.MobIngameId, current.LayoutId, current.Home,
                             new Vector3(current.Position.X, current.Position.Y, current.Position.Z), current.FateId));
-                    var chain = playerContext.ChainAt(context.ObservedAtMs);
+                    var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
                     var (claim, claimType, lastTarget) = poseCapture.Died(enemy, current.Id, current.LayoutId,
                         current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted));
                     var died = ToObservation(current, context, ObservationKind.EnemyDied) with
