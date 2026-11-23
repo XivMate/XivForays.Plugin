@@ -66,15 +66,18 @@ public class DropLinkingTests
     [InlineData(null, false)]
     public void OnlyOwnAndPartyKillsFeedLight(byte? by, bool expected) => Assert.Equal(expected, LogNotices.IsOwnOrParty(by));
 
+    private static readonly Guid OwnTrack = Guid.Parse("0f8e0000-0000-0000-0000-000000000002");
+
+    private static DropLinker.Resolver FindsOwn => (d, _, _, _) => d with { EnemyTrackId = OwnTrack };
+
     [Fact]
-    public void LootAfterANonPartyKillLinksToItNotToAnOlderOwnKill()
+    public void LootAfterANonPartyKillLinksToItWhenNoOwnOrPartyKillIsInTheWindow()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
-        var own = Guid.Parse("0f8e0000-0000-0000-0000-000000000002");
-        linker.Defeat(Defeat(T0, by: 1), 7213, (d, _, _, _) => d with { EnemyTrackId = own }, sent.Add);
-        linker.Defeat(Defeat(T0 + 800, by: 3), 7213, Finds, sent.Add);
-        linker.Loot(Loot(T0 + 1000), null, sent.Add);
+        linker.Defeat(Defeat(T0, by: 1), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + DropLinker.MaxDefeatAgeMs + 500, by: 3), 7213, Finds, sent.Add);
+        linker.Loot(Loot(T0 + DropLinker.MaxDefeatAgeMs + 700), null, sent.Add);
 
         Assert.Equal((byte)3, sent[1].DefeatBy);
         Assert.Equal(Track, sent[1].EnemyTrackId); // the enemy is looked up exactly as for party kills
@@ -83,6 +86,62 @@ public class DropLinkingTests
         Assert.Equal(200u, loot.DefeatAgeMs);
         Assert.Equal((byte)3, loot.DefeatBy);
     }
+
+    [Theory]
+    [InlineData((byte)1)]
+    [InlineData((byte)2)]
+    public void AnOwnOrPartyKillInTheWindowWinsOverALaterNonPartyKill(byte by)
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + 800, by: 3), 7213, Finds, sent.Add);
+        linker.Loot(Loot(T0 + 1000), null, sent.Add);
+        linker.Chain(Chain(T0 + 1100), sent.Add);
+
+        Assert.Equal(OwnTrack, sent[2].DefeatTrackId);
+        Assert.Equal(1000u, sent[2].DefeatAgeMs);
+        Assert.Equal(by, sent[2].DefeatBy);
+        Assert.Equal(OwnTrack, sent[3].DefeatTrackId);
+        Assert.Equal(by, sent[3].DefeatBy);
+    }
+
+    [Fact]
+    public void AnUnresolvedNonPartyKillDoesNotTakeTheLinkFromAnOwnKill()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by: 1), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + 300, by: 3), 7213, NeverFinds, sent.Add);
+        linker.Loot(Loot(T0 + 400), null, sent.Add); // not held on the unresolved non-party kill
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(OwnTrack, sent[1].DefeatTrackId);
+        Assert.Equal((byte)1, sent[1].DefeatBy);
+        linker.Tick(T0 + 300 + DropLinker.ResolveMs, NeverFinds, sent.Add);
+        Assert.Equal((byte)3, sent[2].DefeatBy);
+    }
+
+    [Fact]
+    public void AnOwnKillAfterANonPartyKillIsPreferredToo()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by: 3), 7213, Finds, sent.Add);
+        linker.Defeat(Defeat(T0 + 200, by: 2), 7213, FindsOwn, sent.Add);
+        linker.Loot(Loot(T0 + 300), null, sent.Add);
+        Assert.Equal(OwnTrack, sent[2].DefeatTrackId);
+        Assert.Equal((byte)2, sent[2].DefeatBy);
+    }
+
+    [Theory]
+    [InlineData((byte)1, (byte)EnemyMatch.FreshNearest, true)] // own and party kills always claim the corpse
+    [InlineData((byte)2, (byte)EnemyMatch.NameNearest, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.NameUnique, true)] // another player's kill only on an exact match
+    [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
+    public void ANonPartyKillClaimsACorpseOnlyOnAnExactMatch(byte by, byte match, bool claims) =>
+        Assert.Equal(claims, DefeatMatch.Claims(by, (EnemyMatch)match));
 
     [Theory]
     [InlineData(7213u, 7213u)]
