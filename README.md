@@ -36,6 +36,7 @@ Sharing is off on a fresh install. Nothing is read or sent outside these zones, 
 | FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists and the items you received (item ids and amounts), which listed items did not arrive, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
 | Coffers, bunnies, pots, carrots | game object ID, kind, grade when known, position |
 | Your own loot, EXP chain and defeat notices, and your party's defeat notices (any client language) | item ID and quantity, chain number, which monster was defeated (game ids) and whether by you or by a party member (category only, never which member), which kill a drop or chain followed, and whether a FATE had just finished. Numbers only; the notice text is discarded |
+| Field work capture (dev line, not released yet) | your elemental EXP messages as numbers (amount, bonus, EXP and level before and after, the kill before it), your deaths (KO and revive time, raise seen, EXP and level before and after), when your EXP chain ends and why, other players' kills near you as a category only (never who), and the two numbers you type after `/xivforays mark`. No names or text |
 
 Every upload carries the plugin version and the API key you entered (to authenticate). The server stores the key with legacy enemy/FATE records and a SHA-256 of it with the newer records. The server also sees your IP address as part of normal web traffic.
 

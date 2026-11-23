@@ -29,6 +29,24 @@ internal static class DefeatMatch
     /// <summary>Deaths older than this are not candidates.</summary>
     public const long FreshMs = 3000;
 
+    /// <summary>
+    /// The defeat record for a chosen enemy: with its enemy fields (<paramref name="withEnemy"/>) when the match
+    /// <see cref="Claims"/> it, else (another player's kill on a weak match) the category only, with the match kind and
+    /// candidate count but no track, enemy id, form, levels or position, so several notices never point at one corpse.
+    /// </summary>
+    public static Observation Fill(Observation defeat, EnemyMatch match, byte candidates, Func<Observation> withEnemy) =>
+        Claims(defeat.DefeatBy, match)
+            ? withEnemy()
+            : defeat with { EnemyMatch = (byte)match, EnemyCandidates = candidates };
+
+    /// <summary>
+    /// Whether a matched enemy is claimed (no later notice may take it). Own and party kills always claim it; another
+    /// player's kill (defeatBy 3) only with an exact match (one name match), so a weak guess never takes the corpse
+    /// from a later own or party notice.
+    /// </summary>
+    public static bool Claims(byte? defeatBy, EnemyMatch match) =>
+        LogNotices.IsOwnOrParty(defeatBy) || match == EnemyMatch.NameUnique;
+
     public static (int Index, EnemyMatch Match, byte Candidates)? Choose(IReadOnlyList<DefeatCandidate> candidates,
         bool hasName, bool finalAttempt, long nowMs)
     {
@@ -61,11 +79,12 @@ internal static class DefeatMatch
 }
 
 /// <summary>
-/// Links loot (kind 9) and chain (kind 10) notices to the latest defeat notice (kind 13, own or party). A defeat notice
+/// Links loot (kind 9) and chain (kind 10) notices to the latest defeat notice (kind 13: own, party or, since job 2356P, another player's). A defeat notice
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
-/// is never linked to a kill. Pure (no Dalamud types) so it can be tested.
+/// is never linked to a kill. Another player's kill (defeatBy 3) is a candidate too, but an own or party defeat within
+/// <see cref="MaxDefeatAgeMs"/> is always preferred to it. Pure (no Dalamud types) so it can be tested.
 /// </summary>
 internal sealed class DropLinker
 {
@@ -76,37 +95,67 @@ internal sealed class DropLinker
     public const long MaxDefeatAgeMs = 5000;
 
     /// <summary>
+    /// Bounds: at most this many unresolved defeats (the oldest is finalised without an enemy, as the resolve timeout
+    /// does) and this many notices held on one defeat (the oldest is sent unlinked).
+    /// </summary>
+    public const int MaxPending = 64, MaxHeld = 64;
+
+    /// <summary>
     /// Looks up the enemy for a defeat record: (nameId, finalAttempt, nowMs) to the record with its enemy fields
     /// filled, or null when not found (yet).
     /// </summary>
     public delegate Observation? Resolver(Observation defeat, uint? nameId, bool finalAttempt, long nowMs);
 
-    private sealed class Entry(Observation record, uint? nameId)
+    private sealed class Entry(Observation record, uint? nameId, long key)
     {
         public Observation Record { get; set; } = record;
         public uint? NameId { get; } = nameId;
+
+        /// <summary>The caller's key for this defeat notice (0 none), handed back with the finished record.</summary>
+        public long Key { get; } = key;
         public bool Resolved { get; set; }
         public List<Observation> Held { get; } = new();
     }
 
     private readonly List<Entry> pending = new();
-    private Entry? last;
+
+    /// <summary>The latest own or party defeat, and the latest other player's defeat (kept apart so the first wins).</summary>
+    private Entry? lastOwn, lastOther;
 
     public int PendingCount => pending.Count;
 
+    /// <summary>
+    /// Called with the caller's key (<see cref="Defeat"/> <c>key</c>, when not 0) and the finished kind 13 record just
+    /// before that record is emitted (enemy found, or given up). Kind 25 follows its pinned defeat by this key, so two
+    /// defeats of the same category in the same millisecond that finish in reverse order still reach the right notice.
+    /// </summary>
+    public Action<long, Observation>? DefeatDone { get; set; }
+
     /// <summary>A defeat notice. Emitted at once when its enemy is found, else on a later <see cref="Tick"/>.</summary>
-    public void Defeat(Observation record, uint? nameId, Resolver resolve, Action<Observation> emit)
+    public void Defeat(Observation record, uint? nameId, Resolver resolve, Action<Observation> emit, long key = 0)
     {
-        if (last != null && last.Record.VisitId != record.VisitId)
-            Flush(emit);
-        var entry = new Entry(record, nameId);
-        last = entry;
+        FlushOtherVisits(record.VisitId, emit);
+        var entry = new Entry(record, nameId, key);
+        if (LogNotices.IsOwnOrParty(record.DefeatBy))
+            lastOwn = entry;
+        else
+            lastOther = entry;
         if (resolve(record, nameId, false, record.ObservedAtMs) is { } found)
         {
             entry.Record = found;
             entry.Resolved = true;
+            if (key != 0)
+                DefeatDone?.Invoke(key, found);
             emit(found);
             return;
+        }
+
+        if (pending.Count >= MaxPending)
+        {
+            var oldest = pending[0];
+            pending.RemoveAt(0);
+            oldest.Record = oldest.Record with { EnemyMatch = oldest.Record.EnemyMatch ?? (byte)EnemyMatch.None };
+            Complete(oldest, emit);
         }
 
         pending.Add(entry);
@@ -150,21 +199,45 @@ internal sealed class DropLinker
         foreach (var entry in pending)
             Complete(entry, emit);
         pending.Clear();
-        last = null;
+        lastOwn = lastOther = null;
+    }
+
+    /// <summary>
+    /// The visit changed: completes only the defeats of OTHER visits (unresolved ones as they are) and forgets the last
+    /// defeat when it belongs to another visit. A defeat already noted in <paramref name="current"/> keeps retrying.
+    /// </summary>
+    public void FlushOtherVisits(Guid current, Action<Observation> emit)
+    {
+        for (var i = 0; i < pending.Count; i++)
+        {
+            if (pending[i].Record.VisitId == current)
+                continue;
+            Complete(pending[i], emit);
+            pending.RemoveAt(i--);
+        }
+
+        if (lastOwn is { } own && own.Record.VisitId != current)
+            lastOwn = null;
+        if (lastOther is { } other && other.Record.VisitId != current)
+            lastOther = null;
     }
 
     /// <summary>Drops everything (sharing turned off).</summary>
     public void Clear()
     {
         pending.Clear();
-        last = null;
+        lastOwn = lastOther = null;
     }
+
+    private static bool InWindow(Entry? defeat, Observation record) =>
+        defeat != null && defeat.Record.VisitId == record.VisitId &&
+        record.ObservedAtMs - defeat.Record.ObservedAtMs is >= 0 and <= MaxDefeatAgeMs;
 
     private void Linked(Observation record, Action<Observation> emit)
     {
-        var defeat = last;
-        if (defeat == null || defeat.Record.VisitId != record.VisitId ||
-            record.ObservedAtMs - defeat.Record.ObservedAtMs is < 0 or > MaxDefeatAgeMs)
+        // An own or party defeat in the window wins over another player's, even an older one or an unresolved one.
+        var defeat = InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
+        if (defeat == null)
         {
             emit(record);
             return;
@@ -172,6 +245,12 @@ internal sealed class DropLinker
 
         if (!defeat.Resolved)
         {
+            if (defeat.Held.Count >= MaxHeld)
+            {
+                emit(defeat.Held[0]);
+                defeat.Held.RemoveAt(0);
+            }
+
             defeat.Held.Add(record);
             return;
         }
@@ -179,9 +258,11 @@ internal sealed class DropLinker
         emit(Link(record, defeat.Record));
     }
 
-    private static void Complete(Entry entry, Action<Observation> emit)
+    private void Complete(Entry entry, Action<Observation> emit)
     {
         entry.Resolved = true;
+        if (entry.Key != 0)
+            DefeatDone?.Invoke(entry.Key, entry.Record);
         emit(entry.Record);
         foreach (var held in entry.Held)
             emit(Link(held, entry.Record));

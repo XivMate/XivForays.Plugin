@@ -17,7 +17,22 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   notice says which kill it came after, your chain at that moment, and whether a FATE had just finished (so FATE
   rewards are not counted as monster drops).
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
-  records "a party member's kill" and which monster it was. It never records which party member.
+  records "a party member's kill" and which monster it was. It never records which party member. From the field work
+  build (job 2356P): when another player outside your party defeats a monster near you, the plugin notes that the kill
+  happened and which monster it was, as "someone else's kill", and nothing about who made it.
+- **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
+  down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
+  elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
+  monster you had just defeated, if any. No names or text are sent.
+- **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
+  down and when you got back up, whether a Raise or Reraise was offered, and your elemental level and EXP just before
+  and just after. No names and nothing about other players. It is used to check rules such as "raised within 10
+  minutes means no EXP loss".
+- **Chain ends (field work build):** when your EXP chain ends, when it ended, its last number, and whether it timed
+  out, ran out after reaching the maximum, or ended because you changed zone.
+- **Field marks (field work build):** if you type `/xivforays mark` followed by two numbers, those two numbers are
+  recorded with the time and your zone, so a field test can be lined up with the data around it. No text you type is
+  recorded.
 - **Eurekan kettle light (Pagos and Pyros only, under the Eureka recording toggle):** when your kettle gets light, the
   plugin records the game's message number for that notice (which grade of light, or "full", or a forge conversion; the
   message text is not read), the kettle's counter and light bar (numbers) before and after when the game exposes them, and the light gained, which monster kill or FATE

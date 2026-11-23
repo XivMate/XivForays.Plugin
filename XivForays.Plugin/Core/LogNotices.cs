@@ -14,7 +14,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class LogNotices
 {
-    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached).</summary>
+    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached; a missing parameter is unknown, never maximum).</summary>
     public const uint ChainRow = 549;
 
     /// <summary>"[source] defeat(s) [target]": source and target are entities (compared in memory only).</summary>
@@ -23,12 +23,12 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
-    public static (uint Number, uint SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
+    public static (uint Number, uint? SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
     {
         if (rowId != ChainRow || intParameter(0) is not { } number || number <= 0)
             return null;
-        var left = intParameter(1) ?? 0;
-        return ((uint)number, (uint)Math.Max(0, left));
+        uint? left = intParameter(1) is { } seconds and >= 0 ? (uint)seconds : null;
+        return ((uint)number, left);
     }
 
     public static (uint ItemId, uint Quantity)? Loot(uint rowId, Func<int, int?> intParameter)
@@ -45,17 +45,27 @@ internal static class LogNotices
 
     /// <summary>
     /// Row 557 with a non-player target: 1 when the source is the local player, 2 when it is a member of the local
-    /// player's party, else null (other players' kills are not recorded). Who the party member is never leaves this
-    /// check.
+    /// player's party, 3 when it is another player (field work P3, job 2356P), else null (a non-player source). Who the
+    /// party member or the other player is never leaves this check: the record carries the category only.
     /// </summary>
-    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool targetIsPlayer)
+    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool sourceIsPlayer,
+        bool targetIsPlayer)
     {
         if (rowId != DefeatRow || targetIsPlayer)
             return null;
         if (sourceIsLocalPlayer)
             return (byte)ObjectCategory.Self;
-        return sourceIsPartyMember ? (byte)ObjectCategory.Party : null;
+        if (sourceIsPartyMember)
+            return (byte)ObjectCategory.Party;
+        return sourceIsPlayer ? (byte)ObjectCategory.OtherPlayer : null;
     }
+
+    /// <summary>
+    /// An own or party kill (defeatBy 1 or 2). Only these feed kettle light and the light gain kill link: the player
+    /// gets no light or EXP from another player's kill they took no part in, and the notice does not say whether they
+    /// did. A defeatBy 3 kill is recorded and is a drop link candidate, nothing more.
+    /// </summary>
+    public static bool IsOwnOrParty(byte? defeatBy) => defeatBy is (byte)ObjectCategory.Self or (byte)ObjectCategory.Party;
 
     /// <summary>The BNpcName row of a notice's non-player entity: ObjStr ids below 1,000,000 are BNpcName rows.</summary>
     public static uint? EnemyNameId(uint objStrId) => objStrId is > 0 and < 1_000_000 ? objStrId : null;
@@ -130,18 +140,33 @@ internal static partial class EnglishNotices
 /// <summary>
 /// Pairs the two paths so a notice is recorded once: every structured record leaves one token for its kind, and the
 /// chat fallback for that kind consumes a token instead of recording (the chat line follows its LogMessage at once).
-/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback.
+/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback. Expired tokens are also
+/// dropped when a new one is left, and each kind keeps at most <see cref="MaxTokens"/>, so tokens never pile up when
+/// no fallback line follows.
 /// </summary>
 internal sealed class NoticePairing
 {
     public const long TokenMs = 3000;
+    public const int MaxTokens = 64;
     private readonly Dictionary<int, Queue<long>> tokens = new();
 
     public void Structured(int kind, long nowMs)
     {
         if (!tokens.TryGetValue(kind, out var queue))
             tokens[kind] = queue = new Queue<long>();
+        Prune(queue, nowMs);
+        if (queue.Count >= MaxTokens)
+            queue.Dequeue();
         queue.Enqueue(nowMs);
+    }
+
+    /// <summary>Tokens waiting for this kind (tests).</summary>
+    public int Count(int kind) => tokens.TryGetValue(kind, out var queue) ? queue.Count : 0;
+
+    private static void Prune(Queue<long> queue, long nowMs)
+    {
+        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
+            queue.Dequeue();
     }
 
     /// <summary>True when the chat fallback should record this notice itself.</summary>
@@ -149,8 +174,7 @@ internal sealed class NoticePairing
     {
         if (!tokens.TryGetValue(kind, out var queue))
             return true;
-        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
-            queue.Dequeue();
+        Prune(queue, nowMs);
         if (queue.Count == 0)
             return true;
         queue.Dequeue();

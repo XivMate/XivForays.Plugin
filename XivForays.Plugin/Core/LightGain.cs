@@ -223,7 +223,7 @@ internal sealed class GainSamples
 /// <summary>
 /// Kind 23: low-rate net of every other LogMessage row id with its integer parameters, so a wrong light row can be found
 /// afterwards. A repeat of the same row and parameters inside <see cref="DedupeMs"/> is dropped, and at most
-/// <see cref="MaxPerWindow"/> records leave per <see cref="WindowMs"/>. The light rows themselves are kind 22, not kind 23.
+/// <see cref="MaxPerWindow"/> records leave per <see cref="WindowMs"/>. The light rows themselves are kind 22 and the EXP rows kind 25, not kind 23.
 /// </summary>
 internal sealed class NoticeNet
 {
@@ -244,7 +244,7 @@ internal sealed class NoticeNet
 
     public bool Accept(uint row, ReadOnlySpan<int> parameters, long nowMs)
     {
-        if (row == 0 || LightGainRows.Type(row) != null)
+        if (row == 0 || LightGainRows.Type(row) != null || FieldworkRows.ExpRows.Contains(row))
             return false;
         var key = row + ":" + string.Join(",", parameters.ToArray());
         if (seen.TryGetValue(key, out var at) && nowMs - at < DedupeMs)

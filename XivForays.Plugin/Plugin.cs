@@ -161,7 +161,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open XivForays main window"
+            HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
+                          "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
+                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
         });
     }
 
@@ -242,11 +244,42 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
+        if (Core.FieldMark.Parse(args) is { } mark)
+        {
+            RecordMark(mark);
+            return;
+        }
+
         // in response to the slash command, just toggle the display status of our main ui
         if (args == "config")
             ToggleConfigUI();
         else
             ToggleMainUI();
+    }
+
+    /// <summary>
+    /// Kind 27 (field work P6): "/xivforays mark E S" records the two numbers with the shared context, only while
+    /// recording (sharing on and in a recorded zone). One local chat line says whether it was recorded; it is never sent.
+    /// </summary>
+    private void RecordMark(Core.FieldMarkArgs mark)
+    {
+        var recording = false;
+        try
+        {
+            var forays = provider.GetRequiredService<ForayService>();
+            var observations = provider.GetRequiredService<ObservationService>();
+            recording = Configuration.CanCrowdsourceData && observations.Enabled && ObjectTable.LocalPlayer != null &&
+                        forays.IsInRecordableTerritory();
+            if (mark.IsValid && recording)
+                observations.Record(Core.FieldMark.Record(observations.GetContext(), mark.Experiment!.Value, mark.Step!.Value));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Field mark failed ({ex.GetType().Name}).");
+            recording = false;
+        }
+
+        ChatGui.Print(Core.FieldMark.Reply(mark, recording));
     }
 
     // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.

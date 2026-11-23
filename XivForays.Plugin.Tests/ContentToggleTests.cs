@@ -141,4 +141,17 @@ public class ContentToggleTests
         Assert.False(config.RecordBozja);
         Assert.True(config.RecordOccultCrescent);
     }
+
+    [Fact]
+    public void TheRecordingVersionCountsRealChangesOnly()
+    {
+        var c = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration();
+        var v0 = c.RecordingVersion;
+        c.RecordEureka = true; // unchanged
+        Assert.Equal(v0, c.RecordingVersion);
+        c.RecordEureka = false;
+        c.RecordEureka = true; // untick and retick: two changes, so a tick in between is not needed to see it
+        Assert.Equal(v0 + 2, c.RecordingVersion);
+        Assert.DoesNotContain("RecordingVersion", Newtonsoft.Json.JsonConvert.SerializeObject(c));
+    }
 }

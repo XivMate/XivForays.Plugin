@@ -39,12 +39,15 @@ public class LogNoticeTests
         foreach (var (lang, text) in ChainSamples)
         {
             // The structured path never looks at the text: same row, same parameters, same result.
-            Assert.Equal((12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
+            Assert.Equal(((uint, uint?))(12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
             // The English fallback only understands English.
             Assert.Equal(lang == "EN" ? 12u : null, EnglishNotices.Chain(text));
         }
 
-        Assert.Equal((40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        Assert.Equal(((uint, uint?))(40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        // A missing (or negative) seconds parameter is unknown, never "maximum" (job 2356P review).
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12)));
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12, -1)));
         Assert.Null(LogNotices.Chain(550, Params(12, 30)));
         Assert.Null(LogNotices.Chain(LogNotices.ChainRow, Params()));
     }
@@ -75,6 +78,22 @@ public class LogNoticeTests
         Assert.False(LogNotices.SelfDefeat(558, true, false)); // "is defeated by"
         Assert.True(EnglishNotices.IsSelfDefeat("You defeat the Testmob."));
         Assert.False(EnglishNotices.IsSelfDefeat("Du hast den Testmob besiegt."));
+    }
+
+    [Fact]
+    public void PairingTokensArePrunedWhenLeftAndBounded()
+    {
+        var pairing = new NoticePairing();
+        const int loot = (int)ObservationKind.Loot;
+        // No chat line ever follows: expired tokens go when the next one is left, not only when a fallback arrives.
+        for (var i = 0; i < 10; i++)
+            pairing.Structured(loot, i * 1000L);
+        Assert.Equal(4, pairing.Count(loot)); // 6000..9000 are within 3 s of 9000
+        // Many in one burst: at most MaxTokens are kept, the oldest go first.
+        for (var i = 0; i < NoticePairing.MaxTokens + 10; i++)
+            pairing.Structured(loot, 20_000);
+        Assert.Equal(NoticePairing.MaxTokens, pairing.Count(loot));
+        Assert.False(pairing.FallbackRecords(loot, 20_001));
     }
 
     [Fact]

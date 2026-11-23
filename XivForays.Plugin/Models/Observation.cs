@@ -56,7 +56,18 @@ internal enum ObservationKind
     Notice = 23,
 
     /// <summary>One FATE reward for the local player (0.0.0.19): rank and listed rewards from the game's reward window, every item received from the "You obtain" notices, the FATE level, the player's level and job, and the party size. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
-    FateReward = 24
+    FateReward = 24,
+
+    /// <summary>Field work P1 (job 2356P): one Eureka elemental EXP notice (gain, loss, level up or down, far below level) with its kill link, chain, party and EXP before and after. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
+    ElementalExp = 25,
+
+    // 26 is reserved for the container-opened record (field work P4, not built yet).
+
+    /// <summary>Field work P6 (job 2356P): a marker from /xivforays mark &lt;experiment&gt; &lt;step&gt; (two integers, no text) with the shared context.</summary>
+    FieldMark = 27,
+
+    /// <summary>Field work P5 (job 2356P): one death of the local player, from the KO to the revive, with raise seen and the EXP and level before and after.</summary>
+    Death = 28
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -416,4 +427,67 @@ internal sealed record Observation
 
     /// <summary>Kind 24: how many other FATE completions were in their reward period at the same time (0 = none).</summary>
     public byte? OverlapCount { get; init; }
+
+    // Field work capture (job 2356P). Numbers and game ids only; "who" is a category. Kinds 25, 27, 28 and the kind 10
+    // and kind 13 additions below. Row ids and parameter positions: Core/FieldworkRows.cs.
+
+    /// <summary>Kind 25: EXP points from the notice (row 9051 gain, 9052 loss); absent for level and far-below rows.</summary>
+    public int? ExpAmount { get; init; }
+
+    /// <summary>Kind 25: the bonus percent printed with a gain (row 9051, parameter index 2 = the third parameter, FieldworkRows.ExpBonusParam), raw.</summary>
+    public int? ExpBonusPercent { get; init; }
+
+    /// <summary>Kind 25: level rows 9053 and 9054: the level before and the level after, from the notice.</summary>
+    public int? ExpLevelFrom { get; init; }
+
+    public int? ExpLevelTo { get; init; }
+
+    /// <summary>Kind 25: Eureka EXP and EXP needed from the last sample before the notice.</summary>
+    public uint? ExpBefore { get; init; }
+
+    public uint? ExpNeededBefore { get; init; }
+
+    /// <summary>Kind 25: Eureka EXP and EXP needed read about 1 s after the notice.</summary>
+    public uint? ExpAfter { get; init; }
+
+    public uint? ExpNeededAfter { get; init; }
+
+    /// <summary>Kind 25: elemental level before (last sample) and about 1 s after the notice.</summary>
+    public uint? ExpLevelBefore { get; init; }
+
+    public uint? ExpLevelAfter { get; init; }
+
+    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
+    public int? ExpFlags { get; init; }
+
+    /// <summary>Kind 10: 1 chain notice (as before), 2 chain end (field work P2). Absent on records before job 2356P.</summary>
+    public byte? ChainEvent { get; init; }
+
+    /// <summary>Kind 10 chain end: 1 timed out, 2 maximum chain reached then expired, 3 zone change.</summary>
+    public byte? ChainEndCause { get; init; }
+
+    /// <summary>Kind 28: Unix ms of the KO and of the revive (absent while still dead at a zone change).</summary>
+    public long? KoAtMs { get; init; }
+
+    public long? ReviveAtMs { get; init; }
+
+    /// <summary>Kind 28: 0 none, 1 a Raise status was seen before the revive, 2 a Reraise status (allow-listed status names only).</summary>
+    public byte? RaiseSeen { get; init; }
+
+    /// <summary>Kind 28: EXP lost, from memory (EXP and level before the KO vs after the revive), when it can be worked out.</summary>
+    public int? ExpLost { get; init; }
+
+    /// <summary>Kind 28: elemental level and EXP before the KO and after the revive.</summary>
+    public uint? DeathLevelBefore { get; init; }
+
+    public uint? DeathLevelAfter { get; init; }
+
+    public uint? DeathExpBefore { get; init; }
+
+    public uint? DeathExpAfter { get; init; }
+
+    /// <summary>Kind 27: the two integers typed after /xivforays mark.</summary>
+    public int? MarkExperiment { get; init; }
+
+    public int? MarkStep { get; init; }
 }

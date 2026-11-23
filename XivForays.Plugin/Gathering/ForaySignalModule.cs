@@ -50,6 +50,8 @@ internal sealed partial class ForaySignalModule(
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
+    private readonly ChainEndDetector chainEnd = new();
+    private int lastRecordingVersion;
     private readonly KettleLightValueSource lightSource = new(log, () => data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null, EurekaDirectorAddress);
 #if DEV_SCANNER
     // Developer builds only: one Dalamud log line per kettle record and /xfkettle (local chat echo of the last 5).
@@ -99,6 +101,7 @@ internal sealed partial class ForaySignalModule(
             pairing.Clear();
             linker.Clear();
             light.Clear();
+            chainEnd.Clear();
             fateWatch.Observe(Guid.Empty, [], 0, 0, 0);
             ClearGains();
             fateRewards.Clear();
@@ -135,6 +138,13 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            // Kind 25 (field work P1): the EXP rows are recorded in full, never through the kind 23 net.
+            if (ElementalExpRows.IsExpRow(row))
+            {
+                RecordExpNotice(row, NoticeParameters(message));
+                return;
+            }
+
             if (LightGainRows.Type(row) is { } gainType)
             {
                 RecordGainNotice(row, gainType, NoticeParameters(message));
@@ -165,7 +175,8 @@ internal sealed partial class ForaySignalModule(
                            source.Name.ExtractText() == player.Name.TextValue;
                 // The party member is compared here in memory only; the record carries the category.
                 var party = !self && source is { IsPlayer: true } && IsPartyMember(source);
-                var by = LogNotices.DefeatBy(row, self, party, target?.IsPlayer ?? true);
+                // Another player (not self, not party): category 3 only (field work P3); nothing about them is kept.
+                var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
                 if (by == null)
                     return;
                 if (by == (byte)ObjectCategory.Self)
@@ -187,11 +198,36 @@ internal sealed partial class ForaySignalModule(
     {
         var chainRecord = observations.GetContext() with
         {
-            Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft
+            Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft,
+            ChainEvent = ChainEvents.Notice
         };
+        // A notice that starts a new chain ends the old one first (field work P2).
+        if (chainEnd.Notice(chainRecord, number, secondsLeft) is { } ended)
+            EmitChainEnd(ended);
         NoteChainNotice(number, chainRecord.ObservedAtMs);
         linker.Chain(chainRecord, Emit);
         playerContext.NoteChain(number, chainRecord.ObservedAtMs);
+    }
+
+    /// <summary>
+    /// Chain end (P2): the chain timer (UIState.Chain, the same field kind 19 reads) on each signal sample. Read-only
+    /// static-address struct; nothing is called.
+    /// </summary>
+    private unsafe void SampleChainEnd(Observation context)
+    {
+        var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
+        if (ui != null && chainEnd.Sample(context, ui->Chain.RemainingTime, ui->Chain.MaxTime) is { } ended)
+            EmitChainEnd(ended);
+    }
+
+    /// <summary>A chain end record (kind 10, chainEvent 2). Recorded directly: it never goes through the drop linker.</summary>
+    private void EmitChainEnd(Observation ended)
+    {
+#if XIVFORAYS_DEV
+        if (chainEnd.LastTrace is { } t)
+            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}");
+#endif
+        Emit(ended);
     }
 
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
@@ -207,8 +243,11 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chainAtKill.Number,
             ChainAgeMs = chainAtKill.AgeMs
         };
+        // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
+        var expKey = NoteExpDefeatNotice(defeat);
         NoteDefeatNotice(defeat, enemyNameId);
-        linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit);
+        linker.DefeatDone ??= NoteExpDefeatDone;
+        linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit, expKey);
     }
 
     /// <summary>
@@ -256,7 +295,13 @@ internal sealed partial class ForaySignalModule(
     {
         if (!forayService.IsContentEnabled(observation.TerritoryId))
             return;
-        if (observation.Kind == ObservationKind.SelfDefeat && KettleRows.InKettleZone(observation.TerritoryId))
+#if XIVFORAYS_DEV
+        if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.OtherPlayer)
+            log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}");
+#endif
+        // Kettle light: own and party kills only (a non-party kill, defeatBy 3, is recorded but never linked to light).
+        if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
+            KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
         // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
         if (FateRewardTracker.IsRewardLoot(observation))
@@ -476,6 +521,39 @@ internal sealed partial class ForaySignalModule(
             }
         }
 
+        // Chain end (P2): a chain followed when the visit changed ends (cause 3, or 1/2 if its timer had already run
+        // out), also when the new zone is not recorded.
+        if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId &&
+            chainEnd.Follow(forayService.VisitId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is { } left)
+            EmitChainEnd(left);
+        // Kind 25 (P1): EXP notices of a departed visit leave here too, before the gate, so a visit into a zone that is
+        // not recorded cannot leave them waiting for the next Eureka visit's sample.
+        // The departed visit's defeats are finished first (only those: a defeat already in the new visit keeps
+        // retrying), so their enemy reaches the pinned EXP links before those notices leave.
+        if (Enabled)
+            FlushDepartedExp(forayService.VisitId);
+
+        // Kind 28 (P5): an open death closes on a visit change (also into a zone that is not recorded); cleared when its area is unticked.
+        if (Enabled)
+            playerContext.CloseDeath(forayService.VisitId, forayService.IsContentEnabled, Emit);
+        // Record in unticked for the zone the player is in: this visit's pending EXP notices (kind 25) and the followed
+        // chain (kind 10 chain end) are dropped unrecorded, so reticking cannot join reads across the gap.
+        if (Enabled && ForayZones.IsUnticked(forayService.TerritoryId, forayService.IsContentEnabled))
+        {
+            ClearExp();
+            chainEnd.Clear();
+        }
+
+        // A Record in toggle changed since the last tick (also an untick and retick within one tick): the same state is
+        // dropped, so no record joins reads across the change.
+        if (forayService.RecordingVersion != lastRecordingVersion)
+        {
+            lastRecordingVersion = forayService.RecordingVersion;
+            ClearExp();
+            chainEnd.Clear();
+            playerContext.ClearDeath();
+        }
+
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;
 
@@ -489,7 +567,7 @@ internal sealed partial class ForaySignalModule(
             if (visitId != context.VisitId)
             {
                 rewardTracker.FlushOtherVisits(context.VisitId, EmitReward);
-                linker.Flush(Emit);
+                linker.FlushOtherVisits(context.VisitId, Emit);
                 EmitLight(light.Flush(), context);
                 GainTick(context, true);
                 gainKills.Clear();
@@ -519,6 +597,7 @@ internal sealed partial class ForaySignalModule(
                 SampleEncounters(context);
             LightTick(context, player.Position);
             GainTick(context, false);
+            SampleChainEnd(context);
             // Kind 19 player context: on change (at most every 5 s) or every 60 s.
             if (Throttle.Due(now, ref lastContextRead, StreamRates.PlayerContextReadMs))
                 playerContext.Tick(context, observations.Record);

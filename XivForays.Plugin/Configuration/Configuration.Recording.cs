@@ -8,14 +8,31 @@ namespace XivMate.DataGathering.Forays.Dalamud.Configuration;
 /// </summary>
 public partial class Configuration
 {
+    private bool recordEureka = true, recordBozja = true, recordOccultCrescent = true;
+
     /// <summary>Record in Eureka (Anemos, Pagos, Pyros, Hydatos incl. the Baldesion Arsenal). On by default.</summary>
-    public bool RecordEureka { get; set; } = true;
+    public bool RecordEureka { get => recordEureka; set => Set(ref recordEureka, value); }
 
     /// <summary>Record in Bozja (Southern Front, Zadnor, Delubrum Reginae and Savage). On by default.</summary>
-    public bool RecordBozja { get; set; } = true;
+    public bool RecordBozja { get => recordBozja; set => Set(ref recordBozja, value); }
 
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
-    public bool RecordOccultCrescent { get; set; } = true;
+    public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }
+
+    /// <summary>
+    /// Counts changes of the three toggles (in memory only, never saved), so the field work capture can drop state
+    /// that spans an untick even when it is ticked again before the next signal tick (job 2356P).
+    /// </summary>
+    [Newtonsoft.Json.JsonIgnore]
+    public int RecordingVersion { get; private set; }
+
+    private void Set(ref bool field, bool value)
+    {
+        if (field == value)
+            return;
+        field = value;
+        RecordingVersion++;
+    }
 
     /// <summary>True when the content this territory belongs to is ticked. False for non-foray territories.</summary>
     public bool RecordsTerritory(uint territory) =>
