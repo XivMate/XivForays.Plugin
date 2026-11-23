@@ -61,7 +61,7 @@ internal enum ObservationKind
     /// <summary>Field work P1 (job 2356P): one Eureka elemental EXP notice (gain, loss, level up or down, far below level) with its kill link, chain, party and EXP before and after. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
     ElementalExp = 25,
 
-    /// <summary>Field work P4 (job 0056C): a container opened (a Eureka lockbox from the inventory count, or a targeted treasure coffer leaving the object table) with the loot notices around it. Numbers and game ids only. See docs/CAPTURE_SPEC.md.</summary>
+    /// <summary>Field work P4 (job 0056C): a Eureka lockbox opened (its inventory count dropped by one) with the loot notices around it. Numbers and game ids only. See docs/CAPTURE_SPEC.md.</summary>
     ContainerOpened = 26,
 
     /// <summary>Field work P6 (job 2356P): a marker from /xivforays mark &lt;experiment&gt; &lt;step&gt; (two integers, no text) with the shared context.</summary>
@@ -497,11 +497,10 @@ internal sealed record Observation
     public int? MarkStep { get; init; }
 
     // Container opened (kind 26, field work P4, job 0056C). Numbers and game ids only. Also uses receivedItems (the
-    // matched loot), gameId (coffers: the treasure object's base id, as kind 11), x / y / z (coffers only: the coffer's
-    // last seen position; never set for a lockbox, never the player's position) and observedAtMs (the opening: the
-    // inventory change, or the coffer leaving the object table). Rules and windows: Core/FieldworkRows.cs.
+    // matched loot) and observedAtMs (the inventory change). Never a position. In Kugane only the fields of
+    // Core.KuganeRecords are set. Rules and windows: Core/FieldworkRows.cs.
 
-    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one), 2 a treasure coffer.</summary>
+    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one). Coffers are not recorded yet.</summary>
     public byte? ContainerKind { get; init; }
 
     /// <summary>Kind 26, lockbox: the Item row id of the lockbox whose count dropped.</summary>
@@ -513,6 +512,6 @@ internal sealed record Observation
     /// <summary>Kind 26: ms from the opening to each matched loot notice, same order as receivedItems; negative when the notice came first. Equals the kind 9 record's observedAtMs minus this record's.</summary>
     public int[]? ContainerNoticeMs { get; init; }
 
-    /// <summary>Kind 26: bits (Core.FieldworkRows.ContainerFlag*): 1 a notice was also in another opening's window, 2 a defeat notice came in the window.</summary>
+    /// <summary>Kind 26: bits (Core.FieldworkRows.ContainerFlag*): 1 a notice was also in another opening's window, 2 a defeat notice came in the window, 4 a matched notice was within 3 s of a defeat notice.</summary>
     public byte? ContainerFlags { get; init; }
 }

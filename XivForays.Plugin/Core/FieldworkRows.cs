@@ -137,8 +137,11 @@ internal static class FieldworkRows
     /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane.</summary>
     public const byte PlaceEureka = 1, PlaceKugane = 2;
 
-    /// <summary>Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop), 2 a treasure coffer (object table).</summary>
-    public const byte ContainerLockbox = 1, ContainerCoffer = 2;
+    /// <summary>
+    /// Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop). Coffers are not recorded (next: needs evidence
+    /// of the player's own interaction; the object table and the target cannot tell who opened one).
+    /// </summary>
+    public const byte ContainerLockbox = 1;
 
     /// <summary>
     /// A loot notice up to this long BEFORE the opening counts for it. ASSUMPTION, verify in game: the order of the
@@ -151,19 +154,11 @@ internal static class FieldworkRows
 
     /// <summary>
     /// Kind 26 <c>containerFlags</c>: 1 a matched notice was also inside the window of another opening (it went to the
-    /// nearer one in time); 2 a defeat notice came inside the window, so a matched notice may be a kill drop instead.
+    /// nearer one in time); 2 a defeat notice came inside the opening's window; 4 a matched notice itself came within
+    /// <see cref="ContainerDefeatNoticeMs"/> of a defeat notice, so it may be a kill drop (readers can drop those).
     /// </summary>
-    public const byte ContainerFlagShared = 1, ContainerFlagDefeatNear = 2;
+    public const byte ContainerFlagShared = 1, ContainerFlagDefeatNear = 2, ContainerFlagNoticeNearDefeat = 4;
 
-    /// <summary>
-    /// Coffer opened: the player targeted the coffer at most this long before it left the object table. ASSUMPTION,
-    /// verify in game: an opened coffer leaves the table within a few seconds of the interaction.
-    /// </summary>
-    public const long CofferTargetMs = 5000;
-
-    /// <summary>
-    /// Coffer opened: the player stood at most this far (yalms, 3D, from the coffer's last seen position) when it left
-    /// the table. ASSUMPTION, verify in game: a coffer's interact range is under 5 yalms.
-    /// </summary>
-    public const float CofferInteractRange = 5f;
+    /// <summary>Flag 4: a matched notice this close (either side) to a defeat notice. Plugin rule, same 3 s as the loot link.</summary>
+    public const long ContainerDefeatNoticeMs = 3000;
 }

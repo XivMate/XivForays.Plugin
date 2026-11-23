@@ -1,44 +1,38 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
-using Dalamud.Game.Inventory;
 using Dalamud.Game.Inventory.InventoryEventArgTypes;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
-// Kind 26 container opened (field work P4, job 0056C). Lockboxes: Dalamud's IGameInventory raw change event (Dalamud's
-// own per-frame comparison of the inventory; the plugin reads the event only, calls no game function and writes
-// nothing), subscribed only while an opening can be recorded (a recorded Eureka zone, or Kugane with the opt-in on).
-// Coffers: the player's target (ITargetManager, read only) and the object table. The matching is Core.ContainerMatcher.
+// Kind 26 container opened (field work P4, job 0056C): Eureka lockboxes only. Dalamud's IGameInventory raw change event
+// (Dalamud's own per-frame comparison of the inventory; the plugin reads the event only, calls no game function and
+// writes nothing), subscribed only while an opening can be recorded (a recorded Eureka zone, or Kugane with the opt-in
+// on). The matching is Core.ContainerMatcher. Every matcher call and every subscription change happens on the framework
+// thread; windows and expiry use Environment.TickCount64.
+// Coffers are not recorded (next: needs evidence of the player's own interaction).
 internal sealed partial class ForaySignalModule
 {
     private readonly ContainerMatcher containers = new();
-    private readonly CofferWatch cofferWatch = new();
     private readonly List<SlotChange> slotChanges = [];
     private bool inventorySubscribed;
     private bool inventoryOffThreadWarned;
     private byte lockboxPlace;
 
     /// <summary>
-    /// Each signal tick, before the zone gate (so it also runs in Kugane): the place now, the inventory subscription, and
-    /// the settled openings out.
+    /// Each signal tick (framework thread), before the zone gate so it also runs in Kugane: the place now, the inventory
+    /// subscription, and the settled openings out.
     /// </summary>
     private void ContainerTick()
     {
         try
         {
             var place = Enabled ? forayService.LockboxPlace() : (byte)0;
-            if (place != lockboxPlace)
-            {
-                lockboxPlace = place;
-                cofferWatch.Clear();
-            }
-
+            lockboxPlace = place;
             SetInventorySubscription(place != 0);
             if (containers.PendingCount > 0 || place != 0)
-                EmitContainers(containers.Tick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+                EmitContainers(containers.Tick(Environment.TickCount64));
         }
         catch (Exception ex)
         {
@@ -46,11 +40,33 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    /// <summary>Drops every pending opening and notice (sharing off, a Record in toggle or the Kugane opt-in changed).</summary>
-    private void ClearContainers()
+    /// <summary>Drops every pending opening and notice (a Record in toggle or the Kugane opt-in changed). Framework thread.</summary>
+    private void ClearContainers() => containers.Clear();
+
+    /// <summary>
+    /// Sharing turned off or the plugin unloading: the matcher is cleared and the inventory event let go on the
+    /// framework thread (inline when already on it).
+    /// </summary>
+    private void StopContainersOnFrameworkThread()
     {
-        containers.Clear();
-        cofferWatch.Clear();
+        void Stop()
+        {
+            containers.Clear();
+            lockboxPlace = 0;
+            SetInventorySubscription(false);
+        }
+
+        try
+        {
+            if (framework.IsInFrameworkUpdateThread)
+                Stop();
+            else
+                framework.RunOnFrameworkThread(Stop).Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray container stop failed ({ex.GetType().Name}).");
+        }
     }
 
     private void SetInventorySubscription(bool on)
@@ -76,7 +92,7 @@ internal sealed partial class ForaySignalModule
                 return;
             if (!framework.IsInFrameworkUpdateThread)
             {
-                // ASSUMPTION, verify in game: Dalamud raises this event on the framework thread (game reads need it).
+                // ASSUMPTION, verify in game: Dalamud raises this event on the framework thread.
                 if (!inventoryOffThreadWarned)
                 {
                     inventoryOffThreadWarned = true;
@@ -86,12 +102,7 @@ internal sealed partial class ForaySignalModule
                 return;
             }
 
-            // Checked live: the cached place is refreshed only once a second (a zone change in between must not count).
-            var place = forayService.LockboxPlace();
-            if (place == 0)
-                return;
             slotChanges.Clear();
-            var touched = false;
             foreach (var e in events)
             {
                 var change = e switch
@@ -102,22 +113,30 @@ internal sealed partial class ForaySignalModule
                         c.Item.BaseItemId, (int)c.Item.Quantity),
                     _ => default
                 };
-                if (!LockboxChanges.Touches(change))
-                    continue;
-                touched = true;
-                slotChanges.Add(change);
+                if (LockboxChanges.Touches(change))
+                    slotChanges.Add(change);
             }
 
-            if (!touched)
+            if (slotChanges.Count == 0)
                 return;
-            var context = observations.GetContext();
+            // Checked live: the cached place is refreshed only once a second (a zone change in between must not count).
+            var place = forayService.LockboxPlace();
+            if (place == 0)
+                return;
+            var mono = Environment.TickCount64;
+            Observation? basis = null;
             foreach (var (itemId, net) in LockboxChanges.Net(slotChanges))
             {
 #if XIVFORAYS_DEV
                 log.Information(ContainerMatcher.DevCountLine(itemId, slotChanges, place));
 #endif
-                if (LockboxChanges.IsOpening(net))
-                    containers.Opened(new ContainerOpening(context, FieldworkRows.ContainerLockbox, itemId, place));
+                if (!LockboxChanges.IsOpening(net))
+                    continue;
+                // Eureka: the shared context of this visit. Kugane: time, visit, territory and map only (no native call).
+                basis ??= place == FieldworkRows.PlaceKugane
+                    ? KuganeRecords.Basis(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), forayService.VisitId, forayService.CurrentMapId)
+                    : observations.GetContext();
+                containers.Opened(new ContainerOpening(basis, itemId, place, mono));
             }
         }
         catch (Exception ex)
@@ -130,47 +149,27 @@ internal sealed partial class ForaySignalModule
     private void NoteContainerLoot(Observation loot)
     {
         if (lockboxPlace == FieldworkRows.PlaceEureka && ForayZones.IsEureka(loot.TerritoryId) && loot.GameId is { } item)
-            containers.Loot(loot.VisitId, item, loot.Quantity ?? 1, loot.ObservedAtMs);
+            containers.Loot(loot.VisitId, item, loot.Quantity ?? 1, loot.ObservedAtMs, Environment.TickCount64);
     }
 
     /// <summary>A loot notice in Kugane with the opt-in on: it feeds the matcher only; nothing else is recorded there.</summary>
     private void NoteKuganeLoot(uint itemId, uint? quantity)
     {
         if (lockboxPlace == FieldworkRows.PlaceKugane && forayService.IsInKuganeOptIn())
-            containers.Loot(forayService.VisitId, itemId, quantity ?? 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            containers.Loot(forayService.VisitId, itemId, quantity ?? 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Environment.TickCount64);
     }
 
-    /// <summary>A defeat notice in Eureka (flag 2 only).</summary>
+    /// <summary>A defeat notice in Eureka (flags 2 and 4 only).</summary>
     private void NoteContainerDefeat(Observation defeat)
     {
         if (ForayZones.IsEureka(defeat.TerritoryId))
-            containers.Defeat(defeat.VisitId, defeat.ObservedAtMs);
-    }
-
-    /// <summary>Before the treasure sample: the player's target, when it is a tracked coffer (treasure kind 1), is remembered.</summary>
-    private void NoteCofferTarget(long nowMs)
-    {
-        if (lockboxPlace != FieldworkRows.PlaceEureka)
-            return;
-        var target = targets.Target;
-        if (target == null || !treasures.TryGetValue(target.GameObjectId, out var tracked) || ClassifyTreasure(target).Kind != 1)
-            return;
-        cofferWatch.Targeted(target.GameObjectId, tracked.BaseId, target.Position, nowMs);
-    }
-
-    /// <summary>After the treasure sample: a remembered coffer that left the object table in time and in range is an opening.</summary>
-    private void SampleCofferOpened(Observation context, Vector3 playerPosition)
-    {
-        if (lockboxPlace != FieldworkRows.PlaceEureka)
-            return;
-        if (cofferWatch.Sample(treasures.ContainsKey, playerPosition, context.ObservedAtMs) is { } opened)
-            containers.Opened(new ContainerOpening(context, FieldworkRows.ContainerCoffer, opened.BaseId,
-                FieldworkRows.PlaceEureka, opened.Position));
+            containers.Defeat(defeat.VisitId, Environment.TickCount64);
     }
 
     /// <summary>
-    /// Finished openings: place 1 through <see cref="Emit"/> (the Eureka tick), place 2 straight to the upload queue while
-    /// the Kugane opt-in is on (Emit's gate is for the foray zones only).
+    /// Finished openings: place 1 through <see cref="Emit"/>, place 2 straight to the upload queue while the Kugane
+    /// opt-in is on (Emit's gate is for the foray zones only; ObservationService.Record checks the Kugane shape again).
     /// </summary>
     private void EmitContainers(List<ContainerResult> results)
     {
@@ -183,7 +182,7 @@ internal sealed partial class ForaySignalModule
                 continue;
             if (record.Place == FieldworkRows.PlaceKugane)
             {
-                if (forayService.RecordsLockboxesInKugane && record.TerritoryId == FieldworkRows.Kugane)
+                if (forayService.RecordsLockboxesInKugane && KuganeRecords.IsAllowed(record))
                     observations.Record(record);
             }
             else

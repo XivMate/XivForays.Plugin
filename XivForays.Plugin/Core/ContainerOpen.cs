@@ -2,20 +2,23 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
-/// <summary>One "You obtain" notice (row id path or English fallback), as the container matcher keeps it.</summary>
-internal readonly record struct ContainerNotice(Guid VisitId, uint ItemId, uint Quantity, long AtMs);
+/// <summary>
+/// One "You obtain" notice (row id path or English fallback), as the container matcher keeps it. <paramref name="AtMs"/>
+/// is the Unix ms the kind 9 record of the same notice carries (so a reader can line them up exactly);
+/// <paramref name="MonoMs"/> is the plugin's monotonic clock (Environment.TickCount64), used for every window and expiry.
+/// </summary>
+internal readonly record struct ContainerNotice(Guid VisitId, uint ItemId, uint Quantity, long AtMs, long MonoMs);
 
 /// <summary>
-/// One opening: a lockbox count drop by one, or a targeted coffer leaving the object table. <paramref name="Context"/>
-/// is the shared context at the opening (its ObservedAtMs is the opening time). The position is the coffer's (coffers
-/// only); a lockbox never has one.
+/// One lockbox opening (a net count drop of exactly one). <paramref name="Context"/> is the context captured at the
+/// opening in its own visit: in Eureka the shared context, in Kugane only <see cref="KuganeRecords.Basis"/> (no native
+/// read). Its ObservedAtMs is the opening time.
 /// </summary>
-internal sealed record ContainerOpening(Observation Context, byte Kind, uint Id, byte Place, Vector3? Position = null)
+internal sealed record ContainerOpening(Observation Context, uint LockboxId, byte Place, long MonoMs)
 {
     public long AtMs => Context.ObservedAtMs;
     public Guid VisitId => Context.VisitId;
@@ -33,6 +36,8 @@ internal sealed record ContainerResult(ContainerOpening Opening, Observation? Re
 /// of its notices (ContainerAfterMs + ContainerBeforeMs after it), so the choice never depends on timing. An opening
 /// with no notice (a box discarded, sold, moved to another container) records nothing. Lockbox notices never count as
 /// loot from an opening (a box obtained from a kill next to an opening). Kind 9 is not touched or delayed here.
+/// <para>Every window and expiry uses the monotonic clock; each list keeps at most <see cref="MaxHeld"/> entries (the
+/// oldest goes first). Not thread safe: the plugin calls it on the framework thread only.</para>
 /// </summary>
 internal sealed class ContainerMatcher
 {
@@ -42,52 +47,69 @@ internal sealed class ContainerMatcher
         public bool Claimed { get; set; }
     }
 
+    /// <summary>The most notices, defeats and pending openings kept at once (each list on its own).</summary>
+    public const int MaxHeld = 64;
+
     private readonly List<HeldNotice> notices = new();
     private readonly List<ContainerOpening> openings = new();
-    private readonly List<(Guid VisitId, long AtMs)> defeats = new();
+    private readonly List<(Guid VisitId, long MonoMs)> defeats = new();
 
     /// <summary>How long an opening waits before it is finished.</summary>
     public const long SettleMs = FieldworkRows.ContainerAfterMs + FieldworkRows.ContainerBeforeMs;
 
     /// <summary>Notices and defeats are kept this long (an opening can look back this far when it is finished).</summary>
-    private const long KeepMs = SettleMs + FieldworkRows.ContainerBeforeMs + FieldworkRows.ContainerAfterMs;
+    public const long KeepMs = SettleMs + FieldworkRows.ContainerBeforeMs + FieldworkRows.ContainerAfterMs;
 
     public int PendingCount => openings.Count;
 
+    public int NoticeCount => notices.Count;
+
+    public int DefeatCount => defeats.Count;
+
     /// <summary>A loot notice. Lockbox items are ignored (an opening never gives a lockbox).</summary>
-    public void Loot(Guid visit, uint itemId, uint quantity, long atMs)
+    public void Loot(Guid visit, uint itemId, uint quantity, long atMs, long monoMs)
     {
         if (itemId == 0 || FieldworkRows.IsLockbox(itemId))
             return;
-        notices.Add(new HeldNotice(new ContainerNotice(visit, itemId, Math.Max(1u, quantity), atMs)));
+        Prune(monoMs);
+        if (notices.Count >= MaxHeld)
+            notices.RemoveAt(0);
+        notices.Add(new HeldNotice(new ContainerNotice(visit, itemId, Math.Max(1u, quantity), atMs, monoMs)));
     }
 
-    /// <summary>A defeat notice (any category): only used for flag 2.</summary>
-    public void Defeat(Guid visit, long atMs) => defeats.Add((visit, atMs));
+    /// <summary>A defeat notice (any category): only used for flags 2 and 4.</summary>
+    public void Defeat(Guid visit, long monoMs)
+    {
+        Prune(monoMs);
+        if (defeats.Count >= MaxHeld)
+            defeats.RemoveAt(0);
+        defeats.Add((visit, monoMs));
+    }
 
     public void Opened(ContainerOpening opening)
     {
-        var at = openings.FindLastIndex(o => o.AtMs <= opening.AtMs);
+        if (openings.Count >= MaxHeld)
+            openings.RemoveAt(0);
+        var at = openings.FindLastIndex(o => o.MonoMs <= opening.MonoMs);
         openings.Insert(at + 1, opening);
     }
 
     /// <summary>Finishes the openings that have settled, oldest first.</summary>
-    public List<ContainerResult> Tick(long nowMs)
+    public List<ContainerResult> Tick(long monoNow)
     {
         var results = new List<ContainerResult>();
-        while (openings.Count > 0 && nowMs - openings[0].AtMs >= SettleMs)
+        while (openings.Count > 0 && monoNow - openings[0].MonoMs >= SettleMs)
         {
             var opening = openings[0];
             openings.RemoveAt(0);
             results.Add(Finish(opening));
         }
 
-        notices.RemoveAll(n => nowMs - n.Notice.AtMs > KeepMs);
-        defeats.RemoveAll(d => nowMs - d.AtMs > KeepMs);
+        Prune(monoNow);
         return results;
     }
 
-    /// <summary>Drops everything (a Record in toggle changed, sharing turned off).</summary>
+    /// <summary>Drops everything (a Record in toggle or the Kugane opt-in changed, sharing turned off).</summary>
     public void Clear()
     {
         notices.Clear();
@@ -95,15 +117,21 @@ internal sealed class ContainerMatcher
         defeats.Clear();
     }
 
+    private void Prune(long monoNow)
+    {
+        notices.RemoveAll(n => monoNow - n.Notice.MonoMs > KeepMs);
+        defeats.RemoveAll(d => monoNow - d.MonoMs > KeepMs);
+    }
+
     private static bool InWindow(ContainerOpening opening, ContainerNotice notice) =>
         notice.VisitId == opening.VisitId &&
-        notice.AtMs - opening.AtMs is >= -FieldworkRows.ContainerBeforeMs and <= FieldworkRows.ContainerAfterMs;
+        notice.MonoMs - opening.MonoMs is >= -FieldworkRows.ContainerBeforeMs and <= FieldworkRows.ContainerAfterMs;
 
     private ContainerResult Finish(ContainerOpening opening)
     {
         byte flags = 0;
         var matched = new List<(ContainerNotice, int)>();
-        foreach (var held in notices.OrderBy(n => n.Notice.AtMs))
+        foreach (var held in notices.OrderBy(n => n.Notice.MonoMs))
         {
             var notice = held.Notice;
             if (!InWindow(opening, notice))
@@ -114,45 +142,52 @@ internal sealed class ContainerMatcher
                 continue;
             }
 
-            var gap = Math.Abs(notice.AtMs - opening.AtMs);
+            var gap = Math.Abs(notice.MonoMs - opening.MonoMs);
             var nearerElsewhere = false;
             foreach (var other in openings)
             {
                 if (!InWindow(other, notice))
                     continue;
                 flags |= FieldworkRows.ContainerFlagShared;
-                if (Math.Abs(notice.AtMs - other.AtMs) < gap)
+                if (Math.Abs(notice.MonoMs - other.MonoMs) < gap)
                     nearerElsewhere = true;
             }
 
             if (nearerElsewhere)
                 continue;
             held.Claimed = true;
+            // Wall clock difference, so observedAtMs + this equals the kind 9 record's observedAtMs exactly.
             matched.Add((notice, (int)(notice.AtMs - opening.AtMs)));
         }
 
-        foreach (var (visit, at) in defeats)
-            if (visit == opening.VisitId && at - opening.AtMs is >= -FieldworkRows.ContainerBeforeMs and <= FieldworkRows.ContainerAfterMs)
+        foreach (var (visit, mono) in defeats)
+        {
+            if (visit != opening.VisitId)
+                continue;
+            if (mono - opening.MonoMs is >= -FieldworkRows.ContainerBeforeMs and <= FieldworkRows.ContainerAfterMs)
                 flags |= FieldworkRows.ContainerFlagDefeatNear;
+            foreach (var (notice, _) in matched)
+                if (Math.Abs(notice.MonoMs - mono) <= FieldworkRows.ContainerDefeatNoticeMs)
+                    flags |= FieldworkRows.ContainerFlagNoticeNearDefeat;
+        }
 
         return new ContainerResult(opening, matched.Count == 0 ? null : Record(opening, matched, flags), matched, flags);
     }
 
     private static Observation Record(ContainerOpening opening, List<(ContainerNotice Notice, int Ms)> matched, byte flags)
     {
-        var coffer = opening.Kind == FieldworkRows.ContainerCoffer;
+        var items = matched.Select(m => new[] { (int)m.Notice.ItemId, (int)m.Notice.Quantity }).ToArray();
+        var offsets = matched.Select(m => m.Ms).ToArray();
+        if (opening.Place == FieldworkRows.PlaceKugane)
+            return KuganeRecords.Build(opening.Context, opening.LockboxId, items, offsets, flags);
         return opening.Context with
         {
             Kind = ObservationKind.ContainerOpened,
-            ContainerKind = opening.Kind,
-            ContainerItemId = coffer ? null : opening.Id,
-            GameId = coffer ? opening.Id : null,
+            ContainerKind = FieldworkRows.ContainerLockbox,
+            ContainerItemId = opening.LockboxId,
             Place = opening.Place,
-            X = coffer ? opening.Position?.X : null,
-            Y = coffer ? opening.Position?.Y : null,
-            Z = coffer ? opening.Position?.Z : null,
-            ReceivedItems = matched.Select(m => new[] { (int)m.Notice.ItemId, (int)m.Notice.Quantity }).ToArray(),
-            ContainerNoticeMs = matched.Select(m => m.Ms).ToArray(),
+            ReceivedItems = items,
+            ContainerNoticeMs = offsets,
             ContainerFlags = flags
         };
     }
@@ -181,9 +216,53 @@ internal sealed class ContainerMatcher
                 m.Notice.ItemId, m.Notice.Quantity, m.Ms)));
         return string.Format(CultureInfo.InvariantCulture,
             "[dev fieldwork] container opened kind {0} id {1} place {2} loot {3} flags {4}",
-            result.Opening.Kind, result.Opening.Id, result.Opening.Place, loot, result.Flags);
+            FieldworkRows.ContainerLockbox, result.Opening.LockboxId, result.Opening.Place, loot, result.Flags);
     }
 #endif
+}
+
+/// <summary>
+/// The Kugane kind 26 payload (opt-in "Record lockbox openings in Kugane"). Built from explicit fields only: kind,
+/// observedAtMs, visitId, territoryId (628), mapId (a plain client read: the server's typed path needs it), place,
+/// containerKind, containerItemId, receivedItems, containerNoticeMs, containerFlags. Never weather, levels or a
+/// position, and nothing that needs a native game call. <see cref="IsAllowed"/> is also enforced at the upload queue.
+/// </summary>
+internal static class KuganeRecords
+{
+    /// <summary>The opening's context in Kugane: time, visit, territory and map only.</summary>
+    public static Observation Basis(long atMs, Guid visitId, uint mapId) => new()
+    {
+        ObservedAtMs = atMs,
+        VisitId = visitId,
+        TerritoryId = FieldworkRows.Kugane,
+        MapId = mapId
+    };
+
+    public static Observation Build(Observation basis, uint lockboxId, int[][] receivedItems, int[] noticeMs, byte flags) => new()
+    {
+        Kind = ObservationKind.ContainerOpened,
+        ObservedAtMs = basis.ObservedAtMs,
+        VisitId = basis.VisitId,
+        TerritoryId = FieldworkRows.Kugane,
+        MapId = basis.MapId,
+        Place = FieldworkRows.PlaceKugane,
+        ContainerKind = FieldworkRows.ContainerLockbox,
+        ContainerItemId = lockboxId,
+        ReceivedItems = receivedItems,
+        ContainerNoticeMs = noticeMs,
+        ContainerFlags = flags
+    };
+
+    /// <summary>
+    /// The upload queue gate for Kugane: a record with territoryId 628 is accepted only when it is a Kugane kind 26
+    /// record that has exactly the allowed fields (anything else set means it is dropped).
+    /// </summary>
+    public static bool IsAllowed(Observation o) =>
+        o.Kind == ObservationKind.ContainerOpened && o.TerritoryId == FieldworkRows.Kugane &&
+        o.Place == FieldworkRows.PlaceKugane && o.ContainerKind == FieldworkRows.ContainerLockbox &&
+        o.ContainerItemId is { } id && FieldworkRows.IsLockbox(id) && o.ReceivedItems != null && o.ContainerNoticeMs != null &&
+        o.ContainerFlags != null &&
+        o == Build(Basis(o.ObservedAtMs, o.VisitId, o.MapId), id, o.ReceivedItems, o.ContainerNoticeMs, o.ContainerFlags.Value);
 }
 
 /// <summary>One raw inventory slot change (Dalamud IGameInventory.InventoryChangedRaw): the slot's item and quantity before and after (0 for empty).</summary>
@@ -220,41 +299,6 @@ internal static class LockboxChanges
     public static bool IsOpening(int net) => net == -1;
 }
 
-/// <summary>
-/// Coffer opened (containerKind 2): the player's target was a tracked coffer, and that coffer then left the object
-/// table no more than <see cref="FieldworkRows.CofferTargetMs"/> after it was last targeted, with the player within
-/// <see cref="FieldworkRows.CofferInteractRange"/> of its last seen position. Read only: the target and the object
-/// table are only read. The loot notices are then matched by <see cref="ContainerMatcher"/>.
-/// </summary>
-internal sealed class CofferWatch
-{
-    private (ulong ObjectId, uint BaseId, Vector3 Position, long TargetMs)? last;
-
-    /// <summary>The player's target is this tracked coffer now.</summary>
-    public void Targeted(ulong objectId, uint baseId, Vector3 position, long nowMs) =>
-        last = (objectId, baseId, position, nowMs);
-
-    /// <summary>
-    /// After each object table sample: the opened coffer (base id and its last position) when the last targeted coffer
-    /// is gone from the table in time and in range, else null.
-    /// </summary>
-    public (uint BaseId, Vector3 Position)? Sample(Func<ulong, bool> stillInTable, Vector3 player, long nowMs)
-    {
-        if (last is not { } watched)
-            return null;
-        var age = nowMs - watched.TargetMs;
-        if (stillInTable(watched.ObjectId))
-        {
-            if (age > FieldworkRows.CofferTargetMs)
-                last = null;
-            return null;
-        }
-
-        last = null;
-        return age <= FieldworkRows.CofferTargetMs && Vector3.Distance(player, watched.Position) <= FieldworkRows.CofferInteractRange
-            ? (watched.BaseId, watched.Position)
-            : null;
-    }
-
-    public void Clear() => last = null;
-}
+// Coffers (treasure kind 11) are NOT recorded as kind 26: the object table and the player's target cannot tell who
+// opened a coffer. Next: needs evidence of the player's own interaction (for example a read-only signal that the local
+// player used the object) before a coffer opening can be recorded.

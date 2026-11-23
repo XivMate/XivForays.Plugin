@@ -48,6 +48,9 @@ public sealed class ForayService : IDisposable
     /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
     public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
 
+    /// <summary>The client's map id now (a plain property read, no game function call): the Kugane kind 26 mapId.</summary>
+    public uint CurrentMapId => clientState.MapId;
+
     /// <summary>The territory the player is in (from TerritoryChanged).</summary>
     public uint TerritoryId => territoryId;
 

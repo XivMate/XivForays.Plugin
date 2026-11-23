@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -182,4 +183,56 @@ internal sealed class NoticePairing
     }
 
     public void Clear() => tokens.Clear();
+}
+
+/// <summary>
+/// Pairs the two loot paths (the structured LogMessage row and the English chat fallback) by the notice itself: visit,
+/// item id and quantity, within <see cref="TokenMs"/> on the monotonic clock. Whichever path sees a notice first records
+/// it and leaves a token; the other path then finds that token and does not record. So the order of the two callbacks
+/// does not matter, two identical drops in a row are two records, and a token of one item never hides another item.
+/// Each path keeps at most <see cref="MaxTokens"/> tokens. Item ids are compared without the HQ (1,000,000) and
+/// collectable (500,000) offsets, since the two paths may carry the id differently. A fallback line whose quantity could
+/// not be read (null) pairs with any quantity.
+/// </summary>
+internal sealed class LootPairing
+{
+    public const long TokenMs = 3000;
+    public const int MaxTokens = 64;
+
+    public enum Route : byte
+    {
+        Structured = 1,
+        Fallback = 2
+    }
+
+    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs);
+
+    private readonly List<Token> tokens = new();
+
+    public int Count => tokens.Count;
+
+    /// <summary>True when this path should record the notice (the other path has not taken it).</summary>
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs)
+    {
+        tokens.RemoveAll(t => monoMs - t.AtMs > TokenMs);
+        var item = BaseItem(itemId);
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var t = tokens[i];
+            if (t.Path == path || t.Visit != visit || t.Item != item ||
+                t.Quantity is { } q && quantity is { } mine && q != mine)
+                continue;
+            tokens.RemoveAt(i);
+            return false;
+        }
+
+        if (tokens.Count(t => t.Path == path) >= MaxTokens)
+            tokens.RemoveAt(tokens.FindIndex(t => t.Path == path));
+        tokens.Add(new Token(path, visit, item, quantity, monoMs));
+        return true;
+    }
+
+    public void Clear() => tokens.Clear();
+
+    private static uint BaseItem(uint id) => id % 500_000;
 }

@@ -71,7 +71,9 @@ internal class GeneralTab(
             configuration.Save();
 
         if (configuration.RecordsNothing)
-            ImGui.TextUnformatted("All areas are unticked: nothing will be recorded.");
+            ImGui.TextUnformatted(configuration.RecordLockboxesInKugane
+                ? "All areas are unticked: only lockbox openings in Kugane will be recorded."
+                : "All areas are unticked: nothing will be recorded.");
 
         ImGui.Spacing();
         DrawCollectorOverlay(configuration);
