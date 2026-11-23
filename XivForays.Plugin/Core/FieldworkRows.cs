@@ -110,4 +110,55 @@ internal static class FieldworkRows
 
     /// <summary>Kind 27 (P6): the allowed range of each integer typed after /xivforays mark.</summary>
     public const int MarkMin = 0, MarkMax = 9999;
+
+    // Kind 26 container opened (field work P4, job 0056C). The pure matching is Core/ContainerOpen.cs.
+
+    /// <summary>
+    /// The Eureka lockboxes, by Item sheet row id (game data, BestiaryGeneration analysis/gamedata/Item.csv; checked
+    /// against the sheet by XivForays.Plugin.Tests/ContainerOpenTests.cs when Lumina and a game install are present).
+    /// The names are comments for readers only; the plugin never uses them.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> Lockboxes = new HashSet<uint>
+    {
+        22508, // Anemos lockbox
+        23142, // Pagos lockbox
+        23379, // cold-warped lockbox
+        24141, // Pyros lockbox
+        24142, // heat-warped lockbox
+        24848, // Hydatos lockbox
+        24849  // moisture-warped lockbox
+    };
+
+    public static bool IsLockbox(uint itemId) => Lockboxes.Contains(itemId);
+
+    /// <summary>Kugane (TerritoryType 628): with the opt-in on, kind 26 records are made there and nothing else.</summary>
+    public const uint Kugane = 628;
+
+    /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane.</summary>
+    public const byte PlaceEureka = 1, PlaceKugane = 2;
+
+    /// <summary>
+    /// Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop). Coffers are not recorded (next: needs evidence
+    /// of the player's own interaction; the object table and the target cannot tell who opened one).
+    /// </summary>
+    public const byte ContainerLockbox = 1;
+
+    /// <summary>
+    /// A loot notice up to this long BEFORE the opening counts for it. ASSUMPTION, verify in game: the order of the
+    /// inventory change and the "You obtain" notices is not known, so both orders are allowed.
+    /// </summary>
+    public const long ContainerBeforeMs = 3000;
+
+    /// <summary>A loot notice up to this long AFTER the opening counts for it. ASSUMPTION, verify in game.</summary>
+    public const long ContainerAfterMs = 3000;
+
+    /// <summary>
+    /// Kind 26 <c>containerFlags</c>: 1 a matched notice was also inside the window of another opening (it went to the
+    /// nearer one in time); 2 a defeat notice came inside the opening's window; 4 a matched notice itself came within
+    /// <see cref="ContainerDefeatNoticeMs"/> of a defeat notice, so it may be a kill drop (readers can drop those).
+    /// </summary>
+    public const byte ContainerFlagShared = 1, ContainerFlagDefeatNear = 2, ContainerFlagNoticeNearDefeat = 4;
+
+    /// <summary>Flag 4: a matched notice this close (either side) to a defeat notice. Plugin rule, same 3 s as the loot link.</summary>
+    public const long ContainerDefeatNoticeMs = 3000;
 }

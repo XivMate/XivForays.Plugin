@@ -143,6 +143,13 @@ internal sealed class ObservationService(
 
     public void Record(Observation observation)
     {
+        // Kugane gate (job 0056C): with the lockbox opt-in, the only record ever made in Kugane is the kind 26 lockbox
+        // opening with exactly the Core.KuganeRecords fields; any other record with territoryId 628 is dropped here.
+        // Records already queued in a foray zone still upload while the player stands in Kugane: that is not new
+        // recording, and each of them carries the context captured in its own visit (kinds 20, 22, 24, 25, 28, chain
+        // end and the drop linker never take the current zone's context when they finish).
+        if (observation.TerritoryId == FieldworkRows.Kugane && !KuganeRecords.IsAllowed(observation))
+            return;
         lock (gate)
         {
             if (!enabled)

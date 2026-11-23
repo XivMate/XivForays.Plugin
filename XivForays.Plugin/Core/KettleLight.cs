@@ -89,15 +89,19 @@ internal readonly record struct LightSnapshot(uint? Chain, uint? ChainAgeMs, byt
 /// <summary>A finished light event, ready to become a kind 20 record.</summary>
 internal sealed record LightEvent(
     long AtMs, Guid VisitId, uint TerritoryId, uint? Row, byte? Tier, bool Full, bool Forge, KettleReading? Before,
-    KettleReading? After, LightSnapshot Snapshot, LightLinkResult Link)
+    KettleReading? After, LightSnapshot Snapshot, LightLinkResult Link, Observation? Context = null)
 {
     public byte Source => (byte)((Row != null ? 1 : 0) | (Before != null || After != null ? 2 : 0));
     public int? Delta => After is { } a && Before is { } b && a.Yield < b.Yield ? null : KettleLightChain.Delta(Before, After, KettleLightChain.BarCap);
 
-    /// <summary>The kind 20 record on top of <paramref name="context"/> (zone, map, weather, levels).</summary>
-    public Observation ToObservation(Observation context)
+    /// <summary>
+    /// The kind 20 record on top of the context captured in the event's own visit when it began (<see cref="Context"/>:
+    /// zone, map, weather, levels). <paramref name="fallback"/> is used only when no context was captured (callers that
+    /// feed none, tests). An event that finishes after a zone change therefore never takes the new zone's map or weather.
+    /// </summary>
+    public Observation ToObservation(Observation fallback)
     {
-        var record = context with
+        var record = (Context ?? fallback) with
         {
             Kind = ObservationKind.KettleLight,
             ObservedAtMs = AtMs,
@@ -166,6 +170,7 @@ internal sealed class LightTracker
         public bool Full;
         public bool Forge;
         public LightSnapshot Snapshot;
+        public Observation? Context;
     }
 
     private readonly List<LightKill> kills = new();
@@ -194,7 +199,8 @@ internal sealed class LightTracker
     }
 
     /// <summary>The kettle (yield and bar) read now. The first value of a visit is a baseline, not a change.</summary>
-    public void Value(long nowMs, Guid visit, uint territoryId, KettleReading? value, LightSnapshot snapshot)
+    public void Value(long nowMs, Guid visit, uint territoryId, KettleReading? value, LightSnapshot snapshot,
+        Observation? context = null)
     {
         Visit(visit, territoryId);
         if (value is not { } v)
@@ -211,7 +217,7 @@ internal sealed class LightTracker
         var open = Open(nowMs, p => !p.HasValue);
         if (open == null)
         {
-            open = new Pending { AtMs = nowMs, Snapshot = snapshot };
+            open = new Pending { AtMs = nowMs, Snapshot = snapshot, Context = context };
             pending.Add(open);
         }
 
@@ -224,7 +230,8 @@ internal sealed class LightTracker
     }
 
     /// <summary>A kettle LogMessage row.</summary>
-    public void Notice(long nowMs, Guid visit, uint territoryId, uint row, LightSnapshot snapshot)
+    public void Notice(long nowMs, Guid visit, uint territoryId, uint row, LightSnapshot snapshot,
+        Observation? context = null)
     {
         Visit(visit, territoryId);
         if (!KettleRows.IsKettleRow(row) || row == KettleRows.ForgeRefused)
@@ -232,7 +239,7 @@ internal sealed class LightTracker
         var open = Open(nowMs, p => p.Row == null);
         if (open == null)
         {
-            open = new Pending { AtMs = nowMs, Snapshot = snapshot };
+            open = new Pending { AtMs = nowMs, Snapshot = snapshot, Context = context };
             pending.Add(open);
         }
 
@@ -299,7 +306,7 @@ internal sealed class LightTracker
             p.After = latest;
         var link = LightLinker.Link(p.AtMs, kills, fates);
         return new LightEvent(p.AtMs, visitId, territory, p.Row, p.Row is { } r ? KettleRows.Tier(r) : null, p.Full,
-            p.Forge, p.Before, p.After, p.Snapshot, link);
+            p.Forge, p.Before, p.After, p.Snapshot, link, p.Context);
     }
 
     private void Trim(long nowMs)

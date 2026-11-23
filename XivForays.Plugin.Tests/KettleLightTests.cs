@@ -301,4 +301,21 @@ public class KettleLightTests
         Assert.Null(o.DefeatTrackId);
         Assert.Equal(2, o.LightCandidateTracks!.Length);
     }
+
+    [Fact]
+    public void AnEventFinishingAfterAZoneChangeKeepsItsOwnVisitsContext()
+    {
+        // Job 0056C review: a kind 20 event that finishes in another zone (Kugane, say) must not take that zone's map
+        // or weather from the resolve tick.
+        var tracker = new LightTracker();
+        var pagosContext = new Observation { ObservedAtMs = T0, VisitId = Visit, TerritoryId = Pagos, MapId = 415, WeatherId = 7 };
+        tracker.Notice(T0, Visit, Pagos, 9022, Snap, pagosContext);
+        var e = Assert.Single(tracker.Tick(T0 + LightTracker.HoldMs));
+        var kugane = new Observation { TerritoryId = 628, MapId = 9, WeatherId = 1 };
+        var o = e.ToObservation(kugane);
+        Assert.Equal(Pagos, o.TerritoryId);
+        Assert.Equal(415u, o.MapId);
+        Assert.Equal<byte?>(7, o.WeatherId);
+        Assert.Equal(Visit, o.VisitId);
+    }
 }

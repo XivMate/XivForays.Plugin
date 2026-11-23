@@ -41,12 +41,14 @@ internal sealed partial class ForaySignalModule(
     FateRewardTracker rewardTracker,
     FateRewardLog rewardLog,
     IAddonLifecycle addonLifecycle,
+    IGameInventory gameInventory,
     IPluginLog log) : IModule
 {
     /// <summary>How often an unresolved defeat notice looks for its enemy again.</summary>
     private const int DefeatResolveMs = 100;
 
     private readonly NoticePairing pairing = new();
+    private readonly LootPairing lootPairing = new();
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
@@ -99,12 +101,15 @@ internal sealed partial class ForaySignalModule(
             rewardTracker.Clear();
             lastRewardSignature = null;
             pairing.Clear();
+            lootPairing.Clear();
             linker.Clear();
             light.Clear();
             chainEnd.Clear();
             fateWatch.Observe(Guid.Empty, [], 0, 0, 0);
             ClearGains();
             fateRewards.Clear();
+            // Kind 26: the matcher and the inventory subscription change on the framework thread only.
+            StopContainersOnFrameworkThread();
             scheduler.CancelScheduledTask(SignalTick);
             scheduler.CancelScheduledTask(ResolveTick);
             treasures.Clear();
@@ -123,8 +128,15 @@ internal sealed partial class ForaySignalModule(
         if (!Enabled || !framework.IsInFrameworkUpdateThread)
             return;
         var player = objects.LocalPlayer;
-        if (player == null || !forayService.IsInRecordableTerritory())
+        if (player == null)
             return;
+        if (!forayService.IsInRecordableTerritory())
+        {
+            // Kugane with the lockbox opt-in (kind 26 only): the loot rows feed the opening matcher, nothing is recorded.
+            if (forayService.IsInKuganeOptIn())
+                KuganeLogMessage(message);
+            return;
+        }
 
         try
         {
@@ -162,8 +174,9 @@ internal sealed partial class ForaySignalModule(
 
             if (LogNotices.Loot(row, Int) is { } loot)
             {
-                pairing.Structured((int)ObservationKind.Loot, now);
-                RecordLoot(loot.ItemId, loot.Quantity, row, player.Position);
+                // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it.
+                if (lootPairing.Records(LootPairing.Route.Structured, forayService.VisitId, loot.ItemId, loot.Quantity, now))
+                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position);
                 return;
             }
 
@@ -187,6 +200,24 @@ internal sealed partial class ForaySignalModule(
 
             if (ForayZones.IsEureka(observations.GetContext().TerritoryId))
                 RecordNotice(row, NoticeParameters(message));
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray notice reading failed ({ex.GetType().Name}).");
+        }
+    }
+
+    /// <summary>Kugane, opt-in on: a loot row (row id and integer parameters only) goes to the opening matcher.</summary>
+    private void KuganeLogMessage(ILogMessage message)
+    {
+        try
+        {
+            int? Int(int index) => message.TryGetIntParameter(index, out var value) ? value : null;
+            if (LogNotices.Loot(message.LogMessageId, Int) is not { } loot)
+                return;
+            if (lootPairing.Records(LootPairing.Route.Structured, forayService.VisitId, loot.ItemId, loot.Quantity,
+                    Environment.TickCount64))
+                NoteKuganeLoot(loot.ItemId, loot.Quantity);
         }
         catch (Exception ex)
         {
@@ -245,6 +276,7 @@ internal sealed partial class ForaySignalModule(
         };
         // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
         var expKey = NoteExpDefeatNotice(defeat);
+        NoteContainerDefeat(defeat);
         NoteDefeatNotice(defeat, enemyNameId);
         linker.DefeatDone ??= NoteExpDefeatDone;
         linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit, expKey);
@@ -260,7 +292,7 @@ internal sealed partial class ForaySignalModule(
         var chain = playerContext.ChainAt(context.ObservedAtMs);
         fateRewards.Observe(context.VisitId, CurrentFates(context.TerritoryId), context.ObservedAtMs);
         var fate = fateRewards.Open(context.VisitId, context.ObservedAtMs, playerPosition.X, playerPosition.Z);
-        linker.Loot(context with
+        var loot = context with
         {
             Kind = ObservationKind.Loot,
             GameId = itemId,
@@ -268,7 +300,11 @@ internal sealed partial class ForaySignalModule(
             NoticeRow = noticeRow,
             ChainNumber = chain.Number,
             ChainAgeMs = chain.AgeMs
-        }, fate, Emit);
+        };
+        // Kind 26 (P4): the same notice, with the kind 9 record's own time, may belong to a container opening. Kind 9
+        // itself is recorded exactly as before.
+        NoteContainerLoot(loot);
+        linker.Loot(loot, fate, Emit);
     }
 
     private List<FateSnapshot> CurrentFates(uint territory)
@@ -321,7 +357,7 @@ internal sealed partial class ForaySignalModule(
         var context = observations.GetContext();
         if (!KettleRows.InKettleZone(context.TerritoryId))
             return;
-        light.Notice(context.ObservedAtMs, context.VisitId, context.TerritoryId, row, LightNow(context.ObservedAtMs));
+        light.Notice(context.ObservedAtMs, context.VisitId, context.TerritoryId, row, LightNow(context.ObservedAtMs), context);
     }
 
     /// <summary>Kind 20 housekeeping: finished events out, the kettle value polled, FATE completions noted.</summary>
@@ -343,18 +379,24 @@ internal sealed partial class ForaySignalModule(
         }
 
         lastLightReading = lightSource.Read();
-        light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(now));
+        light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(now), context);
         EmitLight(light.Tick(now), context);
     }
 
-    private void EmitLight(List<LightEvent> events, Observation context)
+    /// <summary>
+    /// Kind 20 out. Each event carries the context captured in its own visit when it began; <paramref name="fallback"/>
+    /// (the current zone's context) is used only for an event without one, and the resolve tick passes none, so an
+    /// event finishing after a zone change (in Kugane, say) never takes that zone's map or weather.
+    /// </summary>
+    private void EmitLight(List<LightEvent> events, Observation? fallback)
     {
         foreach (var evt in events)
         {
 #if DEV_SCANNER
             kettleDev?.Record(evt);
 #endif
-            Emit(evt.ToObservation(context));
+            if ((evt.Context ?? fallback) is { } basis)
+                Emit(evt.ToObservation(basis));
         }
     }
 
@@ -380,7 +422,7 @@ internal sealed partial class ForaySignalModule(
             var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             linker.Tick(nowMs, enemies.IdentifyDefeat, Emit);
             if (light.PendingCount > 0)
-                EmitLight(light.Tick(nowMs), observations.GetContext());
+                EmitLight(light.Tick(nowMs), null);
         }
         catch (Exception ex)
         {
@@ -403,8 +445,14 @@ internal sealed partial class ForaySignalModule(
             kind is not (XivChatType.LootNotice or XivChatType.SystemError))
             return;
 
-        if (objects.LocalPlayer == null || !forayService.IsInRecordableTerritory())
+        if (objects.LocalPlayer == null)
             return;
+        if (!forayService.IsInRecordableTerritory())
+        {
+            if (kind == XivChatType.LootNotice && forayService.IsInKuganeOptIn())
+                KuganeLootFallback(chat);
+            return;
+        }
 
         var message = chat.OriginalMessage;
         var text = message.ExtractText().Trim();
@@ -447,10 +495,29 @@ internal sealed partial class ForaySignalModule(
             return;
 
         var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).ToArray();
-        if (items.Length != 1 || items[0].ItemId == 0 || !pairing.FallbackRecords((int)ObservationKind.Loot, now))
+        if (items.Length != 1 || items[0].ItemId == 0)
+            return;
+        var quantity = EnglishNotices.LootQuantity(text);
+        if (!lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, items[0].ItemId, quantity, now))
             return;
 
-        RecordLoot(items[0].ItemId, EnglishNotices.LootQuantity(text), null, objects.LocalPlayer!.Position);
+        RecordLoot(items[0].ItemId, quantity, null, objects.LocalPlayer!.Position);
+    }
+
+    /// <summary>Kugane, opt-in on: the English loot line, only when the structured path did not take it.</summary>
+    private void KuganeLootFallback(IHandleableChatMessage chat)
+    {
+        var message = chat.OriginalMessage;
+        var text = message.ExtractText().Trim();
+        if (!EnglishNotices.IsLoot(text))
+            return;
+        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).ToArray();
+        if (items.Length != 1 || items[0].ItemId == 0)
+            return;
+        var quantity = EnglishNotices.LootQuantity(text);
+        if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, items[0].ItemId, quantity,
+                Environment.TickCount64))
+            NoteKuganeLoot(items[0].ItemId, quantity);
     }
 
     private const string FateRewardAddon = "FateReward";
@@ -552,7 +619,11 @@ internal sealed partial class ForaySignalModule(
             ClearExp();
             chainEnd.Clear();
             playerContext.ClearDeath();
+            ClearContainers();
         }
+
+        // Kind 26 (P4): runs in Kugane too (opt-in), where nothing below this point runs.
+        ContainerTick();
 
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;

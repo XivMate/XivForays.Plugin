@@ -148,9 +148,9 @@ public class PayloadPrivacyTests
         Assert.Equal(23, (int)ObservationKind.Notice);
         Assert.Equal(24, (int)ObservationKind.FateReward);
         Assert.Equal(25, (int)ObservationKind.ElementalExp);
+        Assert.Equal(26, (int)ObservationKind.ContainerOpened);
         Assert.Equal(27, (int)ObservationKind.FieldMark);
         Assert.Equal(28, (int)ObservationKind.Death);
-        // 26 is reserved for the container-opened record (field work P4).
-        Assert.Equal(Enumerable.Range(1, 25).Append(27).Append(28), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(Enumerable.Range(1, 28), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

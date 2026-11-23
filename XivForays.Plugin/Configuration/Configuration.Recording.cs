@@ -19,9 +19,19 @@ public partial class Configuration
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
     public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }
 
+    private bool recordLockboxesInKugane;
+
     /// <summary>
-    /// Counts changes of the three toggles (in memory only, never saved), so the field work capture can drop state
-    /// that spans an untick even when it is ticked again before the next signal tick (job 2356P).
+    /// Record lockbox openings in Kugane (field work P4, job 0056C). OFF by default. When on, kind 26 (container opened)
+    /// records are made in Kugane (TerritoryType 628) and nothing else: no heartbeat, no loot, no context, no position.
+    /// A saved config without the key loads it off.
+    /// </summary>
+    public bool RecordLockboxesInKugane { get => recordLockboxesInKugane; set => Set(ref recordLockboxesInKugane, value); }
+
+    /// <summary>
+    /// Counts changes of the three toggles and of the Kugane lockbox opt-in (in memory only, never saved), so the field
+    /// work capture can drop state that spans an untick even when it is ticked again before the next signal tick (job
+    /// 2356P; the Kugane opt-in since job 0056C).
     /// </summary>
     [Newtonsoft.Json.JsonIgnore]
     public int RecordingVersion { get; private set; }
