@@ -77,6 +77,6 @@ public class FieldMarkTests
         Assert.Equal("XivForays: mark 3 1 recorded", FieldMark.Reply(new FieldMarkArgs(3, 1), true));
         Assert.Contains("not recording", FieldMark.Reply(new FieldMarkArgs(3, 1), false));
         Assert.Contains(FieldMark.Usage, FieldMark.Reply(new FieldMarkArgs(null, null), true));
-        Assert.DoesNotContain("—", FieldMark.Reply(new FieldMarkArgs(null, null), false));
+        Assert.DoesNotContain((char)0x2014, FieldMark.Reply(new FieldMarkArgs(null, null), false));
     }
 }
