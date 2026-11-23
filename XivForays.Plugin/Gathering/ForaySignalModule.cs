@@ -167,7 +167,8 @@ internal sealed partial class ForaySignalModule(
                            source.Name.ExtractText() == player.Name.TextValue;
                 // The party member is compared here in memory only; the record carries the category.
                 var party = !self && source is { IsPlayer: true } && IsPartyMember(source);
-                var by = LogNotices.DefeatBy(row, self, party, target?.IsPlayer ?? true);
+                // Another player (not self, not party): category 3 only (field work P3); nothing about them is kept.
+                var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
                 if (by == null)
                     return;
                 if (by == (byte)ObjectCategory.Self)
@@ -283,7 +284,13 @@ internal sealed partial class ForaySignalModule(
     {
         if (!forayService.IsContentEnabled(observation.TerritoryId))
             return;
-        if (observation.Kind == ObservationKind.SelfDefeat && KettleRows.InKettleZone(observation.TerritoryId))
+#if XIVFORAYS_DEV
+        if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.OtherPlayer)
+            log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}");
+#endif
+        // Kettle light: own and party kills only (a non-party kill, defeatBy 3, is recorded but never linked to light).
+        if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
+            KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
         // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
         if (FateRewardTracker.IsRewardLoot(observation))

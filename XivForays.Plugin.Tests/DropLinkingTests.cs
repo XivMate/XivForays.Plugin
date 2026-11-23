@@ -45,16 +45,44 @@ public class DropLinkingTests
     // ---- who made the kill ----
 
     [Theory]
-    [InlineData(true, false, false, (byte)1)]
-    [InlineData(false, true, false, (byte)2)]
-    [InlineData(false, false, false, null)] // another player's kill is not recorded
-    [InlineData(true, false, true, null)] // a player target (PvP) is not a kill
-    [InlineData(false, true, true, null)]
-    public void DefeatByIsSelfOrPartyOnly(bool self, bool party, bool targetIsPlayer, byte? expected) =>
-        Assert.Equal(expected, LogNotices.DefeatBy(LogNotices.DefeatRow, self, party, targetIsPlayer));
+    [InlineData(true, false, true, false, (byte)1)]
+    [InlineData(false, true, true, false, (byte)2)]
+    [InlineData(false, false, true, false, (byte)3)] // another player's kill: category only (field work P3)
+    [InlineData(false, false, false, false, null)] // a non-player source (NPC ally, pet) is not recorded
+    [InlineData(true, false, true, true, null)] // a player target (PvP) is not a kill
+    [InlineData(false, true, true, true, null)]
+    [InlineData(false, false, true, true, null)]
+    public void DefeatByIsSelfPartyOrOtherPlayer(bool self, bool party, bool sourceIsPlayer, bool targetIsPlayer, byte? expected) =>
+        Assert.Equal(expected, LogNotices.DefeatBy(LogNotices.DefeatRow, self, party, sourceIsPlayer, targetIsPlayer));
 
     [Fact]
-    public void DefeatByNeedsTheDefeatRow() => Assert.Null(LogNotices.DefeatBy(558, true, false, false));
+    public void DefeatByNeedsTheDefeatRow() => Assert.Null(LogNotices.DefeatBy(558, true, false, true, false));
+
+    [Theory]
+    [InlineData((byte)1, true)]
+    [InlineData((byte)2, true)]
+    [InlineData((byte)3, false)] // a non-party kill never feeds kettle light or the light gain kill link
+    [InlineData((byte)0, false)]
+    [InlineData(null, false)]
+    public void OnlyOwnAndPartyKillsFeedLight(byte? by, bool expected) => Assert.Equal(expected, LogNotices.IsOwnOrParty(by));
+
+    [Fact]
+    public void LootAfterANonPartyKillLinksToItNotToAnOlderOwnKill()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        var own = Guid.Parse("0f8e0000-0000-0000-0000-000000000002");
+        linker.Defeat(Defeat(T0, by: 1), 7213, (d, _, _, _) => d with { EnemyTrackId = own }, sent.Add);
+        linker.Defeat(Defeat(T0 + 800, by: 3), 7213, Finds, sent.Add);
+        linker.Loot(Loot(T0 + 1000), null, sent.Add);
+
+        Assert.Equal((byte)3, sent[1].DefeatBy);
+        Assert.Equal(Track, sent[1].EnemyTrackId); // the enemy is looked up exactly as for party kills
+        var loot = sent[2];
+        Assert.Equal(Track, loot.DefeatTrackId);
+        Assert.Equal(200u, loot.DefeatAgeMs);
+        Assert.Equal((byte)3, loot.DefeatBy);
+    }
 
     [Theory]
     [InlineData(7213u, 7213u)]

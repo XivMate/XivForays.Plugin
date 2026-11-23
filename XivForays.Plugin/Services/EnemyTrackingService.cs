@@ -252,7 +252,8 @@ public sealed class EnemyTrackingService(
 
         var (target, chosen) = found[choice.Index];
         defeatLinked.Add(chosen.Id);
-        if (Overlay is { } session)
+        // The overlay knows own and party kills only; a non-party kill (defeatBy 3) stays an observed death there.
+        if (Overlay is { } session && LogNotices.IsOwnOrParty(defeat.DefeatBy))
             OverlaySafe(() => session.DefeatLinked(chosen.Id, defeat.DefeatBy ?? 0));
         var form = PoseMath.Form(chosen.Position.IsMutated, chosen.Position.IsAdapted);
         return defeat with

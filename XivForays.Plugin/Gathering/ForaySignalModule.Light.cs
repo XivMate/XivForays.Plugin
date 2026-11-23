@@ -75,7 +75,8 @@ internal sealed partial class ForaySignalModule
     /// <summary>A defeat notice (own or party): remembered at once, before the enemy is resolved, with the enemy name id.</summary>
     private void NoteDefeatNotice(Observation defeat, uint? nameId)
     {
-        if (!ForayZones.IsEureka(defeat.TerritoryId))
+        // Own and party kills only: a non-party kill (defeatBy 3) never takes a light gain (field work P3).
+        if (!ForayZones.IsEureka(defeat.TerritoryId) || !LogNotices.IsOwnOrParty(defeat.DefeatBy))
             return;
         gainKills.Upsert(GainKill.From(defeat, nameId));
         NoteOrder("defeat by " + defeat.DefeatBy + " nameId " + nameId, defeat.ObservedAtMs);
@@ -91,7 +92,8 @@ internal sealed partial class ForaySignalModule
     /// <summary>A kill record that has been resolved and is being recorded: remembered for the 3 s light link.</summary>
     private void NoteGainKill(Observation observation)
     {
-        if (observation.Kind == ObservationKind.SelfDefeat && ForayZones.IsEureka(observation.TerritoryId))
+        if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
+            ForayZones.IsEureka(observation.TerritoryId))
             gainKills.Upsert(GainKill.From(observation));
     }
 

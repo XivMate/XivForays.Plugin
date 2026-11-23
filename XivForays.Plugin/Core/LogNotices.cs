@@ -45,17 +45,27 @@ internal static class LogNotices
 
     /// <summary>
     /// Row 557 with a non-player target: 1 when the source is the local player, 2 when it is a member of the local
-    /// player's party, else null (other players' kills are not recorded). Who the party member is never leaves this
-    /// check.
+    /// player's party, 3 when it is another player (field work P3, job 2356P), else null (a non-player source). Who the
+    /// party member or the other player is never leaves this check: the record carries the category only.
     /// </summary>
-    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool targetIsPlayer)
+    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool sourceIsPlayer,
+        bool targetIsPlayer)
     {
         if (rowId != DefeatRow || targetIsPlayer)
             return null;
         if (sourceIsLocalPlayer)
             return (byte)ObjectCategory.Self;
-        return sourceIsPartyMember ? (byte)ObjectCategory.Party : null;
+        if (sourceIsPartyMember)
+            return (byte)ObjectCategory.Party;
+        return sourceIsPlayer ? (byte)ObjectCategory.OtherPlayer : null;
     }
+
+    /// <summary>
+    /// An own or party kill (defeatBy 1 or 2). Only these feed kettle light and the light gain kill link: the player
+    /// gets no light or EXP from another player's kill they took no part in, and the notice does not say whether they
+    /// did. A defeatBy 3 kill is recorded and is a drop link candidate, nothing more.
+    /// </summary>
+    public static bool IsOwnOrParty(byte? defeatBy) => defeatBy is (byte)ObjectCategory.Self or (byte)ObjectCategory.Party;
 
     /// <summary>The BNpcName row of a notice's non-player entity: ObjStr ids below 1,000,000 are BNpcName rows.</summary>
     public static uint? EnemyNameId(uint objStrId) => objStrId is > 0 and < 1_000_000 ? objStrId : null;

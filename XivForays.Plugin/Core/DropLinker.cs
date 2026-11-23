@@ -61,7 +61,7 @@ internal static class DefeatMatch
 }
 
 /// <summary>
-/// Links loot (kind 9) and chain (kind 10) notices to the latest defeat notice (kind 13, own or party). A defeat notice
+/// Links loot (kind 9) and chain (kind 10) notices to the latest defeat notice (kind 13: own, party or, since job 2356P, another player's). A defeat notice
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
