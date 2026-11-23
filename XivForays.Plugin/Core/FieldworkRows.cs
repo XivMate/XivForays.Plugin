@@ -85,6 +85,14 @@ internal static class FieldworkRows
 
     public static readonly string[] ReraiseStatusNames = ["Reraise", "Reraiser"];
 
+    /// <summary>
+    /// Kind 28 RaiseSeen values: 0 none, 1 a Raise status, 2 a Reraise status (2 wins when both are seen while dead).
+    /// The EXP and level "after" come from the sample AFTER the revive sample (about 2 s later, the kind 19 read
+    /// interval), so a loss applied a moment after the revive is still caught. ASSUMPTION, verify in game: any EXP or
+    /// level loss from a death shows in memory by then.
+    /// </summary>
+    public const byte RaiseSeenNone = 0, RaiseSeenRaise = 1, RaiseSeenReraise = 2;
+
     /// <summary>Kind 27 (P6): the allowed range of each integer typed after /xivforays mark.</summary>
     public const int MarkMin = 0, MarkMax = 9999;
 }

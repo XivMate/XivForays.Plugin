@@ -30,6 +30,18 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             .Where(row => ContextRules.IsAllowedStatusName(row.Name.ExtractText()))
             .Select(row => row.RowId).ToHashSet());
 
+    // Kind 28 (field work P5): the Raise and Reraise status ids, by name from the Status sheet (Core.FieldworkRows).
+    private readonly Lazy<(HashSet<uint> Raise, HashSet<uint> Reraise)> raiseStatusIds = new(() =>
+    {
+        var sheet = dataManager.GetExcelSheet<Status>(ClientLanguage.English);
+        HashSet<uint> Named(string[] names) => sheet
+            .Where(row => names.Contains(row.Name.ExtractText(), StringComparer.OrdinalIgnoreCase))
+            .Select(row => row.RowId).ToHashSet();
+        return (Named(FieldworkRows.RaiseStatusNames), Named(FieldworkRows.ReraiseStatusNames));
+    });
+
+    private readonly DeathTracker death = new();
+
     private readonly Lazy<Dictionary<uint, byte>> roles = new(() =>
         dataManager.GetExcelSheet<ClassJob>().ToDictionary(row => row.RowId, row => row.Role));
 
@@ -53,6 +65,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         lastChain = null;
         lastChainAtMs = null;
         visitId = Guid.Empty;
+        death.Clear();
     }
 
     /// <summary>From the "EXP chain #n" game notice (system channel only).</summary>
@@ -79,6 +92,10 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     {
         if (visitId != context.VisitId)
         {
+            // Kind 28: a death still open when the visit ended (ReviveAtMs null while still dead).
+            var open = death.VisitEnded();
+            if (open != null)
+                record(open);
             Reset();
             visitId = context.VisitId;
         }
@@ -86,6 +103,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         var current = Read(context);
         if (current == null)
             return;
+        ObserveDeath(context, current, record);
         LastGroupLine = ContextLog.GroupLine(current.Group);
         var now = Environment.TickCount64;
         var changed = ContextRules.Diff(last, current, lastTop, context);
@@ -105,6 +123,22 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         Recorded++;
         LastLine = ContextLog.Line(observation);
         log.Information(LastLine);
+    }
+
+    /// <summary>Kind 28 (field work P5): every read feeds the death tracker, before the kind 19 change check.</summary>
+    private void ObserveDeath(Observation context, PlayerContext current, Action<Observation> record)
+    {
+        var ids = current.Statuses.Select(s => s[0]).ToArray();
+        var raise = DeathTracker.RaiseKind(ids, raiseStatusIds.Value.Raise, raiseStatusIds.Value.Reraise);
+        var sample = new DeathSample(context, current.Dead, current.HpPct, context.PlayerElementalLevel,
+            current.Eureka?.Experience, current.GroupSize, ids, raise);
+        var finished = death.Observe(sample, context.ObservedAtMs);
+#if XIVFORAYS_DEV
+        if (death.LastEdge != 0 || finished != null)
+            log.Information(death.DevLine(sample, finished));
+#endif
+        if (finished != null)
+            record(finished);
     }
 
     /// <summary>The player's own current job (ClassJob row id) and job level now; null when not readable. Numbers only.</summary>
