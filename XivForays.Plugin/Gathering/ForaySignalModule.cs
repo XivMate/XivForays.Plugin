@@ -50,6 +50,7 @@ internal sealed partial class ForaySignalModule(
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
+    private readonly ChainEndDetector chainEnd = new();
     private readonly KettleLightValueSource lightSource = new(log, () => data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null, EurekaDirectorAddress);
 #if DEV_SCANNER
     // Developer builds only: one Dalamud log line per kettle record and /xfkettle (local chat echo of the last 5).
@@ -99,6 +100,7 @@ internal sealed partial class ForaySignalModule(
             pairing.Clear();
             linker.Clear();
             light.Clear();
+            chainEnd.Clear();
             fateWatch.Observe(Guid.Empty, [], 0, 0, 0);
             ClearGains();
             fateRewards.Clear();
@@ -187,11 +189,36 @@ internal sealed partial class ForaySignalModule(
     {
         var chainRecord = observations.GetContext() with
         {
-            Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft
+            Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft,
+            ChainEvent = ChainEvents.Notice
         };
+        // A notice that starts a new chain ends the old one first (field work P2).
+        if (chainEnd.Notice(chainRecord, number, secondsLeft) is { } ended)
+            EmitChainEnd(ended);
         NoteChainNotice(number, chainRecord.ObservedAtMs);
         linker.Chain(chainRecord, Emit);
         playerContext.NoteChain(number, chainRecord.ObservedAtMs);
+    }
+
+    /// <summary>
+    /// Chain end (P2): the chain timer (UIState.Chain, the same field kind 19 reads) on each signal sample. Read-only
+    /// static-address struct; nothing is called.
+    /// </summary>
+    private unsafe void SampleChainEnd(Observation context)
+    {
+        var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
+        if (ui != null && chainEnd.Sample(context, ui->Chain.RemainingTime, ui->Chain.MaxTime) is { } ended)
+            EmitChainEnd(ended);
+    }
+
+    /// <summary>A chain end record (kind 10, chainEvent 2). Recorded directly: it never goes through the drop linker.</summary>
+    private void EmitChainEnd(Observation ended)
+    {
+#if XIVFORAYS_DEV
+        if (chainEnd.LastTrace is { } t)
+            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last running remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastRunningMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}");
+#endif
+        Emit(ended);
     }
 
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
@@ -476,6 +503,10 @@ internal sealed partial class ForaySignalModule(
             }
         }
 
+        // Chain end (P2): a chain still running when the visit changed ends with cause 3, also when the new zone is not recorded.
+        if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId && chainEnd.Follow(forayService.VisitId) is { } left)
+            EmitChainEnd(left);
+
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;
 
@@ -519,6 +550,7 @@ internal sealed partial class ForaySignalModule(
                 SampleEncounters(context);
             LightTick(context, player.Position);
             GainTick(context, false);
+            SampleChainEnd(context);
             // Kind 19 player context: on change (at most every 5 s) or every 60 s.
             if (Throttle.Due(now, ref lastContextRead, StreamRates.PlayerContextReadMs))
                 playerContext.Tick(context, observations.Record);
