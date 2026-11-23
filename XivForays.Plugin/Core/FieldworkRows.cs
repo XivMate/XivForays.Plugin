@@ -79,11 +79,11 @@ internal static class FieldworkRows
     /// <summary>
     /// Death (P5): dead = local player IsDead or HP 0 (the kind 19 Dead flag); revive = the first sample after that
     /// with Dead false. ASSUMPTION, verify in game: a raise prompt shows the "Raise" status on the dead player, and
-    /// Reraise shows "Reraise" (or "Reraiser") before the revive.
+    /// Reraise shows "Reraise" (or "Reraiser"; "Lost Reraise" in Bozja and Zadnor) before the revive.
     /// </summary>
     public static readonly string[] RaiseStatusNames = ["Raise"];
 
-    public static readonly string[] ReraiseStatusNames = ["Reraise", "Reraiser"];
+    public static readonly string[] ReraiseStatusNames = ["Reraise", "Reraiser", "Lost Reraise"];
 
     /// <summary>
     /// Kind 28 RaiseSeen values: 0 none, 1 a Raise status, 2 a Reraise status (2 wins when both are seen while dead).
