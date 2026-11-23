@@ -36,8 +36,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Lockbox openings (field work build):** when a Eureka lockbox (Anemos, Pagos, Cold-warped, Pyros, Heat-warped,
   Hydatos, Moisture-warped) leaves your inventory and items arrive within a few seconds, the plugin records which
   lockbox it was, the items and amounts you received, how many milliseconds each item came before or after, and
-  whether it happened in a Eureka zone or in Kugane. Game ids and numbers only. A box you throw away or move to
-  another bag is not recorded. Treasure coffers are not recorded as openings yet.
+  whether it happened in a Eureka zone or in Kugane. Game ids and numbers only. A box moved to another bag, or a
+  whole stack thrown away, is not recorded; throwing away a single box just as other loot arrives can look like an
+  opening. Treasure coffers are not recorded as openings yet.
 - **Kugane, only if you tick it:** nothing is recorded in Kugane unless you tick **Record lockbox openings in Kugane**
   in the General tab (off by default). With it on, the plugin records only lockbox openings there: the lockbox, the
   items received, the time, the zone and map numbers. Not your position, not your level, not the weather, no other

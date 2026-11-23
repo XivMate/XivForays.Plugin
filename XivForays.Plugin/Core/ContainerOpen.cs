@@ -261,8 +261,19 @@ internal static class KuganeRecords
         o.Kind == ObservationKind.ContainerOpened && o.TerritoryId == FieldworkRows.Kugane &&
         o.Place == FieldworkRows.PlaceKugane && o.ContainerKind == FieldworkRows.ContainerLockbox &&
         o.ContainerItemId is { } id && FieldworkRows.IsLockbox(id) && o.ReceivedItems != null && o.ContainerNoticeMs != null &&
-        o.ContainerFlags != null &&
+        o.ContainerFlags != null && WellFormedLoot(o.ReceivedItems, o.ContainerNoticeMs) &&
         o == Build(Basis(o.ObservedAtMs, o.VisitId, o.MapId), id, o.ReceivedItems, o.ContainerNoticeMs, o.ContainerFlags.Value);
+
+    /// <summary>At least one item; every entry exactly [itemId &gt; 0, quantity &gt; 0]; one notice time per entry.</summary>
+    public static bool WellFormedLoot(int[][] items, int[] noticeMs)
+    {
+        if (items.Length == 0 || noticeMs.Length != items.Length)
+            return false;
+        foreach (var entry in items)
+            if (entry is not { Length: 2 } || entry[0] <= 0 || entry[1] <= 0)
+                return false;
+        return true;
+    }
 }
 
 /// <summary>One raw inventory slot change (Dalamud IGameInventory.InventoryChangedRaw): the slot's item and quantity before and after (0 for empty).</summary>

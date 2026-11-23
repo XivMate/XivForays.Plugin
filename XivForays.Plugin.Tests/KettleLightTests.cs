@@ -84,6 +84,22 @@ public class KettleLightTests
     }
 
     [Fact]
+    public void AnEventPendingAtAVisitChangeKeepsItsOwnVisitAndKill()
+    {
+        // Review (job 0056C): a pending event must not take the next visit's id, territory or kills.
+        var other = Guid.Parse("00000000-0000-4000-8000-0000000000ee");
+        var t = new LightTracker();
+        t.NoteKill(Visit, Pagos, Kill(T0, TrackA));
+        t.Notice(T0 + 300, Visit, Pagos, 9022, Snap);
+        t.NoteKill(other, 795, Kill(T0 + 400, TrackB)); // the next visit starts (Pyros) before the hold ends
+        var e = Assert.Single(t.Tick(T0 + 500));
+        Assert.Equal(Visit, e.VisitId);
+        Assert.Equal(Pagos, e.TerritoryId);
+        Assert.Equal(LightLinkKind.Kill, e.Link.Kind);
+        Assert.Empty(t.Tick(T0 + 300 + LightTracker.HoldMs));
+    }
+
+    [Fact]
     public void NoticeWithoutAReadableValueStillGivesAnEventAfterTheHold()
     {
         var t = new LightTracker();

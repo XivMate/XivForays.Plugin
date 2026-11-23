@@ -180,7 +180,10 @@ internal sealed class LightTracker
     private Guid visitId;
     private uint territory;
 
-    public int PendingCount => pending.Count;
+    public int PendingCount => pending.Count + departed.Count;
+
+    // Events of a visit that ended, finished at the visit change with that visit's kills and FATEs (job 0056C review).
+    private readonly List<LightEvent> departed = new();
 
     /// <summary>A kill (own or party). Kept for 10 s.</summary>
     public void NoteKill(Guid visit, uint territoryId, LightKill kill)
@@ -256,7 +259,8 @@ internal sealed class LightTracker
     /// <summary>Finished events (older than <see cref="HoldMs"/>), oldest first.</summary>
     public List<LightEvent> Tick(long nowMs)
     {
-        var done = new List<LightEvent>();
+        var done = new List<LightEvent>(departed);
+        departed.Clear();
         for (var i = 0; i < pending.Count; i++)
         {
             if (nowMs - pending[i].AtMs < HoldMs)
@@ -271,13 +275,16 @@ internal sealed class LightTracker
     /// <summary>Finishes everything now (leaving the zone or turning recording off).</summary>
     public List<LightEvent> Flush()
     {
-        var done = pending.Select(Finish).ToList();
+        var done = new List<LightEvent>(departed);
+        departed.Clear();
+        done.AddRange(pending.Select(Finish));
         pending.Clear();
         return done;
     }
 
     public void Clear()
     {
+        departed.Clear();
         pending.Clear();
         kills.Clear();
         fates.Clear();
@@ -289,6 +296,12 @@ internal sealed class LightTracker
     {
         if (visit == visitId)
             return;
+        // Pending events belong to the visit that is ending: finish them now with its own visit id, territory, kills and
+        // FATEs, so none takes the new visit's id or links to its kills.
+        if (visitId != Guid.Empty)
+            foreach (var p in pending)
+                departed.Add(Finish(p));
+        pending.Clear();
         visitId = visit;
         territory = territoryId;
         kills.Clear();
