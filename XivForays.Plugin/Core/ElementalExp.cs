@@ -35,7 +35,8 @@ internal static class ElementalExpRows
 
 /// <summary>
 /// One defeat notice (kind 13, any category: own, party or someone else) as the kind 25 link needs it. <see cref="Seq"/>
-/// is its place in event order, so two notices of the same category in the same millisecond stay two entries.
+/// is its place in event order and its key: the drop linker carries it to the finished record, so two notices of the
+/// same category in the same millisecond stay two entries and each gets its own enemy.
 /// <see cref="Resolved"/> is false until the enemy lookup has finished (found or given up), as the kind 9 drop link
 /// waits for it (<see cref="DropLinker"/>).
 /// </summary>
@@ -43,9 +44,6 @@ internal readonly record struct ExpDefeat(
     long Seq, Guid VisitId, long AtMs, byte? DefeatBy, bool Resolved, Guid? TrackId = null, uint? GameId = null, byte? ElementalLevel = null,
     byte? Form = null)
 {
-    /// <summary>True when <paramref name="defeat"/> is the kind 13 record of this notice (same visit, time and category).</summary>
-    public bool Matches(Observation defeat) => VisitId == defeat.VisitId && AtMs == defeat.ObservedAtMs && DefeatBy == defeat.DefeatBy;
-
     /// <summary>This entry filled in from the kind 13 record as emitted (enemy found, or given up after <see cref="DropLinker.ResolveMs"/>).</summary>
     public ExpDefeat Finish(Observation defeat) =>
         this with { Resolved = true, TrackId = defeat.EnemyTrackId, GameId = defeat.GameId, ElementalLevel = defeat.EnemyElementalLevel, Form = defeat.Form };
@@ -74,14 +72,12 @@ internal sealed class ExpDefeats
     }
 
     /// <summary>
-    /// The kind 13 record as emitted: fills in the OLDEST unfinished entry of the same notice (visit, time, category) and
-    /// returns it; null when no unfinished entry is in the list (never noted, or pushed out by a burst of later defeats).
-    /// Two notices of the same category in the same millisecond are told apart only by order, so the first record
-    /// emitted fills the first notice: the best that can be done without an enemy key on the notice.
+    /// The finished kind 13 record of the notice with this key (the drop linker hands the key back): fills that entry and
+    /// returns it; null when it is no longer in the list (pushed out by a burst of later defeats).
     /// </summary>
-    public ExpDefeat? Finished(Observation defeat)
+    public ExpDefeat? Finished(long key, Observation defeat)
     {
-        var i = defeats.FindIndex(d => d.Matches(defeat) && !d.Resolved);
+        var i = defeats.FindIndex(d => d.Seq == key);
         if (i < 0)
             return null;
         defeats[i] = defeats[i].Finish(defeat);
@@ -157,29 +153,19 @@ internal sealed class ExpQueue
         defeats.Clear();
     }
 
-    public void DefeatNotice(Observation defeat) => defeats.Notice(defeat);
+    /// <summary>A defeat notice: returns its key (event order), which the drop linker hands back with the finished record.</summary>
+    public long DefeatNotice(Observation defeat) => defeats.Notice(defeat).Seq;
 
-    /// <summary>A finished kind 13 record: fills its defeat entry and every pending notice pinned to that entry.</summary>
-    public void DefeatFinished(Observation defeat)
+    /// <summary>
+    /// The finished kind 13 record of the defeat with <paramref name="key"/>: fills its entry and every pending notice
+    /// pinned to it (also when the entry itself was pushed out of the list). Matched by key only, never by time and
+    /// category, so two same-category defeats in one millisecond finishing in reverse order cannot swap enemies.
+    /// </summary>
+    public void DefeatFinished(long key, Observation defeat)
     {
-        if (defeats.Finished(defeat) is { } done)
-        {
-            for (var i = 0; i < pending.Count; i++)
-                if (pending[i].Defeat is { } pin && pin.Defeat.Seq == done.Seq)
-                    pending[i] = pending[i] with { Defeat = (done, pin.AgeMs) };
-            return;
-        }
-
-        // The entry was pushed out of the list by later defeats: the pins still hold it, so the oldest unfinished pin
-        // of this notice is filled (pins of the same defeat share its sequence number and are all filled).
-        long? target = null;
-        foreach (var p in pending)
-            if (p.Defeat is { } pin && !pin.Defeat.Resolved && pin.Defeat.Matches(defeat) && (target == null || pin.Defeat.Seq < target))
-                target = pin.Defeat.Seq;
-        if (target == null)
-            return;
+        defeats.Finished(key, defeat);
         for (var i = 0; i < pending.Count; i++)
-            if (pending[i].Defeat is { } pin && pin.Defeat.Seq == target)
+            if (pending[i].Defeat is { } pin && pin.Defeat.Seq == key && !pin.Defeat.Resolved)
                 pending[i] = pending[i] with { Defeat = (pin.Defeat.Finish(defeat), pin.AgeMs) };
     }
 
