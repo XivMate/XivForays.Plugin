@@ -39,12 +39,15 @@ public class LogNoticeTests
         foreach (var (lang, text) in ChainSamples)
         {
             // The structured path never looks at the text: same row, same parameters, same result.
-            Assert.Equal((12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
+            Assert.Equal(((uint, uint?))(12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
             // The English fallback only understands English.
             Assert.Equal(lang == "EN" ? 12u : null, EnglishNotices.Chain(text));
         }
 
-        Assert.Equal((40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        Assert.Equal(((uint, uint?))(40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        // A missing (or negative) seconds parameter is unknown, never "maximum" (job 2356P review).
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12)));
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12, -1)));
         Assert.Null(LogNotices.Chain(550, Params(12, 30)));
         Assert.Null(LogNotices.Chain(LogNotices.ChainRow, Params()));
     }

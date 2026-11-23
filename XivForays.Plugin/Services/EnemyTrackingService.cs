@@ -251,7 +251,9 @@ public sealed class EnemyTrackingService(
             return finalAttempt ? defeat with { EnemyMatch = (byte)EnemyMatch.None } : null;
 
         var (target, chosen) = found[choice.Index];
-        defeatLinked.Add(chosen.Id);
+        // Another player's kill claims the corpse only on an exact match (job 2356P review).
+        if (DefeatMatch.Claims(defeat.DefeatBy, choice.Match))
+            defeatLinked.Add(chosen.Id);
         // The overlay knows own and party kills only; a non-party kill (defeatBy 3) stays an observed death there.
         if (Overlay is { } session && LogNotices.IsOwnOrParty(defeat.DefeatBy))
             OverlaySafe(() => session.DefeatLinked(chosen.Id, defeat.DefeatBy ?? 0));

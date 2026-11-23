@@ -68,16 +68,18 @@ public class ChainEndTests
     }
 
     [Theory]
-    [InlineData(30u, 0u)] // the maximum chain notice: 0 seconds left
-    [InlineData(30u, null)] // English fallback: number only, at FieldworkRows.MaxChain
-    [InlineData(12u, 0u)]
-    public void MaximumReachedThenExpiredIsCause2(uint number, uint? secondsLeft)
+    [InlineData(30u, 0u, ChainEvents.MaximumExpired)] // the maximum chain notice: 0 seconds left
+    [InlineData(40u, 0u, ChainEvents.MaximumExpired)]
+    [InlineData(30u, null, ChainEvents.TimedOut)] // seconds unknown (English fallback): never maximum
+    [InlineData(30u, 12u, ChainEvents.TimedOut)] // seconds left: not maximum, whatever the number
+    [InlineData(45u, 30u, ChainEvents.TimedOut)]
+    public void MaximumIsOnlyANoticeWithZeroSecondsLeft(uint number, uint? secondsLeft, byte cause)
     {
         var d = new ChainEndDetector();
         d.Notice(At(0), number, secondsLeft);
         d.Sample(At(1000), 10, 30);
         var end = d.Sample(At(2000), 0, 30);
-        Assert.Equal(ChainEvents.MaximumExpired, end!.ChainEndCause);
+        Assert.Equal(cause, end!.ChainEndCause);
         Assert.Equal(number, end.ChainNumber);
     }
 
@@ -140,10 +142,10 @@ public class ChainEndTests
     {
         var d = new ChainEndDetector();
         d.Sample(At(0), 20, 30);
-        var end = d.Follow(Other);
+        var end = d.Follow(Other, T0 + 1000);
         Assert.Equal(ChainEvents.VisitChanged, end!.ChainEndCause);
         Assert.Null(end.ChainNumber); // no notice seen this visit
-        Assert.Null(d.Follow(Other));
+        Assert.Null(d.Follow(Other, T0 + 2000));
     }
 
     [Fact]
@@ -172,6 +174,96 @@ public class ChainEndTests
         var loot = At(1500) with { Kind = ObservationKind.Loot, GameId = 21801 };
         linker.Loot(loot, null, emitted.Add);
         Assert.Equal(defeat.ObservedAtMs, emitted[^1].ObservedAtMs - (long)emitted[^1].DefeatAgeMs!);
+    }
+
+    // ---- review fixes (job 2356P) ----
+
+    [Fact]
+    public void ARestartBeforeTheFirstTimerSampleStillEndsTheOldChain()
+    {
+        var d = new ChainEndDetector();
+        Assert.Null(d.Notice(At(0), 6, 30)); // no running sample yet
+        Assert.True(d.Running);
+        var end = d.Notice(At(31_000), 1, 30);
+        Assert.NotNull(end);
+        Assert.Equal(6u, end!.ChainNumber);
+        Assert.Equal(ChainEvents.TimedOut, end.ChainEndCause);
+        Assert.Equal(T0 + 30_000, end.ObservedAtMs); // the notice's own expiry
+    }
+
+    [Fact]
+    public void AVisitExitBeforeTheFirstTimerSampleIsCause3()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 6, 30);
+        var end = d.Follow(Other, T0 + 4000);
+        Assert.Equal(ChainEvents.VisitChanged, end!.ChainEndCause);
+        Assert.Equal(6u, end.ChainNumber);
+        Assert.Equal(Visit, end.VisitId);
+        Assert.Equal(T0, end.ObservedAtMs);
+    }
+
+    [Fact]
+    public void ARestartWithUnknownSecondsUsesTheTimerMaximum()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 3, 30);
+        d.Sample(At(1000), 29, 30);
+        Assert.NotNull(d.Notice(At(31_000), 1, null)); // English fallback, number only
+        // The new chain's expiry is the notice plus the last timer maximum (30 s), not unknown.
+        var second = d.Follow(Other, T0 + 70_000);
+        Assert.Equal(ChainEvents.TimedOut, second!.ChainEndCause);
+        Assert.Equal(T0 + 61_000, second.ObservedAtMs);
+    }
+
+    [Fact]
+    public void ANoticeAloneIsNotEndedByATimerThatHasNotCaughtUp()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 1, 30);
+        Assert.Null(d.Sample(At(500), 0, 0)); // the timer still reads the old (stopped) value
+        Assert.True(d.Running);
+        var end = d.Sample(At(31_000), 0, 0);
+        Assert.Equal(T0 + 30_000, end!.ObservedAtMs);
+    }
+
+    [Fact]
+    public void AMaximumNoticeWithNoKnownLengthWaitsTheGrace()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 40, 0);
+        Assert.Null(d.Sample(At(FieldworkRows.ChainNoticeGraceMs - 1), 0, 0));
+        var end = d.Sample(At(FieldworkRows.ChainNoticeGraceMs), 0, 0);
+        Assert.Equal(ChainEvents.MaximumExpired, end!.ChainEndCause);
+    }
+
+    [Fact]
+    public void ARefreshNoticeMovesTheEstimateOn()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 2, 30);
+        d.Sample(At(28_000), 0.4f, 30); // would expire at 28.4 s
+        Assert.Null(d.Notice(At(28_300), 3, 30)); // refreshed: now expires at 58.3 s
+        var end = d.Sample(At(59_000), 0, 30); // a delayed sample
+        Assert.Equal(3u, end!.ChainNumber);
+        Assert.Equal(T0 + 58_300, end.ObservedAtMs); // not before the refresh
+    }
+
+    [Fact]
+    public void AVisitChangeSeenAfterTheTimerRanOutIsATimeoutAtItsExpiry()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 9, 30);
+        d.Sample(At(29_000), 0.5f, 30); // expires at 29.5 s
+        var end = d.Follow(Other, T0 + 30_000);
+        Assert.Equal(ChainEvents.TimedOut, end!.ChainEndCause);
+        Assert.Equal(T0 + 29_500, end.ObservedAtMs);
+        Assert.Equal(Visit, end.VisitId); // the old visit's context
+
+        var max = new ChainEndDetector();
+        max.Notice(At(0), 40, 0);
+        max.Sample(At(29_000), 0.5f, 30);
+        Assert.Equal(ChainEvents.MaximumExpired, max.Sample(At(30_000, Other), 0, 0)!.ChainEndCause);
     }
 
     [Fact]

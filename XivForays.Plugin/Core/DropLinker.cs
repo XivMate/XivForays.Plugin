@@ -29,6 +29,14 @@ internal static class DefeatMatch
     /// <summary>Deaths older than this are not candidates.</summary>
     public const long FreshMs = 3000;
 
+    /// <summary>
+    /// Whether a matched enemy is claimed (no later notice may take it). Own and party kills always claim it; another
+    /// player's kill (defeatBy 3) only with an exact match (one name match), so a weak guess never takes the corpse
+    /// from a later own or party notice.
+    /// </summary>
+    public static bool Claims(byte? defeatBy, EnemyMatch match) =>
+        LogNotices.IsOwnOrParty(defeatBy) || match == EnemyMatch.NameUnique;
+
     public static (int Index, EnemyMatch Match, byte Candidates)? Choose(IReadOnlyList<DefeatCandidate> candidates,
         bool hasName, bool finalAttempt, long nowMs)
     {
@@ -65,7 +73,8 @@ internal static class DefeatMatch
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
-/// is never linked to a kill. Pure (no Dalamud types) so it can be tested.
+/// is never linked to a kill. Another player's kill (defeatBy 3) is a candidate too, but an own or party defeat within
+/// <see cref="MaxDefeatAgeMs"/> is always preferred to it. Pure (no Dalamud types) so it can be tested.
 /// </summary>
 internal sealed class DropLinker
 {
@@ -90,17 +99,23 @@ internal sealed class DropLinker
     }
 
     private readonly List<Entry> pending = new();
-    private Entry? last;
+
+    /// <summary>The latest own or party defeat, and the latest other player's defeat (kept apart so the first wins).</summary>
+    private Entry? lastOwn, lastOther;
 
     public int PendingCount => pending.Count;
 
     /// <summary>A defeat notice. Emitted at once when its enemy is found, else on a later <see cref="Tick"/>.</summary>
     public void Defeat(Observation record, uint? nameId, Resolver resolve, Action<Observation> emit)
     {
-        if (last != null && last.Record.VisitId != record.VisitId)
+        if (lastOwn is { } own && own.Record.VisitId != record.VisitId ||
+            lastOther is { } other && other.Record.VisitId != record.VisitId)
             Flush(emit);
         var entry = new Entry(record, nameId);
-        last = entry;
+        if (LogNotices.IsOwnOrParty(record.DefeatBy))
+            lastOwn = entry;
+        else
+            lastOther = entry;
         if (resolve(record, nameId, false, record.ObservedAtMs) is { } found)
         {
             entry.Record = found;
@@ -150,21 +165,25 @@ internal sealed class DropLinker
         foreach (var entry in pending)
             Complete(entry, emit);
         pending.Clear();
-        last = null;
+        lastOwn = lastOther = null;
     }
 
     /// <summary>Drops everything (sharing turned off).</summary>
     public void Clear()
     {
         pending.Clear();
-        last = null;
+        lastOwn = lastOther = null;
     }
+
+    private static bool InWindow(Entry? defeat, Observation record) =>
+        defeat != null && defeat.Record.VisitId == record.VisitId &&
+        record.ObservedAtMs - defeat.Record.ObservedAtMs is >= 0 and <= MaxDefeatAgeMs;
 
     private void Linked(Observation record, Action<Observation> emit)
     {
-        var defeat = last;
-        if (defeat == null || defeat.Record.VisitId != record.VisitId ||
-            record.ObservedAtMs - defeat.Record.ObservedAtMs is < 0 or > MaxDefeatAgeMs)
+        // An own or party defeat in the window wins over another player's, even an older one or an unresolved one.
+        var defeat = InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
+        if (defeat == null)
         {
             emit(record);
             return;

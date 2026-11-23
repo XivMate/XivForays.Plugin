@@ -14,7 +14,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class LogNotices
 {
-    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached).</summary>
+    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached; a missing parameter is unknown, never maximum).</summary>
     public const uint ChainRow = 549;
 
     /// <summary>"[source] defeat(s) [target]": source and target are entities (compared in memory only).</summary>
@@ -23,12 +23,12 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
-    public static (uint Number, uint SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
+    public static (uint Number, uint? SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
     {
         if (rowId != ChainRow || intParameter(0) is not { } number || number <= 0)
             return null;
-        var left = intParameter(1) ?? 0;
-        return ((uint)number, (uint)Math.Max(0, left));
+        uint? left = intParameter(1) is { } seconds and >= 0 ? (uint)seconds : null;
+        return ((uint)number, left);
     }
 
     public static (uint ItemId, uint Quantity)? Loot(uint rowId, Func<int, int?> intParameter)
