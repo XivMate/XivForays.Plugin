@@ -258,7 +258,8 @@ public sealed class EnemyTrackingService(
         if (Overlay is { } session && LogNotices.IsOwnOrParty(defeat.DefeatBy))
             OverlaySafe(() => session.DefeatLinked(chosen.Id, defeat.DefeatBy ?? 0));
         var form = PoseMath.Form(chosen.Position.IsMutated, chosen.Position.IsAdapted);
-        return defeat with
+        // Another player's kill on a weak match keeps the category and the match kind only (job 2356P review).
+        return DefeatMatch.Fill(defeat, choice.Match, choice.Candidates, () => defeat with
         {
             EnemyTrackId = chosen.Id,
             GameId = chosen.Position.MobIngameId,
@@ -275,7 +276,7 @@ public sealed class EnemyTrackingService(
             Z = target.Position.Z,
             EnemyMatch = (byte)choice.Match,
             EnemyCandidates = choice.Candidates
-        };
+        });
     }
 
     /// <summary>The overlay must never break recording: a failure detaches it until it is turned on again.</summary>

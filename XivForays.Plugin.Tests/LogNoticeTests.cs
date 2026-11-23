@@ -81,6 +81,22 @@ public class LogNoticeTests
     }
 
     [Fact]
+    public void PairingTokensArePrunedWhenLeftAndBounded()
+    {
+        var pairing = new NoticePairing();
+        const int loot = (int)ObservationKind.Loot;
+        // No chat line ever follows: expired tokens go when the next one is left, not only when a fallback arrives.
+        for (var i = 0; i < 10; i++)
+            pairing.Structured(loot, i * 1000L);
+        Assert.Equal(4, pairing.Count(loot)); // 6000..9000 are within 3 s of 9000
+        // Many in one burst: at most MaxTokens are kept, the oldest go first.
+        for (var i = 0; i < NoticePairing.MaxTokens + 10; i++)
+            pairing.Structured(loot, 20_000);
+        Assert.Equal(NoticePairing.MaxTokens, pairing.Count(loot));
+        Assert.False(pairing.FallbackRecords(loot, 20_001));
+    }
+
+    [Fact]
     public void EachNoticeIsRecordedOnceWhenBothPathsSeeIt()
     {
         var pairing = new NoticePairing();
