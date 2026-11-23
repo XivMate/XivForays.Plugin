@@ -523,6 +523,10 @@ internal sealed partial class ForaySignalModule(
         // Chain end (P2): a chain still running when the visit changed ends with cause 3, also when the new zone is not recorded.
         if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId && chainEnd.Follow(forayService.VisitId) is { } left)
             EmitChainEnd(left);
+        // Kind 25 (P1): EXP notices of a departed visit leave here too, before the gate, so a visit into a zone that is
+        // not recorded cannot leave them waiting for the next Eureka visit's sample.
+        if (Enabled)
+            FlushDepartedExp(forayService.VisitId);
 
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;

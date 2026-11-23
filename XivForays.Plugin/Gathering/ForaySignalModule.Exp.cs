@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -8,22 +7,25 @@ namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
 // Kind 25 elemental EXP (field work P1, job 2356P). Follows kind 22 light gain: the notice is remembered at once and
 // finished about 1 s later from the 1 s sample (Eureka EXP and level), with the defeat link of kind 9. Numbers only.
+// The bookkeeping is Core.ExpQueue; this file only feeds it and emits what it returns.
 internal sealed partial class ForaySignalModule
 {
-    private readonly ExpDefeats expDefeats = new();
-    private readonly List<PendingExp> pendingExp = [];
+    private readonly ExpQueue expQueue = new();
 
-    private void ClearExp()
-    {
-        pendingExp.Clear();
-        expDefeats.Clear();
-    }
+    private void ClearExp() => expQueue.Clear();
 
-    /// <summary>A defeat notice or a finished kind 13 record (Eureka only): remembered for the kind 25 link.</summary>
+    /// <summary>
+    /// A defeat notice (<paramref name="finished"/> false) or a finished kind 13 record (true), Eureka only, ANY category
+    /// including defeatBy 3: an EXP gain after someone else's kill is what the outside-party credit test looks for.
+    /// </summary>
     private void NoteExpDefeat(Observation defeat, bool finished)
     {
-        if (defeat.Kind == ObservationKind.SelfDefeat && ForayZones.IsEureka(defeat.TerritoryId))
-            expDefeats.Upsert(finished ? ExpDefeat.Finished(defeat) : ExpDefeat.Notice(defeat));
+        if (defeat.Kind != ObservationKind.SelfDefeat || !ForayZones.IsEureka(defeat.TerritoryId))
+            return;
+        if (finished)
+            expQueue.DefeatFinished(defeat);
+        else
+            expQueue.DefeatNotice(defeat);
     }
 
     /// <summary>An EXP LogMessage row (gain, loss, level up or down, far below): remembered now, finished by <see cref="ExpTick"/>.</summary>
@@ -35,27 +37,41 @@ internal sealed partial class ForaySignalModule
         var chain = playerContext.ChainAt(context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
         var group = (byte)Math.Clamp(snapshot?.GroupSize ?? partyList.Length, 1, byte.MaxValue);
-        pendingExp.Add(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context, snapshot, row,
-            parameters, chain.Number, chain.AgeMs, group));
+        EmitExp(expQueue.Notice(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context,
+            snapshot, row, parameters, chain.Number, chain.AgeMs, group)));
     }
 
-    /// <summary>Called from <see cref="GainTick"/> with the same 1 s sample (null outside Eureka): takes the after reads and finishes notices.</summary>
-    private void ExpTick(GainSample? sample, bool flushAll)
+    /// <summary>
+    /// Called from <see cref="GainTick"/> with the 1 s sample of <paramref name="visit"/> (null outside Eureka): notices of
+    /// other visits leave first, then this visit's notices take their after read and finish.
+    /// </summary>
+    private void ExpTick(Guid visit, GainSample? sample)
     {
-        if (pendingExp.Count == 0)
+        if (expQueue.PendingCount > 0)
+            EmitExp(expQueue.FlushOtherVisits(visit));
+        if (sample is { } s)
+            EmitExp(expQueue.Sample(visit, s, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    }
+
+    /// <summary>The visit changed (also into a zone that is not recorded): notices of the departed visit leave now.</summary>
+    private void FlushDepartedExp(Guid currentVisit)
+    {
+        if (expQueue.PendingCount == 0)
             return;
-        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        for (var i = 0; i < pendingExp.Count; i++)
+        try
         {
-            var pending = pendingExp[i];
-            // A flush before the notice is due (zone or visit change) has no after read: flag 64 then.
-            if (!pending.AfterTaken && (flushAll || nowMs >= pending.DueMs))
-                pendingExp[i] = pending = pending with { AfterTaken = true, After = nowMs >= pending.DueMs ? sample : null };
-            var defeat = expDefeats.Find(pending.Context.VisitId, pending.NoticeMs);
-            if (!flushAll && !ElementalExp.Ready(pending, defeat, nowMs))
-                continue;
-            pendingExp.RemoveAt(i--);
-            var record = ElementalExp.Build(pending, gainSamples.Before(pending.NoticeMs), defeat);
+            EmitExp(expQueue.FlushOtherVisits(currentVisit));
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray EXP finishing failed ({ex.GetType().Name}).");
+        }
+    }
+
+    private void EmitExp(List<Observation> records)
+    {
+        foreach (var record in records)
+        {
             Emit(record);
 #if XIVFORAYS_DEV
             log.Information(ElementalExp.DevLine(record));
