@@ -76,11 +76,13 @@ internal sealed partial class ForaySignalModule
     /// <summary>A defeat notice (own or party): remembered at once, before the enemy is resolved, with the enemy name id.</summary>
     private void NoteDefeatNotice(Observation defeat, uint? nameId)
     {
+        // Kind 25 takes every category, defeatBy 3 included (an EXP gain after someone else's kill is what the
+        // outside-party credit test looks for), so it is noted before the light gate below.
+        NoteExpDefeat(defeat, false);
         // Own and party kills only: a non-party kill (defeatBy 3) never takes a light gain (field work P3).
         if (!ForayZones.IsEureka(defeat.TerritoryId) || !LogNotices.IsOwnOrParty(defeat.DefeatBy))
             return;
         gainKills.Upsert(GainKill.From(defeat, nameId));
-        NoteExpDefeat(defeat, false);
         NoteOrder("defeat by " + defeat.DefeatBy + " nameId " + nameId, defeat.ObservedAtMs);
     }
 
@@ -131,7 +133,7 @@ internal sealed partial class ForaySignalModule
         if (!ForayZones.IsEureka(context.TerritoryId))
         {
             FinishGains(null, true);
-            ExpTick(null, true);
+            ExpTick(context.VisitId, null);
             return;
         }
 
@@ -143,7 +145,7 @@ internal sealed partial class ForaySignalModule
             context.PlayerElementalSynced);
         lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);
-        ExpTick(sample, flushAll);
+        ExpTick(context.VisitId, sample);
         gainSamples.Add(sample);
     }
 

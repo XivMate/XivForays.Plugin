@@ -63,6 +63,13 @@ internal static class FieldworkRows
     public const int ExpFlagZoneTop = 1, ExpFlagCapped = 2, ExpFlagChainMax = 4, ExpFlagPartySpread = 8,
         ExpFlagFateSynced = 16, ExpFlagLevelChanged = 32, ExpFlagReadMissing = 64;
 
+    /// <summary>
+    /// Bit 128: another EXP notice of the same visit came between this notice's before and after samples (both ends
+    /// included), so the two memory reads also hold that notice. Bits 2 and 32 are then not set, since they compare the
+    /// reads. Plugin rule (code review, job 2356P), not a game value.
+    /// </summary>
+    public const int ExpFlagSharedWindow = 128;
+
     /// <summary>Party level spread above which a record is flagged (bit 8). ASSUMPTION from the community "8 levels" rule, verify.</summary>
     public const int PartySpreadLevels = 8;
 
