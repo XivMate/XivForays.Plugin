@@ -275,8 +275,23 @@ public class DeathTrackerTests
             S(4, false, level: 12, exp: null),
             S(6, false, level: null, exp: 4000)));
         Assert.Null(r.ExpLost);
+        Assert.Equal(12u, r.DeathLevelAfter);
+        Assert.Null(r.DeathExpAfter);
+    }
+
+    // Second review: both reads after the revive incomplete: the revive read is used (as documented), never the later one.
+    [Fact]
+    public void BothAfterReadsIncompleteUseTheReviveRead()
+    {
+        var tracker = new DeathTracker();
+        var r = Assert.Single(Feed(tracker,
+            S(0, false, level: 12, exp: 5000),
+            S(2, true),
+            S(4, false, level: null, exp: 4800),
+            S(6, false, level: 12, exp: null)));
         Assert.Null(r.DeathLevelAfter);
-        Assert.Equal(4000u, r.DeathExpAfter);
+        Assert.Equal(4800u, r.DeathExpAfter);
+        Assert.Null(r.ExpLost);
     }
 
     [Fact]
