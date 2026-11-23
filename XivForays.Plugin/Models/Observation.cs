@@ -434,7 +434,7 @@ internal sealed record Observation
     /// <summary>Kind 25: EXP points from the notice (row 9051 gain, 9052 loss); absent for level and far-below rows.</summary>
     public int? ExpAmount { get; init; }
 
-    /// <summary>Kind 25: the bonus percent printed with a gain (row 9051 parameter 3), raw.</summary>
+    /// <summary>Kind 25: the bonus percent printed with a gain (row 9051, parameter index 2 = the third parameter, FieldworkRows.ExpBonusParam), raw.</summary>
     public int? ExpBonusPercent { get; init; }
 
     /// <summary>Kind 25: level rows 9053 and 9054: the level before and the level after, from the notice.</summary>
