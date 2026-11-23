@@ -26,6 +26,11 @@ internal readonly record struct DeathSample(
 /// Dead false; the record is finished on the read after the revive read (its EXP and level are the "after" values,
 /// see <see cref="FieldworkRows.RaiseSeenNone"/>). "Before" is the last read with Dead false before the KO. A visit
 /// that ends while dead (or before the read after the revive) gives the record with what is known.
+/// <para>Only KOs seen by the 2 s reads are counted: a KO and revive that both fall between two reads is not seen.
+/// The tracker is armed only by an alive read in the current visit, so a KO already on when a visit starts (or when
+/// recording is turned back on) is not counted.</para>
+/// <para>ExpLost uses a level and EXP pair from ONE read on each side (the last alive read before the KO; the read
+/// after the revive read, else the revive read), never a level from one read with EXP from another.</para>
 /// Pure state machine: no game reads, so it is tested directly.
 /// </summary>
 internal sealed class DeathTracker
@@ -51,6 +56,11 @@ internal sealed class DeathTracker
 
     internal (uint? Level, uint? Exp) Before => (levelBefore, expBefore);
 
+    /// <summary>The visit and territory the tracker holds state for (the open death, else the last alive read); null when empty.</summary>
+    internal (Guid VisitId, uint TerritoryId)? Holding =>
+        koContext is { } ko ? (ko.VisitId, ko.TerritoryId) :
+        lastAlive is { } alive ? (alive.Context.VisitId, alive.Context.TerritoryId) : null;
+
     /// <summary>0 none, 1 a status named in RaiseStatusNames, 2 one named in ReraiseStatusNames (2 wins).</summary>
     internal static byte RaiseKind(IEnumerable<int> statusIds, IReadOnlySet<uint> raiseIds, IReadOnlySet<uint> reraiseIds)
     {
@@ -70,7 +80,8 @@ internal sealed class DeathTracker
 
     /// <summary>
     /// EXP lost: before minus after when the level did not change; 0 when nothing was lost (same or more EXP); null
-    /// when it cannot be worked out (a value missing, or the level changed, for example a level drop).
+    /// when it cannot be worked out (a value missing, or the level changed, for example a level drop). Each side is
+    /// one read's level and EXP.
     /// </summary>
     internal static int? ExpLost(uint? levelBefore, uint? expBefore, uint? levelAfter, uint? expAfter)
     {
@@ -88,21 +99,23 @@ internal sealed class DeathTracker
         LastEdge = 0;
         if (!dying)
         {
-            if (sample.Dead)
-                StartDeath(sample, nowMs);
-            else
+            // Armed only by an alive read in this same visit.
+            if (lastAlive is { } alive && alive.Context.VisitId != sample.Context.VisitId)
+                lastAlive = null;
+            if (!sample.Dead)
                 lastAlive = sample;
+            else if (lastAlive != null)
+                StartDeath(sample, nowMs);
             return null;
         }
 
         if (revive == null)
         {
+            Note(sample);
             if (sample.Dead)
-            {
-                Note(sample);
                 return null;
-            }
 
+            // Revive read: a raise status first visible on this read counts too (Note above).
             revive = sample;
             reviveAtMs = nowMs;
             lastAlive = sample;
@@ -110,17 +123,17 @@ internal sealed class DeathTracker
             return null;
         }
 
-        // The read after the revive read: it gives the "after" values (each falls back to the revive read's).
+        // The read after the revive read gives the "after" pair; when it has no complete pair, the revive read's.
         Observation finished;
         if (sample.Dead)
         {
             // Dead again before an "after" read: finish with the revive read, then start the new death.
-            finished = Finish(revive.Value.Level, revive.Value.Exp);
+            finished = Finish(revive.Value);
             StartDeath(sample, nowMs);
         }
         else
         {
-            finished = Finish(sample.Level ?? revive.Value.Level, sample.Exp ?? revive.Value.Exp);
+            finished = Finish(Complete(sample) || !Complete(revive.Value) ? sample : revive.Value);
             lastAlive = sample;
             LastEdge = 3;
         }
@@ -129,16 +142,34 @@ internal sealed class DeathTracker
     }
 
     /// <summary>
-    /// The visit ended (zone change or recording stopped): the death in progress as a record (ReviveAtMs null when
-    /// still dead), or null; the tracker is then empty.
+    /// The visit ended (zone change, also into a zone that is not recorded): the death in progress as a record
+    /// (ReviveAtMs null when still dead), or null; the tracker is then empty.
     /// </summary>
     internal Observation? VisitEnded()
     {
         Observation? finished = null;
         if (dying)
-            finished = revive == null ? Finish(null, null) : Finish(revive.Value.Level, revive.Value.Exp);
+            finished = revive == null ? Finish(null) : Finish(revive.Value);
         Clear();
         return finished;
+    }
+
+    /// <summary>
+    /// Called on every signal tick before the recordable-zone gate. When recording for the held area is off, the
+    /// tracker is cleared (no record, and no joining reads across the gap). When the visit changed (also into a zone
+    /// that is not recorded), the open death is finished with the old visit's context and returned.
+    /// </summary>
+    internal Observation? Close(Guid currentVisitId, Func<uint, bool> recordsTerritory)
+    {
+        if (Holding is not { } held)
+            return null;
+        if (!recordsTerritory(held.TerritoryId))
+        {
+            Clear();
+            return null;
+        }
+
+        return held.VisitId == currentVisitId ? null : VisitEnded();
     }
 
     internal void Clear()
@@ -151,6 +182,8 @@ internal sealed class DeathTracker
         raise = FieldworkRows.RaiseSeenNone;
         LastEdge = 0;
     }
+
+    private static bool Complete(DeathSample sample) => sample.Level != null && sample.Exp != null;
 
     private void StartDeath(DeathSample sample, long nowMs)
     {
@@ -174,8 +207,10 @@ internal sealed class DeathTracker
             statusesWhileDead.Add(id);
     }
 
-    private Observation Finish(uint? levelAfter, uint? expAfter)
+    private Observation Finish(DeathSample? after)
     {
+        var levelAfter = after?.Level;
+        var expAfter = after?.Exp;
         var record = koContext! with
         {
             Kind = ObservationKind.Death,

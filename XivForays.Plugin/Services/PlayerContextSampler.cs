@@ -92,10 +92,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     {
         if (visitId != context.VisitId)
         {
-            // Kind 28: a death still open when the visit ended (ReviveAtMs null while still dead).
-            var open = death.VisitEnded();
-            if (open != null)
-                record(open);
+            // Kind 28: an open death of the old visit was already closed by CloseDeath (called before every tick).
             Reset();
             visitId = context.VisitId;
         }
@@ -123,6 +120,18 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         Recorded++;
         LastLine = ContextLog.Line(observation);
         log.Information(LastLine);
+    }
+
+    /// <summary>Kind 28 (field work P5), on every signal tick before the recordable-zone gate (Core.DeathTracker.Close).</summary>
+    internal void CloseDeath(Guid currentVisitId, Func<uint, bool> recordsTerritory, Action<Observation> record)
+    {
+        var open = death.Close(currentVisitId, recordsTerritory);
+#if XIVFORAYS_DEV
+        if (open != null)
+            log.Information($"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}");
+#endif
+        if (open != null)
+            record(open);
     }
 
     /// <summary>Kind 28 (field work P5): every read feeds the death tracker, before the kind 19 change check.</summary>

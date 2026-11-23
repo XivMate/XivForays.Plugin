@@ -524,6 +524,10 @@ internal sealed partial class ForaySignalModule(
         if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId && chainEnd.Follow(forayService.VisitId) is { } left)
             EmitChainEnd(left);
 
+        // Kind 28 (P5): an open death closes on a visit change (also into a zone that is not recorded); cleared when its area is unticked.
+        if (Enabled)
+            playerContext.CloseDeath(forayService.VisitId, forayService.IsContentEnabled, Emit);
+
         if (!Enabled || !forayService.IsInRecordableTerritory())
             return;
 
