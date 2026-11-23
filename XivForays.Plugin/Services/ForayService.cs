@@ -45,6 +45,9 @@ public sealed class ForayService : IDisposable
     /// <summary>Changes whenever a Record in toggle changes (job 2356P).</summary>
     public int RecordingVersion => plugin.Configuration.RecordingVersion;
 
+    /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
+    public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
+
     /// <summary>The territory the player is in (from TerritoryChanged).</summary>
     public uint TerritoryId => territoryId;
 
@@ -65,6 +68,23 @@ public sealed class ForayService : IDisposable
 
         return cachedMapRecordable;
     }
+
+    /// <summary>
+    /// Kind 26 (field work P4): where a lockbox opening can be recorded now: 1 a recorded Eureka zone, 2 Kugane with the
+    /// opt-in "Record lockbox openings in Kugane" on (territory only: the lockpick NPC's spot is not known), else 0.
+    /// </summary>
+    public byte LockboxPlace()
+    {
+        if (ForayZones.IsEureka(territoryId))
+            return IsInRecordableTerritory() ? FieldworkRows.PlaceEureka : (byte)0;
+        return IsInKuganeOptIn() ? FieldworkRows.PlaceKugane : (byte)0;
+    }
+
+    /// <summary>In Kugane, logged in, not loading, with the Kugane lockbox opt-in on.</summary>
+    public bool IsInKuganeOptIn() =>
+        territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && clientState.IsLoggedIn &&
+        clientState.TerritoryType == territoryId && !condition[ConditionFlag.BetweenAreas] &&
+        !condition[ConditionFlag.BetweenAreas51];
 
     private void OnTerritoryChanged(uint territory)
     {

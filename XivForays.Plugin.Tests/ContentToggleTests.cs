@@ -154,4 +154,21 @@ public class ContentToggleTests
         Assert.Equal(v0 + 2, c.RecordingVersion);
         Assert.DoesNotContain("RecordingVersion", Newtonsoft.Json.JsonConvert.SerializeObject(c));
     }
+
+    [Fact]
+    public void TheKuganeLockboxOptInIsOffByDefaultAndCountsAsARecordingChange()
+    {
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>(SavedBy014,
+            new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None })!;
+        Assert.False(config.RecordLockboxesInKugane);
+        var c = new PluginConfiguration();
+        Assert.False(c.RecordLockboxesInKugane);
+        var v0 = c.RecordingVersion;
+        c.RecordLockboxesInKugane = true;
+        Assert.Equal(v0 + 1, c.RecordingVersion);
+        var back = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(c))!;
+        Assert.True(back.RecordLockboxesInKugane);
+        // Kugane is never a foray zone: the opt-in does not open the zone gate.
+        Assert.False(c.RecordsTerritory(FieldworkRows.Kugane));
+    }
 }

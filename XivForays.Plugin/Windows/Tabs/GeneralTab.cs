@@ -14,6 +14,13 @@ internal class GeneralTab(
     FateModule fateModule,
     CollectorOverlayService collectorOverlay) : ITab
 {
+    /// <summary>Hover help of the Kugane lockbox checkbox.</summary>
+    internal const string KuganeLockboxHelp =
+        "Off by default. When on, the plugin also records in Kugane, but only one thing: when a Eureka lockbox leaves " +
+        "your inventory and items arrive within a few seconds, it records which lockbox it was and which items you " +
+        "received. Nothing else is recorded in Kugane: not your position, not other loot, not anything about other " +
+        "players. Needs Crowdsource data to be on.";
+
     /// <inheritdoc />
     public int Index => 1;
 
@@ -54,6 +61,10 @@ internal class GeneralTab(
             configuration.RecordOccultCrescent = recordOccultCrescent;
             changed = true;
         }
+
+        // Field work P4 (job 0056C): off by default; in Kugane only lockbox openings (kind 26) are ever recorded.
+        changed |= Box("Record lockbox openings in Kugane##RecordLockboxesInKugane", configuration.RecordLockboxesInKugane,
+            v => configuration.RecordLockboxesInKugane = v, KuganeLockboxHelp);
 
         // The zone gate reads these live, so no module reload is needed.
         if (changed)

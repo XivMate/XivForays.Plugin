@@ -61,6 +61,12 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService]
     internal static IGameInteropProvider GameInterop { get; private set; } = null!;
 
+    [PluginService]
+    internal static IGameInventory GameInventory { get; private set; } = null!;
+
+    [PluginService]
+    internal static ITargetManager TargetManager { get; private set; } = null!;
+
     private const string CommandName = "/xivforays";
 
     public Configuration.Configuration Configuration { get; init; }
@@ -186,6 +192,8 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(Log);
         services.AddSingleton(GameGui);
         services.AddSingleton(AddonLifecycle);
+        services.AddSingleton(GameInventory);
+        services.AddSingleton(TargetManager);
         services.AddSingleton<Core.FateRewardWindow>();
         services.AddSingleton<Core.FateRewardTracker>();
 #if XIVFORAYS_DEV
