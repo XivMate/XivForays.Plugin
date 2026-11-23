@@ -54,6 +54,7 @@ internal sealed partial class ForaySignalModule
         gainSamples.Clear();
         chainNotices.Clear();
         noticeNet.Clear();
+        ClearExp();
     }
 
     /// <summary>An "EXP chain #n" notice: kept by time so a light gain can take the chain number of its own kill.</summary>
@@ -78,6 +79,7 @@ internal sealed partial class ForaySignalModule
         if (!ForayZones.IsEureka(defeat.TerritoryId))
             return;
         gainKills.Upsert(GainKill.From(defeat, nameId));
+        NoteExpDefeat(defeat, false);
         NoteOrder("defeat by " + defeat.DefeatBy + " nameId " + nameId, defeat.ObservedAtMs);
     }
 
@@ -127,6 +129,7 @@ internal sealed partial class ForaySignalModule
         if (!ForayZones.IsEureka(context.TerritoryId))
         {
             FinishGains(null, true);
+            ExpTick(null, true);
             return;
         }
 
@@ -138,6 +141,7 @@ internal sealed partial class ForaySignalModule
             context.PlayerElementalSynced);
         lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);
+        ExpTick(sample, flushAll);
         gainSamples.Add(sample);
     }
 

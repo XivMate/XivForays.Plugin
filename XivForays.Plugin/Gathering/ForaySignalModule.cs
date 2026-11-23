@@ -135,6 +135,13 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            // Kind 25 (field work P1): the EXP rows are recorded in full, never through the kind 23 net.
+            if (ElementalExpRows.IsExpRow(row))
+            {
+                RecordExpNotice(row, NoticeParameters(message));
+                return;
+            }
+
             if (LightGainRows.Type(row) is { } gainType)
             {
                 RecordGainNotice(row, gainType, NoticeParameters(message));
@@ -256,6 +263,7 @@ internal sealed partial class ForaySignalModule(
     {
         if (!forayService.IsContentEnabled(observation.TerritoryId))
             return;
+        NoteExpDefeat(observation, true);
         if (observation.Kind == ObservationKind.SelfDefeat && KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
         // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
