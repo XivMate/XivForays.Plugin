@@ -267,6 +267,42 @@ public class ChainEndTests
     }
 
     [Fact]
+    public void ATimerOnlyChainThatExpiredIsClosedBeforeANewNotice()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 2, 30); // a chain known only from the timer (no notice number this visit)
+        // It expires between two ticks, and a new chain's #1 notice arrives before the next sample.
+        var end = d.Notice(At(2500), 1, 30);
+        Assert.NotNull(end);
+        Assert.Null(end!.ChainNumber);
+        Assert.Equal(ChainEvents.TimedOut, end.ChainEndCause);
+        Assert.Equal(T0 + 2000, end.ObservedAtMs);
+        // The new chain is followed with its own number.
+        var second = d.Sample(At(40_000), 0, 30);
+        Assert.Equal(1u, second!.ChainNumber);
+        Assert.Equal(T0 + 32_500, second.ObservedAtMs);
+    }
+
+    [Fact]
+    public void ALateRefreshNoticeDoesNotCloseANumberedChain()
+    {
+        var d = new ChainEndDetector();
+        d.Notice(At(0), 2, 30);
+        d.Sample(At(28_000), 0.4f, 30); // estimate 28.4 s
+        Assert.Null(d.Notice(At(28_450), 3, 30)); // the kill came in time; its notice a moment after the estimate
+        Assert.True(d.Running);
+    }
+
+    [Fact]
+    public void ATimerOnlyChainStillRunningIsNotClosedByANotice()
+    {
+        var d = new ChainEndDetector();
+        d.Sample(At(0), 20, 30); // the timer of the chain this notice belongs to
+        Assert.Null(d.Notice(At(300), 1, 30));
+        Assert.True(d.Running);
+    }
+
+    [Fact]
     public void ClearForgetsTheChain()
     {
         var d = new ChainEndDetector();
