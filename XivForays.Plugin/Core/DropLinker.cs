@@ -30,6 +30,16 @@ internal static class DefeatMatch
     public const long FreshMs = 3000;
 
     /// <summary>
+    /// The defeat record for a chosen enemy: with its enemy fields (<paramref name="withEnemy"/>) when the match
+    /// <see cref="Claims"/> it, else (another player's kill on a weak match) the category only, with the match kind and
+    /// candidate count but no track, enemy id, form, levels or position, so several notices never point at one corpse.
+    /// </summary>
+    public static Observation Fill(Observation defeat, EnemyMatch match, byte candidates, Func<Observation> withEnemy) =>
+        Claims(defeat.DefeatBy, match)
+            ? withEnemy()
+            : defeat with { EnemyMatch = (byte)match, EnemyCandidates = candidates };
+
+    /// <summary>
     /// Whether a matched enemy is claimed (no later notice may take it). Own and party kills always claim it; another
     /// player's kill (defeatBy 3) only with an exact match (one name match), so a weak guess never takes the corpse
     /// from a later own or party notice.
@@ -85,6 +95,12 @@ internal sealed class DropLinker
     public const long MaxDefeatAgeMs = 5000;
 
     /// <summary>
+    /// Bounds: at most this many unresolved defeats (the oldest is finalised without an enemy, as the resolve timeout
+    /// does) and this many notices held on one defeat (the oldest is sent unlinked).
+    /// </summary>
+    public const int MaxPending = 64, MaxHeld = 64;
+
+    /// <summary>
     /// Looks up the enemy for a defeat record: (nameId, finalAttempt, nowMs) to the record with its enemy fields
     /// filled, or null when not found (yet).
     /// </summary>
@@ -122,6 +138,14 @@ internal sealed class DropLinker
             entry.Resolved = true;
             emit(found);
             return;
+        }
+
+        if (pending.Count >= MaxPending)
+        {
+            var oldest = pending[0];
+            pending.RemoveAt(0);
+            oldest.Record = oldest.Record with { EnemyMatch = oldest.Record.EnemyMatch ?? (byte)EnemyMatch.None };
+            Complete(oldest, emit);
         }
 
         pending.Add(entry);
@@ -191,6 +215,12 @@ internal sealed class DropLinker
 
         if (!defeat.Resolved)
         {
+            if (defeat.Held.Count >= MaxHeld)
+            {
+                emit(defeat.Held[0]);
+                defeat.Held.RemoveAt(0);
+            }
+
             defeat.Held.Add(record);
             return;
         }

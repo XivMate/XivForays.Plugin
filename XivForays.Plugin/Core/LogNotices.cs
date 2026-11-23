@@ -140,18 +140,33 @@ internal static partial class EnglishNotices
 /// <summary>
 /// Pairs the two paths so a notice is recorded once: every structured record leaves one token for its kind, and the
 /// chat fallback for that kind consumes a token instead of recording (the chat line follows its LogMessage at once).
-/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback.
+/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback. Expired tokens are also
+/// dropped when a new one is left, and each kind keeps at most <see cref="MaxTokens"/>, so tokens never pile up when
+/// no fallback line follows.
 /// </summary>
 internal sealed class NoticePairing
 {
     public const long TokenMs = 3000;
+    public const int MaxTokens = 64;
     private readonly Dictionary<int, Queue<long>> tokens = new();
 
     public void Structured(int kind, long nowMs)
     {
         if (!tokens.TryGetValue(kind, out var queue))
             tokens[kind] = queue = new Queue<long>();
+        Prune(queue, nowMs);
+        if (queue.Count >= MaxTokens)
+            queue.Dequeue();
         queue.Enqueue(nowMs);
+    }
+
+    /// <summary>Tokens waiting for this kind (tests).</summary>
+    public int Count(int kind) => tokens.TryGetValue(kind, out var queue) ? queue.Count : 0;
+
+    private static void Prune(Queue<long> queue, long nowMs)
+    {
+        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
+            queue.Dequeue();
     }
 
     /// <summary>True when the chat fallback should record this notice itself.</summary>
@@ -159,8 +174,7 @@ internal sealed class NoticePairing
     {
         if (!tokens.TryGetValue(kind, out var queue))
             return true;
-        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
-            queue.Dequeue();
+        Prune(queue, nowMs);
         if (queue.Count == 0)
             return true;
         queue.Dequeue();

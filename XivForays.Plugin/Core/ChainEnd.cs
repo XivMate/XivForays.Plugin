@@ -84,8 +84,13 @@ internal sealed class ChainEndDetector
     {
         var now = context.ObservedAtMs;
         var ended = Follow(context.VisitId, now);
-        if (ended == null && lastEvidence != null && number is { } previous &&
-            (chainNumber < previous || chainNumber == 1 && previous == 1))
+        // The followed chain ended before this notice when the number restarts (a lower number, or #1 after #1), or,
+        // for a chain known only from the timer (no notice number to compare), when its estimated expiry has passed.
+        // A numbered chain is not closed on the estimate alone: a refresh notice can arrive a moment after it.
+        if (ended == null && lastEvidence != null &&
+            (number is { } previous
+                ? chainNumber < previous || chainNumber == 1 && previous == 1
+                : expiryMs is { } expiry && expiry <= now))
             ended = End(context, EndCause(), now);
 
         lastEvidence = context;

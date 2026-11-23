@@ -144,6 +144,73 @@ public class DropLinkingTests
         Assert.Equal(claims, DefeatMatch.Claims(by, (EnemyMatch)match));
 
     [Theory]
+    [InlineData((byte)3, (byte)EnemyMatch.NameUnique, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
+    [InlineData((byte)1, (byte)EnemyMatch.FreshNearest, true)]
+    [InlineData((byte)2, (byte)EnemyMatch.NameNearest, true)]
+    public void AWeakNonPartyMatchKeepsTheCategoryAndMatchKindOnly(byte by, byte match, bool enemyFields)
+    {
+        var defeat = Defeat(T0, by);
+        var record = DefeatMatch.Fill(defeat, (EnemyMatch)match, 2, () => Named(defeat) with
+        {
+            EnemyMatch = match, EnemyCandidates = 2
+        });
+        Assert.Equal(by, record.DefeatBy);
+        Assert.Equal(match, record.EnemyMatch);
+        Assert.Equal((byte)2, record.EnemyCandidates);
+        if (enemyFields)
+        {
+            Assert.Equal(Track, record.EnemyTrackId);
+            Assert.Equal(7213u, record.GameId);
+            return;
+        }
+
+        Assert.Null(record.EnemyTrackId);
+        Assert.Null(record.GameId);
+        Assert.Null(record.LayoutId);
+        Assert.Null(record.Form);
+        Assert.Null(record.IsMutated);
+        Assert.Null(record.EnemyElementalLevel);
+        Assert.Null(record.EnemyCombatLevel);
+        Assert.Null(record.X);
+    }
+
+    [Fact]
+    public void UnresolvedDefeatsAreBoundedTheOldestFinalisedWithoutAnEnemy()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        DropLinker.Resolver never = (_, _, _, _) => null;
+        for (var i = 0; i < DropLinker.MaxPending + 3; i++)
+            linker.Defeat(Defeat(T0 + i), 7213, never, sent.Add);
+        Assert.Equal(DropLinker.MaxPending, linker.PendingCount);
+        Assert.Equal(3, sent.Count);
+        Assert.Equal([T0, T0 + 1, T0 + 2], sent.Select(o => o.ObservedAtMs));
+        Assert.All(sent, o => Assert.Equal((byte)EnemyMatch.None, o.EnemyMatch));
+    }
+
+    [Fact]
+    public void NoticesHeldOnOneDefeatAreBoundedTheOldestSentUnlinked()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        var found = false;
+        DropLinker.Resolver later = (d, _, _, _) => found ? Named(d) : null;
+        linker.Defeat(Defeat(T0), 7213, later, sent.Add);
+        for (var i = 0; i < DropLinker.MaxHeld + 2; i++)
+            linker.Loot(Loot(T0 + 10 + i), null, sent.Add);
+        Assert.Equal(2, sent.Count);
+        Assert.All(sent, o => Assert.Null(o.DefeatAgeMs));
+        Assert.Equal(T0 + 10, sent[0].ObservedAtMs);
+        found = true;
+        linker.Tick(T0 + 500, later, sent.Add);
+        Assert.Equal(2 + 1 + DropLinker.MaxHeld, sent.Count);
+        Assert.All(sent.Skip(3), o => Assert.Equal(Track, o.DefeatTrackId));
+    }
+
+    [Theory]
     [InlineData(7213u, 7213u)]
     [InlineData(0u, null)]
     [InlineData(1_000_001u, null)] // event npc range, not a BNpcName row
