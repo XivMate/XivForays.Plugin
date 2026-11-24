@@ -107,6 +107,9 @@ internal sealed partial class ForaySignalModule
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
             return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
+#endif
         Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
     }
 
@@ -119,6 +122,9 @@ internal sealed partial class ForaySignalModule
         if (pendingGains.Any(p => p.Row == row && p.Params.AsSpan().SequenceEqual(parameters) &&
                                   Math.Abs(context.ObservedAtMs - p.NoticeMs) <= GainDedupeMs))
             return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
+#endif
         NoteOrder("light row " + row, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
         pendingGains.Add(new PendingGain(context.ObservedAtMs, context.ObservedAtMs + GainHoldMs, context, snapshot, row, type, parameters));
@@ -140,6 +146,9 @@ internal sealed partial class ForaySignalModule
         var sample = new GainSample(context.ObservedAtMs, value?.Yield, value?.Bar, snapshot?.Eureka?.Experience,
             snapshot?.Eureka?.ExperienceNeeded, context.PlayerElementalLevel, context.PlayerEffectiveElementalLevel,
             context.PlayerElementalSynced);
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience);
+#endif
         lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);
         ExpTick(context.VisitId, sample);

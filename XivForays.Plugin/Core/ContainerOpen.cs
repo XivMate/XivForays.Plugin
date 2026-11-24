@@ -215,7 +215,7 @@ internal sealed class ContainerMatcher
         var after = list.Where(c => c.ItemAfter == itemId).Sum(c => c.QuantityAfter);
         return string.Format(CultureInfo.InvariantCulture,
             "[dev fieldwork] container count item {0} before {1} after {2} net {3} place {4}", itemId, before, after,
-            after - before, place);
+            after - before, place) + ObserverSeq.Stamp();
     }
 
     /// <summary>Dev-only debug line for a finished opening: what was matched (item, quantity, ms from the opening).</summary>
@@ -227,7 +227,7 @@ internal sealed class ContainerMatcher
                 m.Notice.ItemId, m.Notice.Quantity, m.Ms, m.Notice.Discarded ? " discarded" : "")));
         return string.Format(CultureInfo.InvariantCulture,
             "[dev fieldwork] container opened kind {0} id {1} place {2} loot {3} flags {4}",
-            FieldworkRows.ContainerLockbox, result.Opening.LockboxId, result.Opening.Place, loot, result.Flags);
+            FieldworkRows.ContainerLockbox, result.Opening.LockboxId, result.Opening.Place, loot, result.Flags) + ObserverSeq.Stamp();
     }
 #endif
 }

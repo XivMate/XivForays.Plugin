@@ -30,6 +30,9 @@ internal sealed partial class ForaySignalModule
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
             return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters);
+#endif
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
         var group = (byte)Math.Clamp(snapshot?.GroupSize ?? partyList.Length, 1, byte.MaxValue);

@@ -372,7 +372,7 @@ internal static class ElementalExp
             "[dev fieldwork] exp row {0} params [{1}] amount {2} bonus {3} level {4}>{5} exp {6}>{7} needed {8}>{9} elv {10}>{11} defeat {12} by {13} age {14} chain {15} group {16} flags {17}",
             o.NoticeRow, o.NoticeParams == null ? "" : string.Join(",", o.NoticeParams), N(o.ExpAmount), N(o.ExpBonusPercent),
             N(o.ExpLevelFrom), N(o.ExpLevelTo), N(o.ExpBefore), N(o.ExpAfter), N(o.ExpNeededBefore), N(o.ExpNeededAfter),
-            N(o.ExpLevelBefore), N(o.ExpLevelAfter), N(o.GameId), N(o.DefeatBy), N(o.DefeatAgeMs), N(o.ChainNumber), N(o.GroupSize), N(o.ExpFlags));
+            N(o.ExpLevelBefore), N(o.ExpLevelAfter), N(o.GameId), N(o.DefeatBy), N(o.DefeatAgeMs), N(o.ChainNumber), N(o.GroupSize), N(o.ExpFlags)) + ObserverSeq.Stamp();
     }
 #endif
 }

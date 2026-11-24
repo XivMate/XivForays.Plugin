@@ -81,6 +81,10 @@ internal enum FateOutcome : byte
 
 internal sealed record Observation
 {
+#if XIVFORAYS_DEV
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal long? CaptureSeq { get; init; }
+#endif
     public ObservationKind Kind { get; init; }
     public long ObservedAtMs { get; init; }
     public Guid VisitId { get; init; }

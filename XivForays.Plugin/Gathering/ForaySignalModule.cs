@@ -147,6 +147,9 @@ internal sealed partial class ForaySignalModule(
 
             if (InventoryFullRows.IsFull(row))
             {
+#if XIVFORAYS_DEV
+                ObserverLog.Note(0, "logmessage", row);
+#endif
                 var fullContext = observations.GetContext();
                 rewardTracker.NoteInventoryFull(fullContext.VisitId, fullContext.ObservedAtMs);
                 return;
@@ -169,6 +172,9 @@ internal sealed partial class ForaySignalModule(
 
             if (LogNotices.Chain(row, Int) is { } chain)
             {
+#if XIVFORAYS_DEV
+                ObserverLog.Note((int)ObservationKind.Chain, "logmessage", row, quantity: chain.SecondsLeft, chain: chain.Number);
+#endif
                 pairing.Structured((int)ObservationKind.Chain, now);
                 RecordChain(chain.Number, chain.SecondsLeft);
                 return;
@@ -178,7 +184,12 @@ internal sealed partial class ForaySignalModule(
             {
                 // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it.
                 if (lootPairing.Records(LootPairing.Route.Structured, forayService.VisitId, loot.ItemId, loot.Quantity, now))
+                {
+#if XIVFORAYS_DEV
+                    ObserverLog.Note((int)ObservationKind.Loot, "logmessage", row, loot.ItemId, loot.Quantity);
+#endif
                     RecordLoot(loot.ItemId, loot.Quantity, row, player.Position);
+                }
                 return;
             }
 
@@ -194,6 +205,9 @@ internal sealed partial class ForaySignalModule(
                 var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
                 if (by == null)
                     return;
+#if XIVFORAYS_DEV
+                ObserverLog.Note((int)ObservationKind.SelfDefeat, "logmessage", row, parameters: [(int)by.Value]);
+#endif
                 if (by == (byte)ObjectCategory.Self)
                     pairing.Structured((int)ObservationKind.SelfDefeat, now);
                 RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId));
@@ -231,6 +245,11 @@ internal sealed partial class ForaySignalModule(
     private unsafe void SampleChainEnd(Observation context)
     {
         var ui = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.Instance();
+#if XIVFORAYS_DEV
+        if (ui != null && ObserverLog.Recording)
+            ObserverLog.Note((int)ObservationKind.Chain, "memory",
+                parameters: [BitConverter.SingleToInt32Bits(ui->Chain.RemainingTime), BitConverter.SingleToInt32Bits(ui->Chain.MaxTime)]);
+#endif
         if (ui != null && chainEnd.Sample(context, ui->Chain.RemainingTime, ui->Chain.MaxTime) is { } ended)
             EmitChainEnd(ended);
     }
@@ -241,7 +260,7 @@ internal sealed partial class ForaySignalModule(
         playerContext.NoteChainEnd(forayService.VisitId, ended.VisitId);
 #if XIVFORAYS_DEV
         if (chainEnd.LastTrace is { } t)
-            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}");
+            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}{ObserverSeq.Stamp()}");
 #endif
         Emit(ended);
     }
@@ -317,7 +336,7 @@ internal sealed partial class ForaySignalModule(
             return;
 #if XIVFORAYS_DEV
         if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.OtherPlayer)
-            log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}");
+            log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
 #endif
         // Kettle light: own and party kills only (a non-party kill, defeatBy 3, is recorded but never linked to light).
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
@@ -326,6 +345,9 @@ internal sealed partial class ForaySignalModule(
         // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
         if (FateRewardTracker.IsRewardLoot(observation))
             rewardTracker.NoteLoot(observation);
+#if XIVFORAYS_DEV
+        observation = ObserverLog.NoteObservation(observation);
+#endif
         observations.Record(observation);
     }
 
@@ -447,7 +469,12 @@ internal sealed partial class ForaySignalModule(
             if (EnglishNotices.Chain(text) is { } count)
             {
                 if (pairing.FallbackRecords((int)ObservationKind.Chain, now))
+                {
+#if XIVFORAYS_DEV
+                    ObserverLog.Note((int)ObservationKind.Chain, "chat", chain: count);
+#endif
                     RecordChain(count, null);
+                }
                 return;
             }
 
@@ -456,6 +483,9 @@ internal sealed partial class ForaySignalModule(
                 var capItem = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().FirstOrDefault();
                 if (capItem != null && capItem.ItemId != 0)
                 {
+#if XIVFORAYS_DEV
+                    ObserverLog.Note(0, "chat", gameId: capItem.ItemId);
+#endif
                     var capContext = observations.GetContext();
                     rewardTracker.NoteCapped(capContext.VisitId, capItem.ItemId, capContext.ObservedAtMs);
                 }
@@ -465,6 +495,9 @@ internal sealed partial class ForaySignalModule(
 
             if (EnglishNotices.IsUniqueOwned(text))
             {
+#if XIVFORAYS_DEV
+                ObserverLog.Note(0, "chat");
+#endif
                 var uniqueContext = observations.GetContext();
                 rewardTracker.NoteUnique(uniqueContext.VisitId, uniqueContext.ObservedAtMs);
                 return;
@@ -472,7 +505,12 @@ internal sealed partial class ForaySignalModule(
 
             if (chat.TargetKind is (XivChatRelationKind.EngagedEnemy or XivChatRelationKind.UnengagedEnemy) &&
                 EnglishNotices.IsSelfDefeat(text) && pairing.FallbackRecords((int)ObservationKind.SelfDefeat, now))
+            {
+#if XIVFORAYS_DEV
+                ObserverLog.Note((int)ObservationKind.SelfDefeat, "chat");
+#endif
                 RecordDefeat((byte)ObjectCategory.Self, null);
+            }
             return;
         }
 
@@ -486,6 +524,9 @@ internal sealed partial class ForaySignalModule(
         if (!lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, items[0].ItemId, quantity, now))
             return;
 
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.Loot, "chat", gameId: items[0].ItemId, quantity: quantity);
+#endif
         RecordLoot(items[0].ItemId, quantity, null, objects.LocalPlayer!.Position);
     }
 

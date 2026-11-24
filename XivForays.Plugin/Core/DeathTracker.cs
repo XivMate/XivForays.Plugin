@@ -247,7 +247,7 @@ internal sealed class DeathTracker
                     $"before={finished.DeathLevelBefore?.ToString() ?? "-"}/{finished.DeathExpBefore?.ToString() ?? "-"} " +
                     $"after={finished.DeathLevelAfter?.ToString() ?? "-"}/{finished.DeathExpAfter?.ToString() ?? "-"} " +
                     $"lost={finished.ExpLost?.ToString() ?? "-"} group={finished.GroupSize}";
-        return line;
+        return line + ObserverSeq.Stamp();
     }
 #endif
 }

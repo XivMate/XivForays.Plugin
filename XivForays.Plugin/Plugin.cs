@@ -1,4 +1,7 @@
 using System;
+#if XIVFORAYS_DEV
+using Dalamud.Game.ClientState.Conditions;
+#endif
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -80,6 +83,11 @@ public sealed class Plugin : IDalamudPlugin
 #endif
 #if XIVFORAYS_DEV
     private readonly Services.ZoneServerHook? zoneServerHook;
+    private readonly Core.ObserverLog observerLog;
+    private readonly ObserverHooks observerHooks;
+    private readonly ForayService observerForays;
+
+    internal string ObserverStatus => observerHooks.StatusLine;
 #endif
 
     public Plugin()
@@ -99,6 +107,14 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
         CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
         CollectorOverlay.ApplyConfig(Configuration);
+#if XIVFORAYS_DEV
+        observerForays = provider.GetRequiredService<ForayService>();
+        observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
+        observerHooks = new ObserverHooks(GameInterop, Log, observerLog);
+        ClientState.TerritoryChanged += ClearObserverScope;
+        Condition.ConditionChange += ClearObserverScopeOnTransition;
+        Framework.Update += UpdateObserverScope;
+#endif
         PluginInterface.UiBuilder.Draw += DrawUI;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
@@ -124,6 +140,29 @@ public sealed class Plugin : IDalamudPlugin
                 ApiKeyWindow.Toggle();
         }
     }
+
+#if XIVFORAYS_DEV
+    private void ClearObserverScope(uint territory) => observerHooks.InScope = false;
+
+    private void ClearObserverScopeOnTransition(ConditionFlag flag, bool value)
+    {
+        if (value && flag is (ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51))
+            observerHooks.InScope = false;
+    }
+
+    private void UpdateObserverScope(IFramework framework)
+    {
+        try
+        {
+            observerHooks.InScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
+                                    observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
+        }
+        catch (Exception)
+        {
+            observerHooks.InScope = false;
+        }
+    }
+#endif
 
     private void SetupServices()
     {
@@ -167,6 +206,9 @@ public sealed class Plugin : IDalamudPlugin
             HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
                           "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
                           $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
+#if XIVFORAYS_DEV
+                          + " /xivforays observer [on|off] reports or sets the local observer state."
+#endif
         });
     }
 
@@ -228,6 +270,11 @@ public sealed class Plugin : IDalamudPlugin
         devScanner?.Dispose();
 #endif
 #if XIVFORAYS_DEV
+        Framework.Update -= UpdateObserverScope;
+        Condition.ConditionChange -= ClearObserverScopeOnTransition;
+        ClientState.TerritoryChanged -= ClearObserverScope;
+        observerHooks.Dispose();
+        observerLog.Dispose();
         zoneServerHook?.Dispose();
 #endif
         // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
@@ -248,6 +295,26 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
+#if XIVFORAYS_DEV
+        var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length > 0 && parts[0].Equals("observer", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length == 2 && parts[1].Equals("on", StringComparison.OrdinalIgnoreCase))
+                observerLog.Enabled = true;
+            else if (parts.Length == 2 && parts[1].Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                observerLog.Enabled = false;
+                observerHooks.InScope = false;
+            }
+            else if (parts.Length != 1)
+            {
+                ChatGui.Print("Usage: /xivforays observer [on|off]");
+                return;
+            }
+            ChatGui.Print(observerLog.Enabled ? "Observer: on" : "Observer: off");
+            return;
+        }
+#endif
         if (Core.FieldMark.Parse(args) is { } mark)
         {
             RecordMark(mark);
@@ -302,6 +369,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void ReloadModules()
     {
+#if XIVFORAYS_DEV
+        observerHooks.InScope = false;
+#endif
         foreach (var module in provider.GetServices<IModule>())
             module.LoadConfig(Configuration);
         CollectorOverlay.ApplyConfig(Configuration);

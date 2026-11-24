@@ -131,6 +131,12 @@ internal sealed partial class ForaySignalModule
             var place = forayService.LockboxPlace();
             if (place == 0)
                 return;
+#if XIVFORAYS_DEV
+            if (ObserverLog.Recording)
+                foreach (var change in slotChanges)
+                    ObserverLog.Note((int)ObservationKind.ContainerOpened, "inventory", gameId: change.ItemAfter,
+                        quantity: change.QuantityAfter, parameters: [unchecked((int)change.ItemBefore), change.QuantityBefore]);
+#endif
             var mono = Environment.TickCount64;
             Observation? basis = null;
             foreach (var (itemId, net) in LockboxChanges.Net(slotChanges))
@@ -207,8 +213,13 @@ internal sealed partial class ForaySignalModule
             if (source != 0)
             {
                 if (item != 0 && quantity > 0 && !FieldworkRows.IsLockbox(item))
+                {
+#if XIVFORAYS_DEV
+                    ObserverLog.Note((int)ObservationKind.ContainerOpened, "logmessage", message.LogMessageId, item, quantity);
+#endif
                     RecordContainerExchange(LootPairing.Route.Structured, source, item, quantity,
                         message.LogMessageId == LogNotices.ExchangeDiscardedRow);
+                }
                 return;
             }
 
@@ -235,11 +246,19 @@ internal sealed partial class ForaySignalModule
             {
                 var item = links.Length > 0 ? links[^1] : EnglishItemId(discarded);
                 if (item != 0)
+                {
+#if XIVFORAYS_DEV
+                    ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: item);
+#endif
                     containers.Discard(forayService.VisitId, item, Environment.TickCount64);
+                }
             }
         }
         else if (EnglishNotices.LockboxExchange(text, links, EnglishLockboxId, EnglishItemId) is { } exchange)
         {
+#if XIVFORAYS_DEV
+            ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: exchange.Item, quantity: exchange.Quantity);
+#endif
             RecordContainerExchange(LootPairing.Route.Fallback, exchange.SourceItem, exchange.Item, exchange.Quantity,
                 exchange.Discarded);
         }
@@ -311,7 +330,12 @@ internal sealed partial class ForaySignalModule
             if (record.Place == FieldworkRows.PlaceKugane)
             {
                 if (forayService.RecordsLockboxesInKugane && KuganeRecords.IsAllowed(record))
+                {
+#if XIVFORAYS_DEV
+                    record = ObserverLog.NoteObservation(record);
+#endif
                     observations.Record(record);
+                }
             }
             else
             {

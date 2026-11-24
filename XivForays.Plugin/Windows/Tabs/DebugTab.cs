@@ -15,6 +15,9 @@ internal class DebugTab(
     PoseCaptureService poseCapture,
     PlayerContextSampler playerContext,
     Core.LightGainLog lightGains,
+#if XIVFORAYS_DEV
+    Plugin plugin,
+#endif
     ObservationService observations) : ITab
 {
     private bool Debug;
@@ -44,6 +47,9 @@ internal class DebugTab(
         }
 
         RenderUploads();
+#if XIVFORAYS_DEV
+        ImGui.TextUnformatted(plugin.ObserverStatus);
+#endif
         RenderPoseTable();
 
         ImGui.TextUnformatted("Last light gains (newest first): " + lightGains.Source);

@@ -131,7 +131,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         var open = death.Close(currentVisitId, recordsTerritory);
 #if XIVFORAYS_DEV
         if (open != null)
-            log.Information($"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}");
+            log.Information($"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
 #endif
         if (open != null)
             record(open);
@@ -146,8 +146,13 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             current.Eureka?.Experience, current.GroupSize, ids, raise);
         var finished = death.Observe(sample, context.ObservedAtMs);
 #if XIVFORAYS_DEV
+        if (ObserverLog.Recording)
+            ObserverLog.Note((int)ObservationKind.Death, "memory", quantity: sample.Exp,
+                parameters: [sample.Dead ? 1 : 0, BitConverter.SingleToInt32Bits(sample.HpPct), sample.Raise]);
         if (death.LastEdge != 0 || finished != null)
             log.Information(death.DevLine(sample, finished));
+        if (finished != null)
+            finished = ObserverLog.NoteObservation(finished);
 #endif
         if (finished != null)
             record(finished);

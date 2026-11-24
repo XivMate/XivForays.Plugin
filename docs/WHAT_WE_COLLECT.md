@@ -117,6 +117,14 @@ nothing**:
   uploaded, and it does not change what the plugin records.
 - With the master switch off there are no downloads at all.
 
+## Dev-only observer (local file, never uploaded, absent from release builds)
+
+The dev observer correlates ActorControl, action effects, inventory item and update handlers, NPC and treasure spawns, event play and existing capture records. Generic packet receive is disabled pending verification of its header. The observer switch starts on in dev builds and follows the recording opt-ins. Use `/xivforays observer off` to pause it.
+
+Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor IDs. They contain no names, chat text, worlds or raw packet payloads. The files are never uploaded and native capture still requires in-game verification.
+
+The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered segment at 20 MB or on a same-day plugin restart. It removes the oldest observer files to keep the total at 100 MB. The background queue drops new lines past 50,000 pending entries.
+
 ## Turning it off
 
 Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and anything not yet sent is dropped.
