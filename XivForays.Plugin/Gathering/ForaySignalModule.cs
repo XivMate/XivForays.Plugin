@@ -83,10 +83,12 @@ internal sealed partial class ForaySignalModule(
         Enabled = configuration.CanCrowdsourceData;
         if (Enabled)
         {
+            ClearExp();
             chatGui.ChatMessage += OnGameNotice;
             chatGui.LogMessage += OnLogMessage;
             addonLifecycle.RegisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
             addonLifecycle.RegisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
+            rewardTracker.ExpCompletion += NoteExpCompletion;
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(SignalTick, StreamRates.SignalScanMs);
             scheduler.ScheduleOnFrameworkThread(ResolveTick, DefeatResolveMs);
@@ -97,6 +99,7 @@ internal sealed partial class ForaySignalModule(
             chatGui.LogMessage -= OnLogMessage;
             addonLifecycle.UnregisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
             addonLifecycle.UnregisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
+            rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
             rewardTracker.Clear();
             lastRewardSignature = null;
@@ -422,7 +425,7 @@ internal sealed partial class ForaySignalModule(
 
     private void ResolveTick()
     {
-        if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0)
+        if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0)
             return;
         try
         {
@@ -430,6 +433,11 @@ internal sealed partial class ForaySignalModule(
             linker.Tick(nowMs, enemies.IdentifyDefeat, Emit);
             if (light.PendingCount > 0)
                 EmitLight(light.Tick(nowMs), null);
+            if (expQueue.PendingCount > 0)
+            {
+                PrepareExpScope();
+                EmitExp(expQueue.Tick(forayService.VisitId, nowMs, Environment.TickCount64));
+            }
         }
         catch (Exception ex)
         {
@@ -547,7 +555,12 @@ internal sealed partial class ForaySignalModule(
         {
             if (objects.LocalPlayer == null || !forayService.IsInRecordableTerritory())
                 return;
-            var read = FateRewardReader.ReadFront();
+            var read = FateRewardReader.ReadFront(out var empty);
+            if (empty)
+            {
+                PrepareExpScope();
+                expQueue.NoteEmptyRewardFront();
+            }
             if (read == null)
                 return;
             var context = observations.GetContext();
@@ -608,7 +621,7 @@ internal sealed partial class ForaySignalModule(
         // The departed visit's defeats are finished first (only those: a defeat already in the new visit keeps
         // retrying), so their enemy reaches the pinned EXP links before those notices leave.
         if (Enabled)
-            FlushDepartedExp(forayService.VisitId);
+            PrepareExpScope();
 
         // Kind 28 (P5): an open death closes on a visit change (also into a zone that is not recorded); cleared when its area is unticked.
         if (Enabled)
@@ -626,7 +639,6 @@ internal sealed partial class ForaySignalModule(
         if (forayService.RecordingVersion != lastRecordingVersion)
         {
             lastRecordingVersion = forayService.RecordingVersion;
-            ClearExp();
             chainEnd.Clear();
             playerContext.ClearChain();
             playerContext.ClearDeath();

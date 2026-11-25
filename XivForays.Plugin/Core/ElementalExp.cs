@@ -118,6 +118,8 @@ internal sealed record PendingExp(
     public (ExpDefeat Defeat, uint AgeMs)? Defeat { get; init; }
     public bool AfterTaken { get; init; }
     public GainSample? After { get; init; }
+    public bool SharedAfterWindow { get; init; }
+    public FateExpClassifier.Gain? Classification { get; init; }
 
     /// <summary>Emitted early because the pending list was full, or because its visit ended before the after read (flag 64).</summary>
     public bool Early { get; init; }
@@ -132,12 +134,13 @@ internal sealed record PendingExp(
 internal sealed class ExpQueue
 {
     /// <summary>At most this many notices wait; one more emits the oldest at once with flag 64.</summary>
-    public const int MaxPending = 64;
+    public const int MaxPending = FateExpClassifier.MaxPending;
 
     private const int KeepSamples = 12;
     private const int KeepNotices = 128;
 
     private readonly ExpDefeats defeats = new();
+    private readonly FateExpClassifier classifier = new();
     private readonly List<PendingExp> pending = [];
     private readonly List<(Guid Visit, GainSample Sample)> samples = [];
     private readonly List<(Guid Visit, long AtMs, long Seq)> notices = [];
@@ -151,7 +154,12 @@ internal sealed class ExpQueue
         samples.Clear();
         notices.Clear();
         defeats.Clear();
+        classifier.Clear();
     }
+
+    public void NoteCompletion(FateExpCompletion completion, long monoMs) => classifier.NoteCompletion(completion, monoMs);
+
+    public void NoteEmptyRewardFront() => classifier.NoteEmptyFront();
 
     /// <summary>A defeat notice: returns its key (event order), which the drop linker hands back with the finished record.</summary>
     public long DefeatNotice(Observation defeat) => defeats.Notice(defeat).Seq;
@@ -173,8 +181,10 @@ internal sealed class ExpQueue
     /// An EXP notice: the before sample and the latest eligible defeat are pinned now. Returns the records that leave at
     /// once (the oldest pending one when the list was full).
     /// </summary>
-    public List<Observation> Notice(PendingExp notice)
+    public List<Observation> Notice(PendingExp notice, long? monoMs = null)
     {
+        var now = monoMs ?? notice.NoticeMs;
+        classifier.Advance(now);
         var visit = notice.VisitId;
         GainSample? before = null;
         for (var i = samples.Count - 1; i >= 0; i--)
@@ -191,10 +201,16 @@ internal sealed class ExpQueue
         var output = new List<Observation>();
         while (pending.Count >= MaxPending)
         {
+            if (pending[0].Classification is { Result: null } gain)
+                classifier.Overflow(gain, now);
             output.Add(Finish(pending[0] with { Early = true }));
             pending.RemoveAt(0);
         }
 
+        if (entry.Row == FieldworkRows.ExpGainRow &&
+            ElementalExpRows.Parse(entry.Row, entry.Params).Amount is { } amount && amount > 0)
+            entry = entry with { Classification = classifier.Notice(visit, entry.Context.TerritoryId, entry.NoticeMs,
+                now, amount, entry.Defeat != null) };
         pending.Add(entry);
         return output;
     }
@@ -203,31 +219,45 @@ internal sealed class ExpQueue
     /// A 1 s sample of <paramref name="visit"/>: the after read of that visit's notices that are due, then the notices
     /// that are ready, in notice order. Notices of other visits never take it.
     /// </summary>
-    public List<Observation> Sample(Guid visit, GainSample sample, long nowMs)
+    public List<Observation> Sample(Guid visit, GainSample sample, long nowMs, long? monoMs = null)
     {
-        var output = new List<Observation>();
         for (var i = 0; i < pending.Count; i++)
         {
             var p = pending[i];
-            if (p.VisitId != visit)
-                continue;
-            if (!p.AfterTaken && sample.AtMs >= p.DueMs)
-                pending[i] = p = p with { AfterTaken = true, After = sample };
-            if (!ElementalExp.Ready(p, nowMs))
-                continue;
-            output.Add(Finish(p));
-            pending.RemoveAt(i--);
+            if (p.VisitId == visit && !p.AfterTaken && sample.AtMs >= p.DueMs)
+            {
+                p = p with { AfterTaken = true, After = sample };
+                pending[i] = p with { SharedAfterWindow = SharesWindow(p) };
+            }
         }
 
         samples.Add((visit, sample));
         if (samples.Count > KeepSamples)
             samples.RemoveAt(0);
+        return FinishReady(visit, nowMs, monoMs ?? nowMs, includeOtherRows: true);
+    }
+
+    public List<Observation> Tick(Guid visit, long nowMs, long monoMs) => FinishReady(visit, nowMs, monoMs, includeOtherRows: false);
+
+    private List<Observation> FinishReady(Guid visit, long nowMs, long monoMs, bool includeOtherRows)
+    {
+        classifier.Advance(monoMs);
+        var output = new List<Observation>();
+        for (var i = 0; i < pending.Count; i++)
+        {
+            var p = pending[i];
+            if (p.VisitId != visit || (!includeOtherRows && p.Classification == null) || !ElementalExp.Ready(p, nowMs))
+                continue;
+            output.Add(Finish(p));
+            pending.RemoveAt(i--);
+        }
         return output;
     }
 
     /// <summary>The visit changed: every notice of another visit leaves now, with the after read it already has (else flag 64).</summary>
-    public List<Observation> FlushOtherVisits(Guid current)
+    public List<Observation> FlushOtherVisits(Guid current, long monoMs = 0)
     {
+        classifier.FlushOtherVisits(current, monoMs);
         var output = new List<Observation>();
         for (var i = 0; i < pending.Count; i++)
         {
@@ -245,7 +275,8 @@ internal sealed class ExpQueue
     /// after sample, both ends included): the two reads then cannot tell the notices apart.
     /// </summary>
     public bool SharesWindow(PendingExp p) =>
-        p.Before is { } b && p.After is { } a && notices.Exists(n => n.Visit == p.VisitId && n.Seq != p.Seq && n.AtMs >= b.AtMs && n.AtMs <= a.AtMs);
+        p.SharedAfterWindow || p.Before is { } b && p.After is { } a &&
+        notices.Exists(n => n.Visit == p.VisitId && n.Seq != p.Seq && n.AtMs >= b.AtMs && n.AtMs <= a.AtMs);
 
     private Observation Finish(PendingExp p) => ElementalExp.Build(p, SharesWindow(p));
 }
@@ -259,7 +290,7 @@ internal static class ElementalExp
     /// <summary>True when the pending notice can be finished: its after read is taken and its pinned defeat (if any) has finished resolving or timed out.</summary>
     public static bool Ready(PendingExp pending, long nowMs)
     {
-        if (!pending.AfterTaken)
+        if (!pending.AfterTaken || pending.Classification is { Result: null })
             return false;
         if (pending.Defeat is not { } d || d.Defeat.Resolved)
             return true;
@@ -327,6 +358,7 @@ internal static class ElementalExp
         var (amount, bonus, from, to) = ElementalExpRows.Parse(pending.Row, pending.Params);
         var situation = pending.Snapshot == null ? null : pending.Snapshot with { CurrentWorldId = null };
         var ownLevel = before?.ElementalLevel ?? pending.Context.PlayerElementalLevel;
+        var classification = pending.Classification?.Result;
         var record = pending.Context with
         {
             Kind = ObservationKind.ElementalExp,
@@ -347,6 +379,14 @@ internal static class ElementalExp
             ExpAfter = after?.Experience,
             ExpNeededAfter = after?.ExperienceNeeded,
             ExpLevelAfter = after?.ElementalLevel,
+            ExpSource = classification?.Source ?? ExpSource.Unknown,
+            ExpSourceReason = classification?.Reason,
+            FateRewardId = classification?.FateId,
+            ExpFateGapMs = classification?.EndGapMs,
+            ExpFateWindowGapMs = classification?.WindowGapMs,
+            ExpFateCandidateCount = classification?.Candidates.Length,
+            ExpFateCandidateIds = classification is { Candidates.Length: > 0 } ? classification.Candidates : null,
+            ExpFateCandidatesTruncated = classification?.Truncated == true ? (byte)1 : null,
             ExpFlags = Flags(pending.Context.TerritoryId, pending.Row, amount, before, after, ownLevel, pending.ChainNumber, situation,
                 pending.Context.PlayerElementalSynced, shared, pending.Early)
         };
@@ -356,6 +396,9 @@ internal static class ElementalExp
                 DefeatTrackId = d.Defeat.TrackId,
                 DefeatAgeMs = d.AgeMs,
                 DefeatBy = d.Defeat.DefeatBy,
+                ExpKillCandidateTrackId = pending.Classification != null ? d.Defeat.TrackId : null,
+                ExpKillCandidateAgeMs = pending.Classification != null ? d.AgeMs : null,
+                ExpKillCandidateBy = pending.Classification != null ? d.Defeat.DefeatBy : null,
                 GameId = d.Defeat.GameId,
                 EnemyElementalLevel = d.Defeat.ElementalLevel,
                 Form = d.Defeat.Form

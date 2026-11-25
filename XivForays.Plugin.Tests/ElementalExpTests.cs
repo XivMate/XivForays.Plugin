@@ -244,7 +244,8 @@ public class ElementalExpTests
         Assert.Empty(q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500));
         Assert.Empty(q.Notice(Pending(9051, [0, 200, 0], afterTaken: false)));
         Assert.Empty(q.Sample(Visit, Sample(10_500, 1_200, 55), 10_500));
-        var done = Assert.Single(q.Sample(Visit, Sample(11_500, 1_200, 55), 11_500));
+        Assert.Empty(q.Sample(Visit, Sample(11_500, 1_200, 55), 11_500));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal(1_000u, done.ExpBefore);
         Assert.Equal(1_200u, done.ExpAfter);
         Assert.Equal(0, done.ExpFlags);
@@ -299,7 +300,8 @@ public class ElementalExpTests
         var q = new ExpQueue();
         q.Sample(OtherVisit, Sample(9_800, 77, 30), 9_800);
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
-        var done = Assert.Single(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Null(done.ExpBefore);
     }
 
@@ -317,7 +319,7 @@ public class ElementalExpTests
         // The first defeat's record fills the first notice only; the pinned (second) one is still being looked up.
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
         q.DefeatFinished(second, Defeat(9_900, 1) with { GameId = 222 });
-        var done = Assert.Single(q.Sample(Visit, Sample(12_100, 1_200, 55), 12_100));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal(222u, done.GameId);
         Assert.Equal(100u, done.DefeatAgeMs);
     }
@@ -333,7 +335,8 @@ public class ElementalExpTests
         for (var i = 0; i < 40; i++)
             q.DefeatNotice(Defeat(9_950, 2));
         q.DefeatFinished(pinned, Defeat(9_900, 1) with { GameId = 333, Form = 2 });
-        var done = Assert.Single(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal(333u, done.GameId);
         Assert.Equal((byte)1, done.DefeatBy);
         Assert.Equal((byte)2, done.Form);
@@ -345,9 +348,10 @@ public class ElementalExpTests
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
         q.DefeatNotice(Defeat(9_900, 1));
-        q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
+        q.Notice(Pending(9052, [0, 200, 0], afterTaken: false));
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
-        var done = Assert.Single(q.Sample(Visit, Sample(12_100, 1_200, 55), 9_900 + DropLinker.ResolveMs + ElementalExp.DefeatGraceMs));
+        var due = 9_900 + DropLinker.ResolveMs + ElementalExp.DefeatGraceMs;
+        var done = Assert.Single(q.Sample(Visit, Sample(due, 1_200, 55), due));
         Assert.Equal((byte)1, done.DefeatBy);
         Assert.Null(done.GameId);
     }
@@ -371,7 +375,8 @@ public class ElementalExpTests
         linker.Tick(10_000, (d, name, _, _) => name == 22 ? d with { GameId = 222 } : null, emitted.Add);
         linker.Tick(10_100, (d, name, _, _) => name == 11 ? d with { GameId = 111 } : null, emitted.Add);
         Assert.Equal([222u, 111u], emitted.Select(o => o.GameId!.Value));
-        var done = Assert.Single(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal(222u, done.GameId);
     }
 
@@ -447,7 +452,7 @@ public class ElementalExpTests
         // The after read is ready before the non-party kill's enemy lookup finishes: the record waits for that kill.
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
         q.DefeatFinished(nonParty, Defeat(9_900, 3) with { GameId = 444 });
-        var done = Assert.Single(q.Sample(Visit, Sample(12_100, 1_200, 55), 12_100));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal((byte)3, done.DefeatBy);
         Assert.Equal(444u, done.GameId);
         Assert.Equal(100u, done.DefeatAgeMs);
@@ -486,8 +491,9 @@ public class ElementalExpTests
         q.Sample(Visit, Sample(9_500, 3_000, 55), 9_500);
         q.Notice(Pending(9051, [0, 500, 0], Context(at: 10_000), afterTaken: false));
         q.Notice(Pending(9052, [0, 500, 0], Context(at: 10_300), afterTaken: false));
-        var first = Assert.Single(q.Sample(Visit, Sample(11_100, 3_000, 55), 11_100));
+        Assert.Empty(q.Sample(Visit, Sample(11_100, 3_000, 55), 11_100));
         var second = Assert.Single(q.Sample(Visit, Sample(12_100, 3_000, 55), 12_100));
+        var first = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         foreach (var r in new[] { first, second })
         {
             Assert.Equal(FieldworkRows.ExpFlagSharedWindow, r.ExpFlags!.Value & FieldworkRows.ExpFlagSharedWindow);
@@ -502,8 +508,9 @@ public class ElementalExpTests
         q.Sample(Visit, Sample(9_500, 99_000, 55), 9_500);
         q.Notice(Pending(9051, [0, 2_000, 0], Context(at: 10_000), afterTaken: false));
         q.Notice(Pending(9053, [56, 55, 0], Context(at: 10_000), afterTaken: false));
-        var done = q.Sample(Visit, Sample(11_100, 1_000, 56), 11_100);
-        Assert.Equal(2, done.Count);
+        var level = Assert.Single(q.Sample(Visit, Sample(11_100, 1_000, 56), 11_100));
+        var gain = Assert.Single(q.Tick(Visit, 13_001, 13_001));
+        Observation[] done = [level, gain];
         foreach (var r in done)
         {
             Assert.Equal(0, r.ExpFlags!.Value & FieldworkRows.ExpFlagLevelChanged);
@@ -517,9 +524,11 @@ public class ElementalExpTests
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 3_000, 55), 9_500);
         q.Notice(Pending(9051, [0, 500, 0], Context(at: 10_000), afterTaken: false));
-        var first = Assert.Single(q.Sample(Visit, Sample(11_100, 3_500, 55), 11_100));
+        Assert.Empty(q.Sample(Visit, Sample(11_100, 3_500, 55), 11_100));
         q.Notice(Pending(9051, [0, 500, 0], Context(at: 11_500), afterTaken: false));
-        var second = Assert.Single(q.Sample(Visit, Sample(12_600, 4_000, 56), 12_600));
+        Assert.Empty(q.Sample(Visit, Sample(12_600, 4_000, 56), 12_600));
+        var first = Assert.Single(q.Tick(Visit, 13_001, 13_001));
+        var second = Assert.Single(q.Tick(Visit, 14_501, 14_501));
         Assert.Equal(0, first.ExpFlags);
         Assert.Equal(FieldworkRows.ExpFlagLevelChanged, second.ExpFlags);
     }

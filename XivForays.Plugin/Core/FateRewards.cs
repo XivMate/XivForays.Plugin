@@ -131,6 +131,7 @@ internal sealed class FateRewardTracker
     private readonly List<(Guid Visit, long AtMs)> uniqueNotices = new();
 
     public int PendingCount => pending.Count;
+    public event Action<FateExpCompletion>? ExpCompletion;
 
     /// <summary>
     /// True only while a FATE the player stood inside has just ended and its window has not been read yet (inside the
@@ -160,6 +161,8 @@ internal sealed class FateRewardTracker
         // The end is the context of record (levels at the end); the window context may have been taken a moment later.
         p.Context = end;
         Reanchor(p);
+        ExpCompletion?.Invoke(new FateExpCompletion(end.VisitId, end.TerritoryId, id, end.StartedAt,
+            end.ObservedAtMs, null, end.Outcome == FateOutcome.Success, null));
     }
 
     /// <summary>The reward window was read. <paramref name="context"/> is the shared context at the read.</summary>
@@ -169,13 +172,20 @@ internal sealed class FateRewardTracker
         if (!window.IsPlausible)
             return;
         var p = Get(context.VisitId, window.FateId, context, context.ObservedAtMs);
+        // EXP keeps its own occurrence history, including when another run of the same FATE has an identical award.
+        var completion = new FateExpCompletion(context.VisitId, context.TerritoryId, window.FateId, null,
+            null, context.ObservedAtMs, window.Success, window.Experience, window.ExperienceFlags);
         if (p.Window != null && p.Window.Signature == window.Signature)
+        {
+            ExpCompletion?.Invoke(completion);
             return;
+        }
         p.Window = window;
         p.WindowMs = context.ObservedAtMs;
         p.FateLevel ??= fateLevel;
         Player(p, job, jobLevel, group);
         Reanchor(p);
+        ExpCompletion?.Invoke(completion);
     }
 
     /// <summary>

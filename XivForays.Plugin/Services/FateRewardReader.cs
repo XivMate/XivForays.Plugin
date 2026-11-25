@@ -13,12 +13,14 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 internal static class FateRewardReader
 {
     /// <summary>The reward entry at the front of the queue, or null when none is queued or the read looks wrong.</summary>
-    public static unsafe RewardWindowRead? ReadFront()
+    public static unsafe RewardWindowRead? ReadFront(out bool empty)
     {
+        empty = false;
         var agent = AgentFateReward.Instance();
         if (agent == null)
             return null;
         var count = agent->Rewards.Count;
+        empty = count == 0;
         if (count is <= 0 or > 16)
             return null;
 

@@ -23,7 +23,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
   elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
-  monster you had just defeated, if any. No names or text are sent.
+  monster you had just defeated, if any. The record uses numeric codes to say whether a positive gain fits a kill or
+  a FATE reward, or whether the source is uncertain. No names or text are sent.
 - **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
   down and when you got back up, whether a Raise, Reraise or Spirit of the Remembered status was seen, and your elemental level and EXP just before
   and just after. No names and nothing about other players. It is used to check rules such as "raised within 10

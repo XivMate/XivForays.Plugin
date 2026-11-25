@@ -222,7 +222,10 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill. Kinds 20 and 22: the FATE completion the light is linked to.</summary>
+    /// <summary>
+    /// Kind 9: the FATE whose reward window is open, on records without a kill link. Kinds 20 and 22: the FATE
+    /// completion linked to the light. Kind 25: the uniquely matched EXP reward.
+    /// </summary>
     public uint? FateRewardId { get; init; }
 
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
@@ -468,6 +471,24 @@ internal sealed record Observation
 
     /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
     public int? ExpFlags { get; init; }
+
+    /// <summary>Kind 25: source of the elemental EXP gain, and the evidence or interruption behind that decision.</summary>
+    public Core.ExpSource? ExpSource { get; init; }
+    public Core.ExpSourceReason? ExpSourceReason { get; init; }
+
+    /// <summary>Kind 25 matched FATE reward: signed notice time minus end or first reward read time.</summary>
+    public long? ExpFateGapMs { get; init; }
+    public long? ExpFateWindowGapMs { get; init; }
+
+    /// <summary>Kind 25: the pinned defeat as context for source classification.</summary>
+    public Guid? ExpKillCandidateTrackId { get; init; }
+    public uint? ExpKillCandidateAgeMs { get; init; }
+    public byte? ExpKillCandidateBy { get; init; }
+
+    /// <summary>Kind 25: retained completion count and numeric game IDs, with a flag when candidate evidence was lost.</summary>
+    public int? ExpFateCandidateCount { get; init; }
+    public uint[]? ExpFateCandidateIds { get; init; }
+    public byte? ExpFateCandidatesTruncated { get; init; }
 
     /// <summary>Kind 10: 1 chain notice (as before), 2 chain end (field work P2). Absent on records before job 2356P.</summary>
     public byte? ChainEvent { get; init; }
