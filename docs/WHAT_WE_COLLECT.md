@@ -24,7 +24,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
   elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
   monster you had just defeated, if any. The record uses numeric codes to say whether a positive gain fits a kill or
-  a FATE reward, or whether the source is uncertain. No names or text are sent.
+  a FATE reward, or whether the source is uncertain. Reason 14 marks an ambiguous gain near a successful Eureka FATE
+  when the only candidate FATE amounts are zero or unknown. The record keeps the candidate FATE game IDs.
+  No names or text are sent.
 - **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
   down and when you got back up, whether a Raise, Reraise or Spirit of the Remembered status was seen, and your elemental level and EXP just before
   and just after. No names and nothing about other players. It is used to check rules such as "raised within 10
@@ -61,7 +63,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   time, and whether the FATE was in Eureka, Bozja or the Occult Crescent. Items you received that the window does not list are kept and marked. It exists so rare FATE drop rates can be measured from many players, each of whom rolls separately.
   Numbers only: no FATE name, no chat text, no player names. The plugin reads the reward window's data from game
   memory (read only); it does not click, close or change the window, and it looks only when the game opens the window or for a few seconds after a FATE you were in has ended, never constantly. Nothing about it is written to your PC by the released plugin (from 0.0.0.20; developer builds keep a numbers-only
-  copy in `fate-rewards.log`).
+  copy in `fate-rewards.log`). Developer builds also keep one local line of raw numeric words for each accepted
+  reward window. These words skip the name and pointer bytes and are never sent.
 - **Whether drop recording is on:** the 30 second position record says whether the plugin is listening for drops, so
   "nothing dropped" can be told apart from "not recording".
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,

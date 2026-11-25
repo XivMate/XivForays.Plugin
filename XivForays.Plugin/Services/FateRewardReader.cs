@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if XIVFORAYS_DEV
+using System.Runtime.CompilerServices;
+#endif
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -39,6 +42,13 @@ internal static class FateRewardReader
 
         var read = RewardWindowRead.FromFields(reward.Id, reward.IsSuccess, reward.EurekaFate, reward.Medal,
             reward.Experience, reward.ExperienceFlags, reward.CurrencyAmount, items, extra);
-        return read.IsPlausible ? read : null;
+        if (!read.IsPlausible)
+            return null;
+#if XIVFORAYS_DEV
+        var tail = new ReadOnlySpan<byte>((byte*)Unsafe.AsPointer(ref reward) + FateRewardRawDump.BaseOffset,
+            FateRewardRawDump.ByteCount);
+        read = read with { RawWords = FateRewardRawDump.CopyWords(tail) };
+#endif
+        return read;
     }
 }

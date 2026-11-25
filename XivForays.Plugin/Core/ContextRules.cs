@@ -17,7 +17,7 @@ internal static class ContextRules
     /// linking: defeat notices name the enemy, party defeats, loot and chain carry the defeat link, kind 3 the chain,
     /// FATE reward guard, heartbeat lootListening); 5 = release 0.0.0.18 (kettle light kind 20, portals kind 21, light gain kind 22, notice net kind 23, calculated weather); 6 = release 0.0.0.19 (FATE rewards, kind 24); 7 = release 0.0.0.20 (kind 22 light source: FATE completions, exact carry-over; every batch carries captureRevision); 8 = kind 25 elemental EXP source classification. Bump on any capture change.
     /// </summary>
-    public const int CaptureRevision = 8;
+    public const int CaptureRevision = 9;
 
     /// <summary>A change is recorded at most this often.</summary>
     public const long MinChangeMs = 5000;

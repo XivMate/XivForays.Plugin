@@ -558,6 +558,7 @@ internal sealed partial class ForaySignalModule(
             var read = FateRewardReader.ReadFront(out var empty);
             if (empty)
             {
+                lastRewardSignature = null;
                 PrepareExpScope();
                 expQueue.NoteEmptyRewardFront();
             }
@@ -566,18 +567,23 @@ internal sealed partial class ForaySignalModule(
             var context = observations.GetContext();
             if (!forayService.IsContentEnabled(context.TerritoryId))
                 return;
-            if (read.Signature != lastRewardSignature)
-            {
-                lastRewardSignature = read.Signature;
-                rewardLog.Add(FateRewardLog.Line(read));
-            }
-
             byte? level = null;
             foreach (var fate in fateTable)
                 if (fate.FateId == read.FateId && fate.Level > 0)
                     level = fate.Level;
             var job = playerContext.CurrentJob();
-            rewardTracker.NoteWindow(context, read, level, job?.Job, job?.Level, (byte)Math.Max(1, partyList.Length));
+            var firstWindow = rewardTracker.NoteWindow(context, read, level, job?.Job, job?.Level,
+                (byte)Math.Max(1, partyList.Length));
+            var signature = read.Signature;
+            if (signature != lastRewardSignature)
+            {
+                lastRewardSignature = signature;
+                rewardLog.Add(FateRewardLog.Line(read));
+#if XIVFORAYS_DEV
+                if (firstWindow && read.RawWords is { } words)
+                    rewardLog.Add(FateRewardLog.RawLine(read.FateId, words));
+#endif
+            }
             if (read.IsPlausible)
                 NoteGainFate(read.FateId, context.ObservedAtMs, read.Rank);
         }

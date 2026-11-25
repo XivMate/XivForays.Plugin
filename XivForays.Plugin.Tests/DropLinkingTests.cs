@@ -552,5 +552,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesElementalExpClassification() => Assert.Equal(8, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesElementalExpClassification() => Assert.Equal(9, ContextRules.CaptureRevision);
 }

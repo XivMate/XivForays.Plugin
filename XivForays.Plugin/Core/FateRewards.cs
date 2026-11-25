@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+#if XIVFORAYS_DEV
+using System.Runtime.InteropServices;
+#endif
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -47,6 +50,31 @@ internal sealed record RewardWindowRead(
     RewardItem[] Items,
     RewardItem[] ExtraItems)
 {
+#if XIVFORAYS_DEV
+    public uint[]? RawWords { get; init; }
+
+    // Keep the same value fields and array reference comparisons as the release record.
+    public bool Equals(RewardWindowRead? other) => other is not null &&
+        FateId == other.FateId && Success == other.Success && EurekaFate == other.EurekaFate &&
+        MedalRaw == other.MedalRaw && Experience == other.Experience && ExperienceFlags == other.ExperienceFlags &&
+        Currency == other.Currency && Items == other.Items && ExtraItems == other.ExtraItems;
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(FateId);
+        hash.Add(Success);
+        hash.Add(EurekaFate);
+        hash.Add(MedalRaw);
+        hash.Add(Experience);
+        hash.Add(ExperienceFlags);
+        hash.Add(Currency);
+        hash.Add(Items);
+        hash.Add(ExtraItems);
+        return hash.ToHashCode();
+    }
+#endif
+
     /// <summary>
     /// Participation rank from the medal value: 1 gold, 2 silver, 3 bronze, 4 critical engagement (the game's
     /// FateRewardMedal order 0 to 3, plus one). Null for any other value (it may then be an icon id; the raw value is
@@ -72,6 +100,25 @@ internal sealed record RewardWindowRead(
     /// <summary>Plausibility gate for a read of game memory: a real FATE entry has a FATE id and a short item list.</summary>
     public bool IsPlausible => FateId != 0 && Items.Length <= 5 && ExtraItems.Length <= 3;
 }
+
+#if XIVFORAYS_DEV
+internal static class FateRewardRawDump
+{
+    public const int BaseOffset = 112;
+    public const int ByteCount = 360 - BaseOffset;
+    private const int PointerOffset = 280 - BaseOffset;
+    private const int AfterPointerOffset = 288 - BaseOffset;
+
+    public static uint[] CopyWords(ReadOnlySpan<byte> entryTail)
+    {
+        var words = new uint[ByteCount / sizeof(uint)];
+        MemoryMarshal.Cast<byte, uint>(entryTail[..PointerOffset]).CopyTo(words);
+        MemoryMarshal.Cast<byte, uint>(entryTail[AfterPointerOffset..ByteCount])
+            .CopyTo(words.AsSpan(AfterPointerOffset / sizeof(uint)));
+        return words;
+    }
+}
+#endif
 
 /// <summary>
 /// Builds one FATE reward record (kind 24) per completion. Sources, in order of strength:
@@ -165,20 +212,21 @@ internal sealed class FateRewardTracker
             end.ObservedAtMs, null, end.Outcome == FateOutcome.Success, null));
     }
 
-    /// <summary>The reward window was read. <paramref name="context"/> is the shared context at the read.</summary>
-    public void NoteWindow(Observation context, RewardWindowRead window, byte? fateLevel, byte? job, byte? jobLevel,
+    /// <summary>Notes a reward window and returns whether it is the first accepted read for the pending reward.</summary>
+    public bool NoteWindow(Observation context, RewardWindowRead window, byte? fateLevel, byte? job, byte? jobLevel,
         byte group)
     {
         if (!window.IsPlausible)
-            return;
+            return false;
         var p = Get(context.VisitId, window.FateId, context, context.ObservedAtMs);
+        var firstWindow = p.Window == null;
         // EXP keeps its own occurrence history, including when another run of the same FATE has an identical award.
         var completion = new FateExpCompletion(context.VisitId, context.TerritoryId, window.FateId, null,
             null, context.ObservedAtMs, window.Success, window.Experience, window.ExperienceFlags);
         if (p.Window != null && p.Window.Signature == window.Signature)
         {
             ExpCompletion?.Invoke(completion);
-            return;
+            return false;
         }
         p.Window = window;
         p.WindowMs = context.ObservedAtMs;
@@ -186,6 +234,7 @@ internal sealed class FateRewardTracker
         Player(p, job, jobLevel, group);
         Reanchor(p);
         ExpCompletion?.Invoke(completion);
+        return firstWindow;
     }
 
     /// <summary>
@@ -467,6 +516,11 @@ internal sealed class FateRewardLog(string? filePath)
         $"window fate={w.FateId} success={w.Success} eureka={w.EurekaFate} medalRaw={w.MedalRaw} rank={w.Rank?.ToString() ?? "?"} exp={w.Experience}/{w.ExperienceFlags} " +
         $"currency={w.Currency} items=[{string.Join(" ", w.Items.Select(i => $"{i.ItemId}x{i.Amount}f{i.Flags}"))}] " +
         $"extra=[{string.Join(" ", w.ExtraItems.Select(i => $"{i.ItemId}x{i.Amount}"))}]";
+
+#if XIVFORAYS_DEV
+    public static string RawLine(uint fateId, uint[] words) =>
+        $"raw fate={fateId} base={FateRewardRawDump.BaseOffset} w={string.Join(" ", words)}";
+#endif
 
     public static string Line(Observation r) =>
         $"record fate={r.GameId} level={r.FateLevel?.ToString() ?? "?"} elemental={r.PlayerElementalLevel?.ToString() ?? "?"}/{r.PlayerEffectiveElementalLevel?.ToString() ?? "?"} " +

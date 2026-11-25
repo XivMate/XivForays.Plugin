@@ -26,7 +26,8 @@ internal enum ExpSourceReason : byte
     CandidateEvicted = 10,
     IncompleteEvidence = 11,
     VisitChangedWhilePending = 12,
-    Interrupted = 13
+    Interrupted = 13,
+    FateRewardAmountUnusable = 14
 }
 
 // One immutable tracker update. A valid native read provides an amount, including explicit zero.
@@ -72,6 +73,7 @@ internal sealed class FateExpClassifier
         public int? StartedAt { get; set; }
         public long? EndMs { get; set; }
         public long EndMonoMs { get; set; }
+        public bool EndSucceeded { get; set; }
         public long? WindowMs { get; set; }
         public long WindowMonoMs { get; set; }
         public bool? Success { get; set; }
@@ -82,12 +84,16 @@ internal sealed class FateExpClassifier
         public bool Used { get; set; }
         public bool Contested { get; set; }
 
+        public bool HasPotentialEvidence => Experience > 0 || EndSucceeded || Success == true;
+
+        public bool HasSuccessfulEndBy(long deadline) => EndSucceeded && EndMonoMs <= deadline;
+
         public bool SameScope(Guid visit, uint territory) => VisitId == visit && TerritoryId == territory;
     }
 
     private enum Evidence
     {
-        None, Unknown, Late, Unusable, Used, DifferentAmount, EqualAmount
+        None, Unknown, Zero, Late, Unusable, Used, DifferentAmount, EqualAmount
     }
 
     private readonly record struct EvidenceLoss(
@@ -143,7 +149,7 @@ internal sealed class FateExpClassifier
         var isWindow = signal.WindowMs != null;
         if (isWindow && frontFenced && (frontId == signal.FateId || (frontId == null && !HasNewEnd(signal))))
         {
-            if (frontId == null && signal.Experience != 0)
+            if (frontId == null && (signal.Experience > 0 || signal.Success == true))
                 AddLoss(LostSignal(signal, monoMs, ExpSourceReason.Interrupted));
             frontId = signal.FateId;
             Advance(monoMs);
@@ -205,20 +211,20 @@ internal sealed class FateExpClassifier
             occurrence.StartedAt = signal.StartedAt;
             occurrence.EndMs = end;
             occurrence.EndMonoMs = monoMs;
+            occurrence.EndSucceeded = signal.Success == true;
         }
 
         occurrence.LastEvidenceMonoMs = monoMs;
         occurrence.KeepUntil = monoMs + OccurrenceLifetimeMs;
+        if (!occurrence.HasPotentialEvidence)
+            return;
         if (occurrence.Lost)
         {
-            if (occurrence.Experience != 0)
-                AddLoss(LostSignal(signal, monoMs, ExpSourceReason.IncompleteEvidence) with { Truncated = true });
+            AddLoss(LostSignal(signal, monoMs, ExpSourceReason.IncompleteEvidence) with { Truncated = true });
             return;
         }
 
         if (candidates.Contains(occurrence))
-            return;
-        if (occurrence.Experience == 0 && !IsReferenced(occurrence))
             return;
         if (candidates.Count == MaxCandidates)
         {
@@ -251,7 +257,7 @@ internal sealed class FateExpClassifier
 
     private void Prune(long monoMs)
     {
-        candidates.RemoveAll(c => (c.Experience == 0 || monoMs - c.LastEvidenceMonoMs > RecentEvidenceMs) && !IsReferenced(c));
+        candidates.RemoveAll(c => monoMs - c.LastEvidenceMonoMs > RecentEvidenceMs && !IsReferenced(c));
         occurrences.RemoveAll(c => monoMs > c.KeepUntil && c != front && !candidates.Contains(c));
         losses.RemoveAll(l => monoMs - l.SeenMonoMs > RecentEvidenceMs && !gains.Exists(l.Affects));
         if (monoMs > lossOverflowUntil && !gains.Exists(g => lossOverflowFrom <= g.Deadline))
@@ -261,8 +267,6 @@ internal sealed class FateExpClassifier
     private void LoseCandidate(Occurrence occurrence, long monoMs)
     {
         occurrence.Lost = true;
-        if (occurrence.WindowMs != null && occurrence.Experience == 0)
-            return;
         var anchor = (occurrence.EndMs ?? occurrence.WindowMs)!.Value;
         AddLoss(new EvidenceLoss(occurrence.VisitId, occurrence.TerritoryId,
             anchor - LookAheadMs, anchor + LookBackMs, monoMs, ExpSourceReason.CandidateEvicted, Truncated: true));
@@ -335,14 +339,22 @@ internal sealed class FateExpClassifier
         var anchor = occurrence.EndMonoMs <= gain.Deadline ? occurrence.EndMs ?? occurrence.WindowMs : occurrence.WindowMs;
         if (anchor == null || anchor < start || anchor > end)
             return Evidence.None;
+        var successfulEnd = occurrence.HasSuccessfulEndBy(gain.Deadline);
         if (occurrence.WindowMs is not { } window)
-            return Evidence.Unknown;
+            return successfulEnd ? Evidence.Unknown : Evidence.None;
         if (window > end || occurrence.WindowMonoMs > gain.Deadline)
-            return Evidence.Late;
+        {
+            if (occurrence.Experience > 0)
+                return Evidence.Late;
+            return successfulEnd ? Evidence.Unknown : Evidence.None;
+        }
+        if (window < start)
+            return successfulEnd ? Evidence.Unknown : Evidence.None;
+        var succeeded = successfulEnd || occurrence.Success == true;
         if (occurrence.Experience == 0)
-            return Evidence.None;
-        if (window < start || occurrence.Experience == null)
-            return Evidence.Unknown;
+            return succeeded ? Evidence.Zero : Evidence.None;
+        if (occurrence.Experience == null)
+            return succeeded ? Evidence.Unknown : Evidence.None;
         if (occurrence.Experience != (uint)gain.Amount)
             return Evidence.DifferentAmount;
         if (occurrence.Used)
@@ -389,7 +401,15 @@ internal sealed class FateExpClassifier
             return Unresolved(losses[loss].Reason, evidence) with { Truncated = losses[loss].Truncated };
         if (lossOverflowFrom <= gain.Deadline)
             return Unresolved(ExpSourceReason.IncompleteEvidence, evidence) with { Truncated = true };
-        if (evidence.Any(e => e.Evidence == Evidence.Unknown) ||
+        // A late window leaves a timely successful end without a usable amount at the deadline.
+        if (evidence.Length > 0 && evidence.All(e => e.Evidence is Evidence.Unknown or Evidence.Zero ||
+                e.Evidence == Evidence.Late && e.Completion.HasSuccessfulEndBy(gain.Deadline)))
+            return Unresolved(ExpSourceReason.FateRewardAmountUnusable, evidence, ExpSource.Ambiguous);
+
+        var unknown = evidence.Any(e => e.Evidence == Evidence.Unknown);
+        if (unknown && evidence.All(e => e.Evidence is Evidence.Unknown or Evidence.Zero or Evidence.DifferentAmount))
+            return Unresolved(ExpSourceReason.AmountMismatch, evidence, ExpSource.Ambiguous);
+        if (unknown ||
             equal.Length > 0 && evidence.Any(e => e.Evidence == Evidence.Late))
             return Unresolved(ExpSourceReason.UnknownCompetingAmount, evidence, ExpSource.Ambiguous);
         if (equal.Length > 1)

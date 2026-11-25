@@ -433,6 +433,41 @@ public class FateRewardTests
         Assert.Contains("rank=1", FateRewardLog.Line(record));
     }
 
+    [Fact]
+    public void RawDumpMasksThePointerAndKeepsTheWordPositions()
+    {
+        var bytes = new byte[364];
+        for (var offset = 0; offset < bytes.Length; offset += sizeof(uint))
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(offset), (uint)offset);
+
+        var words = FateRewardRawDump.CopyWords(bytes.AsSpan(112, 248));
+        var expected = Enumerable.Range(0, 62).Select(i => 112u + (uint)i * 4).ToArray();
+        expected[42] = 0;
+        expected[43] = 0;
+        Assert.Equal(expected, words);
+        Assert.Equal($"raw fate=11 base=112 w={string.Join(" ", expected)}", FateRewardLog.RawLine(11, words));
+    }
+
+    [Fact]
+    public void RawWordsDoNotAffectWindowIdentityOrTheRewardRecord()
+    {
+        var window = RewardWindowRead.FromFields(11, true, 1, 0, 0, 2, 0, [], []);
+        var withRaw = window with { RawWords = [1, 2] };
+        Assert.Equal(window.Signature, withRaw.Signature);
+        Assert.Equal(window, withRaw);
+        Assert.Equal(window.GetHashCode(), withRaw.GetHashCode());
+
+        var record = Assert.Single(Run(t =>
+        {
+            Assert.True(t.NoteWindow(Context(T0), withRaw, null, null, null, 1));
+            Assert.False(t.NoteWindow(Context(T0 + 100), window with { RawWords = [3, 4] }, null, null, null, 1));
+            Assert.False(t.NoteWindow(Context(T0 + 200), withRaw with { Currency = 5 }, null, null, null, 1));
+        }));
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(0, document.RootElement.GetProperty("rewardExperience").GetInt32());
+        Assert.False(document.RootElement.TryGetProperty("rawWords", out _));
+    }
+
     // ---- reasons and currency (window left side) ----
 
     private const uint Poetics = 28;

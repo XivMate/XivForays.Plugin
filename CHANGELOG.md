@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Elemental EXP near a successful Eureka FATE is marked ambiguous when the candidate FATE reward amounts are all zero or unknown.
+- Developer builds log a numeric snapshot of each accepted FATE reward window locally to help locate elemental EXP. The snapshot skips name and pointer bytes and is never sent.
 - Added a dev-only local observer for comparing kill, action, inventory, spawn and event order with existing fieldwork records.
 
 ## 0.0.0.20

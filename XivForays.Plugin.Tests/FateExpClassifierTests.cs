@@ -83,15 +83,16 @@ public class FateExpClassifierTests
     }
 
     [Fact]
-    public void WindowArrivingPastMonotonicDeadlineLeavesExistingEndUnresolved()
+    public void WindowArrivingPastMonotonicDeadlineLeavesSuccessfulEndWithoutAnAmount()
     {
         var classifier = new FateExpClassifier();
         var gain = classifier.Notice(Visit, Territory, X, 500, 500, true);
         classifier.NoteCompletion(End(11, X + 100), 600);
         classifier.NoteCompletion(Window(11, X + 2_900), 3_501);
         var result = Assert.IsType<FateExpResult>(gain.Result);
-        Assert.Equal(ExpSource.Unknown, result.Source);
-        Assert.Equal(ExpSourceReason.WindowAfterDeadline, result.Reason);
+        Assert.Equal(ExpSource.Ambiguous, result.Source);
+        Assert.Equal(ExpSourceReason.FateRewardAmountUnusable, result.Reason);
+        Assert.Equal([11u], result.Candidates);
         classifier.NoteCompletion(Window(11, X + 3_200), 3_700);
         Assert.Same(result, gain.Result);
     }
@@ -104,7 +105,8 @@ public class FateExpClassifierTests
         classifier.NoteCompletion(End(11, X + 100), X + 100);
         var result = Finish(classifier, gain);
         Assert.Equal(ExpSource.Ambiguous, result.Source);
-        Assert.Equal(ExpSourceReason.UnknownCompetingAmount, result.Reason);
+        Assert.Equal(ExpSourceReason.FateRewardAmountUnusable, result.Reason);
+        Assert.Equal([11u], result.Candidates);
         classifier.NoteCompletion(Window(11, X + 3_100), X + 3_100);
         Assert.Same(result, gain.Result);
     }
@@ -156,20 +158,103 @@ public class FateExpClassifierTests
         Assert.Equal(12u, Finish(classifier, second).FateId);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExplicitZeroLeavesPositiveGainForARealRewardOrKill(bool positiveWindow)
+    [Fact]
+    public void ExplicitZeroDoesNotCompeteWithAUniquePositiveMatch()
     {
         var classifier = new FateExpClassifier();
         classifier.NoteCompletion(End(11, X - 400), X - 400);
         classifier.NoteCompletion(Window(11, X - 200, 0), X - 200);
         var gain = Notice(classifier);
-        if (positiveWindow)
-            classifier.NoteCompletion(Window(12, X + 100), X + 100);
+        classifier.NoteCompletion(Window(12, X + 100), X + 100);
         var result = Finish(classifier, gain);
-        Assert.Equal(positiveWindow ? ExpSource.FateReward : ExpSource.Kill, result.Source);
-        Assert.DoesNotContain(11u, result.Candidates);
+        Assert.Equal(ExpSource.FateReward, result.Source);
+        Assert.Equal(ExpSourceReason.MatchedLateInsideHold, result.Reason);
+        Assert.Equal(12u, result.FateId);
+        Assert.Equal([11u, 12u], result.Candidates.Order());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0u)]
+    public void SuccessfulEndWithNoPositiveAmountKeepsLargeGainAmbiguous(uint? amount)
+    {
+        var classifier = new FateExpClassifier();
+        classifier.NoteCompletion(End(11, X - 400), X - 400);
+        if (amount != null)
+            classifier.NoteCompletion(Window(11, X - 200, amount), X - 200);
+
+        var result = Finish(classifier, Notice(classifier, amount: 9_224_093));
+        Assert.Equal(ExpSource.Ambiguous, result.Source);
+        Assert.Equal(ExpSourceReason.FateRewardAmountUnusable, result.Reason);
+        Assert.Equal([11u], result.Candidates);
+        Assert.Null(result.FateId);
+        Assert.Null(result.EndGapMs);
+        Assert.Null(result.WindowGapMs);
+    }
+
+    [Theory]
+    [InlineData(-3_501, false)]
+    [InlineData(-3_500, true)]
+    [InlineData(3_000, true)]
+    [InlineData(3_001, false)]
+    public void ZeroWindowCanSupplyEvidenceAtEitherInclusiveEdge(int offset, bool inside)
+    {
+        var classifier = new FateExpClassifier();
+        var at = X + offset;
+        if (offset < 0)
+            classifier.NoteCompletion(Window(11, at, 0), at);
+        var gain = Notice(classifier, amount: 9_224_093);
+        if (offset >= 0)
+            classifier.NoteCompletion(Window(11, at, 0), at);
+
+        var result = Finish(classifier, gain);
+        Assert.Equal(inside ? ExpSource.Ambiguous : ExpSource.Kill, result.Source);
+        Assert.Equal(inside ? ExpSourceReason.FateRewardAmountUnusable : ExpSourceReason.NoFateEvidence, result.Reason);
+        Assert.Equal(inside ? [11u] : Array.Empty<uint>(), result.Candidates);
+    }
+
+    [Fact]
+    public void FailedEndAndZeroWindowLeaveTheDefeatAsTheOnlyEvidence()
+    {
+        var classifier = new FateExpClassifier();
+        classifier.NoteCompletion(End(11, X - 400) with { Success = false }, X - 400);
+        var gain = Notice(classifier);
+        classifier.NoteCompletion(Window(11, X + 200, 0) with { Success = false }, X + 200);
+
+        var result = Finish(classifier, gain);
+        Assert.Equal(ExpSource.Kill, result.Source);
+        Assert.Equal(ExpSourceReason.NoFateEvidence, result.Reason);
+        Assert.Empty(result.Candidates);
+    }
+
+    [Fact]
+    public void EitherSuccessfulSignalQualifiesAnOccurrenceWithZeroAmount()
+    {
+        var classifier = new FateExpClassifier();
+        classifier.NoteCompletion(End(11, X - 400), X - 400);
+        classifier.NoteCompletion(Window(11, X - 300, 0) with { Success = false }, X - 300);
+        classifier.NoteCompletion(End(12, X - 200) with { Success = false }, X - 200);
+        classifier.NoteCompletion(Window(12, X - 100, 0), X - 100);
+
+        var result = Finish(classifier, Notice(classifier));
+        Assert.Equal(ExpSource.Ambiguous, result.Source);
+        Assert.Equal(ExpSourceReason.FateRewardAmountUnusable, result.Reason);
+        Assert.Equal([11u, 12u], result.Candidates.Order());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PositiveMismatchKeepsItsReasonAlongsideAnUnusableAmount(bool unknown)
+    {
+        var classifier = new FateExpClassifier();
+        classifier.NoteCompletion(unknown ? End(11, X - 200) : Window(11, X - 200, 0), X - 200);
+        classifier.NoteCompletion(Window(12, X - 100, 501), X - 100);
+
+        var result = Finish(classifier, Notice(classifier));
+        Assert.Equal(unknown ? ExpSource.Ambiguous : ExpSource.Unknown, result.Source);
+        Assert.Equal(ExpSourceReason.AmountMismatch, result.Reason);
+        Assert.Equal([11u, 12u], result.Candidates.Order());
     }
 
     [Theory]
@@ -235,6 +320,7 @@ public class FateExpClassifierTests
         classifier.NoteCompletion(End(11, X - 300), X - 300);
         var result = Finish(classifier, Notice(classifier));
         Assert.Equal(ExpSource.Ambiguous, result.Source);
+        Assert.Equal(ExpSourceReason.FateRewardAmountUnusable, result.Reason);
         Assert.Null(result.FateId);
     }
 
@@ -294,9 +380,11 @@ public class FateExpClassifierTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NinthCandidateMakesThePotentialMatchIncomplete(bool noticeFirst)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void NinthCandidateMakesThePotentialMatchIncomplete(bool noticeFirst, bool zero)
     {
         Assert.Equal(8, FateExpClassifier.MaxCandidates);
         var classifier = new FateExpClassifier();
@@ -304,7 +392,8 @@ public class FateExpClassifierTests
         for (uint id = 1; id <= 9; id++)
         {
             var at = X + id;
-            classifier.NoteCompletion(Window(id, at, id == 1 ? 500u : 501u), at);
+            var amount = zero ? 0u : id == 1 ? 500u : 501u;
+            classifier.NoteCompletion(Window(id, at, amount), at);
         }
 
         gain ??= Notice(classifier, X + 10);
@@ -322,7 +411,7 @@ public class FateExpClassifierTests
         Assert.Equal(10_500L, FateExpClassifier.OccurrenceLifetimeMs);
         var classifier = new FateExpClassifier();
         for (uint id = 1; id <= 64; id++)
-            classifier.NoteCompletion(Window(id, X - 100, 0), X - 100);
+            classifier.NoteCompletion(Window(id, X - 100, 0) with { Success = false }, X - 100);
         var gain = Notice(classifier);
         classifier.NoteCompletion(Window(65, X + 100), X + 100);
         var result = Finish(classifier, gain);
@@ -481,5 +570,31 @@ public class FateExpClassifierTests
         Assert.False(observations[1].TryGetProperty("expSourceReason", out _));
         Assert.False(observations[1].TryGetProperty("expFateCandidateIds", out _));
         Assert.Equal(1, observations[2].GetProperty("expFateCandidatesTruncated").GetInt32());
+    }
+
+    [Fact]
+    public void ZeroWindowSerializesAmbiguousReasonAndCandidatesWithoutMatchGaps()
+    {
+        var queue = new ExpQueue();
+        var defeat = QueueNotice(X - 500).Context with
+        {
+            Kind = ObservationKind.SelfDefeat, DefeatBy = 1, GameId = 21, EnemyTrackId = Track
+        };
+        queue.DefeatFinished(queue.DefeatNotice(defeat), defeat);
+        queue.NoteCompletion(End(11, X - 400), X - 400);
+        queue.Notice(QueueNotice(amount: 9_224_093));
+        queue.NoteCompletion(Window(11, X + 3_000, 0), X + 3_000);
+
+        var record = Assert.Single(queue.Sample(Visit, Sample(X + 3_001, 1_000), X + 3_001));
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        var gain = document.RootElement;
+        Assert.Equal(3, gain.GetProperty("expSource").GetInt32());
+        Assert.Equal(14, gain.GetProperty("expSourceReason").GetInt32());
+        Assert.Equal(1, gain.GetProperty("expFateCandidateCount").GetInt32());
+        Assert.Equal(11u, gain.GetProperty("expFateCandidateIds")[0].GetUInt32());
+        Assert.Equal(1, gain.GetProperty("expKillCandidateBy").GetInt32());
+        Assert.False(gain.TryGetProperty("fateRewardId", out _));
+        Assert.False(gain.TryGetProperty("expFateGapMs", out _));
+        Assert.False(gain.TryGetProperty("expFateWindowGapMs", out _));
     }
 }
