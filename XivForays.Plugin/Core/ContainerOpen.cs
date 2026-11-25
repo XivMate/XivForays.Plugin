@@ -322,6 +322,4 @@ internal static class LockboxChanges
     public static bool IsOpening(int net) => net == -1;
 }
 
-// Coffers (treasure kind 11) are NOT recorded as kind 26: the object table and the player's target cannot tell who
-// opened a coffer. Next: needs evidence of the player's own interaction (for example a read-only signal that the local
-// player used the object) before a coffer opening can be recorded.
+// Bunny coffer notices and local loot are matched separately by the kind 29 tracker.

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -68,7 +69,9 @@ internal enum ObservationKind
     FieldMark = 27,
 
     /// <summary>Field work P5 (job 2356P): one death of the local player, from the KO to the revive, with raise seen and the EXP and level before and after.</summary>
-    Death = 28
+    Death = 28,
+    BunnyCoffer = 29,
+    CarrotHint = 30
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -100,6 +103,8 @@ internal sealed record Observation
     public uint? PlayerKnowledgeLevel { get; init; }
     public uint? PlayerEffectiveKnowledgeLevel { get; init; }
     public uint? GameId { get; init; }
+    /// <summary>Kind 11 and paired kind 29: the treasure object's runtime game ID.</summary>
+    public ulong? ObjectId { get; init; }
     public Guid? EnemyTrackId { get; init; }
     public float? X { get; init; }
     public float? Y { get; init; }
@@ -127,8 +132,12 @@ internal sealed record Observation
     /// <summary>Enemy object scale (GameObject.Scale).</summary>
     public float? ModelScale { get; init; }
 
-    /// <summary>FateEnded only: the FATE result (see <see cref="FateOutcome"/>).</summary>
-    public FateOutcome? Outcome { get; init; }
+    internal FateOutcome? Outcome { get; init; }
+    internal Core.BunnyCofferOutcome? CofferOutcome { get; init; }
+
+    /// <summary>The result code, interpreted according to the record kind.</summary>
+    [JsonPropertyName("outcome")]
+    public byte? OutcomeCode => Kind == ObservationKind.BunnyCoffer ? (byte?)CofferOutcome : (byte?)Outcome;
 
     /// <summary>FateEnded only: true when no Ended/Failed state was seen and the outcome comes from the last progress.</summary>
     public bool? OutcomeInferred { get; init; }
@@ -302,7 +311,7 @@ internal sealed record Observation
     /// <summary>Kind 22: 1 feeble, 2 gentle, 3 bright, 4 brilliant, 5 blinding, 6 newborn star, 7 exploding star, 8 kettle full, 9 forge converted.</summary>
     public byte? GainType { get; init; }
 
-    /// <summary>Kinds 22, 23: the LogMessage integer parameters (at most 6), numbers only.</summary>
+    /// <summary>Kinds 22 and 23: at most 6 LogMessage integer parameters. Kind 30: at most 4.</summary>
     public int[]? NoticeParams { get; init; }
 
     /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
@@ -416,8 +425,8 @@ internal sealed record Observation
 
     /// <summary>
     /// Kind 24: every item the "You obtain" notices gave in the reward period: [[itemId, total quantity, notices]].
-    /// Kind 26: one entry per received exchange result in time order, [[itemId, quantity]].
-    /// Entry i lines up with <see cref="ContainerNoticeMs"/>[i].
+    /// Kinds 26 and 29: one entry per received notice in time order, [[itemId, quantity]].
+    /// Times line up with <see cref="ContainerNoticeMs"/> or <see cref="LootFromPairedMs"/>, respectively.
     /// </summary>
     public int[][]? ReceivedItems { get; init; }
 
@@ -528,7 +537,7 @@ internal sealed record Observation
     // matched loot) and observedAtMs (the inventory change). Never a position. In Kugane only the fields of
     // Core.KuganeRecords are set. Rules and windows: Core/FieldworkRows.cs.
 
-    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one). Coffers are not recorded yet.</summary>
+    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one).</summary>
     public byte? ContainerKind { get; init; }
 
     /// <summary>Kind 26, lockbox: the Item row id of the lockbox whose count dropped.</summary>
@@ -542,4 +551,21 @@ internal sealed record Observation
 
     /// <summary>Kind 26: bits 1 exchange inside two matching openings' windows, 2 defeat in the window, 4 exchange near a defeat, 8 exchange result discarded for full inventory.</summary>
     public byte? ContainerFlags { get; init; }
+
+    // Kind 29: the notice and coffer sighting use Unix milliseconds; offsets use the monotonic clock.
+    public long? NoticeAtMs { get; init; }
+    public long? PairedAtMs { get; init; }
+    public long? PairedFromNoticeMs { get; init; }
+    public float? PlayerX { get; init; }
+    public float? PlayerY { get; init; }
+    public float? PlayerZ { get; init; }
+    public float? PairDistance { get; init; }
+    public long? OpenedAtMs { get; init; }
+    public long? GoneAtMs { get; init; }
+    public int[]? LootFromPairedMs { get; init; }
+    public byte? Flags { get; init; }
+
+    // Kind 30: level 0 is another bunny notice. Direction is English text evidence only.
+    public byte? HintLevel { get; init; }
+    public byte? Direction { get; init; }
 }

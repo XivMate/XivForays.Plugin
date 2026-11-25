@@ -65,6 +65,11 @@ public class PayloadPrivacyTests
                 AssertNoTextFields(t, seen);
 
             var name = property.Name.ToLowerInvariant();
+            if (type == typeof(Observation) && name == "objectid")
+            {
+                Assert.Equal(typeof(ulong), t);
+                continue; // Only the kind 11 and paired kind 29 treasure records populate this field.
+            }
             if (AllowedNames.Contains(name))
                 continue;
             Assert.DoesNotContain(PersonalFragments, fragment => name == fragment || (fragment.Length > 2 && name.Contains(fragment)));
@@ -151,6 +156,8 @@ public class PayloadPrivacyTests
         Assert.Equal(26, (int)ObservationKind.ContainerOpened);
         Assert.Equal(27, (int)ObservationKind.FieldMark);
         Assert.Equal(28, (int)ObservationKind.Death);
-        Assert.Equal(Enumerable.Range(1, 28), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(29, (int)ObservationKind.BunnyCoffer);
+        Assert.Equal(30, (int)ObservationKind.CarrotHint);
+        Assert.Equal(Enumerable.Range(1, 30), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

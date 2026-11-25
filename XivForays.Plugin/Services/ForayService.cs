@@ -54,6 +54,8 @@ public sealed class ForayService : IDisposable
     /// <summary>The territory the player is in (from TerritoryChanged).</summary>
     public uint TerritoryId => territoryId;
 
+    internal bool IsLoggedIn => clientState.IsLoggedIn;
+
     public bool IsInRecordableTerritory()
     {
         if (!forayTerritory || !IsContentEnabled(territoryId) || !clientState.IsLoggedIn || territoryId != clientState.TerritoryType ||

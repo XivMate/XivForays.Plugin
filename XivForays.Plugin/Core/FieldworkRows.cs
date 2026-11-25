@@ -15,6 +15,41 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class FieldworkRows
 {
+    // Bunny notices from the English LogMessage sheet. The hint's direction parameter layout is unverified.
+    public const uint EurekaCofferFoundRow = 9002, OccultCofferFoundRow = 10985;
+    public const uint EurekaHintFirstRow = 9003, EurekaHintLastRow = 9006;
+    public const uint OccultHintFirstRow = 10986, OccultHintLastRow = 10989;
+    public const uint EurekaBunnyFirstRow = 9007, EurekaBunnyLastRow = 9012;
+    public const uint OccultBunnyFirstRow = 10990, OccultBunnyLastRow = 10996;
+    public const int CarrotNoticeMaxParams = 4;
+    // Reuse the notice dedupe window. ASSUMPTION, verify the callbacks pair in this order or its reverse.
+    public const long BunnyNoticePairMs = NoticePairing.TokenMs;
+
+    // Seen live: the coffer appeared 2 s after row 9002, and matched-by-time loot followed 4 to 7 s after sighting.
+    // ASSUMPTIONS, verify in game: the sighting, distance, loot and disappearance grace limits.
+    public const long CofferPairBeforeMs = 2000, CofferPairAfterMs = 10000;
+    public const float CofferPairMaxDistance = 20f;
+    public const long CofferLootAfterMs = 30000, CofferGoneGraceMs = 3000;
+    public const long CofferDefeatNearMs = ContainerDefeatNoticeMs;
+
+    // A loot notice can precede a claim on a previously seen coffer. Allow the full time for that claim to settle.
+    public const long CofferClaimHoldMs = CofferPairBeforeMs + CofferPairAfterMs;
+    public const int CofferPendingCap = 16, CofferSightCap = 64, CofferEvidenceCap = 128, CofferClaimedIdCap = 1024;
+
+    public const byte CofferFlagAmbiguous = 1, CofferFlagSharedLoot = 2, CofferFlagDefeat = 4,
+        CofferFlagGoneBeforeLoot = 16, CofferFlagBeforeNotice = 32, CofferFlagPendingLimit = 64, CofferFlagEvidenceLimit = 128;
+
+    // Eureka coffer object base IDs observed live.
+    public const uint BunnyGoldCoffer = 2009530, BunnySilverCoffer = 2009531, BunnyBronzeCoffer = 2009532;
+
+    public static byte? BunnyCofferGrade(uint id) => id switch
+    {
+        BunnyBronzeCoffer => 1,
+        BunnySilverCoffer => 2,
+        BunnyGoldCoffer => 3,
+        _ => null
+    };
+
     /// <summary>"You gain N elemental experience points." Game data (LogMessage) plus server shape [0, amount, bonus%].</summary>
     public const uint ExpGainRow = 9051;
 
@@ -139,10 +174,7 @@ internal static class FieldworkRows
     /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane.</summary>
     public const byte PlaceEureka = 1, PlaceKugane = 2;
 
-    /// <summary>
-    /// Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop). Coffers are not recorded (next: needs evidence
-    /// of the player's own interaction; the object table and the target cannot tell who opened one).
-    /// </summary>
+    /// <summary>Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop).</summary>
     public const byte ContainerLockbox = 1;
 
     /// <summary>

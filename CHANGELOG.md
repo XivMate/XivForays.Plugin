@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Capture revision 11 records bunny coffer discoveries and matches them to nearby coffers and received loot when the timing fits. It also records carrot hints and related bunny notices as numbers.
+- Treasure records now include the game's object ID. Bunnies are recorded on first sight and again if they leave view and return.
 - Capture revision 10 records elemental EXP separately in FATE rewards. When an elemental EXP gain uniquely matches a successful Eureka FATE's reward amount, the gain is linked to that FATE. Gains near a successful FATE remain ambiguous when every candidate amount is zero or unknown.
 - Developer builds include elemental EXP in the local FATE reward window line and keep a raw numeric snapshot. The snapshot skips name and pointer bytes and is never sent.
 - Added a dev-only local observer for comparing kill, action, inventory, spawn and event order with existing fieldwork records.

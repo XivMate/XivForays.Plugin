@@ -8,7 +8,19 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
   mutation/adaptation, when it appears, dies and respawns, and when it starts fighting.
-- **FATEs, critical engagements, treasure coffers, pots and bunnies:** which one, where, and its progress.
+- **FATEs and critical engagements:** which one, where and its progress.
+- **Treasure sightings:** the positions, game IDs and runtime object IDs of coffers, Happy Bunnies, pots and carrots.
+  Bunnies are recorded once while visible. Other treasure is recorded when first seen and when it moves at least
+  two yalms from its last record.
+- **Bunny coffers and carrot hints:** the plugin looks for Eureka and Occult Crescent bunny notices while recording
+  in a foray. A coffer discovery can be matched to a nearby treasure object and the items you receive. The record
+  includes when the notice and sighting happened, the coffer's IDs and grade when known, its position and yours at
+  first sight, and a number for how the encounter
+  ended. A discovery still counts when the object is missed. Openings are inferred from loot and timing, using
+  distance and time limits that still need in-game verification. Carrot hints and related bunny notices carry the
+  game message number, its first few integer values, your position and the hint's strength. The English hint can add
+  a compass direction as a number. The layout of the raw direction parameter still needs verification. These records
+  send numbers and game IDs only, with no player names or chat text.
 - **Baldesion Arsenal portals (Hydatos):** when a blue (Unstable) or red (Stable) Aetherial Node appears or goes away on
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
@@ -43,7 +55,6 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   records which lockbox it was, the item and amount received, when the notice appeared, and whether it happened in
   a Eureka zone or in Kugane. If the result was discarded because the inventory was full, the record carries a flag.
   Game ids and numbers only. A box moved between bags, a discarded box, and logogram appraisals are excluded.
-  Treasure coffers are not recorded as openings yet.
 - **Kugane, only if you tick it:** nothing is recorded in Kugane unless you tick **Record lockbox openings in Kugane**
   in the General tab (off by default). With it on, the plugin records only lockbox openings there: the lockbox, the
   items received or the full-inventory flag, the time, the zone and map numbers. Not your position, not your level, not the weather, no other

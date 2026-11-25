@@ -21,7 +21,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 // writes nothing), subscribed only while an opening can be recorded (a recorded Eureka zone, or Kugane with the opt-in
 // on). The matching is Core.ContainerMatcher. Every matcher call and every subscription change happens on the framework
 // thread; windows and expiry use Environment.TickCount64.
-// Coffers are not recorded (next: needs evidence of the player's own interaction).
+// Bunny coffers use a separate notice and object-table matcher (kind 29).
 internal sealed partial class ForaySignalModule
 {
     private readonly ContainerMatcher containers = new();
@@ -62,6 +62,7 @@ internal sealed partial class ForaySignalModule
         {
             containers.Clear();
             SetInventorySubscription(false);
+            EndBunnyScope(Environment.TickCount64, false);
         }
 
         try

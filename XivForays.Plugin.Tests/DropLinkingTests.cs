@@ -71,6 +71,19 @@ public class DropLinkingTests
     private static DropLinker.Resolver FindsOwn => (d, _, _, _) => d with { EnemyTrackId = OwnTrack };
 
     [Fact]
+    public void CofferCanCheckForAStillUnresolvedKind9DefeatLink()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0), 11, NeverFinds, sent.Add);
+
+        Assert.True(linker.HasDefeatCandidate(Loot(T0 + 5000)));
+        Assert.False(linker.HasDefeatCandidate(Loot(T0 + 5001)));
+        Assert.False(linker.HasDefeatCandidate(Loot(T0 + 1000, Guid.Empty)));
+        Assert.Empty(sent);
+    }
+
+    [Fact]
     public void LootAfterANonPartyKillLinksToItWhenNoOwnOrPartyKillIsInTheWindow()
     {
         var linker = new DropLinker();
@@ -552,5 +565,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesFateElementalExperience() => Assert.Equal(10, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesBunnyCoffersAndCarrotHints() => Assert.Equal(11, ContextRules.CaptureRevision);
 }

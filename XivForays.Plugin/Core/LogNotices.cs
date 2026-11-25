@@ -24,6 +24,24 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
+    public static readonly IReadOnlySet<uint> CofferFoundRows = new HashSet<uint>
+    {
+        FieldworkRows.EurekaCofferFoundRow, FieldworkRows.OccultCofferFoundRow
+    };
+
+    public static bool IsCofferFound(uint rowId) => CofferFoundRows.Contains(rowId);
+
+    public static byte? CarrotHintLevel(uint rowId) => rowId switch
+    {
+        >= FieldworkRows.EurekaHintFirstRow and <= FieldworkRows.EurekaHintLastRow =>
+            (byte)(rowId - FieldworkRows.EurekaHintFirstRow + 1),
+        >= FieldworkRows.OccultHintFirstRow and <= FieldworkRows.OccultHintLastRow =>
+            (byte)(rowId - FieldworkRows.OccultHintFirstRow + 1),
+        >= FieldworkRows.EurekaBunnyFirstRow and <= FieldworkRows.EurekaBunnyLastRow => 0,
+        >= FieldworkRows.OccultBunnyFirstRow and <= FieldworkRows.OccultBunnyLastRow => 0,
+        _ => null
+    };
+
     // English LogMessage sheet: "[quantity] [item] exchanged for [quantity] [item]."
     public static bool IsExchange(uint rowId) => rowId is 1946 or 1948 or ExchangeDiscardedRow;
 
@@ -107,6 +125,35 @@ internal static partial class EnglishNotices
 
     public static bool IsSelfDefeat(string text) => text.StartsWith("You defeat ", StringComparison.Ordinal);
 
+    public static bool IsCofferFound(string text) =>
+        text.TrimEnd().Equals("You discover a treasure coffer!", StringComparison.OrdinalIgnoreCase);
+
+    public static (byte Level, byte Direction)? CarrotHint(string text)
+    {
+        var match = CarrotHintNotice().Match(text);
+        if (!match.Success)
+            return null;
+        byte level = match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            " immediately" => 1,
+            " far" => 3,
+            " far, far" => 4,
+            _ => 2
+        };
+        byte direction = match.Groups[2].Value.ToLowerInvariant() switch
+        {
+            "north" => 1,
+            "northeast" => 2,
+            "east" => 3,
+            "southeast" => 4,
+            "south" => 5,
+            "southwest" => 6,
+            "west" => 7,
+            _ => 8
+        };
+        return (level, direction);
+    }
+
     /// <summary>
     /// "You cannot carry any more [item]." Real sample: "You cannot carry any more Allagan tomestones of poetics."
     /// (ACT chat code 083C, system error). The sheet rows with this text are 1958, 2173, 2175, 3539, 4512, 4575, 4577,
@@ -167,6 +214,10 @@ internal static partial class EnglishNotices
 
     [GeneratedRegex(@"^EXP chain #([0-9]+)!", RegexOptions.CultureInvariant)]
     private static partial Regex ChainNotice();
+
+    [GeneratedRegex(@"^You sense something( immediately| far, far| far)? to the (north|northeast|east|southeast|south|southwest|west|northwest)\.\s*$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CarrotHintNotice();
 
     [GeneratedRegex(@"^You obtain ([0-9,]+) ", RegexOptions.CultureInvariant)]
     private static partial Regex Quantity();

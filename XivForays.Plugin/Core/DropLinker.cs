@@ -233,10 +233,15 @@ internal sealed class DropLinker
         defeat != null && defeat.Record.VisitId == record.VisitId &&
         record.ObservedAtMs - defeat.Record.ObservedAtMs is >= 0 and <= MaxDefeatAgeMs;
 
+    public bool HasDefeatCandidate(Observation record) => DefeatFor(record) != null;
+
+    // An own or party defeat in the window wins over another player's, even an older one or an unresolved one.
+    private Entry? DefeatFor(Observation record) =>
+        InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
+
     private void Linked(Observation record, Action<Observation> emit)
     {
-        // An own or party defeat in the window wins over another player's, even an older one or an unresolved one.
-        var defeat = InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
+        var defeat = DefeatFor(record);
         if (defeat == null)
         {
             emit(record);

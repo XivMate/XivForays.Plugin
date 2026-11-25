@@ -61,7 +61,7 @@ internal sealed partial class ForaySignalModule(
 #endif
     private readonly Lazy<long?> gameVersion = new(() =>
         LogNotices.GameVersionNumber(data.GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version : null));
-    private Dictionary<ulong, (uint BaseId, Vector3 Position)> treasures = new();
+    private Dictionary<ulong, TreasureSample> treasures = new();
     private Dictionary<ushort, Observation> encounters = new();
     private readonly PortalTracker portals = new();
     private Guid visitId;
@@ -69,7 +69,7 @@ internal sealed partial class ForaySignalModule(
     private long lastPortalScan;
     private long lastContextRead;
     private readonly TreasureClassCache treasureClasses = new();
-    private Dictionary<ulong, (uint BaseId, Vector3 Position)> treasureSpare = new();
+    private Dictionary<ulong, TreasureSample> treasureSpare = new();
     private readonly List<PortalSnapshot> portalTable = new();
     private bool lootListening;
 
@@ -148,6 +148,9 @@ internal sealed partial class ForaySignalModule(
             if (!recordable)
                 return;
 
+            if (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null)
+                NoteBunnyRow(message, player.Position, now);
+
             if (InventoryFullRows.IsFull(row))
             {
 #if XIVFORAYS_DEV
@@ -191,7 +194,7 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
                     ObserverLog.Note((int)ObservationKind.Loot, "logmessage", row, loot.ItemId, loot.Quantity);
 #endif
-                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position);
+                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now);
                 }
                 return;
             }
@@ -213,7 +216,7 @@ internal sealed partial class ForaySignalModule(
 #endif
                 if (by == (byte)ObjectCategory.Self)
                     pairing.Structured((int)ObservationKind.SelfDefeat, now);
-                RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId));
+                RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId), now);
                 return;
             }
 
@@ -269,7 +272,7 @@ internal sealed partial class ForaySignalModule(
     }
 
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
-    private void RecordDefeat(byte by, uint? enemyNameId)
+    private void RecordDefeat(byte by, uint? enemyNameId, long mono)
     {
         var context = observations.GetContext();
         // Kettle light links to the chain at the kill, so the kill carries it (Pagos and Pyros only).
@@ -286,6 +289,8 @@ internal sealed partial class ForaySignalModule(
         // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
         var expKey = NoteExpDefeatNotice(defeat);
         NoteContainerDefeat(defeat);
+        FollowBunnyScope(context, mono);
+        coffers.Defeat(mono);
         NoteDefeatNotice(defeat, enemyNameId);
         linker.DefeatDone ??= NoteExpDefeatDone;
         linker.Defeat(defeat, enemyNameId, enemies.IdentifyDefeat, Emit, expKey);
@@ -295,7 +300,7 @@ internal sealed partial class ForaySignalModule(
     /// A loot notice (kind 9) with its link: the latest defeat (via the linker), the player's chain, the notice row,
     /// and the FATE id when a FATE reward window is open (then never a kill link).
     /// </summary>
-    private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition)
+    private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono)
     {
         var context = observations.GetContext();
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
@@ -310,7 +315,10 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chain.Number,
             ChainAgeMs = chain.AgeMs
         };
+        var hasDefeat = fate == null && linker.HasDefeatCandidate(loot);
         linker.Loot(loot, fate, Emit);
+        FollowBunnyScope(context, mono);
+        coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue);
     }
 
     private List<FateSnapshot> CurrentFates(uint territory)
@@ -425,11 +433,18 @@ internal sealed partial class ForaySignalModule(
 
     private void ResolveTick()
     {
-        if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0)
+        if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0 &&
+            bunnyNotices.PendingCount == 0)
             return;
         try
         {
             var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (bunnyNotices.PendingCount > 0)
+            {
+                var mono = Environment.TickCount64;
+                PrepareBunnyScope(mono);
+                bunnyNotices.Tick(mono, RecordBunnyNotice);
+            }
             linker.Tick(nowMs, enemies.IdentifyDefeat, Emit);
             if (light.PendingCount > 0)
                 EmitLight(light.Tick(nowMs), null);
@@ -457,8 +472,12 @@ internal sealed partial class ForaySignalModule(
         // Check the system channel before accessing the message. Only typed numbers leave this method.
         var kind = (XivChatType)chat.LogKind;
         if (kind is not (XivChatType.SystemMessage or XivChatType.LootNotice or XivChatType.SystemError) ||
-            objects.LocalPlayer == null)
+            objects.LocalPlayer is not { } player)
             return;
+        var recordable = forayService.IsInRecordableTerritory();
+        if (recordable && (kind is XivChatType.SystemMessage or XivChatType.SystemError) &&
+            (chat.SourceKind is XivChatRelationKind.None or XivChatRelationKind.LocalPlayer))
+            NoteBunnyFallback(chat.OriginalMessage, player.Position);
         if (kind == XivChatType.SystemMessage)
         {
             if (chat.SourceKind is XivChatRelationKind.None or XivChatRelationKind.LocalPlayer)
@@ -466,7 +485,7 @@ internal sealed partial class ForaySignalModule(
             return;
         }
 
-        if (chat.SourceKind != XivChatRelationKind.LocalPlayer || !forayService.IsInRecordableTerritory())
+        if (chat.SourceKind != XivChatRelationKind.LocalPlayer || !recordable)
             return;
 
         var message = chat.OriginalMessage;
@@ -517,7 +536,7 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
                 ObserverLog.Note((int)ObservationKind.SelfDefeat, "chat");
 #endif
-                RecordDefeat((byte)ObjectCategory.Self, null);
+                RecordDefeat((byte)ObjectCategory.Self, null, now);
             }
             return;
         }
@@ -535,7 +554,7 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Loot, "chat", gameId: items[0].ItemId, quantity: quantity);
 #endif
-        RecordLoot(items[0].ItemId, quantity, null, objects.LocalPlayer!.Position);
+        RecordLoot(items[0].ItemId, quantity, null, player.Position, now);
     }
 
     private const string FateRewardAddon = "FateReward";
@@ -627,7 +646,10 @@ internal sealed partial class ForaySignalModule(
         // The departed visit's defeats are finished first (only those: a defeat already in the new visit keeps
         // retrying), so their enemy reaches the pinned EXP links before those notices leave.
         if (Enabled)
+        {
             PrepareExpScope();
+            PrepareBunnyScope(Environment.TickCount64);
+        }
 
         // Kind 28 (P5): an open death closes on a visit change (also into a zone that is not recorded); cleared when its area is unticked.
         if (Enabled)
@@ -690,7 +712,8 @@ internal sealed partial class ForaySignalModule(
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                 ReadRewardWindow();
-            SampleTreasure(context);
+            SampleTreasure(context, player.Position, now);
+            coffers.Tick(now, Emit);
             if (Throttle.Due(now, ref lastPortalScan, StreamRates.PortalScanMs))
                 SamplePortals(context);
             if (ForayZones.HasCriticalEngagements(context.TerritoryId))
@@ -728,8 +751,9 @@ internal sealed partial class ForaySignalModule(
         portals.Sample(context, table, Emit);
     }
 
-    private void SampleTreasure(Observation context)
+    private void SampleTreasure(Observation context, Vector3 playerPosition, long mono)
     {
+        FollowBunnyScope(context, mono);
         var current = treasureSpare;
         current.Clear();
         foreach (var obj in objects)
@@ -743,25 +767,28 @@ internal sealed partial class ForaySignalModule(
 
             var position = obj.Position;
             var id = obj.GameObjectId;
-            current[id] = (obj.BaseId, position);
-            if (treasures.TryGetValue(id, out var previous) && previous.BaseId == obj.BaseId &&
-                Vector3.DistanceSquared(previous.Position, position) < 4)
-            {
-                // Compare against the last emitted point so slow movement is still sampled.
-                current[id] = previous;
-                continue;
-            }
+            var sample = new TreasureSample(id, obj.BaseId, kind, grade, position);
+            var hadPrevious = treasures.TryGetValue(id, out var previous);
+            if (kind == 1 && obj.ObjectKind == ObjectKind.Treasure && (!hadPrevious || sample.IsFirstSight(previous)))
+                coffers.Seen(new CofferSighting(id, obj.BaseId, grade ?? FieldworkRows.BunnyCofferGrade(obj.BaseId),
+                    position, playerPosition, context.ObservedAtMs, mono));
 
-            observations.Record(context with
+            if (sample.Record(context, hadPrevious ? previous : null) is { } record)
             {
-                Kind = ObservationKind.Treasure,
-                GameId = obj.BaseId,
-                TreasureKind = kind,
-                TreasureGrade = grade,
-                X = position.X,
-                Y = position.Y,
-                Z = position.Z
-            });
+                current[id] = sample;
+                observations.Record(record);
+            }
+            else
+            {
+                // Keep the last emitted point so slow movement can reach the threshold.
+                current[id] = previous;
+            }
+        }
+
+        foreach (var (id, previous) in treasures)
+        {
+            if (previous.Kind == 1 && (!current.TryGetValue(id, out var present) || present.BaseId != previous.BaseId))
+                coffers.Gone(id, previous.BaseId, mono);
         }
 
         treasureSpare = treasures;
