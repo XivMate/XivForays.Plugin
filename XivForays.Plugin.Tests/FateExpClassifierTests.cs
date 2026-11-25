@@ -510,19 +510,26 @@ public class FateExpClassifierTests
         Assert.Null(record.FateRewardId);
     }
 
-    [Fact]
-    public void TrackerPublishesBothSignalsAndRetainsItsItemPeriod()
+    [Theory]
+    [InlineData(456160, 456160u, 0u, (int)ExpSource.FateReward, (int)ExpSourceReason.MatchedUniquely)]
+    [InlineData(31545, 31545u, 0u, (int)ExpSource.FateReward, (int)ExpSourceReason.MatchedUniquely)]
+    [InlineData(456160, 31545u, 456160u, (int)ExpSource.Unknown, (int)ExpSourceReason.AmountMismatch)]
+    [InlineData(31545, 0u, 31545u, (int)ExpSource.Ambiguous, (int)ExpSourceReason.FateRewardAmountUnusable)]
+    public void TrackerClassifiesElementalExperienceAndRetainsItsItemPeriod(int amount, uint elementalExperience,
+        uint experience, int expectedSource, int expectedReason)
     {
         var tracker = new FateRewardTracker();
         var queue = new ExpQueue();
         tracker.ExpCompletion += completion => queue.NoteCompletion(completion, completion.EndMs ?? completion.WindowMs!.Value);
         var context = QueueNotice().Context;
         tracker.NoteEnd(context with { GameId = 11, StartedAt = 10, Outcome = FateOutcome.Success }, null, true, null, null, 1);
-        tracker.NoteWindow(context with { ObservedAtMs = X + 100 }, new RewardWindowRead(11, true, true, 0, 500, 0, 0, [], []),
-            null, null, null, 1);
-        queue.Notice(QueueNotice(X + 200));
+        var window = new RewardWindowRead(11, true, true, 0, experience, elementalExperience, 0, 0, [], []);
+        tracker.NoteWindow(context with { ObservedAtMs = X + 100 }, window, null, null, null, 1);
+        queue.Notice(QueueNotice(X + 200, amount: amount));
         var gain = Assert.Single(queue.Sample(Visit, Sample(X + 3_201, 1_000), X + 3_201));
-        Assert.Equal(11u, gain.FateRewardId);
+        Assert.Equal((ExpSource)expectedSource, gain.ExpSource);
+        Assert.Equal((ExpSourceReason)expectedReason, gain.ExpSourceReason);
+        Assert.Equal((ExpSource)expectedSource == ExpSource.FateReward ? 11u : (uint?)null, gain.FateRewardId);
 
         var rewards = new List<Observation>();
         tracker.Tick(X + 10_499, rewards.Add);

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 #if XIVFORAYS_DEV
@@ -45,6 +46,7 @@ internal sealed record RewardWindowRead(
     bool EurekaFate,
     uint MedalRaw,
     uint Experience,
+    uint ElementalExperience,
     byte ExperienceFlags,
     uint Currency,
     RewardItem[] Items,
@@ -56,7 +58,8 @@ internal sealed record RewardWindowRead(
     // Keep the same value fields and array reference comparisons as the release record.
     public bool Equals(RewardWindowRead? other) => other is not null &&
         FateId == other.FateId && Success == other.Success && EurekaFate == other.EurekaFate &&
-        MedalRaw == other.MedalRaw && Experience == other.Experience && ExperienceFlags == other.ExperienceFlags &&
+        MedalRaw == other.MedalRaw && Experience == other.Experience &&
+        ElementalExperience == other.ElementalExperience && ExperienceFlags == other.ExperienceFlags &&
         Currency == other.Currency && Items == other.Items && ExtraItems == other.ExtraItems;
 
     public override int GetHashCode()
@@ -67,6 +70,7 @@ internal sealed record RewardWindowRead(
         hash.Add(EurekaFate);
         hash.Add(MedalRaw);
         hash.Add(Experience);
+        hash.Add(ElementalExperience);
         hash.Add(ExperienceFlags);
         hash.Add(Currency);
         hash.Add(Items);
@@ -84,7 +88,7 @@ internal sealed record RewardWindowRead(
 
     /// <summary>Equal for two reads of the same window, so a repeated read is not a second reward.</summary>
     public string Signature =>
-        $"{FateId}/{MedalRaw}/{Experience}/{Currency}/{Success}/" +
+        $"{FateId}/{MedalRaw}/{Experience}/{ElementalExperience}/{Currency}/{Success}/" +
         string.Join(",", Items.Select(i => $"{i.ItemId}x{i.Amount}")) + "/" +
         string.Join(",", ExtraItems.Select(i => $"{i.ItemId}x{i.Amount}"));
 
@@ -93,12 +97,23 @@ internal sealed record RewardWindowRead(
     /// slots and three additional slots; the fields are copied as they are.
     /// </summary>
     public static RewardWindowRead FromFields(uint fateId, bool success, byte eurekaFate, uint medal, uint experience,
-        byte experienceFlags, uint currency, IEnumerable<RewardItem> items, IEnumerable<RewardItem> additional) =>
-        new(fateId, success, eurekaFate != 0, medal, experience, experienceFlags, currency,
+        uint elementalExperience, byte experienceFlags, uint currency, IEnumerable<RewardItem> items,
+        IEnumerable<RewardItem> additional) =>
+        new(fateId, success, eurekaFate != 0, medal, experience, elementalExperience, experienceFlags, currency,
             items.Where(i => i.ItemId != 0).ToArray(), additional.Where(i => i.ItemId != 0).ToArray());
 
     /// <summary>Plausibility gate for a read of game memory: a real FATE entry has a FATE id and a short item list.</summary>
     public bool IsPlausible => FateId != 0 && Items.Length <= 5 && ExtraItems.Length <= 3;
+}
+
+internal static class FateRewardEntry
+{
+    private const int ElementalExperienceOffset = 148;
+
+    public static uint ReadElementalExperience(ReadOnlySpan<byte> entry) =>
+        entry.Length >= ElementalExperienceOffset + sizeof(uint)
+            ? BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(ElementalExperienceOffset, sizeof(uint)))
+            : 0;
 }
 
 #if XIVFORAYS_DEV
@@ -222,7 +237,7 @@ internal sealed class FateRewardTracker
         var firstWindow = p.Window == null;
         // EXP keeps its own occurrence history, including when another run of the same FATE has an identical award.
         var completion = new FateExpCompletion(context.VisitId, context.TerritoryId, window.FateId, null,
-            null, context.ObservedAtMs, window.Success, window.Experience, window.ExperienceFlags);
+            null, context.ObservedAtMs, window.Success, window.ElementalExperience);
         if (p.Window != null && p.Window.Signature == window.Signature)
         {
             ExpCompletion?.Invoke(completion);
@@ -456,6 +471,7 @@ internal sealed class FateRewardTracker
             RewardRank = window?.Rank,
             RewardMedalRaw = window?.MedalRaw,
             RewardExperience = window?.Experience,
+            RewardElementalExperience = window?.ElementalExperience,
             RewardExperienceFlags = window?.ExperienceFlags,
             RewardCurrency = window?.Currency,
             RewardItems = window?.Items.Select(i => new[] { (int)i.ItemId, (int)i.Amount, (int)i.Flags }).ToArray(),
@@ -514,7 +530,7 @@ internal sealed class FateRewardLog(string? filePath)
 
     public static string Line(RewardWindowRead w) =>
         $"window fate={w.FateId} success={w.Success} eureka={w.EurekaFate} medalRaw={w.MedalRaw} rank={w.Rank?.ToString() ?? "?"} exp={w.Experience}/{w.ExperienceFlags} " +
-        $"currency={w.Currency} items=[{string.Join(" ", w.Items.Select(i => $"{i.ItemId}x{i.Amount}f{i.Flags}"))}] " +
+        $"elementalExp={w.ElementalExperience} currency={w.Currency} items=[{string.Join(" ", w.Items.Select(i => $"{i.ItemId}x{i.Amount}f{i.Flags}"))}] " +
         $"extra=[{string.Join(" ", w.ExtraItems.Select(i => $"{i.ItemId}x{i.Amount}"))}]";
 
 #if XIVFORAYS_DEV

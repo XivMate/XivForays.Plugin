@@ -33,7 +33,7 @@ internal enum ExpSourceReason : byte
 // One immutable tracker update. A valid native read provides an amount, including explicit zero.
 internal readonly record struct FateExpCompletion(
     Guid VisitId, uint TerritoryId, uint FateId, int? StartedAt, long? EndMs, long? WindowMs, bool? Success,
-    uint? Experience, byte? ExperienceFlags = null);
+    uint? ElementalExperience);
 
 internal sealed record FateExpResult(
     ExpSource Source, ExpSourceReason Reason, uint[] Candidates, bool Truncated = false,
@@ -77,14 +77,14 @@ internal sealed class FateExpClassifier
         public long? WindowMs { get; set; }
         public long WindowMonoMs { get; set; }
         public bool? Success { get; set; }
-        public uint? Experience { get; set; }
+        public uint? ElementalExperience { get; set; }
         public long LastEvidenceMonoMs { get; set; } = monoMs;
         public long KeepUntil { get; set; } = monoMs + OccurrenceLifetimeMs;
         public bool Lost { get; set; }
         public bool Used { get; set; }
         public bool Contested { get; set; }
 
-        public bool HasPotentialEvidence => Experience > 0 || EndSucceeded || Success == true;
+        public bool HasPotentialEvidence => ElementalExperience > 0 || EndSucceeded || Success == true;
 
         public bool HasSuccessfulEndBy(long deadline) => EndSucceeded && EndMonoMs <= deadline;
 
@@ -149,7 +149,7 @@ internal sealed class FateExpClassifier
         var isWindow = signal.WindowMs != null;
         if (isWindow && frontFenced && (frontId == signal.FateId || (frontId == null && !HasNewEnd(signal))))
         {
-            if (frontId == null && (signal.Experience > 0 || signal.Success == true))
+            if (frontId == null && (signal.ElementalExperience > 0 || signal.Success == true))
                 AddLoss(LostSignal(signal, monoMs, ExpSourceReason.Interrupted));
             frontId = signal.FateId;
             Advance(monoMs);
@@ -202,7 +202,7 @@ internal sealed class FateExpClassifier
             occurrence.WindowMs = window;
             occurrence.WindowMonoMs = monoMs;
             occurrence.Success = signal.Success;
-            occurrence.Experience = signal.Experience;
+            occurrence.ElementalExperience = signal.ElementalExperience;
         }
         else if (signal.EndMs is { } end)
         {
@@ -344,18 +344,18 @@ internal sealed class FateExpClassifier
             return successfulEnd ? Evidence.Unknown : Evidence.None;
         if (window > end || occurrence.WindowMonoMs > gain.Deadline)
         {
-            if (occurrence.Experience > 0)
+            if (occurrence.ElementalExperience > 0)
                 return Evidence.Late;
             return successfulEnd ? Evidence.Unknown : Evidence.None;
         }
         if (window < start)
             return successfulEnd ? Evidence.Unknown : Evidence.None;
         var succeeded = successfulEnd || occurrence.Success == true;
-        if (occurrence.Experience == 0)
+        if (occurrence.ElementalExperience == 0)
             return succeeded ? Evidence.Zero : Evidence.None;
-        if (occurrence.Experience == null)
+        if (occurrence.ElementalExperience == null)
             return succeeded ? Evidence.Unknown : Evidence.None;
-        if (occurrence.Experience != (uint)gain.Amount)
+        if (occurrence.ElementalExperience != (uint)gain.Amount)
             return Evidence.DifferentAmount;
         if (occurrence.Used)
             return Evidence.Used;

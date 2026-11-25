@@ -46,7 +46,8 @@ public class FateRewardTests
         slots.AddRange(more);
         while (slots.Count < 5)
             slots.Add(default);
-        return RewardWindowRead.FromFields(fate, success, 1, medal, 31000, 0, 0, slots, [default, default, default]);
+        return RewardWindowRead.FromFields(fate, success, 1, medal, 31000, 456160, 0, 0, slots,
+            [default, default, default]);
     }
 
     private static List<Observation> Run(Action<FateRewardTracker> feed, long tickAt = T0 + 60_000)
@@ -109,11 +110,21 @@ public class FateRewardTests
 
     [Fact]
     public void AReadWithoutAFateIdIsNotPlausible() =>
-        Assert.False(RewardWindowRead.FromFields(0, true, 1, 0, 1, 0, 0, [new RewardItem(Lockbox, 1, 0)], []).IsPlausible);
+        Assert.False(RewardWindowRead.FromFields(0, true, 1, 0, 1, 0, 0, 0, [new RewardItem(Lockbox, 1, 0)], []).IsPlausible);
 
     [Fact]
     public void ARepeatedReadHasTheSameSignature() =>
         Assert.Equal(Window(Louhi, 0).Signature, Window(Louhi, 0).Signature);
+
+    [Fact]
+    public void ElementalExperienceIsPartOfTheWindowIdentity()
+    {
+        var first = Window(Louhi, 0);
+        var changed = first with { ElementalExperience = 31545 };
+
+        Assert.NotEqual(first, changed);
+        Assert.NotEqual(first.Signature, changed.Signature);
+    }
 
     // ---- one completion ----
 
@@ -137,6 +148,8 @@ public class FateRewardTests
         Assert.Equal((byte)80, r.PlayerJobLevel);
         Assert.Equal((byte)3, r.GroupSize);
         Assert.Equal((byte)1, r.RewardRank);
+        Assert.Equal(31000u, r.RewardExperience);
+        Assert.Equal(456160u, r.RewardElementalExperience);
         Assert.True(r.RewardWindowSeen);
         Assert.True(r.RewardEndSeen);
         Assert.True(r.InsideFateRadius);
@@ -350,7 +363,7 @@ public class FateRewardTests
     [Fact]
     public void AFailedFateWithAnEmptyWindowProducesNothing()
     {
-        var failed = RewardWindowRead.FromFields(Louhi, false, 1, 2, 0, 0, 0, [], []);
+        var failed = RewardWindowRead.FromFields(Louhi, false, 1, 2, 0, 0, 0, 0, [], []);
         var records = Run(t =>
         {
             t.NoteEnd(End(Louhi, T0, FateOutcome.Failed), 35, true, 37, 80, 1);
@@ -362,7 +375,7 @@ public class FateRewardTests
     [Fact]
     public void ARejectedWindowReadIsNotUsed()
     {
-        var bad = RewardWindowRead.FromFields(0, true, 1, 0, 1, 0, 0, [new RewardItem(Lockbox, 1, 0)], []);
+        var bad = RewardWindowRead.FromFields(0, true, 1, 0, 1, 0, 0, 0, [new RewardItem(Lockbox, 1, 0)], []);
         var records = Run(t => t.NoteWindow(Context(T0), bad, null, null, null, 1));
         Assert.Empty(records);
     }
@@ -408,6 +421,8 @@ public class FateRewardTests
         Assert.Equal(24, root.GetProperty("kind").GetInt32());
         Assert.Equal(Louhi, root.GetProperty("gameId").GetUInt32());
         Assert.Equal(1, root.GetProperty("rewardRank").GetInt32());
+        Assert.Equal(31000u, root.GetProperty("rewardExperience").GetUInt32());
+        Assert.Equal(456160u, root.GetProperty("rewardElementalExperience").GetUInt32());
         Assert.Equal(35, root.GetProperty("fateLevel").GetInt32());
         Assert.Equal(2, root.GetProperty("receivedItems").GetArrayLength());
         Assert.Equal(JsonValueKind.Number, root.GetProperty("playerClassJobId").ValueKind);
@@ -423,6 +438,7 @@ public class FateRewardTests
         var window = Window(Louhi, 0);
         var line = FateRewardLog.Line(window);
         Assert.StartsWith("window fate=1203 success=True", line);
+        Assert.Contains("exp=31000/0 elementalExp=456160 ", line);
         Assert.Contains("items=[21801x9f0 21802x40f0]", line);
         var record = Assert.Single(Run(t =>
         {
@@ -431,6 +447,24 @@ public class FateRewardTests
             Pay(t, T0);
         }));
         Assert.Contains("rank=1", FateRewardLog.Line(record));
+    }
+
+    [Fact]
+    public void ElementalExperienceReadsFourLittleEndianBytesAtOffset148()
+    {
+        var bytes = new byte[156];
+        bytes[128] = 0x11;
+        bytes[147] = 0x22;
+        bytes[148] = 0x78;
+        bytes[149] = 0x56;
+        bytes[150] = 0x34;
+        bytes[151] = 0x92;
+        bytes[152] = 0x33;
+
+        Assert.Equal(0x92345678u, FateRewardEntry.ReadElementalExperience(bytes));
+        Assert.Equal(0x92345678u, FateRewardEntry.ReadElementalExperience(bytes.AsSpan(0, 152)));
+        Assert.Equal(0u, FateRewardEntry.ReadElementalExperience(bytes.AsSpan(0, 151)));
+        Assert.Equal(0u, FateRewardEntry.ReadElementalExperience(ReadOnlySpan<byte>.Empty));
     }
 
     [Fact]
@@ -451,7 +485,7 @@ public class FateRewardTests
     [Fact]
     public void RawWordsDoNotAffectWindowIdentityOrTheRewardRecord()
     {
-        var window = RewardWindowRead.FromFields(11, true, 1, 0, 0, 2, 0, [], []);
+        var window = RewardWindowRead.FromFields(11, true, 1, 0, 0, 0, 2, 0, [], []);
         var withRaw = window with { RawWords = [1, 2] };
         Assert.Equal(window.Signature, withRaw.Signature);
         Assert.Equal(window, withRaw);
@@ -465,6 +499,7 @@ public class FateRewardTests
         }));
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
         Assert.Equal(0, document.RootElement.GetProperty("rewardExperience").GetInt32());
+        Assert.Equal(0u, document.RootElement.GetProperty("rewardElementalExperience").GetUInt32());
         Assert.False(document.RootElement.TryGetProperty("rawWords", out _));
     }
 
@@ -473,7 +508,7 @@ public class FateRewardTests
     private const uint Poetics = 28;
 
     private static RewardWindowRead WithCurrency(uint fate, uint medal, uint poetics) =>
-        RewardWindowRead.FromFields(fate, true, 1, medal, 0, 2, 0,
+        RewardWindowRead.FromFields(fate, true, 1, medal, 0, 0, 2, 0,
             [new RewardItem(Poetics, poetics, 64), default, default, default, default],
             [new RewardItem(Lockbox, 9, 0), new RewardItem(Crystals, 40, 0), default]);
 
@@ -610,6 +645,9 @@ public class FateRewardTests
         var r = Assert.Single(records);
         Assert.Equal(false, r.RewardWindowSeen);
         Assert.Equal((byte)2, r.RewardZone);
+        Assert.Null(r.RewardElementalExperience);
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(r, ObservationJson.Options));
+        Assert.False(document.RootElement.TryGetProperty("rewardElementalExperience", out _));
         Assert.Null(r.NotReceived);
         Assert.Null(r.ReceivedNotInWindow);
         Assert.Equal(2, r.ReceivedItems!.Length);
@@ -624,7 +662,7 @@ public class FateRewardTests
             // The window lists only the lockbox; the notices also gave crystals and a card.
             var slots = new List<RewardItem> { new(Lockbox, 9, 0), default, default, default, default };
             t.NoteWindow(InZone(Context(T0 + 400), 1252),
-                RewardWindowRead.FromFields(Louhi, true, 0, 0, 0, 0, 0, slots, [default, default, default]), 35, 37, 80, 1);
+                RewardWindowRead.FromFields(Louhi, true, 0, 0, 0, 0, 0, 0, slots, [default, default, default]), 35, 37, 80, 1);
             Pay(t, T0);
             t.NoteLoot(Loot(Card, 1, T0 + 1000));
         });
@@ -640,7 +678,7 @@ public class FateRewardTests
     public void AWindowWithTooManyRowsIsRejectedWithoutThrowing()
     {
         var many = Enumerable.Range(1, 6).Select(i => new RewardItem((uint)i, 1, 0)).ToList();
-        var read = RewardWindowRead.FromFields(Louhi, true, 1, 0, 0, 0, 0, many, []);
+        var read = RewardWindowRead.FromFields(Louhi, true, 1, 0, 0, 0, 0, 0, many, []);
         Assert.False(read.IsPlausible);
         var records = Run(t =>
         {

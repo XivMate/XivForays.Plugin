@@ -399,6 +399,9 @@ internal sealed record Observation
     /// <summary>Kind 24: experience shown in the window.</summary>
     public uint? RewardExperience { get; init; }
 
+    /// <summary>Kind 24: elemental experience from the reward window. Absent when the window was not read.</summary>
+    public uint? RewardElementalExperience { get; init; }
+
     /// <summary>Kind 24: the window's flag byte for the experience line, raw.</summary>
     public byte? RewardExperienceFlags { get; init; }
 

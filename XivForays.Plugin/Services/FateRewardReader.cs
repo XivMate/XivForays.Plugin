@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-#if XIVFORAYS_DEV
 using System.Runtime.CompilerServices;
-#endif
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -40,8 +38,10 @@ internal static class FateRewardReader
             if (item.ItemId != 0)
                 extra.Add(new RewardItem(item.ItemId, item.Amount, 0));
 
+        var entry = new ReadOnlySpan<byte>(Unsafe.AsPointer(ref reward), sizeof(AgentFateReward.Reward));
+        var elementalExperience = FateRewardEntry.ReadElementalExperience(entry);
         var read = RewardWindowRead.FromFields(reward.Id, reward.IsSuccess, reward.EurekaFate, reward.Medal,
-            reward.Experience, reward.ExperienceFlags, reward.CurrencyAmount, items, extra);
+            reward.Experience, elementalExperience, reward.ExperienceFlags, reward.CurrencyAmount, items, extra);
         if (!read.IsPlausible)
             return null;
 #if XIVFORAYS_DEV
