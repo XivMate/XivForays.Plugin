@@ -51,7 +51,8 @@ public sealed class LinkingRevision15Tests
 
         var gains = Finish(queue, 15_000);
         Assert.Equal(amounts.Select(x => (int?)x), gains.Select(g => g.ExpAmount));
-        Assert.Equal(defeatOrdinals.Select(x => (Guid?)Track(x)), gains.Select(g => g.DefeatTrackId));
+        Assert.Equal(defeatOrdinals.Select(x => (long?)x), gains.Select(g => g.ExpLinkProposedOrdinal));
+        Assert.All(gains, g => Assert.Null(g.DefeatTrackId));
         var chainRows = records.Where(r => r.Kind == ObservationKind.Chain).ToArray();
         Assert.Equal(new uint?[] { 1, 2, 3 }, chainRows.Select(r => r.ChainNumber));
         Assert.Equal(new long?[] { defeatOrdinals[1], defeatOrdinals[3], defeatOrdinals[4] },
@@ -75,9 +76,10 @@ public sealed class LinkingRevision15Tests
                 Gain(queue, defeat.ObservedAtMs, 2 * i, i);
         }
         var gains = Finish(queue, 15_000);
-        Assert.Equal(Track(1), gains[0].DefeatTrackId);
+        Assert.Equal(1, gains[0].ExpLinkProposedOrdinal);
+        Assert.Null(gains[0].DefeatTrackId);
         Assert.Equal(5, gains[1].ExpLinkProposedOrdinal);
-        Assert.Equal([5L, 3L], Assert.IsType<long[]>(gains[1].ExpLinkCandidateOrdinals));
+        Assert.Equal([5L, 3L, 1L], Assert.IsType<long[]>(gains[1].ExpLinkCandidateOrdinals));
         Assert.Null(gains[1].DefeatTrackId);
     }
 
@@ -165,8 +167,9 @@ public sealed class LinkingRevision15Tests
         Gain(queue, 10_002, 3, 100);
         Gain(queue, 10_003, 4, 25);
         var gains = Finish(queue, 14_000);
-        Assert.Equal(new ExpSource?[] { ExpSource.Unknown, ExpSource.Challenge, ExpSource.Kill }, gains.Select(r => r.ExpSource));
-        Assert.Equal(new Guid?[] { null, null, Track(2) }, gains.Select(r => r.DefeatTrackId));
+        Assert.All(gains, g => Assert.Equal(ExpSource.Ambiguous, g.ExpSource));
+        Assert.All(gains, g => Assert.Null(g.DefeatTrackId));
+        Assert.Equal(new long?[] { null, 2, null }, gains.Select(r => r.ExpLinkProposedOrdinal));
 
         var evidence = new DefeatPairing<Observation>();
         evidence.Add(defeat, defeat);
@@ -183,14 +186,14 @@ public sealed class LinkingRevision15Tests
         Assert.Null(ActorDeath.Parse(6, 0, 9));
         var packet = Assert.IsType<ActorDeath>(ActorDeath.Parse(6, 21, 9));
         evidence.Add(Visit, 1, 100, packet);
-        var chosen = Assert.IsType<ActorDeath>(evidence.Take(Visit, 1, 106, 106, d => d.Entity == 21));
+        var chosen = Assert.IsType<ActorDeath>(evidence.Resolve(Visit, 1, 1, 42, 106, 200, 2,
+            _ => (true, 42, ObjectCategory.Party)).Death);
         var defeat = Defeat(106, 1) with { EnemyTrackId = null };
         var withKiller = DefeatMatch.ApplyActorKiller(defeat, chosen.Killer == 9 ? ObjectCategory.Party : ObjectCategory.None);
         var result = DefeatMatch.Fill(withKiller, EnemyMatch.ActorDeath, 1,
             () => withKiller with { EnemyTrackId = Track(chosen.Entity), EnemyMatch = (byte)EnemyMatch.ActorDeath });
         Assert.Equal(Track(21), result.EnemyTrackId);
         Assert.Equal((byte)ObjectCategory.Party, result.DefeatBy);
-        Assert.Null(evidence.Take(Visit, 1, 106, 107, _ => true));
     }
 
     [Fact]
@@ -202,7 +205,7 @@ public sealed class LinkingRevision15Tests
         gate.Install(() => 0, _ => Assert.Fail("Retried unavailable hook"), () => warnings++);
         Assert.False(gate.Installed);
         Assert.Equal(1, warnings);
-        Assert.Equal(EnemyMatch.WeakNameOnly, DefeatMatch.Choose([new(0, true, true, null, 0)], true, true, 10)?.Match);
+        Assert.Equal(EnemyMatch.WeakNameOnly, DefeatMatch.Choose([new(0, true, true, null, 0)], true, 10)?.Match);
     }
 
     [Fact]

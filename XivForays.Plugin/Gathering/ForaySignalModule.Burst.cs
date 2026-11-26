@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -7,9 +6,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
 internal sealed partial class ForaySignalModule
 {
-    private const int MaxBurstRecords = 256;
     private readonly BurstContext burst = new();
-    private readonly List<Observation> burstRecords = [];
     private (Guid Visit, int GroupSize)? burstRoster;
 
     private Observation BeginNotice(Observation context, long? monoMs = null)
@@ -35,30 +32,23 @@ internal sealed partial class ForaySignalModule
 
     private void HoldBurstRecord(Observation record)
     {
-        if (burstRecords.Count == MaxBurstRecords)
-        {
-            SendSignal(burst.Annotate(burstRecords[0]));
-            burstRecords.RemoveAt(0);
-        }
-        burstRecords.Add(record);
+        if (burst.Hold(record, Environment.TickCount64) is { } oldest)
+            SendBurstRecord(oldest);
     }
 
     private void SendBurstRecords(long now, Guid? departedFrom = null)
     {
-        for (var i = 0; i < burstRecords.Count; i++)
-        {
-            var record = burstRecords[i];
-            if (departedFrom is { } current ? record.VisitId == current : now - record.NoticeMonoMs <= BurstContext.WindowMs)
-                continue;
-            if (forayService.IsContentEnabled(record.TerritoryId))
-                SendSignal(burst.Annotate(record));
-            burstRecords.RemoveAt(i--);
-        }
+        burst.Drain(now, departedFrom, SendBurstRecord);
+    }
+
+    private void SendBurstRecord(Observation record)
+    {
+        if (forayService.IsContentEnabled(record.TerritoryId))
+            SendSignal(record);
     }
 
     private void ClearBurst()
     {
-        burstRecords.Clear();
         burst.Clear();
         burstRoster = null;
     }

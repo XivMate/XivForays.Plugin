@@ -609,9 +609,10 @@ public class FateExpClassifierTests
         }, kill =>
         {
             Assert.Equal(ExpSource.Kill, kill.ExpSource);
-            Assert.Equal(Track, kill.DefeatTrackId);
+            Assert.Equal(Track, kill.ExpKillCandidateTrackId);
+            Assert.Null(kill.DefeatTrackId);
             Assert.Equal(1, kill.ExpLinkCandidates);
-            Assert.True(kill.HasCleanDefeatLink);
+            Assert.False(kill.HasCleanDefeatLink);
         });
     }
 

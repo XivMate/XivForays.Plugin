@@ -25,9 +25,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
-  never read. Each kill notice says which monster was defeated (the same game ids as above), and each drop and chain
-  notice says which kill it came after, your chain at that moment, and whether a FATE had just finished (so FATE
-  rewards are not counted as monster drops).
+  never read. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
+  time and any eligible defeat candidates. A recent FATE finish is a possible source for an item. The player's reward
+  window can confirm the item.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
   build (job 2356P): when another player outside your party defeats a monster near you, the plugin notes that the kill
@@ -35,10 +35,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
   elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
-  defeat linked to a positive gain, when available. From capture revision 13, positive gains and chain notices pair
-  separately with recent own or party defeats in defeat notice order. Linked records include numeric pairing method
-  and candidate count. An outside-party defeat can appear as fallback evidence. FATE and ambiguous gains leave
-  defeats available for later gains and may carry nearby defeat context. The record uses numeric codes to say whether a positive gain fits a kill or
+  recent defeat candidates. From capture revision 16, gains and chain notices keep separate histories of nearby
+  own, party and outside-party defeats. A timing-only EXP match stays open and can retain a proposed defeat. FATE
+  and ambiguous gains leave defeats available for later gains and may carry nearby defeat context.
+  The record uses numeric codes to say whether a positive gain fits a kill or
   a FATE reward, or whether the source is uncertain. From capture revision 10, a unique match to the elemental EXP
   recorded in a successful FATE's reward window identifies that FATE as the source. Reason 14 marks an ambiguous gain
   near a successful Eureka FATE when the only candidate FATE amounts are zero or unknown. The record keeps the

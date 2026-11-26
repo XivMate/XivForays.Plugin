@@ -22,6 +22,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     public ActorDeathEvidence Evidence { get; } = new();
     public bool Installed => guard.Installed;
 #if XIVFORAYS_DEV
+    private long offThreadDrops;
+    private int observerWarning;
+    public long OffThreadDrops => System.Threading.Interlocked.Read(ref offThreadDrops);
     public delegate void ActorControlObserver(long seq, uint entity, uint category, uint a1, uint a2, uint a3,
         uint a4, uint a5, uint a6, uint a7, uint a8, GameObjectId target, bool recorded);
     public event ActorControlObserver? Observed;
@@ -59,7 +62,13 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             try
             {
-                if (framework.IsInFrameworkUpdateThread && sharing() && forays.IsInRecordableTerritory())
+                if (!framework.IsInFrameworkUpdateThread)
+                {
+#if XIVFORAYS_DEV
+                    System.Threading.Interlocked.Increment(ref offThreadDrops);
+#endif
+                }
+                else if (sharing() && forays.IsInRecordableTerritory())
                     Evidence.Add(forays.VisitId, forays.RecordingVersion, Environment.TickCount64, death);
             }
             catch (Exception)
@@ -73,7 +82,16 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         }
         original(entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded);
 #if XIVFORAYS_DEV
-        Observed?.Invoke(seq, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded);
+        if (Observed is { } observers)
+            foreach (ActorControlObserver observer in observers.GetInvocationList())
+            {
+                try { observer(seq, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded); }
+                catch (Exception)
+                {
+                    if (System.Threading.Interlocked.Exchange(ref observerWarning, 1) == 0)
+                        Warn("ActorControl observer callback failed.");
+                }
+            }
 #endif
     }
 

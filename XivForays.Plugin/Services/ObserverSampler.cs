@@ -71,7 +71,7 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
             var npc = obj as IBattleNpc;
             diff.Add(new ObserverObject(obj.GameObjectId, obj.BaseId, (byte)obj.ObjectKind, npc?.NameId,
                 position.X, position.Y, position.Z, npc?.Level, npc?.CurrentHp,
-                npc == null ? null : ((BattleChara*)npc.Address)->CombatTagType));
+                npc == null || npc.Address == 0 ? null : ((BattleChara*)npc.Address)->CombatTagType));
         }
         diff.Finish(objectEdge ??= RecordObjectEdge, hpEdge ??= RecordHpEdge);
 

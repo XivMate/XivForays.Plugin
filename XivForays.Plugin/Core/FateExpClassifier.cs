@@ -29,7 +29,8 @@ internal enum ExpSourceReason : byte
     VisitChangedWhilePending = 12,
     Interrupted = 13,
     FateRewardAmountUnusable = 14,
-    ChallengeCompletion = 15
+    ChallengeCompletion = 15,
+    CompetingChallengeGain = 16
 }
 
 // One immutable tracker update. A valid native read provides an amount, including explicit zero.

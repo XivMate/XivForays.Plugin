@@ -176,13 +176,14 @@ internal sealed class FateRewardTracker
         public int InventoryFull { get; set; }
     }
 
-    private sealed class LootNotice(Guid visit, uint itemId, uint quantity, long atMs, uint? fateId)
+    private sealed class LootNotice(Guid visit, uint itemId, uint quantity, long atMs, uint? fateId, bool needsItemEvidence)
     {
         public Guid Visit { get; } = visit;
         public uint ItemId { get; } = itemId;
         public uint Quantity { get; } = quantity;
         public long AtMs { get; } = atMs;
         public uint? FateId { get; } = fateId;
+        public bool NeedsItemEvidence { get; } = needsItemEvidence;
         public bool Claimed { get; set; }
     }
 
@@ -204,8 +205,7 @@ internal sealed class FateRewardTracker
 
     /// <summary>A loot record that can be a FATE reward item: it follows no kill. (A drop linked to a kill is a monster drop.)</summary>
     public static bool IsRewardLoot(Observation record) =>
-        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null &&
-        (record.FateRewardId != null || record.ExpLinkMethod != (byte)ExpLinkMethod.Open || record.ExpLinkCandidates == 0);
+        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null && record.DefeatBy == null;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the
@@ -255,14 +255,15 @@ internal sealed class FateRewardTracker
 
     /// <summary>
     /// A loot notice (kind 9 observation). Loot linked to a kill is not a FATE reward and must not be passed.
-    /// <see cref="Observation.FateRewardId"/> (a FATE in its 5 s window) is used as a strong hint.
+    /// An open receipt requires a matching item in a player reward window.
     /// </summary>
     public void NoteLoot(Observation lootNotice)
     {
         if (lootNotice.GameId is not { } item || item == 0)
             return;
         loot.Add(new LootNotice(lootNotice.VisitId, item, Math.Max(1u, lootNotice.Quantity ?? 1u),
-            lootNotice.ObservedAtMs, lootNotice.FateRewardId));
+            lootNotice.ObservedAtMs, lootNotice.FateRewardId, lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open &&
+            lootNotice.FateRewardId == null));
     }
 
     /// <summary>An "inventory full" notice.</summary>
@@ -277,7 +278,7 @@ internal sealed class FateRewardTracker
     /// <summary>Finishes every record whose reward period is over.</summary>
     public void Tick(long nowMs, Action<Observation> emit)
     {
-        Assign();
+        Assign(p => nowMs >= Due(p));
         var overlaps = Overlaps();
         foreach (var key in pending.Where(kv => nowMs >= Due(kv.Value)).OrderBy(kv => kv.Value.AnchorMs)
                      .Select(kv => kv.Key).ToList())
@@ -291,7 +292,7 @@ internal sealed class FateRewardTracker
     /// <summary>Left the zone or instance: every record of another visit is finished now, with what it has.</summary>
     public void FlushOtherVisits(Guid currentVisit, Action<Observation> emit)
     {
-        Assign();
+        Assign(p => p.Context.VisitId != currentVisit);
         var overlaps = Overlaps();
         foreach (var key in pending.Keys.Where(k => k.Visit != currentVisit).ToList())
             Finish(key, overlaps[key], emit);
@@ -343,16 +344,28 @@ internal sealed class FateRewardTracker
     /// Gives each unclaimed loot notice to one pending completion. Alone in its period: that one. A FATE id hint wins.
     /// Several together: the one whose window lists the item, then the nearest first sign.
     /// </summary>
-    private void Assign()
+    private void Assign(Func<Pending, bool> finishing)
     {
         foreach (var notice in loot.Where(l => !l.Claimed).OrderBy(l => l.AtMs))
         {
-            var candidates = pending.Values.Where(p => p.Context.VisitId == notice.Visit &&
-                                                       notice.AtMs >= p.AnchorMs - PreMs &&
-                                                       notice.AtMs <= p.AnchorMs + PostMs).ToList();
+            var candidates = pending.Values.Where(p => FitsRewardPeriod(notice, p)).ToList();
             if (candidates.Count == 0)
                 continue;
             Pending? owner = null;
+            if (notice.NeedsItemEvidence)
+            {
+                var supported = candidates.Where(p => ListedQuantity(p.Window, notice.ItemId) >= notice.Quantity).ToArray();
+                if (supported.Length != 1 || !finishing(supported[0]))
+                    continue;
+                var reward = supported[0];
+                var credited = reward.Received.Where(r => r.ItemId == notice.ItemId).Sum(r => (long)r.Quantity);
+                var listed = ListedQuantity(reward.Window, notice.ItemId);
+                var competing = loot.Where(l => !l.Claimed && l.NeedsItemEvidence && l.ItemId == notice.ItemId &&
+                    l.Quantity <= listed && FitsRewardPeriod(l, reward)).Sum(l => (long)l.Quantity);
+                if (credited + competing > listed)
+                    continue;
+                owner = reward;
+            }
             if (notice.FateId is { } hinted)
                 owner = candidates.FirstOrDefault(p => p.FateId == hinted);
             if (owner == null)
@@ -368,6 +381,15 @@ internal sealed class FateRewardTracker
             notice.Claimed = true;
         }
     }
+
+    private static bool FitsRewardPeriod(LootNotice notice, Pending reward) =>
+        notice.Visit == reward.Context.VisitId &&
+        notice.AtMs >= reward.AnchorMs - PreMs && notice.AtMs <= reward.AnchorMs + PostMs;
+
+    private static long ListedQuantity(RewardWindowRead? window, uint item) =>
+        window == null ? 0 :
+            window.Items.Where(i => !i.IsCurrency && i.ItemId == item).Sum(i => (long)i.Amount) +
+            window.ExtraItems.Where(i => i.ItemId == item).Sum(i => (long)i.Amount);
 
     /// <summary>For each pending completion, how many others of its visit have a reward period overlapping its own.</summary>
     private Dictionary<(Guid Visit, uint FateId), int> Overlaps() =>

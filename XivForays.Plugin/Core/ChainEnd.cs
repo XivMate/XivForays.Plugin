@@ -14,7 +14,8 @@ internal static class ChainEvents
 
 /// <summary>The raw values behind one chain end (dev debug line only): numbers only.</summary>
 internal readonly record struct ChainEndTrace(
-    byte Cause, uint? Number, float LastRemaining, float LastMax, long LastEvidenceMs, long SeenEndedMs, long EndAtMs);
+    byte Cause, uint? Number, float LastRemaining, float LastMax, long LastEvidenceMs, long SeenEndedMs, long EndAtMs,
+    bool BoundarySupported);
 
 /// <summary>
 /// Chain end (field work P2, job 2356P). Fed with the chain timer (UIState.Chain.RemainingTime / MaxTime) on each
@@ -36,6 +37,7 @@ internal sealed class ChainEndDetector
     private Observation? lastEvidence;
     private bool timerSeen;
     private long? expiryMs;
+    private bool expirySupported;
     private float lastRemaining, lastMax;
     private uint? number;
     private bool maximum;
@@ -64,6 +66,7 @@ internal sealed class ChainEndDetector
             timerSeen = true;
             lastRemaining = remaining;
             expiryMs = now + Ms(remaining);
+            expirySupported = true;
             return moved;
         }
 
@@ -96,6 +99,7 @@ internal sealed class ChainEndDetector
         lastEvidence = context;
         // A refresh moves the expiry on; without seconds (maximum or unknown) the last timer maximum is the best guess.
         var seconds = secondsLeft is > 0 ? secondsLeft.Value : lastMax > 0 ? lastMax : (float?)null;
+        expirySupported = secondsLeft is > 0;
         if (seconds is { } s)
         {
             lastRemaining = s;
@@ -143,6 +147,7 @@ internal sealed class ChainEndDetector
         lastEvidence = null;
         timerSeen = false;
         expiryMs = null;
+        expirySupported = false;
         lastRemaining = 0;
         number = null;
         maximum = false;
@@ -152,7 +157,8 @@ internal sealed class ChainEndDetector
     {
         var lastMs = lastEvidence!.ObservedAtMs;
         var endAt = Math.Max(lastMs, Math.Min(expiryMs ?? seenMs, seenMs));
-        LastTrace = new ChainEndTrace(cause, number, lastRemaining, lastMax, lastMs, seenMs, endAt);
+        LastTrace = new ChainEndTrace(cause, number, lastRemaining, lastMax, lastMs, seenMs, endAt,
+            expirySupported && expiryMs is { } expiry && expiry <= seenMs);
         var record = context with
         {
             Kind = ObservationKind.Chain,

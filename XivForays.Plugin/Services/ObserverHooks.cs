@@ -70,7 +70,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     public string StatusLine =>
         $"Observer: {(output.Enabled ? "on" : "off")}, " +
-        $"{(actorDeath.Installed ? $"ac {Interlocked.Read(ref actorControlCalls)}" : "ac not available (hook unavailable)")}, " +
+        $"{(actorDeath.Installed ? $"ac {Interlocked.Read(ref actorControlCalls)}, death callbacks off thread {actorDeath.OffThreadDrops}" : "ac not available (hook unavailable)")}, " +
         $"{fx.Status}, {inv.Status}, {invu.Status}, " +
         $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
         $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";

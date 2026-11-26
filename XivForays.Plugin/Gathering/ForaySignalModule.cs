@@ -56,6 +56,7 @@ internal sealed partial class ForaySignalModule(
     private const int DefeatResolveMs = 100;
 
     private readonly NoticePairing pairing = new();
+    private readonly ChainNoticePairing chainPairing = new();
     private readonly LootPairing lootPairing = new();
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
@@ -115,6 +116,7 @@ internal sealed partial class ForaySignalModule(
             rewardTracker.Clear();
             lastRewardSignature = null;
             pairing.Clear();
+            chainPairing.Clear();
             lootPairing.Clear();
             linker.Clear();
             actorDeath.Evidence.Clear();
@@ -214,8 +216,9 @@ internal sealed partial class ForaySignalModule(
 
             if (LogNotices.Chain(row, Int) is { } chain)
             {
-                pairing.Structured((int)ObservationKind.Chain, now);
-                RecordChain(chain.Number, chain.SecondsLeft, row);
+                PrepareExpScope();
+                if (chainPairing.Records(forayService.VisitId, chain.Number, structured: true, now))
+                    RecordChain(chain.Number, chain.SecondsLeft, row);
                 return;
             }
 
@@ -270,7 +273,7 @@ internal sealed partial class ForaySignalModule(
 #endif
         // A notice that starts a new chain ends the old one first (field work P2).
         if (chainEnd.Notice(chainRecord, number, secondsLeft) is { } ended)
-            EmitChainEnd(ended, restart: true);
+            EmitChainEnd(ended);
         NoteChainNotice(number, chainRecord.ObservedAtMs);
         linker.Chain(chainRecord, Emit);
         playerContext.NoteChain(chainRecord.VisitId, number, chainRecord.ObservedAtMs);
@@ -293,9 +296,10 @@ internal sealed partial class ForaySignalModule(
     }
 
     /// <summary>A chain end record (kind 10, chainEvent 2). Recorded directly: it never goes through the drop linker.</summary>
-    private void EmitChainEnd(Observation ended, bool restart = false)
+    private void EmitChainEnd(Observation ended)
     {
-        linker.ClearChain(ended, restart || ended.VisitId != forayService.VisitId ? null : chainEnd.LastTrace?.SeenEndedMs);
+        var trace = ended.VisitId == forayService.VisitId ? chainEnd.LastTrace : null;
+        linker.ClearChain(ended, trace?.SeenEndedMs, trace is { BoundarySupported: false });
         playerContext.NoteChainEnd(forayService.VisitId, ended.VisitId);
 #if XIVFORAYS_DEV
         if (chainEnd.LastTrace is { } t)
@@ -342,8 +346,8 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chainAtKill.Number,
             ChainAgeMs = chainAtKill.AgeMs
         };
-        if (actorDeath.Installed)
-            defeat = enemies.IdentifyActorDeath(defeat, enemyNameId, actorDeath.Evidence, partyList) ?? defeat;
+        if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
+            actorDeath.Evidence.Note(defeat.VisitId, forayService.RecordingVersion, ordinal, enemyNameId, mono, mono);
         // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
         var expKey = NoteExpDefeatNotice(defeat);
         NoteContainerDefeat(defeat);
@@ -356,12 +360,11 @@ internal sealed partial class ForaySignalModule(
 
     private Observation? ResolveDefeat(Observation defeat, uint? nameId, bool final, long now)
     {
-        if (defeat.EnemyMatch == (byte)EnemyMatch.ActorDeath)
-            return defeat;
-        return actorDeath.Installed
-            ? enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
-                (final ? enemies.IdentifyDefeat(defeat, nameId, true, now) : null)
-            : enemies.IdentifyDefeat(defeat, nameId, final, now);
+        if (!actorDeath.Installed)
+            return enemies.IdentifyDefeat(defeat, nameId, final, now);
+        enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
+        return enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
+               (final ? enemies.FinishVisibleDefeat(defeat) : null);
     }
 
     /// <summary>
@@ -388,7 +391,7 @@ internal sealed partial class ForaySignalModule(
         ObserverLog.Note((int)ObservationKind.Loot, noticeRow != null ? "logmessage" : "chat", noticeRow,
             itemId, quantity, ordinal: loot.NoticeOrdinal);
 #endif
-        var hasDefeat = fate == null && linker.HasDefeatCandidate(loot);
+        var hasDefeat = linker.HasDefeatCandidate(loot);
         linker.Loot(loot, fate, Emit);
         FollowBunnyScope(context, mono);
         coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue);
@@ -526,7 +529,7 @@ internal sealed partial class ForaySignalModule(
     private void ResolveTick()
     {
         if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0 &&
-            bunnyNotices.PendingCount == 0 && burstRecords.Count == 0)
+            bunnyNotices.PendingCount == 0 && burst.PendingCount == 0)
             return;
         try
         {
@@ -600,7 +603,8 @@ internal sealed partial class ForaySignalModule(
         {
             if (EnglishNotices.Chain(text) is { } count)
             {
-                if (pairing.FallbackRecords((int)ObservationKind.Chain, now))
+                PrepareExpScope();
+                if (chainPairing.Records(forayService.VisitId, count, structured: false, now))
                     RecordChain(count, null);
                 return;
             }
@@ -732,7 +736,8 @@ internal sealed partial class ForaySignalModule(
 
         // Chain end (P2): a chain followed when the visit changed ends (cause 3, or 1/2 if its timer had already run
         // out), also when the new zone is not recorded.
-        if (Enabled && chainEnd.Running && chainEnd.VisitId != forayService.VisitId &&
+        if (Enabled && linker.RecordingVersion == forayService.RecordingVersion &&
+            chainEnd.Running && chainEnd.VisitId != forayService.VisitId &&
             chainEnd.Follow(forayService.VisitId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is { } left)
             EmitChainEnd(left);
         // Kind 25 (P1): EXP notices of a departed visit leave here too, before the gate, so a visit into a zone that is
@@ -756,13 +761,10 @@ internal sealed partial class ForaySignalModule(
             chainEnd.Clear();
         }
 
-        // A Record in toggle changed since the last tick (also an untick and retick within one tick): the same state is
-        // dropped, so no record joins reads across the change.
+        // A Record in toggle changed since the last tick, including an untick and retick between ticks.
         if (forayService.RecordingVersion != lastRecordingVersion)
         {
             lastRecordingVersion = forayService.RecordingVersion;
-            chainEnd.Clear();
-            playerContext.ClearChain();
             playerContext.ClearDeath();
             ClearContainers();
         }

@@ -53,7 +53,7 @@ internal static class FieldworkRows
     /// <summary>"You gain N elemental experience points." Game data (LogMessage) plus server shape [0, amount, bonus%].</summary>
     public const uint ExpGainRow = 9051;
 
-    /// <summary>Challenge completion immediately precedes its EXP award in the recorded callback trace.</summary>
+    /// <summary>Challenge completion is correlated with nearby gains in either callback order.</summary>
     public const uint ChallengeCompletedRow = 3780;
     public const long ChallengeAwardMs = 1500;
     public const long CreditBlockMs = 1000;
@@ -87,7 +87,7 @@ internal static class FieldworkRows
     /// <summary>How long after an EXP notice EXP is read again from memory (as kind 22 does).</summary>
     public const long ExpAfterDelayMs = 1000;
 
-    /// <summary>An EXP notice within this time after a defeat notice is linked to that defeat (as the loot link).</summary>
+    /// <summary>Lookback for defeat evidence on EXP and chain notices.</summary>
     public const long ExpDefeatWindowMs = 3000;
 
     /// <summary>Top elemental level of each zone (Anemos 20, Pagos 35, Pyros 50, Hydatos 60): game knowledge.</summary>

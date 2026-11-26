@@ -42,37 +42,70 @@ internal sealed class ActorDeathEvidence
 {
     private const int Capacity = 64;
     private const long BeforeNoticeMs = 60, AfterNoticeMs = 12;
+    public const long SettleMs = BeforeNoticeMs + AfterNoticeMs;
     private readonly List<(ActorDeath Death, long At)> entries = [];
+    private readonly List<Notice> notices = [];
+    private long discardedAt = long.MinValue;
+    private long discardedNoticeAt = long.MinValue;
     private (Guid Visit, int RecordingVersion)? scope;
+
+    private readonly record struct Notice(long Ordinal, uint? NameRow, long At);
+    internal readonly record struct Match(ActorDeath? Death, byte Candidates, bool Open, ObjectCategory Killer);
 
     public void Add(Guid visit, int version, long now, ActorDeath death)
     {
         Follow(visit, version, now);
-        entries.RemoveAll(e => e.Death.Entity == death.Entity);
+        if (entries.Exists(e => e.Death.Entity == death.Entity))
+            return;
         if (entries.Count == Capacity)
+        {
+            discardedAt = now;
             entries.RemoveAt(0);
+        }
         entries.Add((death, now));
     }
 
-    public ActorDeath? Take(Guid visit, int version, long noticed, long now, Func<ActorDeath, bool> matches)
+    public void Note(Guid visit, int version, long ordinal, uint? nameRow, long noticed, long now)
     {
         Follow(visit, version, now);
-        var index = -1;
-        for (var i = 0; i < entries.Count; i++)
+        if (notices.Count == Capacity)
         {
-            var entry = entries[i];
-            if (entry.At - noticed is < -BeforeNoticeMs or > AfterNoticeMs || !matches(entry.Death))
-                continue;
-            if (index != -1)
-                return null;
-            index = i;
+            discardedNoticeAt = notices[0].At;
+            notices.RemoveAt(0);
         }
-        if (index < 0)
-            return null;
-        var death = entries[index].Death;
-        entries.RemoveAt(index);
-        return death;
+        notices.Add(new Notice(ordinal, nameRow, noticed));
     }
+
+    public Match Resolve(Guid visit, int version, long ordinal, uint? nameRow, long noticed, long now,
+        byte? noticeCategory, Func<ActorDeath, (bool Found, uint NameRow, ObjectCategory Killer)> describe)
+    {
+        if (now - noticed <= SettleMs)
+            return default;
+        Follow(visit, version, now);
+        ActorDeath? single = null;
+        var killer = ObjectCategory.None;
+        var count = 0;
+        var overlap = discardedAt >= noticed - BeforeNoticeMs || discardedNoticeAt >= noticed - SettleMs;
+        foreach (var (death, at) in entries)
+        {
+            if (!InWindow(at, noticed))
+                continue;
+            var track = describe(death);
+            if (!track.Found || nameRow is { } expected && track.NameRow != expected)
+                continue;
+            count++;
+            single = death;
+            killer = track.Killer;
+            overlap |= notices.Exists(other => other.Ordinal != ordinal && InWindow(at, other.At) &&
+                (other.NameRow == null || other.NameRow == track.NameRow));
+        }
+        var conflict = count == 1 && killer != ObjectCategory.None &&
+                       noticeCategory is { } category && category != (byte)killer;
+        return new(count == 1 && !overlap && !conflict ? single : null, (byte)count,
+            overlap || conflict || count > 1, count == 1 ? killer : ObjectCategory.None);
+    }
+
+    private static bool InWindow(long packet, long notice) => packet - notice is >= -BeforeNoticeMs and <= AfterNoticeMs;
 
     private void Follow(Guid visit, int version, long now)
     {
@@ -80,11 +113,15 @@ internal sealed class ActorDeathEvidence
             Clear();
         scope = (visit, version);
         entries.RemoveAll(e => now - e.At > 2 * DropLinker.ResolveMs);
+        notices.RemoveAll(n => now - n.At > 2 * DropLinker.ResolveMs);
     }
 
     public void Clear()
     {
         entries.Clear();
+        notices.Clear();
+        discardedAt = long.MinValue;
+        discardedNoticeAt = long.MinValue;
         scope = null;
     }
 }

@@ -330,3 +330,27 @@ internal sealed class LootPairing
 
     private static uint BaseItem(uint id) => id % 500_000;
 }
+
+/// <summary>Deduplicates alternate chain routes within the same visit and chain number.</summary>
+internal sealed class ChainNoticePairing
+{
+    private const long RouteWindowMs = 250;
+    private readonly List<(Guid Visit, uint Number, bool Structured, long At)> tokens = [];
+
+    public bool Records(Guid visit, uint number, bool structured, long now)
+    {
+        tokens.RemoveAll(t => t.Visit != visit || now - t.At > RouteWindowMs);
+        var other = tokens.FindIndex(t => t.Number == number && t.Structured != structured);
+        if (other >= 0)
+        {
+            tokens.RemoveAt(other);
+            return false;
+        }
+        if (tokens.Count == NoticePairing.MaxTokens)
+            tokens.RemoveAt(0);
+        tokens.Add((visit, number, structured, now));
+        return true;
+    }
+
+    public void Clear() => tokens.Clear();
+}

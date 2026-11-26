@@ -67,7 +67,7 @@ internal sealed record PendingExp(
     public GainSample? After { get; init; }
     public bool SharedAfterWindow { get; init; }
     public FateExpClassifier.Gain? Classification { get; init; }
-    public bool Challenge { get; init; }
+    public ExpSource? ChallengeSource { get; init; }
 
     /// <summary>Emitted early because the pending list was full, or because its visit ended before the after read (flag 64).</summary>
     public bool Early { get; init; }
@@ -87,7 +87,7 @@ internal sealed class ExpQueue
     private const int KeepSamples = 12;
     private const int KeepNotices = 128;
 
-    private readonly DefeatPairing<ExpDefeat> defeats = new();
+    private readonly DefeatPairing<ExpDefeat> defeats = new(d => d.Record.DefeatBy, d => d.Resolved);
     // Entries leave on the drop linker's completion callback. Its pending limit bounds outstanding lookups.
     private readonly Dictionary<long, ExpDefeat> unresolved = new();
     private readonly FateExpClassifier classifier = new();
@@ -96,7 +96,9 @@ internal sealed class ExpQueue
     private readonly List<(Guid Visit, long AtMs, long Seq)> notices = [];
     private long seq;
     private long defeatKey;
-    private (Guid Visit, long At)? challenge;
+    private readonly List<(Guid Visit, long At)> challenges = [];
+    private readonly List<(FateExpClassifier.Gain Gain, ExpDefeat? Latest)> gains = [];
+    private long challengeEvidenceLostUntil = long.MinValue;
 
     public int PendingCount => pending.Count;
 
@@ -108,10 +110,21 @@ internal sealed class ExpQueue
         defeats.Clear();
         unresolved.Clear();
         classifier.Clear();
-        challenge = null;
+        challenges.Clear();
+        gains.Clear();
+        challengeEvidenceLostUntil = long.MinValue;
     }
 
-    public void NoteChallenge(Guid visit, long monoMs) => challenge = (visit, monoMs);
+    public void NoteChallenge(Guid visit, long monoMs)
+    {
+        challenges.RemoveAll(c => monoMs - c.At > 2 * FateExpClassifier.HoldMs);
+        if (challenges.Count == MaxPending)
+        {
+            challengeEvidenceLostUntil = challenges[0].At + FieldworkRows.ChallengeAwardMs;
+            challenges.RemoveAt(0);
+        }
+        challenges.Add((visit, monoMs));
+    }
 
     public void NoteCompletion(FateExpCompletion completion, long monoMs) => classifier.NoteCompletion(completion, monoMs);
 
@@ -169,16 +182,18 @@ internal sealed class ExpQueue
         if (entry.Row == FieldworkRows.ExpGainRow &&
             ElementalExpRows.Parse(entry.Row, entry.Params).Amount is { } amount && amount > 0)
         {
-            PairClassified(visit);
+            PairClassified(visit, entry.NoticeMs);
             var window = defeats.At(visit, entry.NoticeMs);
-            if (challenge is { } completion && completion.Visit == visit && now - completion.At is >= 0 and <= FieldworkRows.ChallengeAwardMs)
+            var gain = classifier.Notice(visit, entry.Context.TerritoryId, entry.NoticeMs, now, amount, window.LatestEvidence != null);
+            gains.RemoveAll(g => now - g.Gain.NoticeMonoMs > 2 * FateExpClassifier.HoldMs);
+            if (gains.Count == KeepNotices)
             {
-                challenge = null;
-                entry = entry with { Challenge = true };
+                challengeEvidenceLostUntil = Math.Max(challengeEvidenceLostUntil,
+                    gains[0].Gain.NoticeMonoMs + 2 * FieldworkRows.ChallengeAwardMs);
+                gains.RemoveAt(0);
             }
-            else
-                entry = entry with { DefeatWindow = window, Classification = classifier.Notice(visit, entry.Context.TerritoryId,
-                    entry.NoticeMs, now, amount, window.LatestEvidence != null) };
+            gains.Add((gain, window.LatestEvidence));
+            entry = entry with { DefeatWindow = window, Classification = gain };
         }
         pending.Add(entry);
         return output;
@@ -211,7 +226,7 @@ internal sealed class ExpQueue
     private List<Observation> FinishReady(Guid visit, long nowMs, long monoMs, bool includeOtherRows)
     {
         classifier.Advance(monoMs);
-        PairClassified(visit);
+        PairClassified(visit, nowMs);
         var output = new List<Observation>();
         for (var i = 0; i < pending.Count; i++)
         {
@@ -238,6 +253,8 @@ internal sealed class ExpQueue
             pending.RemoveAt(i--);
         }
         defeats.FlushOtherVisits(current);
+        challenges.RemoveAll(c => c.Visit != current);
+        gains.RemoveAll(g => g.Gain.VisitId != current);
 
         return output;
     }
@@ -250,28 +267,63 @@ internal sealed class ExpQueue
         p.SharedAfterWindow || p.Before is { } b && p.After is { } a &&
         notices.Exists(n => n.Visit == p.VisitId && n.Seq != p.Seq && n.AtMs >= b.AtMs && n.AtMs <= a.AtMs);
 
-    private void PairClassified(Guid visit)
+    private void PairClassified(Guid visit, long nowMs)
     {
         for (var i = 0; i < pending.Count; i++)
         {
             var p = pending[i];
             if (p.VisitId != visit || p.DefeatWindow == null)
                 continue;
-            if (p.Classification?.Result == null)
+            if (p.Classification?.Result == null ||
+                p.DefeatWindow.Value.Waiting && nowMs < p.NoticeMs + DropLinker.ResolveMs + ElementalExp.DefeatGraceMs)
                 break;
             pending[i] = Pair(p);
         }
     }
 
-    private static PendingExp Pair(PendingExp p)
+    private PendingExp Pair(PendingExp p)
     {
         if (p.DefeatWindow is not { } window)
             return p;
 
-        var kill = p.Classification?.Result?.Source == ExpSource.Kill;
-        var pair = window.PairLatest(kill, FieldworkRows.CreditBlockMs);
-        return p with { DefeatWindow = null, Defeat = pair, DiagnosticDefeat = pair?.Defeat == null ? window.LatestEvidence : null };
+        var challenge = ChallengeSource(p.Classification, window.LatestEvidence);
+        var kill = p.Classification?.Result?.Source == ExpSource.Kill && challenge == null;
+        var diagnosticProposal = challenge == ExpSource.Ambiguous && p.Classification is { } gain &&
+            window.LatestEvidence is { } latest && !gains.TakeWhile(g => g.Gain != gain)
+                .Any(g => g.Latest == latest && CouldBeChallenge(g.Gain) && InCreditBlock(g.Gain, latest));
+        var pair = window.PairLatest(kill || diagnosticProposal, FieldworkRows.CreditBlockMs, creditSupported: false,
+            rememberProposal: kill);
+        return p with
+        {
+            DefeatWindow = null, Defeat = pair, ChallengeSource = challenge,
+            DiagnosticDefeat = pair?.Defeat == null ? pair?.ProposedDefeat ?? window.LatestEvidence : null
+        };
     }
+
+    private ExpSource? ChallengeSource(FateExpClassifier.Gain? gain, ExpDefeat? latest)
+    {
+        if (gain?.Result?.Source is not (ExpSource.Kill or ExpSource.Unknown) || gain == null)
+            return null;
+        var at = gain.NoticeMonoMs;
+        var visit = gain.VisitId;
+        const long window = FieldworkRows.ChallengeAwardMs;
+        if (at <= challengeEvidenceLostUntil)
+            return ExpSource.Ambiguous;
+
+        var markers = challenges.Where(c => c.Visit == visit && Math.Abs(c.At - at) <= window).ToArray();
+        var competing = gains.Any(other => other.Gain != gain && other.Gain.VisitId == visit && CouldBeChallenge(other.Gain) &&
+            (markers.Any(c => Math.Abs(c.At - other.Gain.NoticeMonoMs) <= window) ||
+             latest != null && latest == other.Latest && InCreditBlock(gain, latest) && InCreditBlock(other.Gain, latest)));
+        if (competing || markers.Length > 0 && latest != null)
+            return ExpSource.Ambiguous;
+        return markers.Length == 1 ? ExpSource.Challenge : null;
+    }
+
+    private static bool CouldBeChallenge(FateExpClassifier.Gain gain) =>
+        gain.Result?.Source is null or ExpSource.Kill or ExpSource.Unknown;
+
+    private static bool InCreditBlock(FateExpClassifier.Gain gain, ExpDefeat defeat) =>
+        gain.NoticeMs - defeat.Record.ObservedAtMs is >= 0 and <= FieldworkRows.CreditBlockMs;
 
     private Observation Finish(PendingExp p) => ElementalExp.Build(p, SharesWindow(p));
 }
@@ -355,7 +407,7 @@ internal static class ElementalExp
         var situation = pending.Snapshot == null ? null : pending.Snapshot with { CurrentWorldId = null };
         var ownLevel = before?.ElementalLevel ?? pending.Context.PlayerElementalLevel;
         var classification = pending.Classification?.Result;
-        var source = pending.Challenge ? ExpSource.Challenge : classification?.Source ?? ExpSource.Unknown;
+        var source = pending.ChallengeSource ?? classification?.Source ?? ExpSource.Unknown;
         if (source == ExpSource.Kill && pending.Defeat?.HasProposal != true)
             source = ExpSource.Unknown;
         var candidate = (pending.Defeat?.Defeat ?? pending.DiagnosticDefeat)?.Record;
@@ -380,7 +432,12 @@ internal static class ElementalExp
             ExpNeededAfter = after?.ExperienceNeeded,
             ExpLevelAfter = after?.ElementalLevel,
             ExpSource = source,
-            ExpSourceReason = pending.Challenge ? ExpSourceReason.ChallengeCompletion : classification?.Reason,
+            ExpSourceReason = pending.ChallengeSource switch
+            {
+                ExpSource.Challenge => ExpSourceReason.ChallengeCompletion,
+                ExpSource.Ambiguous => ExpSourceReason.CompetingChallengeGain,
+                _ => classification?.Reason
+            },
             FateRewardId = classification?.FateId,
             ExpFateGapMs = classification?.EndGapMs,
             ExpFateWindowGapMs = classification?.WindowGapMs,

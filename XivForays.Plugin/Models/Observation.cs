@@ -257,6 +257,9 @@ internal sealed record Observation
     /// <summary>Kind 13: the original notice's killer category before matching ActorControl evidence.</summary>
     public byte? NoticeDefeatBy { get; init; }
 
+    /// <summary>Kind 13: the category reported by a single compatible death packet, even if it conflicts with the notice.</summary>
+    public byte? DeathPacketDefeatBy { get; init; }
+
     /// <summary>The enemyTrackId of the linked defeat, when the enemy was found.</summary>
     public Guid? DefeatTrackId { get; init; }
 
@@ -275,9 +278,10 @@ internal sealed record Observation
     public bool? BurstUnsynced { get; init; }
     public bool? BurstOwnKo { get; init; }
     public bool? BurstIncompleteRoster { get; init; }
+    public bool? BurstIncompleteWindow { get; init; }
 
     [JsonIgnore]
-    public bool HasCleanDefeatLink => DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&
+    public bool HasCleanDefeatLink => BurstIncompleteWindow != true && DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&
         (Kind == ObservationKind.Chain || Kind == ObservationKind.ElementalExp && ExpSource == Core.ExpSource.Kill) &&
         (ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder ||
          Kind == ObservationKind.Chain && ExpLinkMethod == (byte)Core.ExpLinkMethod.LatestOwnOrParty);
@@ -286,10 +290,13 @@ internal sealed record Observation
     public uint? ChainAgeMs { get; init; }
 
     /// <summary>
-    /// Kind 9: the FATE whose reward window is open, on records without a kill link. Kinds 20 and 22: the FATE
+    /// Earlier kind 9 records: the FATE whose reward window was open. Kinds 20 and 22: the FATE
     /// completion linked to the light. Kind 25: the uniquely matched EXP reward.
     /// </summary>
     public uint? FateRewardId { get; init; }
+
+    /// <summary>Kind 9: a nearby-in-time completion that could explain the receipt.</summary>
+    public uint? FateRewardCandidateId { get; init; }
 
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }

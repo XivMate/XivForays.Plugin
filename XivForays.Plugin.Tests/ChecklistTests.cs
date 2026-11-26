@@ -284,6 +284,7 @@ public sealed class ChecklistTests
         ObservedAtMs = At,
         VisitId = Visit,
         DefeatBy = 1,
+        EnemyMatch = (byte)EnemyMatch.ActorDeath,
         EnemyTrackId = Track,
         EnemyElementalLevel = enemyLevel
     };

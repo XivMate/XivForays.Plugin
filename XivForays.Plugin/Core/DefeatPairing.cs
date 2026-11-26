@@ -18,6 +18,7 @@ internal readonly record struct DefeatLink<T>(T? Defeat, uint AgeMs, ExpLinkMeth
     where T : class
 {
     public long? ProposedOrdinal { get; init; }
+    public T? ProposedDefeat { get; init; }
     public bool HasProposal { get; init; }
     public long[]? CandidateOrdinals { get; init; }
 
@@ -34,54 +35,69 @@ internal readonly record struct DefeatLink<T>(T? Defeat, uint AgeMs, ExpLinkMeth
 internal sealed class DefeatPairing<T> where T : class
 {
     private const int Capacity = 32;
-    private readonly List<Candidate> ownOrParty = [];
-    private Candidate? latestOther;
+    private readonly List<Candidate> history = [];
+    private readonly Func<T, byte?>? category;
+    private readonly Func<T, bool>? resolved;
     private (Guid Visit, long At)? lastEvicted;
     private long sequence;
 
-    internal sealed record Candidate(T Defeat, Guid Visit, long At, long Seq, long? Ordinal, bool Other)
+    public DefeatPairing(Func<T, byte?>? category = null, Func<T, bool>? resolved = null)
+    {
+        this.category = category;
+        this.resolved = resolved;
+    }
+
+    internal sealed record Candidate(T Defeat, Guid Visit, long At, long Seq, long? Ordinal, byte? NoticeCategory)
     {
         public bool Consumed { get; set; }
         public bool Skipped { get; set; }
+        public bool Proposed { get; set; }
+        public bool Contested { get; set; }
 
         public bool InWindow(Guid visit, long at) =>
             Visit == visit && at - At is >= 0 and <= FieldworkRows.ExpDefeatWindowMs;
     }
 
     // The notice sees only defeats already recorded at its arrival. Shared entries track consumption while EXP waits.
-    internal readonly record struct Window(long At, Candidate[] OwnOrParty, Candidate? Other, bool Incomplete)
+    internal readonly record struct Window(long At, Candidate[] History, bool Incomplete, bool Boundary,
+        Func<T, byte?>? Category, Func<T, bool>? Resolved)
     {
-        public T? LatestEvidence => Latest?.Defeat;
-        private Candidate? Latest => Other is { } other && (OwnOrParty.Length == 0 || other.Seq > OwnOrParty[^1].Seq)
-            ? other : OwnOrParty.LastOrDefault();
+        public T? LatestEvidence => History.LastOrDefault()?.Defeat;
+        public bool Waiting => Resolved is { } resolved && History.Any(c => !c.Consumed && !resolved(c.Defeat));
 
         public DefeatLink<T>? PairLatest(bool takeSlot = true, long blockMs = FieldworkRows.ExpDefeatWindowMs,
-            bool noticeSkipped = false)
+            bool noticeSkipped = false, bool creditSupported = true, bool rememberProposal = true)
         {
-            var candidates = OwnOrParty.Where(c => !c.Consumed).Reverse().ToList();
-            if (Other is { Consumed: false } other)
-                candidates.Add(other);
+            var category = Category;
+            bool Other(Candidate c) => (category?.Invoke(c.Defeat) ?? c.NoticeCategory) == (byte)ObjectCategory.OtherPlayer;
+            var candidates = History.Where(c => !c.Consumed).Reverse().OrderBy(Other).ToList();
             if (candidates.Count == 0 && !Incomplete && !noticeSkipped)
                 return null;
 
             var at = At;
-            var newest = candidates.Find(c => !c.Skipped && at - c.At <= blockMs);
+            var newest = candidates.Find(c => !c.Skipped && !c.Proposed && at - c.At <= blockMs);
             var hasProposal = takeSlot && !Incomplete && newest != null;
-            var open = noticeSkipped || !hasProposal || candidates.Count != 1;
-            if (hasProposal)
+            var open = noticeSkipped || !hasProposal || candidates.Count != 1 || !creditSupported ||
+                       Boundary || newest!.Contested;
+            if (hasProposal && rememberProposal)
             {
-                newest!.Consumed = true;
-                // This credit has passed older defeats. Keep them as evidence of a skip, never as the next owner.
+                newest!.Proposed = true;
+                newest.Consumed = !open;
                 foreach (var candidate in candidates)
-                    candidate.Skipped |= candidate.Seq < newest.Seq;
+                {
+                    candidate.Contested |= open;
+                    if (candidate.Seq < newest.Seq)
+                        candidate.Skipped = true;
+                }
             }
 
             return new DefeatLink<T>(open ? null : newest!.Defeat, newest == null ? 0 : (uint)(At - newest.At),
-                open ? ExpLinkMethod.Open : newest!.Other ? ExpLinkMethod.LatestOtherPlayer : ExpLinkMethod.SoleCandidate,
+                open ? ExpLinkMethod.Open : Other(newest!) ? ExpLinkMethod.LatestOtherPlayer : ExpLinkMethod.SoleCandidate,
                 candidates.Count)
             {
                 HasProposal = hasProposal,
                 ProposedOrdinal = hasProposal ? newest?.Ordinal : null,
+                ProposedDefeat = hasProposal ? newest?.Defeat : null,
                 CandidateOrdinals = candidates.Select(c => c.Ordinal).OfType<long>().ToArray()
             };
         }
@@ -89,56 +105,57 @@ internal sealed class DefeatPairing<T> where T : class
 
     public void Add(Observation record, T defeat)
     {
-        var candidate = new Candidate(defeat, record.VisitId, record.ObservedAtMs, ++sequence, record.NoticeOrdinal,
-            record.DefeatBy == (byte)ObjectCategory.OtherPlayer);
-        if (record.DefeatBy == (byte)ObjectCategory.OtherPlayer)
-            latestOther = candidate;
-        else if (LogNotices.IsOwnOrParty(record.DefeatBy))
+        if (!LogNotices.IsOwnOrParty(record.DefeatBy) && record.DefeatBy != (byte)ObjectCategory.OtherPlayer)
+            return;
+        Prune(record.VisitId, record.ObservedAtMs);
+        if (history.Count == Capacity)
         {
-            Prune(record.VisitId, record.ObservedAtMs);
-            if (ownOrParty.Count == Capacity)
-            {
-                var oldest = ownOrParty[0];
-                lastEvicted = (oldest.Visit, oldest.At);
-                ownOrParty.RemoveAt(0);
-            }
-            ownOrParty.Add(candidate);
+            var oldest = history[0];
+            lastEvicted = (oldest.Visit, oldest.At);
+            history.RemoveAt(0);
         }
+        history.Add(new Candidate(defeat, record.VisitId, record.ObservedAtMs, ++sequence, record.NoticeOrdinal,
+            record.DefeatBy));
     }
 
     public Window At(Guid visit, long at)
     {
         Prune(visit, at);
-        return new(at, ownOrParty.Where(c => c.InWindow(visit, at)).ToArray(),
-            latestOther is { } other && other.InWindow(visit, at) ? other : null,
-            lastEvicted is { } lost && lost.Visit == visit && at - lost.At is >= 0 and <= FieldworkRows.ExpDefeatWindowMs);
+        var candidates = history.Where(c => c.InWindow(visit, at)).ToArray();
+        return new(at, candidates,
+            lastEvicted is { } lost && lost.Visit == visit && at - lost.At is >= 0 and <= FieldworkRows.ExpDefeatWindowMs,
+            boundary is { } uncertain && uncertain.Visit == visit &&
+                candidates.Any(c => !c.Consumed && c.At <= uncertain.At), category, resolved);
     }
 
+    private (Guid Visit, long At)? boundary;
+
     private void Prune(Guid visit, long at) =>
-        ownOrParty.RemoveAll(c => c.Consumed || c.Visit == visit && at - c.At > FieldworkRows.ExpDefeatWindowMs);
+        history.RemoveAll(c => c.Consumed || c.Visit == visit && at - c.At > FieldworkRows.ExpDefeatWindowMs);
 
     public void FlushOtherVisits(Guid visit)
     {
-        ownOrParty.RemoveAll(c => c.Visit != visit);
-        if (latestOther?.Visit != visit)
-            latestOther = null;
+        history.RemoveAll(c => c.Visit != visit);
+        if (boundary?.Visit != visit)
+            boundary = null;
         if (lastEvicted?.Visit != visit)
             lastEvicted = null;
     }
 
     public void ClearThrough(Guid visit, long at)
     {
-        ownOrParty.RemoveAll(c => c.Visit == visit && c.At <= at);
-        if (latestOther is { } other && other.Visit == visit && other.At <= at)
-            latestOther = null;
+        history.RemoveAll(c => c.Visit == visit && c.At <= at);
+        boundary = null;
         if (lastEvicted is { } lost && lost.Visit == visit && lost.At <= at)
             lastEvicted = null;
     }
 
+    public void MarkBoundary(Guid visit, long at) => boundary = (visit, at);
+
     public void Clear()
     {
-        ownOrParty.Clear();
-        latestOther = null;
+        history.Clear();
+        boundary = null;
         lastEvicted = null;
     }
 }

@@ -14,7 +14,8 @@ internal enum EnemyMatch : byte
     FreshUnique = 3,
     FreshNearest = 4,
     WeakNameOnly = 5,
-    ActorDeath = 6
+    ActorDeath = 6,
+    ActorDeathOpen = 7
 }
 
 /// <summary>One enemy that could be the target of a defeat notice: HP 0 now, not yet linked to another notice.</summary>
@@ -22,8 +23,8 @@ internal readonly record struct DefeatCandidate(int Index, bool NameMatches, boo
 
 /// <summary>
 /// Picks the enemy of a defeat notice. The notice names its target only by its name row, so a name match is preferred;
-/// without one (the English chat fallback, or a name row that is not a BNpcName) only the final attempt may take any
-/// fresh death. Among several, the freshest death wins (died since the last scan, then the latest death), then the
+/// without one (the English chat fallback, or a name row that is not a BNpcName), any fresh death is a candidate.
+/// Among several, the freshest death wins (died since the last scan, then the latest death), then the
 /// nearest to the player.
 /// </summary>
 internal static class DefeatMatch
@@ -33,7 +34,7 @@ internal static class DefeatMatch
 
     /// <summary>
     /// The defeat record for a chosen enemy: with its enemy fields (<paramref name="withEnemy"/>) when the match
-    /// <see cref="Claims"/> it, else (another player's kill on a weak match) the category only, with the match kind and
+    /// <see cref="Claims"/> it, else the category only, with the match kind and
     /// candidate count but no track, enemy id, form, levels or position, so several notices never point at one corpse.
     /// </summary>
     public static Observation Fill(Observation defeat, EnemyMatch match, byte candidates, Func<Observation> withEnemy) =>
@@ -42,12 +43,11 @@ internal static class DefeatMatch
             : defeat with { EnemyMatch = (byte)match, EnemyCandidates = candidates };
 
     /// <summary>
-    /// Whether a matched enemy is claimed (no later notice may take it). Own and party kills always claim it; another
-    /// player's kill (defeatBy 3) only with an ActorControl match, so a weak guess never takes the corpse
-    /// from a later own or party notice.
+    /// Packet matches claim the track. A single visible corpse with the notice name can reserve it for own or party.
     /// </summary>
     public static bool Claims(byte? defeatBy, EnemyMatch match) =>
-        LogNotices.IsOwnOrParty(defeatBy) || match == EnemyMatch.ActorDeath;
+        match == EnemyMatch.ActorDeath || LogNotices.IsOwnOrParty(defeatBy) &&
+        match is EnemyMatch.NameUnique or EnemyMatch.WeakNameOnly;
 
     public static Observation ApplyActorKiller(Observation defeat, ObjectCategory killer) =>
         killer is ObjectCategory.Self or ObjectCategory.Party or ObjectCategory.OtherPlayer
@@ -55,30 +55,15 @@ internal static class DefeatMatch
             : defeat;
 
     public static (int Index, EnemyMatch Match, byte Candidates)? Choose(IReadOnlyList<DefeatCandidate> candidates,
-        bool hasName, bool finalAttempt, long nowMs)
+        bool hasName, long nowMs)
     {
-        var fresh = candidates.Where(c => c.DiedSinceLastScan || c.DiedAtMs is { } at && nowMs - at <= FreshMs).ToList();
-        var named = hasName ? fresh.Where(c => c.NameMatches).ToList() : [];
-        bool byName;
-        List<DefeatCandidate> pool;
-        if (named.Count > 0)
-        {
-            byName = true;
-            pool = named;
-        }
-        else if (finalAttempt || !hasName)
-        {
-            byName = false;
-            pool = fresh;
-        }
-        else
-            return null;
-
+        var pool = candidates.Where(c => (!hasName || c.NameMatches) &&
+            (c.DiedSinceLastScan || c.DiedAtMs is { } at && nowMs - at is >= 0 and <= FreshMs)).ToList();
         if (pool.Count == 0)
             return null;
         var best = pool.OrderByDescending(c => c.DiedSinceLastScan).ThenByDescending(c => c.DiedAtMs ?? long.MinValue)
             .ThenBy(c => c.Distance).First();
-        var match = byName
+        var match = hasName
             ? pool.Count == 1 ? EnemyMatch.WeakNameOnly : EnemyMatch.NameNearest
             : pool.Count == 1 ? EnemyMatch.FreshUnique : EnemyMatch.FreshNearest;
         return (best.Index, match, (byte)Math.Min(pool.Count, byte.MaxValue));
@@ -128,13 +113,26 @@ internal sealed class DropLinker
     }
 
     private readonly List<Entry> pending = new();
-    private readonly DefeatPairing<Entry> chainDefeats = new();
+    private readonly DefeatPairing<Entry> chainDefeats = new(d => d.Record.DefeatBy, d => d.Resolved);
+    private readonly List<(Observation Record, DefeatPairing<Entry>.Window Window, bool Gap)> pendingChains = [];
 
     private readonly List<Entry> recentLootDefeats = new();
     private (Guid Visit, long At)? lootEvicted;
     private (Guid Visit, uint Number)? lastChain;
 
     public int PendingCount => pending.Count;
+    public int? RecordingVersion { get; private set; }
+
+    public bool FollowRecordingVersion(int version)
+    {
+        if (RecordingVersion == version)
+            return false;
+        var changed = RecordingVersion.HasValue;
+        RecordingVersion = version;
+        if (changed)
+            Clear();
+        return changed;
+    }
 
     /// <summary>
     /// Called with the caller's key (<see cref="Defeat"/> <c>key</c>, when not 0) and the finished kind 13 record just
@@ -164,6 +162,7 @@ internal sealed class DropLinker
             if (key != 0)
                 DefeatDone?.Invoke(key, found);
             emit(found);
+            DrainChains(emit);
             return;
         }
 
@@ -176,24 +175,20 @@ internal sealed class DropLinker
         }
 
         pending.Add(entry);
+        DrainChains(emit);
     }
 
-    /// <summary>A loot notice, with the FATE id when a FATE reward window is open.</summary>
-    public void Loot(Observation record, uint? fateRewardId, Action<Observation> emit)
+    /// <summary>A loot notice, with a candidate when a FATE has recently finished.</summary>
+    public void Loot(Observation record, uint? fateCandidate, Action<Observation> emit)
     {
-        if (fateRewardId != null)
-        {
-            emit(record with { FateRewardId = fateRewardId });
-            return;
-        }
-
         var candidates = recentLootDefeats.Where(d => InWindow(d, record)).ToArray();
         var incomplete = lootEvicted is { } lost && lost.Visit == record.VisitId &&
             record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs;
-        if (ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
+        if (fateCandidate != null || ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
         {
             emit(record with
             {
+                FateRewardCandidateId = fateCandidate,
                 ExpLinkMethod = (byte)ExpLinkMethod.Open,
                 ExpLinkCandidates = candidates.Length,
                 ExpLinkCandidateOrdinals = candidates.Select(d => d.Record.NoticeOrdinal).OfType<long>().ToArray()
@@ -215,34 +210,49 @@ internal sealed class DropLinker
     /// <summary>A chain notice takes its own newest unconsumed defeat, independently of elemental EXP and loot.</summary>
     public void Chain(Observation record, Action<Observation> emit)
     {
-        var skipped = lastChain is { } last && last.Visit == record.VisitId &&
-            record.ChainNumber is { } number && number > last.Number && number - last.Number > 1;
+        var skipped = record.ChainNumber is { } number &&
+            (lastChain is { } last && last.Visit == record.VisitId
+                ? number > last.Number && number - last.Number > 1
+                : number > 1);
         if (record.ChainNumber is { } current)
             lastChain = (record.VisitId, current);
-        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).PairLatest(blockMs: FieldworkRows.CreditBlockMs,
-                noticeSkipped: skipped) is not { } pair)
+        var window = chainDefeats.At(record.VisitId, record.ObservedAtMs);
+        if (pendingChains.Count == MaxHeld)
         {
-            emit(record);
-            return;
+            var oldest = pendingChains[0];
+            pendingChains.RemoveAt(0);
+            var open = oldest.Window.PairLatest(takeSlot: false, noticeSkipped: true);
+            emit(open?.Annotate(oldest.Record) ?? oldest.Record);
         }
-
-        Linked(pair.Annotate(record), pair.Defeat, emit);
+        pendingChains.Add((record, window, skipped));
+        DrainChains(emit);
     }
 
-    public void ClearChain(Observation ended, long? seenAt = null)
+    private void DrainChains(Action<Observation> emit)
     {
-        chainDefeats.ClearThrough(ended.VisitId, seenAt ?? ended.ObservedAtMs);
+        while (pendingChains.Count > 0)
+        {
+            var (record, window, gap) = pendingChains[0];
+            if (window.Waiting)
+                return;
+            pendingChains.RemoveAt(0);
+            var pair = window.PairLatest(blockMs: FieldworkRows.CreditBlockMs, noticeSkipped: gap,
+                creditSupported: !window.History.Any(c => !c.Consumed && c.Defeat.Record.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen));
+            if (pair is { } link)
+                Linked(link.Annotate(record), link.Defeat, emit);
+            else
+                emit(record);
+        }
+    }
+
+    public void ClearChain(Observation ended, long? seenAt = null, bool boundaryUncertain = false)
+    {
+        if (boundaryUncertain && seenAt is { } detection)
+            chainDefeats.MarkBoundary(ended.VisitId, detection);
+        else
+            chainDefeats.ClearThrough(ended.VisitId, ended.ObservedAtMs);
         if (lastChain?.Visit == ended.VisitId)
             lastChain = null;
-    }
-
-    /// <summary>Drop chain links across a content recording change without disturbing pending loot.</summary>
-    public void ClearChain()
-    {
-        chainDefeats.Clear();
-        lastChain = null;
-        foreach (var entry in pending)
-            entry.Held.RemoveAll(record => record.Kind == ObservationKind.Chain);
     }
 
     /// <summary>Retries the unresolved defeats; one past <see cref="ResolveMs"/> is emitted as it is.</summary>
@@ -260,6 +270,7 @@ internal sealed class DropLinker
             Complete(entry, emit);
             pending.RemoveAt(i--);
         }
+        DrainChains(emit);
     }
 
     /// <summary>Emits everything still held (unresolved defeats as they are) and forgets the last defeat.</summary>
@@ -267,6 +278,7 @@ internal sealed class DropLinker
     {
         foreach (var entry in pending)
             Complete(entry, emit);
+        DrainChains(emit);
         pending.Clear();
         recentLootDefeats.Clear();
         lootEvicted = null;
@@ -290,6 +302,7 @@ internal sealed class DropLinker
             Complete(pending[i], emit);
             pending.RemoveAt(i--);
         }
+        DrainChains(emit);
 
         recentLootDefeats.RemoveAll(d => d.Record.VisitId != current);
         if (lootEvicted?.Visit != current)
@@ -304,6 +317,7 @@ internal sealed class DropLinker
         lootEvicted = null;
         chainDefeats.Clear();
         lastChain = null;
+        pendingChains.Clear();
     }
 
     private static bool InWindow(Entry? defeat, Observation record) =>
@@ -359,12 +373,15 @@ internal sealed class DropLinker
         entry.Held.Clear();
     }
 
-    private static Observation Link(Observation record, Observation defeat) => record with
-    {
-        DefeatTrackId = defeat.EnemyTrackId,
-        DefeatAgeMs = (uint)Math.Max(0, record.ObservedAtMs - defeat.ObservedAtMs),
-        DefeatBy = defeat.DefeatBy
-    };
+    private static Observation Link(Observation record, Observation defeat) =>
+        defeat.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen
+            ? record with { ExpLinkMethod = (byte)ExpLinkMethod.Open }
+            : record with
+            {
+                DefeatTrackId = defeat.EnemyTrackId,
+                DefeatAgeMs = (uint)Math.Max(0, record.ObservedAtMs - defeat.ObservedAtMs),
+                DefeatBy = defeat.DefeatBy
+            };
 }
 
 /// <summary>The player's chain at a moment (kinds 3 and 9): the last chain notice while the chain timer runs.</summary>

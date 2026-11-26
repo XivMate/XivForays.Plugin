@@ -10,21 +10,20 @@ internal sealed partial class ForaySignalModule
 {
     private readonly ExpQueue expQueue = new();
     private Guid? expVisit;
-    private int? expRecordingVersion;
 
     private void ClearExp() => expQueue.Clear();
 
     private void PrepareExpScope()
     {
-        var version = forayService.RecordingVersion;
-        if (expRecordingVersion is { } previous && previous != version)
+        if (linker.FollowRecordingVersion(forayService.RecordingVersion))
         {
             ClearExp();
-            linker.ClearChain();
+            chainPairing.Clear();
+            chainEnd.Clear();
+            playerContext.ClearChain();
+            enemies.ClearDefeatPreviews();
             ClearBurst();
         }
-        expRecordingVersion = version;
-
         var visit = forayService.VisitId;
         if (expVisit is { } previousVisit && previousVisit != visit)
             FlushDepartedExp(visit);
