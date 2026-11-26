@@ -330,10 +330,9 @@ internal sealed partial class ForaySignalModule(
         ObserverLog.Note((int)ObservationKind.SelfDefeat, row != null ? "logmessage" : "chat", row,
             parameters: [(int)by], ordinal: context.NoticeOrdinal, nameId: enemyNameId);
 #endif
-        // Kettle light links to the chain at the kill, so the kill carries it (Pagos and Pyros only).
-        var chainAtKill = KettleRows.InKettleZone(context.TerritoryId)
-            ? playerContext.ChainAt(context.VisitId, context.ObservedAtMs)
-            : default;
+        var chainAtKill = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
+        // The defeat record carries the chain for kettle light in Pagos and Pyros.
+        var kettleChain = KettleRows.InKettleZone(context.TerritoryId) ? chainAtKill : default;
         var defeat = context with
         {
             Kind = ObservationKind.SelfDefeat,
@@ -343,8 +342,8 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
             ObserverNameId = enemyNameId,
 #endif
-            ChainNumber = chainAtKill.Number,
-            ChainAgeMs = chainAtKill.AgeMs
+            ChainNumber = kettleChain.Number,
+            ChainAgeMs = kettleChain.AgeMs
         };
         if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
             actorDeath.Evidence.Note(defeat.VisitId, forayService.RecordingVersion, ordinal, enemyNameId, mono, mono);
@@ -355,7 +354,7 @@ internal sealed partial class ForaySignalModule(
         coffers.Defeat(mono);
         NoteDefeatNotice(defeat, enemyNameId);
         linker.DefeatDone ??= NoteExpDefeatDone;
-        linker.Defeat(defeat, enemyNameId, ResolveDefeat, Emit, expKey);
+        linker.Defeat(defeat, enemyNameId, ResolveDefeat, Emit, expKey, chainAtKill.Number);
     }
 
     private Observation? ResolveDefeat(Observation defeat, uint? nameId, bool final, long now)

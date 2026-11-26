@@ -26,8 +26,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
   never read. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
-  time and any eligible defeat candidates. A recent FATE finish is a possible source for an item. The player's reward
-  window can confirm the item.
+  time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
+  chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
+  tiers, the record includes `lootChainTierCrossed`. Drops without a kill link omit both fields. A recent FATE finish
+  is a possible source for an item. The player's reward window can confirm the item.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
   build (job 2356P): when another player outside your party defeats a monster near you, the plugin notes that the kill

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Capture revision 17 adds the kill's chain number to loot linked to a kill and marks receipts that arrived in a different chain tier.
 - The Debug tab shows upload and recording status, queued and lost records, and capture problems at a glance. Developer builds also show the local recorder's status. Existing diagnostics are under **Technical details**.
 - Capture revision 16 keeps timing-only EXP links open and preserves competing defeat and challenge candidates. Chain ends preserve defeats near an uncertain restart. A FATE finish supplies a loot candidate, and the player's reward window can confirm the item.
 - Defeat notices keep conflicting death evidence open, and checklist ticks require a positively identified enemy and a confirmed EXP link. Eureka notices with an incomplete burst window keep their receiver totals and are excluded from per-enemy fits.

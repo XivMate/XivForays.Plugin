@@ -638,5 +638,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesOpenDefeatLinks() => Assert.Equal(16, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesOpenDefeatLinks() => Assert.Equal(17, ContextRules.CaptureRevision);
 }

@@ -289,6 +289,12 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
+    /// <summary>Kind 9: chain number from the linked defeat's paired chain notice or the chain sampled at defeat.</summary>
+    public uint? LootKillChainNumber { get; init; }
+
+    /// <summary>Kind 9: true when the linked kill and the receipt have known chain numbers in different tiers.</summary>
+    public bool? LootChainTierCrossed { get; init; }
+
     /// <summary>
     /// Earlier kind 9 records: the FATE whose reward window was open. Kinds 20 and 22: the FATE
     /// completion linked to the light. Kind 25: the uniquely matched EXP reward.

@@ -98,7 +98,7 @@ internal sealed class DropLinker
     /// </summary>
     public delegate Observation? Resolver(Observation defeat, uint? nameId, bool finalAttempt, long nowMs);
 
-    private sealed class Entry(Observation record, uint? nameId, long key)
+    private sealed class Entry(Observation record, uint? nameId, long key, uint? defeatChainNumber)
     {
         public Observation Record { get; set; } = record;
         public uint? NameId { get; } = nameId;
@@ -106,6 +106,8 @@ internal sealed class DropLinker
         /// <summary>The caller's key for this defeat notice (0 none), handed back with the finished record.</summary>
         public long Key { get; } = key;
         public bool Resolved { get; set; }
+        public uint? DefeatChainNumber { get; } = defeatChainNumber ?? record.ChainNumber;
+        public uint? PairedChainNumber { get; set; }
         public List<Observation> Held { get; } = new();
 #if XIVFORAYS_DEV
         public int Attempts { get; set; }
@@ -115,6 +117,7 @@ internal sealed class DropLinker
     private readonly List<Entry> pending = new();
     private readonly DefeatPairing<Entry> chainDefeats = new(d => d.Record.DefeatBy, d => d.Resolved);
     private readonly List<(Observation Record, DefeatPairing<Entry>.Window Window, bool Gap)> pendingChains = [];
+    private readonly Queue<Observation> readyChains = new();
 
     private readonly List<Entry> recentLootDefeats = new();
     private (Guid Visit, long At)? lootEvicted;
@@ -142,10 +145,11 @@ internal sealed class DropLinker
     public Action<long, Observation>? DefeatDone { get; set; }
 
     /// <summary>A defeat notice. Emitted at once when its enemy is found, else on a later <see cref="Tick"/>.</summary>
-    public void Defeat(Observation record, uint? nameId, Resolver resolve, Action<Observation> emit, long key = 0)
+    public void Defeat(Observation record, uint? nameId, Resolver resolve, Action<Observation> emit, long key = 0,
+        uint? defeatChainNumber = null)
     {
         FlushOtherVisits(record.VisitId, emit);
-        var entry = new Entry(record, nameId, key);
+        var entry = new Entry(record, nameId, key, defeatChainNumber);
         chainDefeats.Add(record, entry);
         recentLootDefeats.RemoveAll(d => !InWindow(d, record));
         if (recentLootDefeats.Count == MaxPending)
@@ -230,6 +234,13 @@ internal sealed class DropLinker
 
     private void DrainChains(Action<Observation> emit)
     {
+        PairReadyChains();
+        while (readyChains.TryDequeue(out var chain))
+            emit(chain);
+    }
+
+    private void PairReadyChains()
+    {
         while (pendingChains.Count > 0)
         {
             var (record, window, gap) = pendingChains[0];
@@ -238,10 +249,14 @@ internal sealed class DropLinker
             pendingChains.RemoveAt(0);
             var pair = window.PairLatest(blockMs: FieldworkRows.CreditBlockMs, noticeSkipped: gap,
                 creditSupported: !window.History.Any(c => !c.Consumed && c.Defeat.Record.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen));
-            if (pair is { } link)
-                Linked(link.Annotate(record), link.Defeat, emit);
-            else
-                emit(record);
+            var chain = pair?.Annotate(record) ?? record;
+            if (pair?.Defeat is { } defeat)
+            {
+                chain = Link(chain, defeat);
+                if (chain.DefeatTrackId.HasValue)
+                    defeat.PairedChainNumber = chain.ChainNumber;
+            }
+            readyChains.Enqueue(chain);
         }
     }
 
@@ -318,6 +333,7 @@ internal sealed class DropLinker
         chainDefeats.Clear();
         lastChain = null;
         pendingChains.Clear();
+        readyChains.Clear();
     }
 
     private static bool InWindow(Entry? defeat, Observation record) =>
@@ -359,7 +375,7 @@ internal sealed class DropLinker
             return;
         }
 
-        emit(Link(record, defeat.Record));
+        emit(Link(record, defeat));
     }
 
     private void Complete(Entry entry, Action<Observation> emit)
@@ -368,20 +384,32 @@ internal sealed class DropLinker
         if (entry.Key != 0)
             DefeatDone?.Invoke(entry.Key, entry.Record);
         emit(entry.Record);
+        // Settle chain evidence before filling held loot, with chain emission still after the held loot.
+        if (entry.Held.Count > 0)
+            PairReadyChains();
         foreach (var held in entry.Held)
-            emit(Link(held, entry.Record));
+            emit(Link(held, entry));
         entry.Held.Clear();
     }
 
-    private static Observation Link(Observation record, Observation defeat) =>
-        defeat.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen
-            ? record with { ExpLinkMethod = (byte)ExpLinkMethod.Open }
-            : record with
-            {
-                DefeatTrackId = defeat.EnemyTrackId,
-                DefeatAgeMs = (uint)Math.Max(0, record.ObservedAtMs - defeat.ObservedAtMs),
-                DefeatBy = defeat.DefeatBy
-            };
+    private static Observation Link(Observation record, Entry entry)
+    {
+        var defeat = entry.Record;
+        if (defeat.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen)
+            return record with { ExpLinkMethod = (byte)ExpLinkMethod.Open };
+
+        var killChain = record.Kind == ObservationKind.Loot && defeat.EnemyTrackId.HasValue
+            ? entry.PairedChainNumber ?? entry.DefeatChainNumber
+            : null;
+        return record with
+        {
+            DefeatTrackId = defeat.EnemyTrackId,
+            DefeatAgeMs = (uint)Math.Max(0, record.ObservedAtMs - defeat.ObservedAtMs),
+            DefeatBy = defeat.DefeatBy,
+            LootKillChainNumber = killChain,
+            LootChainTierCrossed = LootChainTiers.Crossed(killChain, record.ChainNumber)
+        };
+    }
 }
 
 /// <summary>The player's chain at a moment (kinds 3 and 9): the last chain notice while the chain timer runs.</summary>
