@@ -15,7 +15,8 @@
         <PlatformTarget>x64</PlatformTarget>
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
         <RootNamespace>XivForays.Plugin.Tests</RootNamespace>
-        <DefineConstants>$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
+        <XivForaysDev Condition="'$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true'">true</XivForaysDev>
+        <DefineConstants Condition="'$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true'">$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>

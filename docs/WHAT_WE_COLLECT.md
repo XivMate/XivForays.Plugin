@@ -159,7 +159,9 @@ nothing**:
 
 The dev observer correlates ActorControl, action effects, inventory item and update handlers, NPC and treasure spawns, event play and existing capture records. Generic packet receive is disabled pending verification of its header. The observer switch starts on in dev builds and follows the recording opt-ins. Use `/xivforays observer off` to pause it.
 
-Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor IDs. They contain no names, chat text, worlds or raw packet payloads. The files are never uploaded and native capture still requires in-game verification.
+Field-work recorder (dev builds only, local, never uploaded): also records every LogMessage row with its integer parameters, system, loot, progress and NPC chat with the local player replaced by `<player>`, other players by `<other>` and party members by an index, party snapshots (job, level, position, distance, HP percent, target id), enemy, treasure and event object appear and disappear edges, and local target changes. Unknown free text is withheld. Files rotate per plugin load and closed files are gzip compressed. Release builds do none of this.
+
+Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor IDs. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The files are never uploaded and native capture still requires in-game verification.
 
 The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered segment at 20 MB or on a same-day plugin restart. It removes the oldest observer files to keep the total at 100 MB. The background queue drops new lines past 50,000 pending entries.
 

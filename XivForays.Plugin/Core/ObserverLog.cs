@@ -10,7 +10,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 internal sealed class ObserverQueue
 {
-    public const int Capacity = 50_000;
+    public const int Capacity = 250_000;
     private readonly Channel<string> channel = Channel.CreateBounded<string>(new BoundedChannelOptions(Capacity)
     {
         SingleReader = true,
@@ -47,7 +47,8 @@ internal sealed class ObserverLog : IDisposable
         {
             var pending = new ObserverQueue();
             queue = pending;
-            worker = Task.Run(() => Drain(directory, version, pending));
+            var sessionUtc = DateTimeOffset.UtcNow;
+            worker = Task.Run(() => Drain(directory, version, pending, sessionUtc));
         }
         Volatile.Write(ref current, this);
     }
@@ -59,6 +60,12 @@ internal sealed class ObserverLog : IDisposable
     public long Records => Interlocked.Read(ref records);
 
     public void Enqueue(string line) => queue?.Enqueue(line);
+
+    public static void Write(string line)
+    {
+        if (Volatile.Read(ref current) is { Enabled: true } observer)
+            observer.Enqueue(line);
+    }
 
     public static long? Note(int kind, string? source = null, uint? row = null, uint? gameId = null,
         long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default, uint? chain = null,
@@ -86,18 +93,36 @@ internal sealed class ObserverLog : IDisposable
     public static Observation NoteObservation(Observation record)
     {
         if (record.Kind is not (ObservationKind.Loot or ObservationKind.Chain or ObservationKind.SelfDefeat or
-            ObservationKind.ElementalExp or ObservationKind.ContainerOpened or ObservationKind.Death))
+            ObservationKind.ElementalExp or ObservationKind.ContainerOpened or ObservationKind.Death or
+            ObservationKind.Treasure or ObservationKind.BunnyCoffer or ObservationKind.FateEnded or ObservationKind.FateReward))
             return record;
 
-        var sequence = Note((int)record.Kind, row: record.NoticeRow, gameId: record.GameId ?? record.ContainerItemId,
-            quantity: (long?)record.Quantity ?? record.ExpAmount, enemyTrack: record.EnemyTrackId ?? record.DefeatTrackId,
-            chain: record.ChainNumber, expLinkMethod: record.ExpLinkMethod, expLinkCandidates: record.ExpLinkCandidates);
-        return sequence.HasValue ? record with { CaptureSeq = sequence } : record;
+        if (Volatile.Read(ref current) is not { Enabled: true } observer)
+            return record;
+
+        try
+        {
+            var entry = ObserverSeq.Event();
+            Interlocked.Increment(ref observer.records);
+            observer.Enqueue(ObserverLine.Record(entry, (int)record.Kind, row: record.NoticeRow,
+                gameId: record.GameId ?? record.ContainerItemId, quantity: (long?)record.Quantity ?? record.ExpAmount,
+                enemyTrack: record.EnemyTrackId ?? record.DefeatTrackId, chain: record.ChainNumber,
+                expLinkMethod: record.ExpLinkMethod, expLinkCandidates: record.ExpLinkCandidates, observed: record.ObservedAtMs,
+                objectId: record.ObjectId, fate: record.FateRewardId, treasureKind: record.TreasureKind,
+                chainEvent: record.ChainEvent, items: record.ReceivedItems, defeatBy: record.DefeatBy,
+                nameId: record.ObserverNameId));
+            return record with { CaptureSeq = entry.Sequence };
+        }
+        catch (Exception)
+        {
+            observer.queue?.Drop();
+            return record;
+        }
     }
 
-    private async Task Drain(string directory, string version, ObserverQueue pending)
+    private async Task Drain(string directory, string version, ObserverQueue pending, DateTimeOffset sessionUtc)
     {
-        var files = new ObserverFiles(directory, version);
+        var files = new ObserverFiles(directory, version, sessionUtc: sessionUtc);
         try
         {
             while (await pending.Reader.WaitToReadAsync().ConfigureAwait(false))

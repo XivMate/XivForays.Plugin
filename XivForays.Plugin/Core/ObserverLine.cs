@@ -25,7 +25,8 @@ internal static class ObserverLine
     public const int SceneDataCap = 32;
     private static readonly CultureInfo Format = CultureInfo.InvariantCulture;
 
-    public static string Header(string version, DateTimeOffset utc) =>
+    public static string Header(string version, DateTimeOffset utc, long? session = null) =>
+        session is { } id ? string.Create(Format, $"# observer v2 build={version} utc={utc.UtcDateTime:O} session={id}") :
         string.Create(Format, $"# observer v1 build={version} utc={utc.UtcDateTime:O}");
 
     private static StringBuilder Start(ObserverEvent e, string hook) =>
@@ -130,9 +131,81 @@ internal static class ObserverLine
     public static string Packet(ObserverEvent e, ushort opcode, uint size, uint sequence) =>
         string.Create(Format, $"seq={e.Sequence} tick={e.TickUs} wall={e.WallMs} hook=pkt th={e.Thread} opcode={opcode} size={size} sequence={sequence}");
 
+    public static string LogMessage(ObserverEvent e, uint row, ReadOnlySpan<int?> values, uint? enemyName)
+    {
+        var line = Start(e, "lm").Append(Format, $" row={row}");
+        if (enemyName != null)
+            Number(line, "nameId", enemyName);
+        line.Append(" p=");
+        if (values.IsEmpty)
+            line.Append('-');
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (i != 0)
+                line.Append(',');
+            if (values[i] is { } value)
+                line.Append(Format, $"{value}");
+            else
+                line.Append('-');
+        }
+        return line.ToString();
+    }
+
+    public static string Chat(ObserverEvent e, int type, string safeText, uint? item = null, byte? signal = null)
+    {
+        var line = Start(e, "chat").Append(Format, $" type={type}");
+        if (item.HasValue)
+            Number(line, "item", item);
+        if (signal.HasValue)
+            Number(line, "signal", signal);
+        line.Append(" text=");
+        foreach (var ch in safeText)
+        {
+            if (ch == '\\')
+                line.Append(@"\\");
+            else if (char.IsControl(ch) || ch is '\u2028' or '\u2029')
+                line.Append(Format, $"\\u{(int)ch:x4}");
+            else
+                line.Append(ch);
+        }
+        return line.ToString();
+    }
+
+    public static string Party(ObserverEvent e, ObserverTrigger trigger, int index, uint job, int level,
+        float? x, float? y, float? z, float? distance, float? hp, ulong? target, long snapshot)
+    {
+        var line = Start(e, "party").Append(Format,
+            $" trigger={(int)trigger} snapshot={snapshot} index={index} job={job} level={level} loaded={(x.HasValue ? 1 : 0)}");
+        Number(line, "x", x);
+        Number(line, "y", y);
+        Number(line, "z", z);
+        Number(line, "dist", distance);
+        Number(line, "hpPct", hp);
+        Number(line, "target", target);
+        return line.ToString();
+    }
+
+    public static string Object(ObserverEvent e, ObserverObject obj, bool appeared)
+    {
+        var line = Start(e, "obj").Append(Format,
+            $" present={(appeared ? 1 : 0)} id={obj.Id} base={obj.Base} type={obj.Kind} x={obj.X} y={obj.Y} z={obj.Z}");
+        Number(line, "nameId", obj.NameId);
+        Number(line, "level", obj.Level);
+        Number(line, "hp", obj.Hp);
+        return line.ToString();
+    }
+
+    public static string Target(ObserverEvent e, ulong previous, ulong current) =>
+        Start(e, "tgt").Append(Format, $" old={previous} new={current}").ToString();
+
+    public static string Gap(ObserverEvent e, string probe, string reason) =>
+        Start(e, "gap").Append(Format, $" probe={probe} reason={reason}").ToString();
+
     public static string Record(ObserverEvent e, int kind, string? source = null, uint? row = null,
         uint? gameId = null, long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default,
-        uint? chain = null, byte? expLinkMethod = null, int? expLinkCandidates = null)
+        uint? chain = null, byte? expLinkMethod = null, int? expLinkCandidates = null, long? observed = null,
+        ulong? objectId = null, uint? fate = null, byte? treasureKind = null, byte? chainEvent = null,
+        int[][]? items = null, byte? defeatBy = null, uint? nameId = null)
     {
         var line = Start(e, "rec").Append(Format, $" kind={kind}");
         if (source != null)
@@ -153,6 +226,31 @@ internal static class ObserverLine
             Number(line, "expLinkMethod", expLinkMethod);
         if (expLinkCandidates.HasValue)
             Number(line, "expLinkCandidates", expLinkCandidates);
+        if (observed.HasValue)
+            Number(line, "observed", observed);
+        if (objectId.HasValue)
+            Number(line, "object", objectId);
+        if (fate.HasValue)
+            Number(line, "fate", fate);
+        if (treasureKind.HasValue)
+            Number(line, "treasureKind", treasureKind);
+        if (chainEvent.HasValue)
+            Number(line, "chainEvent", chainEvent);
+        if (items != null)
+        {
+            var first = true;
+            foreach (var item in items)
+            {
+                if (item.Length < 2)
+                    continue;
+                line.Append(first ? " items=" : ",").Append(Format, $"{item[0]}:{item[1]}");
+                first = false;
+            }
+        }
+        if (defeatBy.HasValue)
+            Number(line, "by", defeatBy);
+        if (nameId.HasValue)
+            Number(line, "nameId", nameId);
         return line.ToString();
     }
 

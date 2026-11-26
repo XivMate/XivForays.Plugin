@@ -91,6 +91,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Core.ObserverLog observerLog;
     private readonly ObserverHooks observerHooks;
     private readonly ForayService observerForays;
+    private readonly ObserverSampler observerSampler;
 
     internal string ObserverStatus => observerHooks.StatusLine;
 #endif
@@ -115,6 +116,7 @@ public sealed class Plugin : IDalamudPlugin
         CollectorOverlay.ApplyConfig(Configuration);
 #if XIVFORAYS_DEV
         observerForays = provider.GetRequiredService<ForayService>();
+        observerSampler = provider.GetRequiredService<ObserverSampler>();
         observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
         observerHooks = new ObserverHooks(GameInterop, Log, observerLog);
         ClientState.TerritoryChanged += ClearObserverScope;
@@ -162,11 +164,14 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
-            observerHooks.InScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
-                                    observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
+            var inScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
+                          observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
+            observerHooks.InScope = inScope;
+            observerSampler.Update(inScope ? observerForays.VisitId : null);
         }
         catch (Exception)
         {
+            observerSampler.Update(null);
             observerHooks.InScope = false;
         }
     }
@@ -247,6 +252,7 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<Core.FateRewardTracker>();
 #if XIVFORAYS_DEV
         services.AddSingleton(_ => new Core.FateRewardLog(DevLogPath("fate-rewards.log")));
+        services.AddSingleton<ObserverSampler>();
 #else
         services.AddSingleton(_ => new Core.FateRewardLog(null)); // release: in memory only, no local file
 #endif

@@ -1,5 +1,6 @@
 #if XIVFORAYS_DEV
 using System.Text.Json;
+using System.IO.Compression;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 using Xunit;
@@ -128,49 +129,58 @@ public sealed class ObserverTests
     [InlineData("observer-20260301.0.log", false)]
     [InlineData("observer-20260301.02.log", false)]
     [InlineData("observer-20260301.2.log.bak", false)]
+    [InlineData("observer-20260301.2.log.gz", true)]
+    [InlineData("observer-20260301.2.log.gz.tmp", false)]
     [InlineData("observer-other.log", false)]
     [InlineData("light-gains.log", false)]
     public void RotationRecognizesOnlyObserverFileNames(string name, bool expected) =>
         Assert.Equal(expected, ObserverFiles.IsObserverFile(name));
 
     [Fact]
-    public void RotationUsesUtcDayAndStartsNewSegmentOnRestart()
+    public void SessionKeepsItsUtcDayAndStartsNewSegmentOnRestart()
     {
         using var folder = new TestFolder();
+        long session;
         using (var files = new ObserverFiles(folder.Path, "1"))
         {
             Assert.True(files.Write(Day.AddMinutes(5).ToOffset(TimeSpan.FromHours(-2)), "first"));
             Assert.True(files.Write(Day.AddDays(1), "second"));
-            Assert.Equal("observer-20260302.log", files.FileName);
+            session = files.SessionId;
+            Assert.Equal("observer-20260301.log", files.FileName);
+            Assert.False(File.Exists(folder.File("observer-20260301.log.gz")));
         }
+        long restarted;
         using (var files = new ObserverFiles(folder.Path, "1"))
-            Assert.True(files.Write(Day.AddDays(1).AddMinutes(2), "third"));
+        {
+            Assert.True(files.Write(Day.AddMinutes(7), "third"));
+            restarted = files.SessionId;
+        }
 
-        Assert.Equal(new[] { ObserverLine.Header("1", Day.AddMinutes(5)), "first" },
-            File.ReadAllLines(folder.File("observer-20260301.log")));
-        Assert.Equal(new[] { ObserverLine.Header("1", Day.AddDays(1)), "second" },
-            File.ReadAllLines(folder.File("observer-20260302.log")));
-        Assert.Equal(new[] { ObserverLine.Header("1", Day.AddDays(1).AddMinutes(2)), "third" },
-            File.ReadAllLines(folder.File("observer-20260302.1.log")));
+        Assert.NotEqual(session, restarted);
+        Assert.Equal(new[] { ObserverLine.Header("1", Day.AddMinutes(5), session), "first", "second" },
+            ReadArchive(folder.File("observer-20260301.log.gz")));
+        Assert.Equal(new[] { ObserverLine.Header("1", Day.AddMinutes(7), restarted), "third" },
+            ReadArchive(folder.File("observer-20260301.1.log.gz")));
     }
 
     [Fact]
     public void RotationRollsAtByteCap()
     {
         using var folder = new TestFolder();
-        var cap = ObserverLine.Header("1", Day).Length + 1 + 2;
-        using (var files = new ObserverFiles(folder.Path, "1", fileCap: cap))
+        var cap = ObserverLine.Header("1", Day, long.MaxValue).Length + 4;
+        long session;
+        var values = new[] { new string('1', 24), new string('2', 24), new string('3', 24) };
+        using (var files = new ObserverFiles(folder.Path, "1", fileCap: cap + 24))
         {
-            Assert.True(files.Write(Day, "1"));
-            Assert.True(files.Write(Day, "2"));
-            Assert.True(files.Write(Day, "3"));
+            session = files.SessionId;
+            foreach (var value in values)
+                Assert.True(files.Write(Day, value));
         }
 
         for (var i = 0; i < 3; i++)
         {
-            var path = folder.File(ObserverFiles.Name("20260301", i));
-            Assert.Equal(cap, new FileInfo(path).Length);
-            Assert.Equal(new[] { ObserverLine.Header("1", Day), (i + 1).ToString() }, File.ReadAllLines(path));
+            var path = folder.File(ObserverFiles.Name("20260301", i) + ".gz");
+            Assert.Equal(new[] { ObserverLine.Header("1", Day, session), values[i] }, ReadArchive(path));
         }
     }
 
@@ -178,23 +188,22 @@ public sealed class ObserverTests
     public void TotalCapRemovesOldestObserverSegmentsOnly()
     {
         using var folder = new TestFolder();
-        var fileCap = ObserverLine.Header("1", Day).Length + 1 + 2;
+        const int fileCap = 256;
         var lookalike = folder.File("observer-20260301.0.log");
         var other = folder.File("other.log");
         File.WriteAllText(lookalike, "keep");
         File.WriteAllText(other, "keep");
-        using (var files = new ObserverFiles(folder.Path, "1", fileCap, 3 * fileCap))
+        File.WriteAllText(folder.File("observer-20260228.log"), new string('x', fileCap));
+        using (var files = new ObserverFiles(folder.Path, "1", fileCap, 2 * fileCap))
         {
-            Assert.True(files.Write(Day, "1"));
-            Assert.True(files.Write(Day, "2"));
-            Assert.True(files.Write(Day.AddDays(1), "3"));
-            Assert.True(files.Write(Day.AddDays(1), "4"));
+            Assert.True(files.Write(Day, new string('1', 140)));
+            Assert.True(files.Write(Day, new string('2', 140)));
+            Assert.True(File.Exists(folder.File(files.FileName!)));
         }
 
-        Assert.False(File.Exists(folder.File("observer-20260301.log")));
-        Assert.True(File.Exists(folder.File("observer-20260301.1.log")));
-        Assert.True(File.Exists(folder.File("observer-20260302.log")));
-        Assert.True(File.Exists(folder.File("observer-20260302.1.log")));
+        Assert.False(File.Exists(folder.File("observer-20260228.log")));
+        Assert.True(File.Exists(folder.File("observer-20260301.log.gz")));
+        Assert.True(File.Exists(folder.File("observer-20260301.1.log.gz")));
         Assert.Equal("keep", File.ReadAllText(lookalike));
         Assert.Equal("keep", File.ReadAllText(other));
     }
@@ -234,7 +243,7 @@ public sealed class ObserverTests
             Assert.NotNull(ObserverLog.Note(9));
         }
 
-        var lines = Directory.EnumerateFiles(folder.Path).Order().SelectMany(File.ReadAllLines).ToArray();
+        var lines = Directory.EnumerateFiles(folder.Path).Order().SelectMany(ReadArchive).ToArray();
         Assert.Single(lines, line => line.Contains(" hook=pkt "));
         Assert.Single(lines, line => line.Contains(" hook=rec "));
     }
@@ -244,8 +253,100 @@ public sealed class ObserverTests
     {
         var record = new Observation { Kind = ObservationKind.Loot, GameId = 42, Quantity = 2 };
         var original = JsonSerializer.SerializeToUtf8Bytes(record, ObservationJson.Options);
-        var stamped = JsonSerializer.SerializeToUtf8Bytes(record with { CaptureSeq = 71 }, ObservationJson.Options);
+        var stamped = JsonSerializer.SerializeToUtf8Bytes(record with { CaptureSeq = 71, ObserverNameId = 24 }, ObservationJson.Options);
         Assert.Equal(original, stamped);
+    }
+
+    [Fact]
+    public void UnpublishedArchiveDoesNotReplacePlaintext()
+    {
+        using var folder = new TestFolder();
+        using (var files = new ObserverFiles(folder.Path, "1"))
+        {
+            Assert.True(files.Write(Day, "original"));
+            // Model a failure publishing the archive after the source was read.
+            File.WriteAllText(folder.File(files.FileName! + ".gz"), "other");
+        }
+        Assert.EndsWith("original\n", File.ReadAllText(folder.File("observer-20260301.log")));
+        Assert.Empty(Directory.EnumerateFiles(folder.Path, "*.tmp"));
+    }
+
+    [Fact]
+    public void ChatRedactsPeopleAndWithholdsUnknownText()
+    {
+        ObserverAlias[] names =
+        [
+            new("Example Alpha", "<player>"), new("Example Beta", "<other>"),
+            new("O'Example Co-Op", "<party:2>")
+        ];
+        Assert.Equal("<player> defeats <other>.", ObserverChat.Sanitize("Example Alpha defeats Example Beta.", names));
+        Assert.Equal("<party:2> defeats <player>.", ObserverChat.Sanitize("O'Example Co-Op defeats example alpha.", names));
+        Assert.Equal("XExample Alpha Example Beta-like", ObserverChat.RedactKnown("XExample Alpha Example Beta-like", names));
+        Assert.Equal("<redacted> <player> 42",
+            ObserverChat.Sanitize("XExample Alpha, Example Alpha, Unknown Visitor\n42", names));
+        Assert.Equal("seq=7 tick=11 wall=1000 hook=chat th=3 type=61 text=42\\u000a\\u0000\\\\",
+            ObserverLine.Chat(Entry, 61, "42\n\0\\"));
+    }
+
+    [Fact]
+    public void FieldFormatsKeepSlotsAndNumericIdentifiers()
+    {
+        Assert.EndsWith("hook=lm th=3 row=557 nameId=24 p=8,-,-9", ObserverLine.LogMessage(Entry, 557, [8, null, -9], 24));
+        Assert.EndsWith("hook=party th=3 trigger=3 snapshot=6 index=2 job=19 level=90 loaded=0 x=- y=- z=- dist=- hpPct=50 target=-",
+            ObserverLine.Party(Entry, ObserverTrigger.Loot, 2, 19, 90, null, null, null, null, 50, null, 6));
+        Assert.EndsWith("hook=obj th=3 present=1 id=30 base=12 type=2 x=1.5 y=2 z=3 nameId=11 level=24 hp=75",
+            ObserverLine.Object(Entry, new ObserverObject(30, 12, 2, 11, 1.5f, 2, 3, 24, 75), true));
+        Assert.EndsWith("hook=tgt th=3 old=30 new=31", ObserverLine.Target(Entry, 30, 31));
+    }
+
+    [Fact]
+    public void PartyIndicesSurviveReordersAndThrottleIsPerTrigger()
+    {
+        var roster = new ObserverPartyIndex();
+        Assert.Equal(1, roster.Get(30));
+        Assert.Equal(2, roster.Get(20));
+        Assert.Equal(2, roster.Get(20));
+        Assert.Equal(1, roster.Get(30));
+        Assert.Null(roster.Get(0));
+        var throttle = new ObserverThrottle();
+        Assert.True(throttle.Take(ObserverTrigger.Loot, 1000));
+        Assert.True(throttle.Take(ObserverTrigger.Exp, 1001));
+        Assert.True(throttle.Take(ObserverTrigger.Periodic, 1001));
+        Assert.False(throttle.Take(ObserverTrigger.Loot, 1099));
+        Assert.True(throttle.Take(ObserverTrigger.Loot, 1100));
+        Assert.False(throttle.Take(ObserverTrigger.Periodic, 2000));
+        Assert.True(throttle.Take(ObserverTrigger.Periodic, 2001));
+    }
+
+    [Fact]
+    public void DiffReportsPresenceEdgesAndUsesLatestValuesOnDisappearance()
+    {
+        var diff = new ObserverObjectDiff();
+        var item = new ObserverObject(30, 12, 2, null, 1, 2, 3, 24, 75);
+        var edges = new List<(ObserverObject, bool)>();
+        void Edge(ObserverObject sample, bool appeared) => edges.Add((sample, appeared));
+        diff.Add(item);
+        diff.Finish(Edge);
+        Assert.Equal((item, true), Assert.Single(edges));
+        edges.Clear();
+        var moved = item with { Hp = 0, X = 5 };
+        diff.Add(moved);
+        diff.Finish(Edge);
+        Assert.Empty(edges);
+        var reused = item with { Base = 21 };
+        diff.Add(reused);
+        diff.Finish(Edge);
+        Assert.Equal(new[] { (moved, false), (reused, true) }, edges);
+        edges.Clear();
+        diff.Finish(Edge);
+        Assert.Equal((reused, false), Assert.Single(edges));
+    }
+
+    private static string[] ReadArchive(string path)
+    {
+        using var gzip = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
+        using var text = new StreamReader(gzip);
+        return text.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
     private sealed class TestFolder : IDisposable
@@ -262,6 +363,27 @@ public sealed class ObserverTests
                 file.Delete();
             directory.Delete();
         }
+    }
+}
+#else
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using Xunit;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Tests;
+
+public sealed class ObserverReleaseTests
+{
+    [Fact]
+    public void ReleaseCoreHasNoObserverRecorder()
+    {
+        var core = typeof(Observation).Assembly;
+        Assert.DoesNotContain(core.GetTypes(), type =>
+            type.Namespace == "XivMate.DataGathering.Forays.Dalamud.Core" &&
+            type.Name.StartsWith("Observer", StringComparison.Ordinal));
+        Assert.Null(typeof(Observation).GetProperty("CaptureSeq",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
+        Assert.Null(typeof(Observation).GetProperty("ObserverNameId",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
     }
 }
 #endif

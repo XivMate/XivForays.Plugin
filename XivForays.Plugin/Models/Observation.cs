@@ -92,6 +92,8 @@ internal sealed record Observation
 #if XIVFORAYS_DEV
     [System.Text.Json.Serialization.JsonIgnore]
     internal long? CaptureSeq { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal uint? ObserverNameId { get; init; }
 #endif
     public ObservationKind Kind { get; init; }
     public long ObservedAtMs { get; init; }

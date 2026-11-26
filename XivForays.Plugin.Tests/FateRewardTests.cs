@@ -467,6 +467,7 @@ public class FateRewardTests
         Assert.Equal(0u, FateRewardEntry.ReadElementalExperience(ReadOnlySpan<byte>.Empty));
     }
 
+#if XIVFORAYS_DEV
     [Fact]
     public void RawDumpMasksThePointerAndKeepsTheWordPositions()
     {
@@ -502,6 +503,7 @@ public class FateRewardTests
         Assert.Equal(0u, document.RootElement.GetProperty("rewardElementalExperience").GetUInt32());
         Assert.False(document.RootElement.TryGetProperty("rawWords", out _));
     }
+#endif
 
     // ---- reasons and currency (window left side) ----
 

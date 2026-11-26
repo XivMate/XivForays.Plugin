@@ -45,7 +45,11 @@ internal sealed partial class ForaySignalModule(
     ITargetManager targets,
     ICondition condition,
     IGameInventory gameInventory,
-    IPluginLog log) : IModule
+    IPluginLog log
+#if XIVFORAYS_DEV
+    , ObserverSampler observerSampler
+#endif
+    ) : IModule
 {
     /// <summary>How often an unresolved defeat notice looks for its enemy again.</summary>
     private const int DefeatResolveMs = 100;
@@ -141,6 +145,24 @@ internal sealed partial class ForaySignalModule(
         var recordable = forayService.IsInRecordableTerritory();
         if (!recordable && !forayService.IsInKuganeOptIn())
             return;
+
+#if XIVFORAYS_DEV
+        if (ObserverLog.Recording && (recordable || LogNotices.IsExchange(message.LogMessageId)))
+        {
+            try
+            {
+                ObserverSampler.LogMessage(message);
+                if (recordable && LogNotices.LootRows.Contains(message.LogMessageId))
+                    observerSampler.Snapshot(ObserverTrigger.Loot);
+                else if (recordable && ElementalExpRows.IsExpRow(message.LogMessageId))
+                    observerSampler.Snapshot(ObserverTrigger.Exp);
+            }
+            catch (Exception)
+            {
+                // Local diagnostics cannot interrupt capture.
+            }
+        }
+#endif
 
         try
         {
@@ -280,6 +302,19 @@ internal sealed partial class ForaySignalModule(
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
     private void RecordDefeat(byte by, uint? enemyNameId, long mono)
     {
+#if XIVFORAYS_DEV
+        if (LogNotices.IsOwnOrParty(by))
+        {
+            try
+            {
+                observerSampler.Snapshot(by == (byte)ObjectCategory.Self ? ObserverTrigger.OwnKill : ObserverTrigger.PartyKill);
+            }
+            catch (Exception)
+            {
+                // Local diagnostics cannot interrupt capture.
+            }
+        }
+#endif
         PrepareExpScope();
         var context = observations.GetContext();
         // Kettle light links to the chain at the kill, so the kill carries it (Pagos and Pyros only).
@@ -290,6 +325,9 @@ internal sealed partial class ForaySignalModule(
         {
             Kind = ObservationKind.SelfDefeat,
             DefeatBy = by,
+#if XIVFORAYS_DEV
+            ObserverNameId = enemyNameId,
+#endif
             ChainNumber = chainAtKill.Number,
             ChainAgeMs = chainAtKill.AgeMs
         };
@@ -487,6 +525,20 @@ internal sealed partial class ForaySignalModule(
 
         // Check the system channel before accessing the message. Only typed numbers leave this method.
         var kind = (XivChatType)chat.LogKind;
+#if XIVFORAYS_DEV
+        if (ObserverLog.Recording && ObserverSampler.IsObservedChat(kind) &&
+            objects.LocalPlayer is { } observerPlayer && forayService.IsInRecordableTerritory())
+        {
+            try
+            {
+                observerSampler.Chat(chat, observerPlayer);
+            }
+            catch (Exception)
+            {
+                ObserverLog.Write(ObserverLine.Chat(ObserverSeq.Event(), (int)kind, "<redacted>"));
+            }
+        }
+#endif
         if (kind is not (XivChatType.SystemMessage or XivChatType.LootNotice or XivChatType.SystemError) ||
             objects.LocalPlayer is not { } player)
             return;
@@ -792,6 +844,9 @@ internal sealed partial class ForaySignalModule(
             if (sample.Record(context, hadPrevious ? previous : null) is { } record)
             {
                 current[id] = sample;
+#if XIVFORAYS_DEV
+                record = ObserverLog.NoteObservation(record);
+#endif
                 observations.Record(record);
             }
             else

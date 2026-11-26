@@ -11,6 +11,7 @@
 - Capture revision 10 records elemental EXP separately in FATE rewards. When an elemental EXP gain uniquely matches a successful Eureka FATE's reward amount, the gain is linked to that FATE. Gains near a successful FATE remain ambiguous when every candidate amount is zero or unknown.
 - Developer builds include elemental EXP in the local FATE reward window line and keep a raw numeric snapshot. The snapshot skips name and pointer bytes and is never sent.
 - Added a dev-only local observer for comparing kill, action, inventory, spawn and event order with existing fieldwork records.
+- Dev-only field-work recorder: LogMessage rows, sanitised chat, party snapshots, object appear and disappear edges and target changes in the local observer file, per-load files with gzip of closed files. Never uploaded; release builds unchanged.
 
 ## 0.0.0.20
 

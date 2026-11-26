@@ -109,6 +109,9 @@ internal sealed class FateModule(
         fateRewards.Observe(context.VisitId, snapshots, context.ObservedAtMs);
         lifecycle.Sample(context, snapshots, observation =>
         {
+#if XIVFORAYS_DEV
+            observation = ObserverLog.NoteObservation(observation);
+#endif
             observations.Record(observation);
             var id = observation.GameId ?? 0;
             if (observation.Kind == ObservationKind.FateEnded && forayService.IsContentEnabled(observation.TerritoryId))

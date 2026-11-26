@@ -4,6 +4,9 @@ using System.Linq;
 using Dalamud.Game;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Inventory.InventoryEventArgTypes;
+#if XIVFORAYS_DEV
+using Dalamud.Game.Text;
+#endif
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Lumina.Excel.Sheets;
@@ -250,6 +253,8 @@ internal sealed partial class ForaySignalModule
                 {
 #if XIVFORAYS_DEV
                     ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: item);
+                    if (forayService.IsInKuganeOptIn())
+                        ObserverLog.Write(ObserverLine.Chat(ObserverSeq.Event(), (int)XivChatType.SystemMessage, "<redacted>", item, 2));
 #endif
                     containers.Discard(forayService.VisitId, item, Environment.TickCount64);
                 }
@@ -259,6 +264,8 @@ internal sealed partial class ForaySignalModule
         {
 #if XIVFORAYS_DEV
             ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: exchange.Item, quantity: exchange.Quantity);
+            if (forayService.IsInKuganeOptIn())
+                ObserverLog.Write(ObserverLine.Chat(ObserverSeq.Event(), (int)XivChatType.SystemMessage, "<redacted>", exchange.Item, 2));
 #endif
             RecordContainerExchange(LootPairing.Route.Fallback, exchange.SourceItem, exchange.Item, exchange.Quantity,
                 exchange.Discarded);

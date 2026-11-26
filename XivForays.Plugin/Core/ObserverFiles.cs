@@ -2,23 +2,27 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
-// Owned by the writer. The rotation order is UTC file day, then segment number.
+// Owned by the background writer. Names use the load's UTC day, then a numeric segment.
 internal sealed class ObserverFiles(string directory, string version,
-    long fileCap = 20_000_000, long totalCap = 100_000_000) : IDisposable
+    long fileCap = 1_000_000_000, long totalCap = 20_000_000_000, DateTimeOffset? sessionUtc = null) : IDisposable
 {
     private static readonly Regex FilePattern = new(
-        @"\Aobserver-(?<day>[0-9]{8})(?:\.(?<part>[1-9][0-9]*))?\.log\z", RegexOptions.CultureInvariant);
+        @"\Aobserver-(?<day>[0-9]{8})(?:\.(?<part>[1-9][0-9]*))?\.log(?:\.gz)?\z",
+        RegexOptions.CultureInvariant);
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
+    internal long SessionId { get; } = Random.Shared.NextInt64(1, long.MaxValue);
 
     private StreamWriter? writer;
     private string? openPath;
-    private string? openDay;
+    private DateTimeOffset? started = sessionUtc;
+    private int nextSegment;
     private long fileBytes;
     private long totalBytes;
 
@@ -42,11 +46,12 @@ internal sealed class ObserverFiles(string directory, string version,
 
     public bool Write(DateTimeOffset utc, string line)
     {
-        var day = utc.ToUniversalTime().ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var bytes = Utf8.GetByteCount(line) + 1L;
-        if (writer == null || openDay != day || fileBytes + bytes > fileCap)
+        if (writer == null || fileBytes + bytes > fileCap)
         {
-            var header = ObserverLine.Header(version, utc);
+            started ??= utc;
+            var day = started.Value.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var header = ObserverLine.Header(version, started.Value, SessionId);
             var headerBytes = Utf8.GetByteCount(header) + 1L;
             if (bytes + headerBytes > Math.Min(fileCap, totalCap))
                 return false;
@@ -55,8 +60,7 @@ internal sealed class ObserverFiles(string directory, string version,
             Directory.CreateDirectory(directory);
             var files = ListFiles();
             var last = files.LastOrDefault(f => f.Day == day);
-            // A fresh writer can have a fresh sequence. Keep it in a separate segment.
-            var segment = last.Info == null ? 0 : checked(last.Segment + 1);
+            var segment = last.Info == null ? nextSegment : Math.Max(nextSegment, checked(last.Segment + 1));
             var path = Path.Combine(directory, Name(day, segment));
             if (!MakeRoom(files, path, bytes + headerBytes))
                 return false;
@@ -64,7 +68,7 @@ internal sealed class ObserverFiles(string directory, string version,
             var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             writer = new StreamWriter(stream, Utf8, bufferSize: 16 * 1024) { NewLine = "\n" };
             openPath = path;
-            openDay = day;
+            nextSegment = checked(segment + 1);
             writer.WriteLine(header);
             fileBytes = headerBytes;
             totalBytes += headerBytes;
@@ -83,11 +87,12 @@ internal sealed class ObserverFiles(string directory, string version,
     }
 
     private (FileInfo Info, string Day, int Segment)[] ListFiles() =>
-        Directory.EnumerateFiles(directory, "observer-*.log")
+        Directory.EnumerateFiles(directory, "observer-*.log*")
             .Select(path => new FileInfo(path))
             .Select(info => (Info: info, Matches: Parse(info.Name, out var day, out var segment), Day: day, Segment: segment))
             .Where(f => f.Matches && (f.Info.Attributes & FileAttributes.ReparsePoint) == 0)
             .OrderBy(f => f.Day, StringComparer.Ordinal).ThenBy(f => f.Segment)
+            .ThenBy(f => f.Info.Name, StringComparer.Ordinal)
             .Select(f => (f.Info, f.Day, f.Segment)).ToArray();
 
     private bool MakeRoom((FileInfo Info, string Day, int Segment)[] files, string keep, long additional)
@@ -118,10 +123,48 @@ internal sealed class ObserverFiles(string directory, string version,
     public void Close()
     {
         var old = writer;
+        var path = openPath;
         writer = null;
         openPath = null;
-        openDay = null;
         old?.Dispose();
+        if (path != null)
+            Compress(path);
+    }
+
+    private static void Compress(string path)
+    {
+        var archive = path + ".gz";
+        var temporary = archive + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            // FileShare.Read protects the source from retention while it is being compressed.
+            using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var gzip = new GZipStream(target, CompressionLevel.Fastest))
+                    source.CopyTo(gzip);
+                File.Move(temporary, archive);
+            }
+
+            // Keep the completed archive protected until the original has been removed.
+            using var published = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read);
+            File.Delete(path);
+        }
+        catch (Exception)
+        {
+            // An unsuccessful compression leaves the original readable.
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception)
+            {
+                // Retention and readers ignore incomplete files.
+            }
+        }
     }
 
     public void Dispose() => Close();

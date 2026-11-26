@@ -12,6 +12,7 @@ internal static class ObserverSeq
     private static long sequence;
 
     public static long Next() => Interlocked.Increment(ref sequence);
+    public static ObserverEvent Event() => ObserverEvent.Now(Next());
     public static long TickUs() => Stopwatch.GetElapsedTime(Start).Ticks / 10;
     public static string Stamp() => string.Create(CultureInfo.InvariantCulture, $" seq={Next()} tick={TickUs()}");
 

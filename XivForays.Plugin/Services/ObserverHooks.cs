@@ -15,7 +15,10 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 internal sealed unsafe class ObserverHooks : IDisposable
 {
-    internal const string PacketUnavailable = "the installed binding has no verified opcode, size and sequence header";
+    internal const string PacketUnavailable =
+        "PacketDispatcher.OnReceivePacket accepts an untyped pointer and the installed binding exposes no opcode, size and sequence header layout";
+    private const string CofferUnavailable =
+        "the treasure and event-play bindings do not identify a coffer route; treasure recorded zero calls and event play recorded no coffer calls, so coffer visibility uses object-table edges";
 
     private readonly ObserverLog output;
     private readonly Probe<PacketDispatcher.Delegates.HandleActorControlPacket> ac = new("ac");
@@ -23,10 +26,10 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemPacket> inv = new("inv");
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket> invu = new("invu");
     private readonly Probe<PacketDispatcher.Delegates.HandleSpawnNpcPacket> npc = new("npc");
-    private readonly Probe<PacketDispatcher.Delegates.HandleSpawnTreasurePacket> trs = new("trs");
     private readonly Probe<PacketDispatcher.Delegates.HandleEventPlayPacket> evp = new("evp");
     private readonly IPluginLog log;
     private volatile bool inScope;
+    private bool reportedGaps;
 
     public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output)
     {
@@ -38,16 +41,31 @@ internal sealed unsafe class ObserverHooks : IDisposable
         inv.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemPacket.Value, InventoryItem);
         invu.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemUpdatePacket.Value, InventoryUpdate);
         npc.Install(interop, log, () => PacketDispatcher.Addresses.HandleSpawnNpcPacket.Value, SpawnNpc);
-        trs.Install(interop, log, () => PacketDispatcher.Addresses.HandleSpawnTreasurePacket.Value, SpawnTreasure);
         evp.Install(interop, log, () => PacketDispatcher.Addresses.HandleEventPlayPacket.Value, EventPlay);
-        Warn(log, $"[dev observer] pkt not available ({PacketUnavailable})");
     }
 
-    public bool InScope { set => inScope = value; }
+    public bool InScope
+    {
+        set
+        {
+            inScope = value;
+            if (!value || reportedGaps)
+                return;
+            reportedGaps = true;
+            ReportGap("trs,evp", CofferUnavailable);
+            ReportGap("pkt", PacketUnavailable);
+        }
+    }
+
+    private void ReportGap(string probe, string reason)
+    {
+        output.Enqueue(ObserverLine.Gap(ObserverSeq.Event(), probe, reason));
+        Warn(log, $"[dev observer] {probe}: {reason}");
+    }
 
     public string StatusLine =>
         $"Observer: {(output.Enabled ? "on" : "off")}, {ac.Status}, {fx.Status}, {inv.Status}, {invu.Status}, " +
-        $"{npc.Status}, {trs.Status}, {evp.Status}, pkt not available ({PacketUnavailable}), " +
+        $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
         $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";
 
     private bool ShouldObserve => output.Enabled && inScope;
@@ -186,34 +204,6 @@ internal sealed unsafe class ObserverHooks : IDisposable
         }
     }
 
-    private void SpawnTreasure(uint target, SpawnTreasurePacket* packet)
-    {
-        var seq = ObserverSeq.Next();
-        trs.Original(target, packet);
-        if (!ShouldObserve)
-            return;
-        try
-        {
-            trs.Count();
-            var entry = ObserverEvent.Now(seq);
-            if (packet == null)
-            {
-                output.Enqueue(ObserverLine.Treasure(entry, target, null, null, null, null, null, null, null, null, default));
-                return;
-            }
-
-            var items = packet->LootableItemIds;
-            var count = Math.Min(Math.Min((int)packet->ItemCount, ObserverLine.TreasureItemCap), items.Length);
-            output.Enqueue(ObserverLine.Treasure(entry, packet->EntityId, packet->BaseId, packet->EventId.Id,
-                packet->LayoutId, packet->CofferKind, packet->EventState, packet->Visibility, packet->TargetableStatus,
-                packet->ItemCount, items[..count]));
-        }
-        catch (Exception)
-        {
-            trs.WarnRead(log);
-        }
-    }
-
     private void EventPlay(GameObjectId actor, EventId eventId, short scene, ulong flags, uint* data, byte count)
     {
         var seq = ObserverSeq.Next();
@@ -236,7 +226,6 @@ internal sealed unsafe class ObserverHooks : IDisposable
     {
         inScope = false;
         evp.Dispose(log);
-        trs.Dispose(log);
         npc.Dispose(log);
         invu.Dispose(log);
         inv.Dispose(log);
