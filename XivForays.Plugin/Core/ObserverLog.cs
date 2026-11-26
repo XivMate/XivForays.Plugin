@@ -133,13 +133,13 @@ internal sealed class ObserverLog : IDisposable
                     {
                         if (!files.Write(DateTimeOffset.UtcNow, line))
                             pending.Drop();
-                        Volatile.Write(ref fileName, files.FileName);
                     }
                     catch (Exception)
                     {
                         pending.Drop();
                         CloseFiles(files);
                     }
+                    Volatile.Write(ref fileName, files.FileName);
                 }
 
                 try
@@ -149,6 +149,7 @@ internal sealed class ObserverLog : IDisposable
                 catch (Exception)
                 {
                     CloseFiles(files);
+                    Volatile.Write(ref fileName, files.FileName);
                 }
             }
         }

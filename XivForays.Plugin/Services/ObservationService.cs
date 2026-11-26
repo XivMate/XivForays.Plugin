@@ -293,8 +293,3 @@ internal sealed class ObservationService(
         LoadConfig(new Configuration.Configuration());
     }
 }
-
-/// <summary>The observations upload queue as numbers (Debug tab). Nothing here is sent anywhere.</summary>
-internal sealed record UploadStatus(int Pending, int InFlight, int RetryBatches, long Accepted, int DroppedQueueFull,
-    int DroppedBulkFull, int DroppedRefused, int DroppedTooLarge, int ConsecutiveFailures, UploadOutcome? LastOutcome,
-    DateTimeOffset? LastAcceptedAt, int NextAttemptInSeconds);

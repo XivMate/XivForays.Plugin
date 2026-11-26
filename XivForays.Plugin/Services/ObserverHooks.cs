@@ -1,5 +1,6 @@
 #if XIVFORAYS_DEV
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Hooking;
@@ -46,6 +47,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     public bool InScope
     {
+        get => inScope;
         set
         {
             inScope = value;
@@ -67,6 +69,27 @@ internal sealed unsafe class ObserverHooks : IDisposable
         $"Observer: {(output.Enabled ? "on" : "off")}, {ac.Status}, {fx.Status}, {inv.Status}, {invu.Status}, " +
         $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
         $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";
+
+    internal IReadOnlyList<string> UnattachedHooks
+    {
+        get
+        {
+            var unattached = new List<string>();
+            if (!ac.Installed)
+                unattached.Add("actor control");
+            if (!fx.Installed)
+                unattached.Add("action effect");
+            if (!inv.Installed)
+                unattached.Add("inventory item");
+            if (!invu.Installed)
+                unattached.Add("inventory update");
+            if (!npc.Installed)
+                unattached.Add("NPC spawn");
+            if (!evp.Installed)
+                unattached.Add("event play");
+            return unattached;
+        }
+    }
 
     private bool ShouldObserve => output.Enabled && inScope;
 

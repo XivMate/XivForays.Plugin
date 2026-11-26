@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 #if XIVFORAYS_DEV
+using System.Collections.Generic;
 using Dalamud.Game.ClientState.Conditions;
 #endif
 using Dalamud.Game.Command;
@@ -94,6 +95,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ObserverSampler observerSampler;
 
     internal string ObserverStatus => observerHooks.StatusLine;
+    internal IReadOnlyList<string> UnattachedObserverHooks => observerHooks.UnattachedHooks;
+    internal Core.DebugStatus.Recorder RecorderStatus =>
+        new(observerLog.Enabled, observerHooks.InScope, observerLog.FileName != null, observerLog.Records, observerLog.Dropped);
 #endif
 
     public Plugin()
