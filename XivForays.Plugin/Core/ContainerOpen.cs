@@ -265,7 +265,7 @@ internal static class KuganeRecords
     };
 
     /// <summary>
-    /// The upload queue gate for Kugane: a record with territoryId 628 is accepted only when it is a Kugane kind 26
+    /// The lockbox upload queue gate for Kugane: a record with territoryId 628 is accepted here only when it is a Kugane kind 26
     /// record that has exactly the allowed fields (anything else set means it is dropped).
     /// </summary>
     public static bool IsAllowed(Observation o) =>

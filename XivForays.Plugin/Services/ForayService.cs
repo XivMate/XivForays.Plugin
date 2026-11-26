@@ -58,17 +58,29 @@ public sealed class ForayService : IDisposable
 
     public bool IsInRecordableTerritory()
     {
-        if (!forayTerritory || !IsContentEnabled(territoryId) || !clientState.IsLoggedIn || territoryId != clientState.TerritoryType ||
-            condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
-            return false;
+        return forayTerritory && IsContentEnabled(territoryId) && HasLoadedTerritory() && MapMatchesTerritory();
+    }
 
+    public bool IsInQuestRecordingTerritory()
+    {
+        var config = plugin.Configuration;
+        return ForayZones.IsQuestRecordingEnabled(territoryId, config.RecordEureka, config.RecordQuestNpcsOutsideEureka) &&
+               HasLoadedTerritory() && MapMatchesTerritory();
+    }
+
+    private bool HasLoadedTerritory() =>
+        clientState.IsLoggedIn && territoryId == clientState.TerritoryType && !condition[ConditionFlag.BetweenAreas] &&
+        !condition[ConditionFlag.BetweenAreas51];
+
+    private bool MapMatchesTerritory()
+    {
         var mapId = clientState.MapId;
         if (mapId != cachedMapId)
         {
             cachedMapId = mapId;
             cachedMapRecordable = mapId != 0 &&
                                   dataManager.GetExcelSheet<Map>().TryGetRow(mapId, out var map) &&
-                                  ForayZones.IsRecordable(territoryId, mapId, map.TerritoryType.RowId);
+                                  map.TerritoryType.RowId == ForayZones.MapOwner(territoryId);
         }
 
         return cachedMapRecordable;
@@ -87,9 +99,7 @@ public sealed class ForayService : IDisposable
 
     /// <summary>In Kugane, logged in, not loading, with the Kugane lockbox opt-in on.</summary>
     public bool IsInKuganeOptIn() =>
-        territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && clientState.IsLoggedIn &&
-        clientState.TerritoryType == territoryId && !condition[ConditionFlag.BetweenAreas] &&
-        !condition[ConditionFlag.BetweenAreas51];
+        territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && HasLoadedTerritory();
 
     private void OnTerritoryChanged(uint territory)
     {

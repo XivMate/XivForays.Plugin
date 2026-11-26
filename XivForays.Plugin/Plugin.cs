@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 #if XIVFORAYS_DEV
 using Dalamud.Game.ClientState.Conditions;
 #endif
@@ -60,6 +61,9 @@ public sealed class Plugin : IDalamudPlugin
 
     [PluginService]
     internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+
+    [PluginService]
+    internal static ITargetManager TargetManager { get; private set; } = null!;
 
     [PluginService]
     internal static IGameInteropProvider GameInterop { get; private set; } = null!;
@@ -205,7 +209,8 @@ public sealed class Plugin : IDalamudPlugin
         {
             HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
                           "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
-                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
+                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording. " +
+                          "/xivforays quest <note> records a short quest note (no player names) while recording."
 #if XIVFORAYS_DEV
                           + " /xivforays observer [on|off] reports or sets the local observer state."
 #endif
@@ -231,6 +236,7 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(Log);
         services.AddSingleton(GameGui);
         services.AddSingleton(AddonLifecycle);
+        services.AddSingleton(TargetManager);
         services.AddSingleton(GameInventory);
         services.AddSingleton<Core.FateRewardWindow>();
         services.AddSingleton<Core.FateRewardTracker>();
@@ -315,6 +321,12 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 #endif
+        if (Core.QuestNote.Parse(args) is { } note)
+        {
+            RecordQuestNote(note);
+            return;
+        }
+
         if (Core.FieldMark.Parse(args) is { } mark)
         {
             RecordMark(mark);
@@ -351,6 +363,24 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         ChatGui.Print(Core.FieldMark.Reply(mark, recording));
+    }
+
+    /// <summary>Kind 31: "/xivforays quest note". One local chat line says whether it was recorded; it is never sent.</summary>
+    private void RecordQuestNote(string note)
+    {
+        var outcome = Core.QuestNoteOutcome.Failed;
+        try
+        {
+            var module = provider.GetServices<Gathering.IModule>().OfType<Gathering.ForaySignalModule>().FirstOrDefault();
+            if (module != null)
+                outcome = module.RecordQuestNote(note);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Quest note failed ({ex.GetType().Name}).");
+        }
+
+        ChatGui.Print(Core.QuestNote.Reply(outcome));
     }
 
     // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.

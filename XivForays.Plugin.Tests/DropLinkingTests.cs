@@ -565,5 +565,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesBunnyCoffersAndCarrotHints() => Assert.Equal(11, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesEurekaQuestSignals() => Assert.Equal(12, ContextRules.CaptureRevision);
 }

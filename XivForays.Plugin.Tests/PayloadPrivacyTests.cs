@@ -42,11 +42,11 @@ public class PayloadPrivacyTests
     [InlineData(typeof(PlayerContext))]
     [InlineData(typeof(EurekaContext))]
     [InlineData(typeof(OccultContext))]
-    public void UploadTypesHaveNoTextFields(Type type) => AssertNoTextFields(type, new HashSet<Type>());
+    public void UploadTypesHaveOnlyApprovedFields(Type type) => AssertOnlyApprovedFields(type, new HashSet<Type>());
 
     // Walks the upload type and every nested record: only numbers, bools, enums, Guids (random track/visit ids) and
-    // arrays of those or of nested upload records. No strings anywhere, no personal field names.
-    private static void AssertNoTextFields(Type type, HashSet<Type> seen)
+    // arrays of those or of nested upload records. Kind 33 alone has two allow-listed string fields.
+    private static void AssertOnlyApprovedFields(Type type, HashSet<Type> seen)
     {
         if (!seen.Add(type))
             return;
@@ -55,6 +55,12 @@ public class PayloadPrivacyTests
             var t = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             while (t.IsArray)
                 t = t.GetElementType()!;
+            if (type == typeof(Observation) &&
+                property.Name is nameof(Observation.DialogueSpeaker) or nameof(Observation.DialogueText) or nameof(Observation.NoteText))
+            {
+                Assert.Equal(typeof(string), t);
+                continue;
+            }
             Assert.NotEqual(typeof(string), t);
             Assert.NotEqual(typeof(char), t);
             Assert.NotEqual(typeof(object), t);
@@ -62,13 +68,13 @@ public class PayloadPrivacyTests
             Assert.True(t.IsPrimitive || t.IsEnum || t == typeof(Guid) || nested,
                 $"{type.Name}.{property.Name} has unexpected type {t.Name}");
             if (nested)
-                AssertNoTextFields(t, seen);
+                AssertOnlyApprovedFields(t, seen);
 
             var name = property.Name.ToLowerInvariant();
             if (type == typeof(Observation) && name == "objectid")
             {
                 Assert.Equal(typeof(ulong), t);
-                continue; // Only the kind 11 and paired kind 29 treasure records populate this field.
+                continue; // Treasures and NPC or event objects use this field. Player targets have only a category.
             }
             if (AllowedNames.Contains(name))
                 continue;
@@ -158,6 +164,11 @@ public class PayloadPrivacyTests
         Assert.Equal(28, (int)ObservationKind.Death);
         Assert.Equal(29, (int)ObservationKind.BunnyCoffer);
         Assert.Equal(30, (int)ObservationKind.CarrotHint);
-        Assert.Equal(Enumerable.Range(1, 30), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(31, (int)ObservationKind.QuestNote);
+        Assert.Equal(32, (int)ObservationKind.NpcInteraction);
+        Assert.Equal(33, (int)ObservationKind.Dialogue);
+        Assert.Equal(34, (int)ObservationKind.QuestState);
+        Assert.Equal(35, (int)ObservationKind.Cutscene);
+        Assert.Equal(Enumerable.Range(1, 35), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

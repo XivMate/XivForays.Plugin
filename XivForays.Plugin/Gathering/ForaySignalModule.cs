@@ -41,6 +41,8 @@ internal sealed partial class ForaySignalModule(
     FateRewardTracker rewardTracker,
     FateRewardLog rewardLog,
     IAddonLifecycle addonLifecycle,
+    ITargetManager targets,
+    ICondition condition,
     IGameInventory gameInventory,
     IPluginLog log) : IModule
 {
@@ -88,6 +90,7 @@ internal sealed partial class ForaySignalModule(
             chatGui.LogMessage += OnLogMessage;
             addonLifecycle.RegisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
             addonLifecycle.RegisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
+            StartQuestCapture();
             rewardTracker.ExpCompletion += NoteExpCompletion;
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(SignalTick, StreamRates.SignalScanMs);
@@ -99,6 +102,7 @@ internal sealed partial class ForaySignalModule(
             chatGui.LogMessage -= OnLogMessage;
             addonLifecycle.UnregisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
             addonLifecycle.UnregisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
+            StopQuestCapture();
             rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
             rewardTracker.Clear();

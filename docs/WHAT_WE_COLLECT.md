@@ -1,7 +1,7 @@
 # What the plugin collects
 
-XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, and only inside Eureka, Bozja,
-Zadnor, Delubrum and Occult Crescent. Outside those zones it does nothing.
+XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, in Eureka, Bozja,
+Zadnor, Delubrum and Occult Crescent, plus the separate opt-in activities below.
 Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); nothing is recorded or sent while you are in an unticked area.
 
 ## What it sends
@@ -55,10 +55,24 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   records which lockbox it was, the item and amount received, when the notice appeared, and whether it happened in
   a Eureka zone or in Kugane. If the result was discarded because the inventory was full, the record carries a flag.
   Game ids and numbers only. A box moved between bags, a discarded box, and logogram appraisals are excluded.
-- **Kugane, only if you tick it:** nothing is recorded in Kugane unless you tick **Record lockbox openings in Kugane**
-  in the General tab (off by default). With it on, the plugin records only lockbox openings there: the lockbox, the
-  items received or the full-inventory flag, the time, the zone and map numbers. Not your position, not your level, not the weather, no other
-  loot, no heartbeat, nothing about other players.
+- **Kugane lockboxes, only if you tick it:** **Record lockbox openings in Kugane** in the General tab starts off.
+  This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
+  numbers for an opening.
+- **Eureka quest activity:** the plugin records NPC and event object interactions, short NPC dialogue lines,
+  changes in your active normal quests, and cutscene starts and ends. These records include your location and up to
+  eight active quest steps. NPC speech comes from the game's dialogue window, battle talk banners and NPC chat channels.
+  The plugin substitutes `<player>` for your name and `<other player>` for detected names of other visible players.
+  It drops lines containing player links and skips player speakers. If the interaction target is a player,
+  the interaction carries only the target category.
+- **Quest notes, only when you type one:** `/xivforays quest <short note>` records your note text (capped at 200
+  characters) with your position, zone, map, active quest steps and the current target (a player target is only a
+  category). Your name becomes `<player>` and other visible player names become `<other player>`, but a name nobody
+  can see cannot be matched, so keep notes to route text and never type player names. If you type `<t>` the record
+  also says whether the game replaced it before the plugin saw it.
+- **Quest activity outside Eureka, only if you tick it:** **Record quest activity outside Eureka** in the General tab
+  starts off and covers Kugane and Rhalgr's Reach. It sends the same quest activity and your position there, with
+  time, visit, zone, map and active quest steps. There is no heartbeat in either zone. The Kugane lockbox setting
+  controls its own records independently.
 - **Eurekan kettle light (Pagos and Pyros only, under the Eureka recording toggle):** when your kettle gets light, the
   plugin records the game's message number for that notice (which grade of light, or "full", or a forge conversion; the
   message text is not read), the kettle's counter and light bar (numbers) before and after when the game exposes them, and the light gained, which monster kill or FATE
@@ -106,9 +120,9 @@ server number, not a person.
 
 - No character names: not yours, not your party's, not anyone else's.
 - No content ids, account ids, object ids or home worlds of other players.
-- No chat, tells, party chat or free company messages.
+- No player chat, tells, party chat or free company messages.
 - No other players' positions, jobs or statuses (only your own party members' job, level, role and foray level).
-- Nothing outside the foray zones, except lockbox openings in Kugane when you tick that box (see above).
+- Outside the foray zones, only the two independently enabled activities described above can record.
 
 ## How it is sent
 

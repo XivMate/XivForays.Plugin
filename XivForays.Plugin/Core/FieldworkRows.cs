@@ -168,8 +168,13 @@ internal static class FieldworkRows
 
     public static bool IsLockbox(uint itemId) => Lockboxes.Contains(itemId);
 
-    /// <summary>Kugane (TerritoryType 628): with the opt-in on, kind 26 records are made there and nothing else.</summary>
+    /// <summary>Kugane (TerritoryType 628), one of the quest zones and the separate lockbox opt-in territory.</summary>
     public const uint Kugane = 628;
+
+    public const int QuestRepeatMs = 5000;
+    public const int QuestPollMs = 1000;
+    public const int ActiveQuestLimit = 8;
+    public const int DialogueTextLimit = 300;
 
     /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane.</summary>
     public const byte PlaceEureka = 1, PlaceKugane = 2;

@@ -71,7 +71,12 @@ internal enum ObservationKind
     /// <summary>Field work P5 (job 2356P): one death of the local player, from the KO to the revive, with raise seen and the EXP and level before and after.</summary>
     Death = 28,
     BunnyCoffer = 29,
-    CarrotHint = 30
+    CarrotHint = 30,
+    QuestNote = 31,
+    NpcInteraction = 32,
+    Dialogue = 33,
+    QuestState = 34,
+    Cutscene = 35
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -103,8 +108,25 @@ internal sealed record Observation
     public uint? PlayerKnowledgeLevel { get; init; }
     public uint? PlayerEffectiveKnowledgeLevel { get; init; }
     public uint? GameId { get; init; }
-    /// <summary>Kind 11 and paired kind 29: the treasure object's runtime game ID.</summary>
+    /// <summary>Kind 11 and paired kind 29: treasure ID. Kinds 32 and 33: a confirmed NPC or event object ID.</summary>
     public ulong? ObjectId { get; init; }
+    public byte? TargetKind { get; init; }
+    /// <summary>Kind 31: the note as received, local player name replaced by a placeholder.</summary>
+    public string? NoteText { get; init; }
+    /// <summary>Kind 31: true when the received text still held the literal target token (the game did not expand it).</summary>
+    public bool? NoteHadTargetToken { get; init; }
+    public uint? EventId { get; init; }
+    public short? EventScene { get; init; }
+    public byte? InteractionTrigger { get; init; }
+    public string? DialogueSpeaker { get; init; }
+    public string? DialogueText { get; init; }
+    public byte? DialogueChannel { get; init; }
+    public uint[][]? ActiveQuests { get; init; }
+    public uint? QuestId { get; init; }
+    public byte? QuestSequence { get; init; }
+    public byte? QuestChange { get; init; }
+    public byte? CutsceneState { get; init; }
+    public long? CutsceneDurationMs { get; init; }
     public Guid? EnemyTrackId { get; init; }
     public float? X { get; init; }
     public float? Y { get; init; }

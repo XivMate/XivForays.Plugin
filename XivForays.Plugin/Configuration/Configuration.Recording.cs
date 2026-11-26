@@ -23,13 +23,22 @@ public partial class Configuration
 
     /// <summary>
     /// Record lockbox openings in Kugane (field work P4, job 0056C). OFF by default. When on, kind 26 (container opened)
-    /// records are made in Kugane (TerritoryType 628) and nothing else: no heartbeat, no loot, no context, no position.
+    /// records are made in Kugane (TerritoryType 628) with the time, visit, territory and map.
     /// A saved config without the key loads it off.
     /// </summary>
     public bool RecordLockboxesInKugane { get => recordLockboxesInKugane; set => Set(ref recordLockboxesInKugane, value); }
 
+    private bool recordQuestNpcsOutsideEureka;
+
+    /// <summary>Record quest signals in the quest zones outside Eureka. Off on a fresh or older configuration.</summary>
+    public bool RecordQuestNpcsOutsideEureka
+    {
+        get => recordQuestNpcsOutsideEureka;
+        set => Set(ref recordQuestNpcsOutsideEureka, value);
+    }
+
     /// <summary>
-    /// Counts changes of the three toggles and of the Kugane lockbox opt-in (in memory only, never saved), so the field
+    /// Counts changes of the recording toggles (in memory only, never saved), so the field
     /// work capture can drop state that spans an untick even when it is ticked again before the next signal tick (job
     /// 2356P; the Kugane opt-in since job 0056C).
     /// </summary>
@@ -48,6 +57,6 @@ public partial class Configuration
     public bool RecordsTerritory(uint territory) =>
         ForayZones.IsContentEnabled(territory, RecordEureka, RecordBozja, RecordOccultCrescent);
 
-    /// <summary>True when all three contents are unticked, so nothing is recorded anywhere.</summary>
+    /// <summary>True when all three foray content toggles are off.</summary>
     public bool RecordsNothing => !RecordEureka && !RecordBozja && !RecordOccultCrescent;
 }

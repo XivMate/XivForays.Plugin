@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New command `/xivforays quest <note>` records a short quest note (kind 31) with the quest context, your name redacted.
+- Capture revision 12 records Eureka NPC interactions and dialogue, quest step changes and cutscene timing. Kugane and Rhalgr's Reach use a separate setting that starts off.
 - Capture revision 11 records bunny coffer discoveries and matches them to nearby coffers and received loot when the timing fits. It also records carrot hints and related bunny notices as numbers.
 - Treasure records now include the game's object ID. Bunnies are recorded on first sight and again if they leave view and return.
 - Capture revision 10 records elemental EXP separately in FATE rewards. When an elemental EXP gain uniquely matches a successful Eureka FATE's reward amount, the gain is linked to that FATE. Gains near a successful FATE remain ambiguous when every candidate amount is zero or unknown.

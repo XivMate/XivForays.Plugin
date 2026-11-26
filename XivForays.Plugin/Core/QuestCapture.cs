@@ -1,0 +1,187 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Text.RegularExpressions;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+internal enum QuestInteractionTrigger : byte
+{
+    Talk = 1, SelectString = 2, SelectIconString = 3, SelectYesno = 4, Journal = 5, EventState = 6
+}
+
+internal enum QuestDialogueChannel : byte
+{
+    Talk = 1, BattleTalk = 2, NpcDialogue = 3, NpcAnnouncement = 4
+}
+
+internal enum QuestChange : byte
+{
+    Accepted = 1, StepChanged = 2, Completed = 3
+}
+
+internal readonly record struct QuestTarget(byte Kind, ulong? ObjectId = null, uint? BaseId = null, Vector3? Position = null)
+{
+    public static QuestTarget Create(byte kind, bool player, ulong objectId, uint baseId, Vector3 position) =>
+        player ? new QuestTarget(kind) : new QuestTarget(kind, objectId, baseId, position);
+
+    public Observation Apply(Observation record) => record with
+    {
+        TargetKind = Kind,
+        ObjectId = ObjectId,
+        GameId = BaseId,
+        X = Position?.X,
+        Y = Position?.Y,
+        Z = Position?.Z
+    };
+}
+
+internal readonly record struct QuestStep(uint Id, byte Sequence, bool AlreadyComplete = false);
+
+internal sealed class QuestStateTracker
+{
+    private QuestStep[]? previous;
+
+    public void Clear() => previous = null;
+
+    public void Observe(QuestStep[] current, Func<uint, bool> isComplete, Action<QuestStep, QuestChange> emit)
+    {
+        var old = previous;
+        previous = current;
+        if (old == null)
+            return;
+
+        foreach (var step in current)
+        {
+            var index = Array.FindIndex(old, entry => entry.Id == step.Id);
+            if (index < 0)
+                emit(step, QuestChange.Accepted);
+            else if (old[index].Sequence != step.Sequence)
+                emit(step, QuestChange.StepChanged);
+        }
+
+        foreach (var step in old)
+            if (!step.AlreadyComplete && !Array.Exists(current, entry => entry.Id == step.Id) && isComplete(step.Id))
+                emit(step, QuestChange.Completed);
+    }
+}
+
+internal readonly record struct CutsceneEdge(byte State, uint? EventId, long? DurationMs);
+
+internal sealed class QuestCutsceneTracker
+{
+    private bool? watching;
+    private long? startedAt;
+    private uint? eventId;
+
+    public void Clear()
+    {
+        watching = null;
+        startedAt = null;
+        eventId = null;
+    }
+
+    public CutsceneEdge? Observe(bool active, long now, uint? currentEventId)
+    {
+        if (watching == active)
+            return null;
+
+        var previous = watching;
+        watching = active;
+        if (active && previous == false)
+        {
+            startedAt = now;
+            eventId = currentEventId;
+            return new CutsceneEdge(1, eventId, null);
+        }
+
+        if (!active && startedAt is { } start)
+        {
+            var end = new CutsceneEdge(2, eventId, now - start);
+            startedAt = null;
+            eventId = null;
+            return end;
+        }
+
+        return null;
+    }
+}
+
+/// <summary>First observation per key in a fixed time window, with bounded memory during bursts.</summary>
+internal sealed class QuestDedupe<T> where T : notnull
+{
+    private const int Capacity = 256;
+    private readonly HashSet<T> seen = [];
+    private readonly Queue<(T Key, long At)> expiry = new();
+
+    public void Clear()
+    {
+        seen.Clear();
+        expiry.Clear();
+    }
+
+    public bool Accept(T key, long now)
+    {
+        while (expiry.TryPeek(out var head) && now - head.At >= FieldworkRows.QuestRepeatMs)
+            seen.Remove(expiry.Dequeue().Key);
+
+        if (seen.Count == Capacity || !seen.Add(key))
+            return false;
+
+        expiry.Enqueue((key, now));
+        return true;
+    }
+}
+
+internal static class QuestCapture
+{
+    public static bool IsQuestKind(ObservationKind kind) =>
+        kind is >= ObservationKind.QuestNote and <= ObservationKind.Cutscene;
+
+    public static uint[][] ActiveQuests(IEnumerable<QuestStep> steps) => steps
+        .Take(FieldworkRows.ActiveQuestLimit).Select(step => new uint[] { step.Id, step.Sequence }).ToArray();
+
+    public static string Redact(string text, string localName, IEnumerable<string> otherNames)
+    {
+        var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        AddParts(localName, "<player>", replacements);
+        foreach (var name in otherNames)
+            AddParts(name, "<other player>", replacements);
+        if (replacements.Count == 0)
+            return text;
+
+        var alternatives = string.Join("|", replacements.Keys.OrderByDescending(name => name.Length).Select(Regex.Escape));
+        const string wordCharacter = @"[\p{L}\p{M}\p{N}]";
+        return Regex.Replace(text, $"(?<!{wordCharacter})(?:{alternatives})(?!{wordCharacter})",
+            match => replacements.GetValueOrDefault(match.Value, "<player>"), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    private static void AddParts(string name, string replacement, Dictionary<string, string> replacements)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+        replacements.TryAdd(name, replacement);
+        foreach (var part in name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            replacements.TryAdd(part, replacement);
+    }
+
+    public static string CapDialogue(string text)
+    {
+        var length = FieldworkRows.DialogueTextLimit;
+        if (text.Length <= length)
+            return text;
+        if (char.IsHighSurrogate(text[length - 1]))
+            length--;
+        // Keep a redaction placeholder intact at the truncation boundary.
+        var start = text.LastIndexOf('<', length - 1);
+        if (start >= 0 && (CrossesCutoff(text, start, "<player>", length) ||
+                           CrossesCutoff(text, start, "<other player>", length)))
+            length = start;
+        return text[..length];
+    }
+
+    private static bool CrossesCutoff(string text, int start, string token, int length) =>
+        start + token.Length > length && text.AsSpan(start).StartsWith(token, StringComparison.Ordinal);
+}

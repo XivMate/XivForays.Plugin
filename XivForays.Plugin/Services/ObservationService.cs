@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
@@ -90,13 +91,7 @@ internal sealed class ObservationService(
 
         if (ForayZones.IsEureka(territory))
         {
-            var effective = player->GetContentValue(2);
-            return result with
-            {
-                PlayerEffectiveElementalLevel = Nonzero(effective),
-                PlayerElementalLevel = Nonzero(player->GetContentValue(4)),
-                PlayerElementalSynced = effective == 0 ? null : player->GetContentValue(3) != 0
-            };
+            return WithElementalLevels(result, player);
         }
 
         if (ForayZones.IsOccultCrescent(territory))
@@ -109,6 +104,37 @@ internal sealed class ObservationService(
         }
 
         return result;
+    }
+
+    internal unsafe Observation GetQuestContext(Vector3 position, uint[][]? activeQuests)
+    {
+        var territory = forayService.TerritoryId;
+        var context = new Observation
+        {
+            ObservedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            VisitId = forayService.VisitId,
+            TerritoryId = territory,
+            MapId = forayService.CurrentMapId,
+            PlayerX = position.X,
+            PlayerY = position.Y,
+            PlayerZ = position.Z,
+            ActiveQuests = activeQuests
+        };
+        return ForayZones.IsEureka(territory) ? WithElementalLevels(context, PlayerState.Instance()) : context;
+    }
+
+    private static unsafe Observation WithElementalLevels(Observation context, PlayerState* player)
+    {
+        if (player == null)
+            return context;
+
+        var effective = player->GetContentValue(2);
+        return context with
+        {
+            PlayerEffectiveElementalLevel = Nonzero(effective),
+            PlayerElementalLevel = Nonzero(player->GetContentValue(4)),
+            PlayerElementalSynced = effective == 0 ? null : player->GetContentValue(3) != 0
+        };
     }
 
     // The zone's weather rate table, read once per territory from the TerritoryType and WeatherRate sheets.
@@ -143,12 +169,16 @@ internal sealed class ObservationService(
 
     public void Record(Observation observation)
     {
-        // Kugane gate (job 0056C): with the lockbox opt-in, the only record ever made in Kugane is the kind 26 lockbox
-        // opening with exactly the Core.KuganeRecords fields; any other record with territoryId 628 is dropped here.
-        // Records already queued in a foray zone still upload while the player stands in Kugane: that is not new
-        // recording, and each of them carries the context captured in its own visit (kinds 20, 22, 24, 25, 28, chain
-        // end and the drop linker never take the current zone's context when they finish).
-        if (observation.TerritoryId == FieldworkRows.Kugane && !KuganeRecords.IsAllowed(observation))
+        // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
+        // require the existing independent Kugane lockbox path.
+        if (QuestCapture.IsQuestKind(observation.Kind))
+        {
+            if (!forayService.IsInQuestRecordingTerritory() || observation.TerritoryId != forayService.TerritoryId ||
+                observation.VisitId != forayService.VisitId || observation.MapId != forayService.CurrentMapId)
+                return;
+        }
+        else if (ForayZones.QuestZones.Contains(observation.TerritoryId) && !ForayZones.IsEureka(observation.TerritoryId) &&
+                 !KuganeRecords.IsAllowed(observation))
             return;
         lock (gate)
         {

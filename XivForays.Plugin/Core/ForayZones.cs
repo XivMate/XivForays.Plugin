@@ -17,6 +17,7 @@ internal static class ForayZones
     public const uint EurekaPagos = 763;
     public const uint EurekaPyros = 795;
     public const uint EurekaHydatos = 827;
+    public const uint RhalgrsReach = 635;
 
     // Save the Queen: Bozjan Southern Front (incl. Castrum Lacus Litore map 616), Zadnor
     // (the Dalriada is map layers 673-675 of Zadnor), Delubrum Reginae normal and Savage.
@@ -37,6 +38,14 @@ internal static class ForayZones
     };
 
     public static bool IsForayTerritory(uint territory) => All.Contains(territory);
+
+    public static IReadOnlySet<uint> QuestZones { get; } = new HashSet<uint>
+    {
+        EurekaAnemos, EurekaPagos, EurekaPyros, EurekaHydatos, FieldworkRows.Kugane, RhalgrsReach
+    };
+
+    public static bool IsQuestRecordingEnabled(uint territory, bool eureka, bool outsideEureka) =>
+        QuestZones.Contains(territory) && (IsEureka(territory) ? eureka : outsideEureka);
 
     public static bool IsEureka(uint territory) =>
         territory is EurekaAnemos or EurekaPagos or EurekaPyros or EurekaHydatos;
