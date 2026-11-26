@@ -34,79 +34,24 @@ internal static class ElementalExpRows
 }
 
 /// <summary>
-/// One defeat notice (kind 13, any category: own, party or someone else) as the kind 25 link needs it. <see cref="Seq"/>
-/// is its place in event order and its key: the drop linker carries it to the finished record, so two notices of the
-/// same category in the same millisecond stay two entries and each gets its own enemy.
-/// <see cref="Resolved"/> is false until the enemy lookup has finished (found or given up), as the kind 9 drop link
-/// waits for it (<see cref="DropLinker"/>).
+/// A defeat shared by the EXP notices whose windows include it. The drop linker finishes it by notice key.
 /// </summary>
-internal readonly record struct ExpDefeat(
-    long Seq, Guid VisitId, long AtMs, byte? DefeatBy, bool Resolved, Guid? TrackId = null, uint? GameId = null, byte? ElementalLevel = null,
-    byte? Form = null)
+internal sealed class ExpDefeat(Observation record)
 {
-    /// <summary>This entry filled in from the kind 13 record as emitted (enemy found, or given up after <see cref="DropLinker.ResolveMs"/>).</summary>
-    public ExpDefeat Finish(Observation defeat) =>
-        this with { Resolved = true, TrackId = defeat.EnemyTrackId, GameId = defeat.GameId, ElementalLevel = defeat.EnemyElementalLevel, Form = defeat.Form };
-}
+    public Observation Record { get; private set; } = record;
+    public bool Resolved { get; private set; }
 
-/// <summary>
-/// The recent defeat notices in event order. An EXP notice links to the LATEST (in event order) defeat notice of the same
-/// visit that came 0 to <see cref="FieldworkRows.ExpDefeatWindowMs"/> before it, the same choice the kind 9 drop link
-/// makes (its last defeat notice), with the shorter EXP window. Any category counts, defeatBy 3 included: an EXP gain
-/// after someone else's kill is exactly what the outside-party credit test looks for.
-/// </summary>
-internal sealed class ExpDefeats
-{
-    private const int Keep = 32;
-    private readonly List<ExpDefeat> defeats = [];
-    private long seq;
-
-    /// <summary>A defeat notice as seen at once (enemy not looked up yet). Returns its entry.</summary>
-    public ExpDefeat Notice(Observation defeat)
+    public void Finish(Observation defeat)
     {
-        var entry = new ExpDefeat(++seq, defeat.VisitId, defeat.ObservedAtMs, defeat.DefeatBy, false);
-        defeats.Add(entry);
-        if (defeats.Count > Keep)
-            defeats.RemoveAt(0);
-        return entry;
-    }
-
-    /// <summary>
-    /// The finished kind 13 record of the notice with this key (the drop linker hands the key back): fills that entry and
-    /// returns it; null when it is no longer in the list (pushed out by a burst of later defeats).
-    /// </summary>
-    public ExpDefeat? Finished(long key, Observation defeat)
-    {
-        var i = defeats.FindIndex(d => d.Seq == key);
-        if (i < 0)
-            return null;
-        defeats[i] = defeats[i].Finish(defeat);
-        return defeats[i];
-    }
-
-    public void Clear() => defeats.Clear();
-
-    /// <summary>The latest defeat (event order) of <paramref name="visit"/> from 0 to the window before the notice, with its age; null when none.</summary>
-    public (ExpDefeat Defeat, uint AgeMs)? Find(Guid visit, long noticeMs)
-    {
-        (ExpDefeat Defeat, uint AgeMs)? best = null;
-        foreach (var d in defeats)
-        {
-            var age = noticeMs - d.AtMs;
-            if (d.VisitId != visit || age < 0 || age > FieldworkRows.ExpDefeatWindowMs)
-                continue;
-            if (best == null || d.Seq > best.Value.Defeat.Seq)
-                best = (d, (uint)age);
-        }
-
-        return best;
+        Record = defeat;
+        Resolved = true;
     }
 }
 
 /// <summary>
 /// An EXP notice waiting for its "after" read. <see cref="Before"/> (the last sample of the same visit at or before the
-/// notice) and <see cref="Defeat"/> (the pinned defeat link) are fixed when the notice arrives; the pinned defeat is
-/// followed through its own lookup only. <see cref="After"/> and <see cref="AfterTaken"/> are set by the first sample of
+/// notice) and <see cref="DefeatWindow"/> are captured at arrival. The actual pair waits for source classification.
+/// <see cref="After"/> and <see cref="AfterTaken"/> are set by the first sample of
 /// the same visit at or past <see cref="DueMs"/>.
 /// </summary>
 internal sealed record PendingExp(
@@ -115,7 +60,9 @@ internal sealed record PendingExp(
 {
     public long Seq { get; init; }
     public GainSample? Before { get; init; }
-    public (ExpDefeat Defeat, uint AgeMs)? Defeat { get; init; }
+    public DefeatPairing<ExpDefeat>.Window? DefeatWindow { get; init; }
+    public DefeatLink<ExpDefeat>? Defeat { get; init; }
+    public ExpDefeat? DiagnosticDefeat { get; init; }
     public bool AfterTaken { get; init; }
     public GainSample? After { get; init; }
     public bool SharedAfterWindow { get; init; }
@@ -139,12 +86,15 @@ internal sealed class ExpQueue
     private const int KeepSamples = 12;
     private const int KeepNotices = 128;
 
-    private readonly ExpDefeats defeats = new();
+    private readonly DefeatPairing<ExpDefeat> defeats = new();
+    // Entries leave on the drop linker's completion callback. Its pending limit bounds outstanding lookups.
+    private readonly Dictionary<long, ExpDefeat> unresolved = new();
     private readonly FateExpClassifier classifier = new();
     private readonly List<PendingExp> pending = [];
     private readonly List<(Guid Visit, GainSample Sample)> samples = [];
     private readonly List<(Guid Visit, long AtMs, long Seq)> notices = [];
     private long seq;
+    private long defeatKey;
 
     public int PendingCount => pending.Count;
 
@@ -154,6 +104,7 @@ internal sealed class ExpQueue
         samples.Clear();
         notices.Clear();
         defeats.Clear();
+        unresolved.Clear();
         classifier.Clear();
     }
 
@@ -162,23 +113,26 @@ internal sealed class ExpQueue
     public void NoteEmptyRewardFront() => classifier.NoteEmptyFront();
 
     /// <summary>A defeat notice: returns its key (event order), which the drop linker hands back with the finished record.</summary>
-    public long DefeatNotice(Observation defeat) => defeats.Notice(defeat).Seq;
-
-    /// <summary>
-    /// The finished kind 13 record of the defeat with <paramref name="key"/>: fills its entry and every pending notice
-    /// pinned to it (also when the entry itself was pushed out of the list). Matched by key only, never by time and
-    /// category, so two same-category defeats in one millisecond finishing in reverse order cannot swap enemies.
-    /// </summary>
-    public void DefeatFinished(long key, Observation defeat)
+    public long DefeatNotice(Observation defeat)
     {
-        defeats.Finished(key, defeat);
-        for (var i = 0; i < pending.Count; i++)
-            if (pending[i].Defeat is { } pin && pin.Defeat.Seq == key && !pin.Defeat.Resolved)
-                pending[i] = pending[i] with { Defeat = (pin.Defeat.Finish(defeat), pin.AgeMs) };
+        var entry = new ExpDefeat(defeat);
+        defeats.Add(defeat, entry);
+        var key = ++defeatKey;
+        unresolved.Add(key, entry);
+        return key;
     }
 
     /// <summary>
-    /// An EXP notice: the before sample and the latest eligible defeat are pinned now. Returns the records that leave at
+    /// Updates the shared defeat even if it has aged out of the queue while a notice still references it.
+    /// </summary>
+    public void DefeatFinished(long key, Observation defeat)
+    {
+        if (unresolved.Remove(key, out var entry))
+            entry.Finish(defeat);
+    }
+
+    /// <summary>
+    /// An EXP notice: the before sample and the eligible defeat window are captured now. Returns the records that leave at
     /// once (the oldest pending one when the list was full).
     /// </summary>
     public List<Observation> Notice(PendingExp notice, long? monoMs = null)
@@ -194,7 +148,7 @@ internal sealed class ExpQueue
                 break;
             }
 
-        var entry = notice with { Seq = ++seq, Before = before, Defeat = defeats.Find(visit, notice.NoticeMs) };
+        var entry = notice with { Seq = ++seq, Before = before };
         notices.Add((visit, entry.NoticeMs, entry.Seq));
         if (notices.Count > KeepNotices)
             notices.RemoveAt(0);
@@ -203,14 +157,18 @@ internal sealed class ExpQueue
         {
             if (pending[0].Classification is { Result: null } gain)
                 classifier.Overflow(gain, now);
-            output.Add(Finish(pending[0] with { Early = true }));
+            output.Add(Finish(Pair(pending[0]) with { Early = true }));
             pending.RemoveAt(0);
         }
 
         if (entry.Row == FieldworkRows.ExpGainRow &&
             ElementalExpRows.Parse(entry.Row, entry.Params).Amount is { } amount && amount > 0)
-            entry = entry with { Classification = classifier.Notice(visit, entry.Context.TerritoryId, entry.NoticeMs,
-                now, amount, entry.Defeat != null) };
+        {
+            PairClassified(visit);
+            var window = defeats.At(visit, entry.NoticeMs);
+            entry = entry with { DefeatWindow = window, Classification = classifier.Notice(visit, entry.Context.TerritoryId,
+                entry.NoticeMs, now, amount, window.LatestEvidence != null) };
+        }
         pending.Add(entry);
         return output;
     }
@@ -242,6 +200,7 @@ internal sealed class ExpQueue
     private List<Observation> FinishReady(Guid visit, long nowMs, long monoMs, bool includeOtherRows)
     {
         classifier.Advance(monoMs);
+        PairClassified(visit);
         var output = new List<Observation>();
         for (var i = 0; i < pending.Count; i++)
         {
@@ -263,9 +222,11 @@ internal sealed class ExpQueue
         {
             if (pending[i].VisitId == current)
                 continue;
-            output.Add(Finish(pending[i].AfterTaken ? pending[i] : pending[i] with { Early = true }));
+            var p = Pair(pending[i]);
+            output.Add(Finish(p.AfterTaken ? p : p with { Early = true }));
             pending.RemoveAt(i--);
         }
+        defeats.FlushOtherVisits(current);
 
         return output;
     }
@@ -277,6 +238,30 @@ internal sealed class ExpQueue
     public bool SharesWindow(PendingExp p) =>
         p.SharedAfterWindow || p.Before is { } b && p.After is { } a &&
         notices.Exists(n => n.Visit == p.VisitId && n.Seq != p.Seq && n.AtMs >= b.AtMs && n.AtMs <= a.AtMs);
+
+    private void PairClassified(Guid visit)
+    {
+        for (var i = 0; i < pending.Count; i++)
+        {
+            var p = pending[i];
+            if (p.VisitId != visit || p.DefeatWindow == null)
+                continue;
+            if (p.Classification?.Result == null)
+                break;
+            pending[i] = Pair(p);
+        }
+    }
+
+    private static PendingExp Pair(PendingExp p)
+    {
+        if (p.DefeatWindow is not { } window)
+            return p;
+
+        // A FATE or ambiguous result can show nearby defeat evidence without taking a FIFO slot.
+        return p.Classification?.Result?.Source is ExpSource.FateReward or ExpSource.Ambiguous
+            ? p with { DefeatWindow = null, DiagnosticDefeat = window.LatestEvidence }
+            : p with { DefeatWindow = null, Defeat = window.Pair() };
+    }
 
     private Observation Finish(PendingExp p) => ElementalExp.Build(p, SharesWindow(p));
 }
@@ -290,11 +275,12 @@ internal static class ElementalExp
     /// <summary>True when the pending notice can be finished: its after read is taken and its pinned defeat (if any) has finished resolving or timed out.</summary>
     public static bool Ready(PendingExp pending, long nowMs)
     {
-        if (!pending.AfterTaken || pending.Classification is { Result: null })
+        if (!pending.AfterTaken || pending.DefeatWindow != null || pending.Classification is { Result: null })
             return false;
-        if (pending.Defeat is not { } d || d.Defeat.Resolved)
+        var defeat = pending.Defeat?.Defeat ?? pending.DiagnosticDefeat;
+        if (defeat == null || defeat.Resolved)
             return true;
-        return nowMs >= d.Defeat.AtMs + DropLinker.ResolveMs + DefeatGraceMs;
+        return nowMs >= defeat.Record.ObservedAtMs + DropLinker.ResolveMs + DefeatGraceMs;
     }
 
     /// <summary>
@@ -359,6 +345,10 @@ internal static class ElementalExp
         var situation = pending.Snapshot == null ? null : pending.Snapshot with { CurrentWorldId = null };
         var ownLevel = before?.ElementalLevel ?? pending.Context.PlayerElementalLevel;
         var classification = pending.Classification?.Result;
+        var source = classification?.Reason == ExpSourceReason.NoFateEvidence
+            ? pending.Defeat != null ? ExpSource.Kill : ExpSource.Unknown
+            : classification?.Source ?? ExpSource.Unknown;
+        var candidate = (pending.Defeat?.Defeat ?? pending.DiagnosticDefeat)?.Record;
         var record = pending.Context with
         {
             Kind = ObservationKind.ElementalExp,
@@ -379,7 +369,7 @@ internal static class ElementalExp
             ExpAfter = after?.Experience,
             ExpNeededAfter = after?.ExperienceNeeded,
             ExpLevelAfter = after?.ElementalLevel,
-            ExpSource = classification?.Source ?? ExpSource.Unknown,
+            ExpSource = source,
             ExpSourceReason = classification?.Reason,
             FateRewardId = classification?.FateId,
             ExpFateGapMs = classification?.EndGapMs,
@@ -387,21 +377,23 @@ internal static class ElementalExp
             ExpFateCandidateCount = classification?.Candidates.Length,
             ExpFateCandidateIds = classification is { Candidates.Length: > 0 } ? classification.Candidates : null,
             ExpFateCandidatesTruncated = classification?.Truncated == true ? (byte)1 : null,
+            ExpKillCandidateTrackId = candidate?.EnemyTrackId,
+            ExpKillCandidateAgeMs = candidate == null ? null : (uint)(pending.NoticeMs - candidate.ObservedAtMs),
+            ExpKillCandidateBy = candidate?.DefeatBy,
             ExpFlags = Flags(pending.Context.TerritoryId, pending.Row, amount, before, after, ownLevel, pending.ChainNumber, situation,
                 pending.Context.PlayerElementalSynced, shared, pending.Early)
         };
         if (pending.Defeat is { } d)
             record = record with
             {
-                DefeatTrackId = d.Defeat.TrackId,
+                DefeatTrackId = d.Defeat.Record.EnemyTrackId,
                 DefeatAgeMs = d.AgeMs,
-                DefeatBy = d.Defeat.DefeatBy,
-                ExpKillCandidateTrackId = pending.Classification != null ? d.Defeat.TrackId : null,
-                ExpKillCandidateAgeMs = pending.Classification != null ? d.AgeMs : null,
-                ExpKillCandidateBy = pending.Classification != null ? d.Defeat.DefeatBy : null,
-                GameId = d.Defeat.GameId,
-                EnemyElementalLevel = d.Defeat.ElementalLevel,
-                Form = d.Defeat.Form
+                DefeatBy = d.Defeat.Record.DefeatBy,
+                ExpLinkMethod = (byte)d.Method,
+                ExpLinkCandidates = d.Candidates,
+                GameId = d.Defeat.Record.GameId,
+                EnemyElementalLevel = d.Defeat.Record.EnemyElementalLevel,
+                Form = d.Defeat.Record.Form
             };
         return record;
     }
@@ -412,10 +404,11 @@ internal static class ElementalExp
     {
         static string N<T>(T? v) where T : struct => v == null ? "-" : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "-";
         return string.Format(CultureInfo.InvariantCulture,
-            "[dev fieldwork] exp row {0} params [{1}] amount {2} bonus {3} level {4}>{5} exp {6}>{7} needed {8}>{9} elv {10}>{11} defeat {12} by {13} age {14} chain {15} group {16} flags {17}",
+            "[dev fieldwork] exp row {0} params [{1}] amount {2} bonus {3} level {4}>{5} exp {6}>{7} needed {8}>{9} elv {10}>{11} defeat {12} by {13} age {14} chain {15} group {16} flags {17} link {18} candidates {19}",
             o.NoticeRow, o.NoticeParams == null ? "" : string.Join(",", o.NoticeParams), N(o.ExpAmount), N(o.ExpBonusPercent),
             N(o.ExpLevelFrom), N(o.ExpLevelTo), N(o.ExpBefore), N(o.ExpAfter), N(o.ExpNeededBefore), N(o.ExpNeededAfter),
-            N(o.ExpLevelBefore), N(o.ExpLevelAfter), N(o.GameId), N(o.DefeatBy), N(o.DefeatAgeMs), N(o.ChainNumber), N(o.GroupSize), N(o.ExpFlags)) + ObserverSeq.Stamp();
+            N(o.ExpLevelBefore), N(o.ExpLevelAfter), N(o.GameId), N(o.DefeatBy), N(o.DefeatAgeMs), N(o.ChainNumber), N(o.GroupSize),
+            N(o.ExpFlags), N(o.ExpLinkMethod), N(o.ExpLinkCandidates)) + ObserverSeq.Stamp();
     }
 #endif
 }

@@ -57,7 +57,7 @@ public sealed class ChecklistTests
     }
 
     [Fact]
-    public void ExpCanArriveFirstAndItsLevelsTakePrecedence()
+    public void ExpCanArriveFirstAndThePairedDefeatSuppliesTheEnemyLevel()
     {
         var tracker = new ChecklistTracker();
         Assert.Null(tracker.Note(Gain(groupSize: 2) with
@@ -65,7 +65,7 @@ public sealed class ChecklistTests
             EnemyElementalLevel = 22,
             PlayerElementalLevel = 21
         }));
-        Assert.Equal((Level, 23), tracker.Note(Defeat(enemyLevel: 24)));
+        Assert.Equal((Level, 25), tracker.Note(Defeat(enemyLevel: 24)));
     }
 
     [Fact]
@@ -108,6 +108,18 @@ public sealed class ChecklistTests
         var tracker = new ChecklistTracker();
         Assert.Null(tracker.Note(Defeat()));
         Assert.Null(tracker.Note(Gain() with { ExpSource = (ExpSource)source }));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(3)]
+    public void UncleanLinkDoesNotTickOrReplaceCleanEvidence(int? method)
+    {
+        var tracker = new ChecklistTracker();
+        Assert.Null(tracker.Note(Gain() with { ExpLinkMethod = (byte?)method }));
+        Assert.Null(tracker.Note(Defeat()));
+        Assert.Equal((Level, 11), tracker.Note(Gain() with { ExpLinkMethod = 2, ExpLinkCandidates = 2 }));
+        Assert.Null(tracker.Note(Gain()));
     }
 
     [Fact]
@@ -273,6 +285,8 @@ public sealed class ChecklistTests
         ExpSource = ExpSource.Kill,
         DefeatBy = 1,
         DefeatTrackId = Track,
+        ExpLinkMethod = 1,
+        ExpLinkCandidates = 1,
         ExpLevelBefore = Level,
         GroupSize = groupSize
     };

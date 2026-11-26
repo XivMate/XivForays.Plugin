@@ -236,6 +236,7 @@ internal sealed partial class ForaySignalModule(
 
     private void RecordChain(uint number, uint? secondsLeft)
     {
+        PrepareExpScope();
         var chainRecord = observations.GetContext() with
         {
             Kind = ObservationKind.Chain, ChainNumber = number, ChainSecondsLeft = secondsLeft,
@@ -279,6 +280,7 @@ internal sealed partial class ForaySignalModule(
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
     private void RecordDefeat(byte by, uint? enemyNameId, long mono)
     {
+        PrepareExpScope();
         var context = observations.GetContext();
         // Kettle light links to the chain at the kill, so the kill carries it (Pagos and Pyros only).
         var chainAtKill = KettleRows.InKettleZone(context.TerritoryId)

@@ -5,7 +5,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
-// Kind 25 pins the defeat and samples Eureka EXP and level. Positive gains also wait for reward evidence.
+// Kind 25 samples Eureka EXP and level. Positive gains wait for reward evidence before pairing with a defeat.
 internal sealed partial class ForaySignalModule
 {
     private readonly ExpQueue expQueue = new();
@@ -18,7 +18,10 @@ internal sealed partial class ForaySignalModule
     {
         var version = forayService.RecordingVersion;
         if (expRecordingVersion is { } previous && previous != version)
+        {
             ClearExp();
+            linker.ClearChain();
+        }
         expRecordingVersion = version;
 
         var visit = forayService.VisitId;

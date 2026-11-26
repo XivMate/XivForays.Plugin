@@ -310,6 +310,61 @@ public class DropLinkingTests
     }
 
     [Fact]
+    public void ChainSkipsExpiredDefeatsAndFallsBackOnlyAfterItsFifoIsEmpty()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        var at = T0 + FieldworkRows.ExpDefeatWindowMs + 1;
+        linker.Defeat(Defeat(T0), 21, Finds, sent.Add);
+        linker.Defeat(Defeat(at - 200, by: 2), 22, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(at - 100, by: 3), 23, Finds, sent.Add);
+        linker.Chain(Chain(at), sent.Add);
+        linker.Chain(Chain(at + 1), sent.Add);
+        linker.Chain(Chain(at + FieldworkRows.ExpDefeatWindowMs), sent.Add);
+
+        Assert.Collection(sent.Skip(3), party =>
+        {
+            Assert.Equal(OwnTrack, party.DefeatTrackId);
+            Assert.Equal((byte)2, party.DefeatBy);
+            Assert.Equal((byte)1, party.ExpLinkMethod);
+            Assert.Equal(1, party.ExpLinkCandidates);
+            Assert.True(party.HasCleanDefeatLink);
+        }, fallback =>
+        {
+            Assert.Equal(Track, fallback.DefeatTrackId);
+            Assert.Equal((byte)3, fallback.DefeatBy);
+            Assert.Equal((byte)3, fallback.ExpLinkMethod);
+            Assert.Equal(0, fallback.ExpLinkCandidates);
+            Assert.False(fallback.HasCleanDefeatLink);
+        }, unlinked =>
+        {
+            Assert.Null(unlinked.DefeatAgeMs);
+            Assert.Null(unlinked.ExpLinkMethod);
+            Assert.Null(unlinked.ExpLinkCandidates);
+            Assert.False(unlinked.HasCleanDefeatLink);
+        });
+    }
+
+    [Fact]
+    public void RecordingChangeDropsPendingChainLinksWithoutDroppingLoot()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0), 21, NeverFinds, sent.Add);
+        linker.Chain(Chain(T0 + 100), sent.Add);
+        linker.Loot(Loot(T0 + 100), null, sent.Add);
+        linker.ClearChain();
+        linker.Tick(T0 + 200, Finds, sent.Add);
+        linker.Chain(Chain(T0 + 250), sent.Add);
+
+        Assert.Equal(3, sent.Count);
+        Assert.Equal(ObservationKind.SelfDefeat, sent[0].Kind);
+        Assert.Equal(Track, sent[1].DefeatTrackId);
+        Assert.Equal(ObservationKind.Chain, sent[2].Kind);
+        Assert.Null(sent[2].ExpLinkMethod);
+    }
+
+    [Fact]
     public void LootAfterAnUnresolvedDefeatIsHeldUntilTheEnemyIsFound()
     {
         var linker = new DropLinker();
@@ -565,5 +620,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesEurekaQuestSignals() => Assert.Equal(12, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesExpAndChainPairing() => Assert.Equal(13, ContextRules.CaptureRevision);
 }

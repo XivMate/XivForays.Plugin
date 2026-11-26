@@ -35,7 +35,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
   elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
-  monster you had just defeated, if any. The record uses numeric codes to say whether a positive gain fits a kill or
+  defeat linked to a positive gain, when available. From capture revision 13, positive gains and chain notices pair
+  separately with recent own or party defeats in defeat notice order. Linked records include numeric pairing method
+  and candidate count. An outside-party defeat can appear as fallback evidence. FATE and ambiguous gains leave
+  defeats available for later gains and may carry nearby defeat context. The record uses numeric codes to say whether a positive gain fits a kill or
   a FATE reward, or whether the source is uncertain. From capture revision 10, a unique match to the elemental EXP
   recorded in a successful FATE's reward window identifies that FATE as the source. Reason 14 marks an ambiguous gain
   near a successful Eureka FATE when the only candidate FATE amounts are zero or unknown. The record keeps the

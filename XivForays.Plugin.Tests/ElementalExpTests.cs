@@ -1,3 +1,4 @@
+using System.Text.Json;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 using Xunit;
@@ -133,49 +134,53 @@ public class ElementalExpTests
     // ---- defeat link ----
 
     [Fact]
-    public void DefeatLinksToTheLatestWithinTheWindowOfTheSameVisit()
+    public void ExpSkipsExpiredFutureAndOtherVisitDefeats()
     {
-        var defeats = new ExpDefeats();
+        var q = new ExpQueue();
         var track = Guid.NewGuid();
-        defeats.Notice(Defeat(5_000, 1));
-        var key = defeats.Notice(Defeat(8_000, 1)).Seq;
-        defeats.Finished(key, Defeat(8_000, 1) with { EnemyTrackId = track, GameId = 7001, EnemyElementalLevel = 56, Form = 1 });
-        defeats.Notice(Defeat(9_000, 1, OtherVisit));
-        defeats.Notice(Defeat(10_500, 1));
+        q.DefeatNotice(Defeat(5_000, 1));
+        var credited = Defeat(8_000, 1) with { EnemyTrackId = track, GameId = 7001, EnemyElementalLevel = 56, Form = 1 };
+        q.DefeatFinished(q.DefeatNotice(credited), credited);
+        q.DefeatNotice(Defeat(9_000, 1, OtherVisit));
+        q.DefeatNotice(Defeat(10_500, 1));
 
-        var link = defeats.Find(Visit, 10_000);
-        Assert.NotNull(link);
-        Assert.Equal(2_000u, link!.Value.AgeMs);
-
-        var record = ElementalExp.Build(Pending(9051, [0, 100, 0], before: Sample(9_000, 0, 55), after: Sample(11_000, 100, 55)) with { Defeat = link });
+        q.Notice(Pending(9051, [0, 100, 0], afterTaken: false));
+        var record = Assert.Single(q.Sample(Visit, Sample(13_001, 100, 55), 13_001));
         Assert.Equal(track, record.DefeatTrackId);
         Assert.Equal(2_000u, record.DefeatAgeMs);
         Assert.Equal((byte)1, record.DefeatBy);
         Assert.Equal(7001u, record.GameId);
         Assert.Equal((byte)56, record.EnemyElementalLevel);
         Assert.Equal((byte)1, record.Form);
+        Assert.Equal((byte)ExpLinkMethod.SoleCandidate, record.ExpLinkMethod);
+        Assert.Equal(1, record.ExpLinkCandidates);
+        Assert.True(record.HasCleanDefeatLink);
     }
 
-    [Fact]
-    public void DefeatWindowBoundaryIsInclusive()
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(FieldworkRows.ExpDefeatWindowMs, true)]
+    [InlineData(FieldworkRows.ExpDefeatWindowMs + 1, false)]
+    public void DefeatWindowBoundaryIsInclusive(long age, bool linked)
     {
-        var defeats = new ExpDefeats();
-        defeats.Notice(Defeat(7_000, 2));
-        Assert.NotNull(defeats.Find(Visit, 7_000));
-        Assert.NotNull(defeats.Find(Visit, 7_000 + FieldworkRows.ExpDefeatWindowMs));
-        Assert.Null(defeats.Find(Visit, 7_001 + FieldworkRows.ExpDefeatWindowMs));
-        Assert.Null(defeats.Find(Visit, 6_999));
+        var defeats = new DefeatPairing<Observation>();
+        var defeat = Defeat(7_000, 2);
+        defeats.Add(defeat, defeat);
+        Assert.Equal(linked, defeats.At(Visit, 7_000 + age).Pair().HasValue);
     }
 
     [Fact]
     public void ReadyWaitsForTheAfterReadAndAnUnresolvedPinnedDefeat()
     {
-        var pin = (new ExpDefeat(1, Visit, 9_800, 1, false), 200u);
+        var defeat = new ExpDefeat(Defeat(9_800, 1));
+        var pin = new DefeatLink<ExpDefeat>(defeat, 200u, ExpLinkMethod.SoleCandidate, 1);
         Assert.False(ElementalExp.Ready(Pending(9051, [0, 1, 0], afterTaken: false), 20_000));
         Assert.True(ElementalExp.Ready(Pending(9051, [0, 1, 0]), 11_000));
         Assert.False(ElementalExp.Ready(Pending(9051, [0, 1, 0]) with { Defeat = pin }, 11_000));
         Assert.True(ElementalExp.Ready(Pending(9051, [0, 1, 0]) with { Defeat = pin }, 9_800 + DropLinker.ResolveMs + ElementalExp.DefeatGraceMs));
-        Assert.True(ElementalExp.Ready(Pending(9051, [0, 1, 0]) with { Defeat = (pin.Item1 with { Resolved = true }, 200u) }, 11_000));
+        defeat.Finish(Defeat(9_800, 1));
+        Assert.True(ElementalExp.Ready(Pending(9051, [0, 1, 0]) with { Defeat = pin }, 11_000));
     }
 
     // ---- flags ----
@@ -308,20 +313,22 @@ public class ElementalExpTests
     // ---- review point 2: pinned defeat ----
 
     [Fact]
-    public void TwoDefeatsOfTheSameCategoryInOneMsStayTwoAndTheLaterIsPinned()
+    public void SameMillisecondDefeatsPairInSequenceOrder()
     {
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
         var first = q.DefeatNotice(Defeat(9_900, 1));
         var second = q.DefeatNotice(Defeat(9_900, 1));
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
+        q.Notice(Pending(9051, [0, 201, 0], afterTaken: false));
         q.DefeatFinished(first, Defeat(9_900, 1) with { GameId = 111 });
-        // The first defeat's record fills the first notice only; the pinned (second) one is still being looked up.
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
         q.DefeatFinished(second, Defeat(9_900, 1) with { GameId = 222 });
-        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
-        Assert.Equal(222u, done.GameId);
-        Assert.Equal(100u, done.DefeatAgeMs);
+        var done = q.Tick(Visit, 13_001, 13_001);
+        Assert.Equal(new uint?[] { 111, 222 }, done.Select(o => o.GameId));
+        Assert.Equal(new byte?[] { 2, 1 }, done.Select(o => o.ExpLinkMethod));
+        Assert.Equal(new int?[] { 2, 1 }, done.Select(o => o.ExpLinkCandidates));
+        Assert.All(done, o => Assert.Equal(100u, o.DefeatAgeMs));
     }
 
     [Fact]
@@ -348,12 +355,12 @@ public class ElementalExpTests
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
         q.DefeatNotice(Defeat(9_900, 1));
-        q.Notice(Pending(9052, [0, 200, 0], afterTaken: false));
+        q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
-        var due = 9_900 + DropLinker.ResolveMs + ElementalExp.DefeatGraceMs;
-        var done = Assert.Single(q.Sample(Visit, Sample(due, 1_200, 55), due));
+        var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
         Assert.Equal((byte)1, done.DefeatBy);
         Assert.Null(done.GameId);
+        Assert.False(done.HasCleanDefeatLink);
     }
 
     // ---- second review, point 1: reverse completion order through the drop linker ----
@@ -377,7 +384,7 @@ public class ElementalExpTests
         Assert.Equal([222u, 111u], emitted.Select(o => o.GameId!.Value));
         Assert.Empty(q.Sample(Visit, Sample(11_100, 1_200, 55), 11_100));
         var done = Assert.Single(q.Tick(Visit, 13_001, 13_001));
-        Assert.Equal(222u, done.GameId);
+        Assert.Equal(111u, done.GameId);
     }
 
     [Fact]
@@ -446,7 +453,8 @@ public class ElementalExpTests
     {
         var q = new ExpQueue();
         q.Sample(Visit, Sample(9_500, 1_000, 55), 9_500);
-        q.DefeatNotice(Defeat(8_000, 1));
+        q.DefeatNotice(Defeat(6_999, 1));
+        q.DefeatNotice(Defeat(9_800, 3));
         var nonParty = q.DefeatNotice(Defeat(9_900, 3));
         q.Notice(Pending(9051, [0, 200, 0], afterTaken: false));
         // The after read is ready before the non-party kill's enemy lookup finishes: the record waits for that kill.
@@ -456,6 +464,137 @@ public class ElementalExpTests
         Assert.Equal((byte)3, done.DefeatBy);
         Assert.Equal(444u, done.GameId);
         Assert.Equal(100u, done.DefeatAgeMs);
+        Assert.Equal((byte)ExpLinkMethod.LatestOtherPlayer, done.ExpLinkMethod);
+        Assert.Equal(0, done.ExpLinkCandidates);
+        Assert.False(done.HasCleanDefeatLink);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void TenKillBurstPairsExpAndChainIndependentlyAndTicksEachKillOnce(int gainCount)
+    {
+        var q = new ExpQueue();
+        var linker = new DropLinker { DefeatDone = q.DefeatFinished };
+        var emitted = new List<Observation>();
+        var tracker = new ChecklistTracker();
+        var defeats = Enumerable.Range(0, 10).Select(i => Defeat(10_000 + 100 * i, 1) with
+        {
+            EnemyTrackId = new Guid(i + 1, 0, 0, new byte[8]),
+            EnemyElementalLevel = (byte)(58 + i % 3)
+        }).ToArray();
+        foreach (var defeat in defeats)
+        {
+            linker.Defeat(defeat, null, (record, _, _, _) => record, emitted.Add, q.DefeatNotice(defeat));
+            Assert.Null(tracker.Note(defeat));
+        }
+
+        int[] offsets = [0, 30, 60, 200, 250, 1_000, 1_030, 1_060, 1_100, 1_130, 1_160];
+        int[] bonuses = [0, 10, 13, 16, 19, 25, 28, 31, 34, 50, 0];
+        for (var i = 0; i < gainCount; i++)
+        {
+            var context = Context(at: 10_950 + offsets[i], level: 59);
+            if (i is >= 1 and <= 9)
+                linker.Chain(context with { Kind = ObservationKind.Chain, ChainEvent = 1, ChainNumber = (uint)i }, emitted.Add);
+            q.Notice(Pending(9051, [0, 100 + i, bonuses[i]], context, chain: (uint)Math.Min(i, 9), afterTaken: false));
+        }
+
+        var gains = q.Sample(Visit, Sample(16_000, 1_000, 59), 16_000);
+        Assert.Equal(gainCount, gains.Count);
+        Assert.Equal(defeats.Select(d => d.EnemyTrackId), gains.Take(10).Select(g => g.DefeatTrackId));
+        Assert.Equal(defeats.Select(d => d.EnemyElementalLevel), gains.Take(10).Select(g => g.EnemyElementalLevel));
+        Assert.Equal(Enumerable.Range(1, 10).Reverse().Select(n => (int?)n), gains.Take(10).Select(g => g.ExpLinkCandidates));
+        Assert.Equal(Enumerable.Range(0, 10).Select(i => (uint?)Math.Min(i, 9)), gains.Take(10).Select(g => g.ChainNumber));
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.True(gains[i].HasCleanDefeatLink);
+            Assert.Equal((59, 10 + i % 3), tracker.Note(gains[i]));
+            Assert.Null(tracker.Note(gains[i]));
+        }
+        if (gainCount == 11)
+        {
+            Assert.Null(gains[10].DefeatTrackId);
+            Assert.Null(gains[10].ExpLinkMethod);
+            Assert.False(gains[10].HasCleanDefeatLink);
+            Assert.Equal(ExpSource.Unknown, gains[10].ExpSource);
+            Assert.Null(tracker.Note(gains[10]));
+        }
+
+        var chains = emitted.Where(o => o.Kind == ObservationKind.Chain).ToArray();
+        Assert.Equal(Enumerable.Range(1, 9).Select(i => (uint?)i), chains.Select(c => c.ChainNumber));
+        Assert.Equal(defeats.Take(9).Select(d => d.EnemyTrackId), chains.Select(c => c.DefeatTrackId));
+        Assert.All(chains, c => Assert.True(c.HasCleanDefeatLink));
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(new[] { gains[0], chains[0] }, ObservationJson.Options));
+        foreach (var record in wire.RootElement.EnumerateArray())
+        {
+            Assert.Equal(2, record.GetProperty("expLinkMethod").GetByte());
+            Assert.Equal(10, record.GetProperty("expLinkCandidates").GetInt32());
+            Assert.False(record.TryGetProperty("hasCleanDefeatLink", out _));
+        }
+    }
+
+    [Fact]
+    public void OwnAndPartyDefeatsKeepOrderAndOtherPlayerDoesNotTakeTheirSlots()
+    {
+        var q = new ExpQueue();
+        byte[] categories = [1, 2, 3, 1];
+        for (var i = 0; i < 4; i++)
+        {
+            var defeat = Defeat(9_800 + 10 * i, categories[i]) with { GameId = (uint)(21 + i) };
+            q.DefeatFinished(q.DefeatNotice(defeat), defeat);
+        }
+        for (var i = 0; i < 4; i++)
+            q.Notice(Pending(9051, [0, 200 + i, 0], afterTaken: false));
+
+        var gains = q.Sample(Visit, Sample(13_001, 1_200, 55), 13_001);
+        Assert.Equal(new byte?[] { 1, 2, 1, 3 }, gains.Select(g => g.DefeatBy));
+        Assert.Equal(new uint?[] { 21, 22, 24, 23 }, gains.Select(g => g.GameId));
+        Assert.Equal(new byte?[] { 2, 2, 1, 3 }, gains.Select(g => g.ExpLinkMethod));
+        Assert.Equal(new int?[] { 3, 2, 1, 0 }, gains.Select(g => g.ExpLinkCandidates));
+    }
+
+    [Fact]
+    public void NonGainNoticesLeaveSoleCandidatesAndMissingDefeatsStayUnlinked()
+    {
+        var q = new ExpQueue();
+        for (var i = 0; i < 2; i++)
+        {
+            var defeat = Defeat(10_000 + 100 * i, 2) with { EnemyTrackId = new Guid(i + 1, 0, 0, new byte[8]) };
+            q.DefeatFinished(q.DefeatNotice(defeat), defeat);
+            var context = Context(at: defeat.ObservedAtMs);
+            q.Notice(Pending(9052, [0, 100, 0], context, afterTaken: false));
+            q.Notice(Pending(9051, [0, 0, 0], context, afterTaken: false));
+            q.Notice(Pending(9051, [0, 200, 0], context, afterTaken: false));
+        }
+        for (var i = 0; i < 3; i++)
+            q.Notice(Pending(9051, [0, 200, 0], Context(at: 10_200 + i), afterTaken: false));
+
+        var gains = q.Sample(Visit, Sample(14_000, 1_200, 55), 14_000);
+        Assert.Equal(9, gains.Count);
+        Assert.Equal(2, gains.Count(g => g.HasCleanDefeatLink));
+        Assert.All(gains.Where(g => g.HasCleanDefeatLink), g => Assert.Equal(1, g.ExpLinkCandidates));
+        Assert.All(gains.Where(g => !g.HasCleanDefeatLink), g =>
+        {
+            Assert.Null(g.DefeatAgeMs);
+            Assert.Null(g.ExpLinkMethod);
+            Assert.Null(g.ExpLinkCandidates);
+        });
+    }
+
+    [Fact]
+    public void DefeatQueueOverflowLeavesAffectedWindowsUnlinkedUntilTheLostDefeatExpires()
+    {
+        var defeats = new DefeatPairing<Observation>();
+        for (var i = 0; i < 33; i++)
+        {
+            var defeat = Defeat(10_000 + i, 1);
+            defeats.Add(defeat, defeat);
+        }
+
+        Assert.Null(defeats.At(Visit, 13_000).Pair());
+        var pair = Assert.IsType<DefeatLink<Observation>>(defeats.At(Visit, 13_001).Pair());
+        Assert.Equal(10_001, pair.Defeat.ObservedAtMs);
+        Assert.Equal(32, pair.Candidates);
     }
 
     // ---- review point 3: cap ----

@@ -15,7 +15,7 @@ internal sealed class ChecklistTracker
     private readonly HashSet<Guid> countedTracks = new();
     private long latestAt = long.MinValue;
 
-    private readonly record struct ExpEvidence(int Level, int GroupSize, int? EnemyLevel);
+    private readonly record struct ExpEvidence(int Level, int GroupSize);
 
     public int PendingDefeats => defeats.Count;
     public int PendingExp => exp.Count;
@@ -42,13 +42,13 @@ internal sealed class ChecklistTracker
 
             Remember(defeats, key, (at, enemyLevel));
         }
-        else if (observation.Kind == ObservationKind.ElementalExp && observation.ExpSource == ExpSource.Kill &&
+        else if (observation.Kind == ObservationKind.ElementalExp && observation.HasCleanDefeatLink &&
                  observation.DefeatTrackId is { } expTrack && !countedTracks.Contains(expTrack) &&
                  observation.GroupSize is { } groupSize &&
                  (observation.ExpLevelBefore ?? observation.PlayerElementalLevel) is { } level &&
                  level is >= ChecklistTasks.MinLevel and <= ChecklistTasks.MaxLevel)
         {
-            var evidence = new ExpEvidence((int)level, groupSize, observation.EnemyElementalLevel);
+            var evidence = new ExpEvidence((int)level, groupSize);
             var key = (observation.VisitId, expTrack);
             if (defeats.Remove(key, out var defeat))
                 return Match(expTrack, defeat.Level, evidence);
@@ -61,7 +61,7 @@ internal sealed class ChecklistTracker
 
     private (int Level, int TaskId)? Match(Guid track, int defeatLevel, ExpEvidence gain)
     {
-        var gap = (gain.EnemyLevel ?? defeatLevel) - gain.Level;
+        var gap = defeatLevel - gain.Level;
         if (ChecklistTasks.KillTask(gain.GroupSize, gap) is not { } taskId)
             return null;
 

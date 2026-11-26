@@ -229,7 +229,7 @@ internal sealed record Observation
 
     // Drop linking (capture revision 4). Categories and game ids only: never a name or another player's id.
 
-    /// <summary>Kind 13: who made the kill, as a category: 1 = you, 2 = a party member. Kinds 9, 10: of the linked defeat.</summary>
+    /// <summary>Kind 13: kill category, 1 own, 2 party, 3 other player. Kinds 9, 10 and 25: of the linked defeat.</summary>
     public byte? DefeatBy { get; init; }
 
     /// <summary>Kind 13: the enemy's form bits (1 mutated, 2 adapted; 0 normal), as Core.PoseMath.Form.</summary>
@@ -244,11 +244,22 @@ internal sealed record Observation
     /// <summary>Kind 9: the LogMessage row of the notice (657 / 3538 / 3599); absent on the chat fallback.</summary>
     public uint? NoticeRow { get; init; }
 
-    /// <summary>Kinds 9, 10: the enemyTrackId of the latest defeat notice (own or party) this record follows.</summary>
+    /// <summary>The enemyTrackId of the linked defeat, when the enemy was found.</summary>
     public Guid? DefeatTrackId { get; init; }
 
-    /// <summary>Kinds 9, 10: ms from that defeat notice to this notice.</summary>
+    /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice.</summary>
     public uint? DefeatAgeMs { get; init; }
+
+    /// <summary>Kinds 10 and 25: 1 sole FIFO candidate, 2 oldest of several, 3 latest other-player fallback.</summary>
+    public byte? ExpLinkMethod { get; init; }
+
+    /// <summary>Kinds 10 and 25: unconsumed own or party candidates at pairing, zero for fallback.</summary>
+    public int? ExpLinkCandidates { get; init; }
+
+    [JsonIgnore]
+    public bool HasCleanDefeatLink => DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&
+        ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder &&
+        (Kind == ObservationKind.Chain || Kind == ObservationKind.ElementalExp && ExpSource == Core.ExpSource.Kill);
 
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }

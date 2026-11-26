@@ -61,7 +61,8 @@ internal sealed class ObserverLog : IDisposable
     public void Enqueue(string line) => queue?.Enqueue(line);
 
     public static long? Note(int kind, string? source = null, uint? row = null, uint? gameId = null,
-        long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default, uint? chain = null)
+        long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default, uint? chain = null,
+        byte? expLinkMethod = null, int? expLinkCandidates = null)
     {
         if (Volatile.Read(ref current) is not { Enabled: true } observer)
             return null;
@@ -72,7 +73,7 @@ internal sealed class ObserverLog : IDisposable
             Interlocked.Increment(ref observer.records);
             if (observer.queue != null)
                 observer.Enqueue(ObserverLine.Record(ObserverEvent.Now(sequence), kind, source, row, gameId,
-                    quantity, enemyTrack, parameters, chain));
+                    quantity, enemyTrack, parameters, chain, expLinkMethod, expLinkCandidates));
             return sequence;
         }
         catch (Exception)
@@ -90,7 +91,7 @@ internal sealed class ObserverLog : IDisposable
 
         var sequence = Note((int)record.Kind, row: record.NoticeRow, gameId: record.GameId ?? record.ContainerItemId,
             quantity: (long?)record.Quantity ?? record.ExpAmount, enemyTrack: record.EnemyTrackId ?? record.DefeatTrackId,
-            chain: record.ChainNumber);
+            chain: record.ChainNumber, expLinkMethod: record.ExpLinkMethod, expLinkCandidates: record.ExpLinkCandidates);
         return sequence.HasValue ? record with { CaptureSeq = sequence } : record;
     }
 

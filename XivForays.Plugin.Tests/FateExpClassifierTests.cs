@@ -539,7 +539,7 @@ public class FateExpClassifierTests
     }
 
     [Fact]
-    public void UploadBatchSerializesNumericSourceAndKeepsTheDefeatContext()
+    public void UploadBatchSerializesNumericSourceAndKeepsOnlyDiagnosticDefeatEvidenceForFate()
     {
         var queue = new ExpQueue();
         var defeat = QueueNotice(X - 500).Context with { Kind = ObservationKind.SelfDefeat, DefeatBy = 1, GameId = 21, EnemyTrackId = Track };
@@ -565,10 +565,12 @@ public class FateExpClassifierTests
         Assert.Equal(-100L, gain.GetProperty("expFateWindowGapMs").GetInt64());
         Assert.Equal(1, gain.GetProperty("expFateCandidateCount").GetInt32());
         Assert.Equal(11u, gain.GetProperty("expFateCandidateIds")[0].GetUInt32());
-        Assert.Equal(21u, gain.GetProperty("gameId").GetUInt32());
+        Assert.False(gain.TryGetProperty("gameId", out _));
         Assert.Equal(1_000u, gain.GetProperty("expAfter").GetUInt32());
         Assert.Equal(2u, gain.GetProperty("chainNumber").GetUInt32());
-        Assert.Equal(Track, gain.GetProperty("defeatTrackId").GetGuid());
+        Assert.False(gain.TryGetProperty("defeatTrackId", out _));
+        Assert.False(gain.TryGetProperty("expLinkMethod", out _));
+        Assert.False(gain.TryGetProperty("expLinkCandidates", out _));
         Assert.Equal(Track, gain.GetProperty("expKillCandidateTrackId").GetGuid());
         Assert.Equal(500, gain.GetProperty("expKillCandidateAgeMs").GetInt32());
         Assert.Equal(1, gain.GetProperty("expKillCandidateBy").GetInt32());
@@ -577,6 +579,40 @@ public class FateExpClassifierTests
         Assert.False(observations[1].TryGetProperty("expSourceReason", out _));
         Assert.False(observations[1].TryGetProperty("expFateCandidateIds", out _));
         Assert.Equal(1, observations[2].GetProperty("expFateCandidatesTruncated").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(500, (int)ExpSource.FateReward)]
+    [InlineData(0, (int)ExpSource.Ambiguous)]
+    public void FateAndAmbiguousGainsLeaveTheDefeatForTheNextKill(int rewardAmount, int expected)
+    {
+        var queue = new ExpQueue();
+        queue.NoteCompletion(End(11, X - 3_400), X - 3_400);
+        queue.NoteCompletion(Window(11, X - 3_390, (uint)rewardAmount), X - 3_390);
+        var defeat = QueueNotice(X - 500).Context with
+        {
+            Kind = ObservationKind.SelfDefeat, DefeatBy = 1, EnemyTrackId = Track, EnemyElementalLevel = 56
+        };
+        queue.DefeatFinished(queue.DefeatNotice(defeat), defeat);
+        queue.Notice(QueueNotice());
+        queue.Notice(QueueNotice(X + 200, amount: 700));
+
+        var gains = queue.Sample(Visit, Sample(X + 3_201, 1_000), X + 3_201);
+
+        Assert.Collection(gains, fate =>
+        {
+            Assert.Equal((ExpSource)expected, fate.ExpSource);
+            Assert.Equal(Track, fate.ExpKillCandidateTrackId);
+            Assert.Null(fate.DefeatTrackId);
+            Assert.Null(fate.ExpLinkMethod);
+            Assert.False(fate.HasCleanDefeatLink);
+        }, kill =>
+        {
+            Assert.Equal(ExpSource.Kill, kill.ExpSource);
+            Assert.Equal(Track, kill.DefeatTrackId);
+            Assert.Equal(1, kill.ExpLinkCandidates);
+            Assert.True(kill.HasCleanDefeatLink);
+        });
     }
 
     [Fact]

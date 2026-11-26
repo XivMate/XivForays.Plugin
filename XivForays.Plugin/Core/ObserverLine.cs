@@ -132,7 +132,7 @@ internal static class ObserverLine
 
     public static string Record(ObserverEvent e, int kind, string? source = null, uint? row = null,
         uint? gameId = null, long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default,
-        uint? chain = null)
+        uint? chain = null, byte? expLinkMethod = null, int? expLinkCandidates = null)
     {
         var line = Start(e, "rec").Append(Format, $" kind={kind}");
         if (source != null)
@@ -149,6 +149,10 @@ internal static class ObserverLine
             Number(line, "chain", chain);
         if (!parameters.IsEmpty)
             Numbers(line, "params", parameters, 32);
+        if (expLinkMethod.HasValue)
+            Number(line, "expLinkMethod", expLinkMethod);
+        if (expLinkCandidates.HasValue)
+            Number(line, "expLinkCandidates", expLinkCandidates);
         return line.ToString();
     }
 

@@ -79,19 +79,19 @@ internal static class DefeatMatch
 }
 
 /// <summary>
-/// Links loot (kind 9) and chain (kind 10) notices to the latest defeat notice (kind 13: own, party or, since job 2356P, another player's). A defeat notice
+/// Links loot (kind 9) to the latest eligible defeat and pairs chain notices (kind 10) in defeat notice order. A defeat notice
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
-/// is never linked to a kill. Another player's kill (defeatBy 3) is a candidate too, but an own or party defeat within
-/// <see cref="MaxDefeatAgeMs"/> is always preferred to it. Pure (no Dalamud types) so it can be tested.
+/// is never linked to a kill. Both links prefer own and party defeats, with another player's latest defeat as fallback.
+/// Pure (no Dalamud types) so it can be tested.
 /// </summary>
 internal sealed class DropLinker
 {
     /// <summary>How long a defeat notice keeps looking for its enemy.</summary>
     public const long ResolveMs = 1500;
 
-    /// <summary>Loot or chain notices later than this after the defeat are not linked to it.</summary>
+    /// <summary>Loot notices later than this after the defeat are not linked to it.</summary>
     public const long MaxDefeatAgeMs = 5000;
 
     /// <summary>
@@ -118,6 +118,7 @@ internal sealed class DropLinker
     }
 
     private readonly List<Entry> pending = new();
+    private readonly DefeatPairing<Entry> chainDefeats = new();
 
     /// <summary>The latest own or party defeat, and the latest other player's defeat (kept apart so the first wins).</summary>
     private Entry? lastOwn, lastOther;
@@ -136,6 +137,7 @@ internal sealed class DropLinker
     {
         FlushOtherVisits(record.VisitId, emit);
         var entry = new Entry(record, nameId, key);
+        chainDefeats.Add(record, entry);
         if (LogNotices.IsOwnOrParty(record.DefeatBy))
             lastOwn = entry;
         else
@@ -170,11 +172,28 @@ internal sealed class DropLinker
             return;
         }
 
-        Linked(record, emit);
+        Linked(record, DefeatFor(record), emit);
     }
 
-    /// <summary>A chain notice.</summary>
-    public void Chain(Observation record, Action<Observation> emit) => Linked(record, emit);
+    /// <summary>A chain notice. Its FIFO slot is independent of elemental EXP and loot.</summary>
+    public void Chain(Observation record, Action<Observation> emit)
+    {
+        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).Pair() is not { } pair)
+        {
+            emit(record);
+            return;
+        }
+
+        Linked(record with { ExpLinkMethod = (byte)pair.Method, ExpLinkCandidates = pair.Candidates }, pair.Defeat, emit);
+    }
+
+    /// <summary>Drop chain links across a content recording change without disturbing pending loot.</summary>
+    public void ClearChain()
+    {
+        chainDefeats.Clear();
+        foreach (var entry in pending)
+            entry.Held.RemoveAll(record => record.Kind == ObservationKind.Chain);
+    }
 
     /// <summary>Retries the unresolved defeats; one past <see cref="ResolveMs"/> is emitted as it is.</summary>
     public void Tick(long nowMs, Resolver resolve, Action<Observation> emit)
@@ -200,6 +219,7 @@ internal sealed class DropLinker
             Complete(entry, emit);
         pending.Clear();
         lastOwn = lastOther = null;
+        chainDefeats.Clear();
     }
 
     /// <summary>
@@ -208,6 +228,7 @@ internal sealed class DropLinker
     /// </summary>
     public void FlushOtherVisits(Guid current, Action<Observation> emit)
     {
+        chainDefeats.FlushOtherVisits(current);
         for (var i = 0; i < pending.Count; i++)
         {
             if (pending[i].Record.VisitId == current)
@@ -227,6 +248,7 @@ internal sealed class DropLinker
     {
         pending.Clear();
         lastOwn = lastOther = null;
+        chainDefeats.Clear();
     }
 
     private static bool InWindow(Entry? defeat, Observation record) =>
@@ -239,9 +261,8 @@ internal sealed class DropLinker
     private Entry? DefeatFor(Observation record) =>
         InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
 
-    private void Linked(Observation record, Action<Observation> emit)
+    private static void Linked(Observation record, Entry? defeat, Action<Observation> emit)
     {
-        var defeat = DefeatFor(record);
         if (defeat == null)
         {
             emit(record);
@@ -252,7 +273,7 @@ internal sealed class DropLinker
         {
             if (defeat.Held.Count >= MaxHeld)
             {
-                emit(defeat.Held[0]);
+                emit(defeat.Held[0] with { ExpLinkMethod = null, ExpLinkCandidates = null });
                 defeat.Held.RemoveAt(0);
             }
 
