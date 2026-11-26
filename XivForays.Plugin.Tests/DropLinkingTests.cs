@@ -310,7 +310,7 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void ChainSkipsExpiredDefeatsAndFallsBackOnlyAfterItsFifoIsEmpty()
+    public void ChainSkipsExpiredDefeatsAndFallsBackOnlyAfterOwnAndPartyAreConsumed()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
@@ -343,6 +343,22 @@ public class DropLinkingTests
             Assert.Null(unlinked.ExpLinkCandidates);
             Assert.False(unlinked.HasCleanDefeatLink);
         });
+    }
+
+    [Fact]
+    public void ChainNoticeCannotTakeALaterOrAlreadyConsumedDefeat()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Chain(Chain(T0 - 2), sent.Add);
+        linker.Defeat(Defeat(T0), 21, Finds, sent.Add);
+        linker.Chain(Chain(T0 - 1), sent.Add);
+        linker.Chain(Chain(T0), sent.Add);
+        linker.Chain(Chain(T0 + 1), sent.Add);
+
+        var chains = sent.Where(o => o.Kind == ObservationKind.Chain).ToArray();
+        Assert.Equal(new Guid?[] { null, null, Track, null }, chains.Select(o => o.DefeatTrackId));
+        Assert.Equal((byte)ExpLinkMethod.SoleCandidate, chains[2].ExpLinkMethod);
     }
 
     [Fact]
@@ -620,5 +636,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesExpAndChainPairing() => Assert.Equal(13, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesNewestFirstChainPairing() => Assert.Equal(14, ContextRules.CaptureRevision);
 }

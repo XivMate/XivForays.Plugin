@@ -9,12 +9,13 @@ internal enum ExpLinkMethod : byte
 {
     SoleCandidate = 1,
     InOrder = 2,
-    LatestOtherPlayer = 3
+    LatestOtherPlayer = 3,
+    LatestOwnOrParty = 4
 }
 
 internal readonly record struct DefeatLink<T>(T Defeat, uint AgeMs, ExpLinkMethod Method, int Candidates);
 
-/// <summary>One FIFO consumer of defeat notices. Chain and elemental EXP use independent instances.</summary>
+/// <summary>One consumer of defeat notices. Chain and elemental EXP use independent instances.</summary>
 internal sealed class DefeatPairing<T> where T : class
 {
     private const int Capacity = 32;
@@ -60,6 +61,31 @@ internal sealed class DefeatPairing<T> where T : class
             oldest.Consumed = true;
             return new(oldest.Defeat, (uint)(At - oldest.At),
                 count == 1 ? ExpLinkMethod.SoleCandidate : ExpLinkMethod.InOrder, count);
+        }
+
+        public DefeatLink<T>? PairLatest()
+        {
+            if (Incomplete)
+                return null;
+
+            Candidate? newest = null;
+            var count = 0;
+            foreach (var candidate in OwnOrParty)
+            {
+                if (candidate.Consumed)
+                    continue;
+                if (newest == null || candidate.At >= newest.At)
+                    newest = candidate;
+                count++;
+            }
+
+            if (newest == null)
+                return Other is { } other
+                    ? new(other.Defeat, (uint)(At - other.At), ExpLinkMethod.LatestOtherPlayer, 0) : null;
+
+            newest.Consumed = true;
+            return new(newest.Defeat, (uint)(At - newest.At),
+                count == 1 ? ExpLinkMethod.SoleCandidate : ExpLinkMethod.LatestOwnOrParty, count);
         }
     }
 

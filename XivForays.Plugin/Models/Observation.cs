@@ -252,7 +252,7 @@ internal sealed record Observation
     /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice.</summary>
     public uint? DefeatAgeMs { get; init; }
 
-    /// <summary>Kinds 10 and 25: 1 sole FIFO candidate, 2 oldest of several, 3 latest other-player fallback.</summary>
+    /// <summary>Kinds 10 and 25: 1 sole candidate, 2 oldest of several, 3 other-player fallback, 4 newest of several (chain).</summary>
     public byte? ExpLinkMethod { get; init; }
 
     /// <summary>Kinds 10 and 25: unconsumed own or party candidates at pairing, zero for fallback.</summary>
@@ -260,8 +260,9 @@ internal sealed record Observation
 
     [JsonIgnore]
     public bool HasCleanDefeatLink => DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&
-        ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder &&
-        (Kind == ObservationKind.Chain || Kind == ObservationKind.ElementalExp && ExpSource == Core.ExpSource.Kill);
+        (Kind == ObservationKind.Chain || Kind == ObservationKind.ElementalExp && ExpSource == Core.ExpSource.Kill) &&
+        (ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder ||
+         Kind == ObservationKind.Chain && ExpLinkMethod == (byte)Core.ExpLinkMethod.LatestOwnOrParty);
 
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }

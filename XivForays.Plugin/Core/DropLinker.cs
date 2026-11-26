@@ -175,10 +175,10 @@ internal sealed class DropLinker
         Linked(record, DefeatFor(record), emit);
     }
 
-    /// <summary>A chain notice. Its FIFO slot is independent of elemental EXP and loot.</summary>
+    /// <summary>A chain notice takes its own newest unconsumed defeat, independently of elemental EXP and loot.</summary>
     public void Chain(Observation record, Action<Observation> emit)
     {
-        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).Pair() is not { } pair)
+        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).PairLatest() is not { } pair)
         {
             emit(record);
             return;

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The Debug tab shows upload and recording status, queued and lost records, and capture problems at a glance. Developer builds also show the local recorder's status. Existing diagnostics are under **Technical details**.
-- Capture revision 13 pairs elemental EXP gains and chain notices with recent defeats in order. The checklist counts each clean own kill once using the matched enemy level.
+- Capture revision 14: EXP chain notices now link to the newest eligible defeat (the first kill of a chain has no notice). Elemental EXP gains still link oldest first. The checklist counts each clean own kill once using the matched enemy level.
 - Added `/xivforays checklist` to track Eureka samples at elemental levels 1 to 60, with automatic kill counts and manual field marks.
 - New command `/xivforays quest <note>` records a short quest note (kind 31) with the quest context, your name redacted.
 - Capture revision 12 records Eureka NPC interactions and dialogue, quest step changes and cutscene timing. Kugane and Rhalgr's Reach use a separate setting that starts off.

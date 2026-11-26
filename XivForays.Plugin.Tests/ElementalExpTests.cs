@@ -41,6 +41,70 @@ public class ElementalExpTests
     private static Observation Defeat(long at, byte by, Guid? visit = null) =>
         new() { Kind = ObservationKind.SelfDefeat, VisitId = visit ?? Visit, ObservedAtMs = at, DefeatBy = by, TerritoryId = 827 };
 
+    [Fact]
+    public void RecordedBurstPairsNineChainNoticesAndTenKillGainsIndependently()
+    {
+        // Relative wall milliseconds from the original notice callbacks. Equal times follow callback order.
+        (int Defeat, int Chain, int Exp)[] burst =
+        [
+            (0, -1, 0), (336, 336, 336), (851, 851, 851), (1540, 1540, 1540), (1660, 1660, 1660),
+            (1807, 1807, 1807), (2130, 2130, 2131), (2328, 2328, 2328), (2458, 2458, 2458), (2590, 2590, 2590),
+            (3003, -1, -1), (3669, -1, -1), (4061, -1, -1)
+        ];
+        const long start = 10_000;
+        var q = new ExpQueue();
+        var linker = new DropLinker { DefeatDone = q.DefeatFinished };
+        var sent = new List<Observation>();
+        var tracks = Enumerable.Range(1, burst.Length).Select(i => new Guid(i, 0, 0, new byte[8])).ToArray();
+        void Exp(uint row, int at, int[] parameters) =>
+            sent.AddRange(q.Notice(Pending(row, parameters, Context(at: start + at), afterTaken: false)));
+
+        for (var i = 0; i < burst.Length; i++)
+        {
+            var (defeatAt, chainAt, expAt) = burst[i];
+            var defeat = Defeat(start + defeatAt, 1);
+            var track = tracks[i];
+            linker.Defeat(defeat, null, (record, _, _, _) => record with { EnemyTrackId = track },
+                sent.Add, q.DefeatNotice(defeat));
+            if (chainAt >= 0)
+                linker.Chain(Context(at: start + chainAt) with { Kind = ObservationKind.Chain, ChainNumber = (uint)i }, sent.Add);
+            if (expAt >= 0)
+                Exp(FieldworkRows.ExpGainRow, expAt, [0, 1_000 + i, 0]);
+            if (i == 9)
+            {
+                Exp(FieldworkRows.ExpGainRow, 2590, [0, 10_000, 0]); // Challenge reward
+                Exp(FieldworkRows.LevelUpRow, 2590, [60, 59, 0]);
+            }
+        }
+
+        sent.AddRange(q.Sample(Visit, Sample(start + 6000, 1_200, 60), start + 6000));
+        var chains = sent.Where(o => o.Kind == ObservationKind.Chain).ToArray();
+        Assert.Equal(9, chains.Length);
+        for (var i = 0; i < chains.Length; i++)
+        {
+            Assert.Equal((uint)(i + 1), chains[i].ChainNumber);
+            Assert.Equal(tracks[i + 1], chains[i].DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.LatestOwnOrParty, chains[i].ExpLinkMethod);
+            Assert.True(chains[i].HasCleanDefeatLink);
+        }
+
+        var exp = sent.Where(o => o.Kind == ObservationKind.ElementalExp).ToArray();
+        Assert.Equal(12, exp.Length);
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(1_000 + i, exp[i].ExpAmount);
+            Assert.Equal(tracks[i], exp[i].DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.SoleCandidate, exp[i].ExpLinkMethod);
+        }
+        Assert.Equal(10_000, exp[10].ExpAmount);
+        Assert.Equal(60, exp[11].ExpLevelTo);
+        Assert.All(exp.Skip(10), record =>
+        {
+            Assert.Null(record.DefeatTrackId);
+            Assert.Null(record.ExpLinkMethod);
+        });
+    }
+
     // ---- rows and parameters ----
 
     [Theory]
@@ -522,15 +586,16 @@ public class ElementalExpTests
 
         var chains = emitted.Where(o => o.Kind == ObservationKind.Chain).ToArray();
         Assert.Equal(Enumerable.Range(1, 9).Select(i => (uint?)i), chains.Select(c => c.ChainNumber));
-        Assert.Equal(defeats.Take(9).Select(d => d.EnemyTrackId), chains.Select(c => c.DefeatTrackId));
+        Assert.Equal(defeats.Reverse().Take(9).Select(d => d.EnemyTrackId), chains.Select(c => c.DefeatTrackId));
         Assert.All(chains, c => Assert.True(c.HasCleanDefeatLink));
         using var wire = JsonDocument.Parse(JsonSerializer.Serialize(new[] { gains[0], chains[0] }, ObservationJson.Options));
-        foreach (var record in wire.RootElement.EnumerateArray())
+        Assert.Equal(2, wire.RootElement[0].GetProperty("expLinkMethod").GetByte());
+        Assert.Equal(4, wire.RootElement[1].GetProperty("expLinkMethod").GetByte());
+        Assert.All(wire.RootElement.EnumerateArray(), record =>
         {
-            Assert.Equal(2, record.GetProperty("expLinkMethod").GetByte());
             Assert.Equal(10, record.GetProperty("expLinkCandidates").GetInt32());
             Assert.False(record.TryGetProperty("hasCleanDefeatLink", out _));
-        }
+        });
     }
 
     [Fact]
