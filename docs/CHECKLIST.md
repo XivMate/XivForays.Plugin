@@ -28,7 +28,7 @@ A kill row ticks when the plugin has both of its own records for one kill:
 1. Kind 13 own kill (`defeatBy` 1) with the enemy found: `enemyTrackId` and `enemyElementalLevel`.
 2. Kind 25 elemental EXP gain with a clean link: `expSource` 1 (kill), `defeatBy` 1, `expLinkMethod` 1 or 2, `defeatTrackId` equal to the kill's `enemyTrackId` in the same visit, and `groupSize`.
 
-The level L is `expLevelBefore` of the kind 25 record (else `playerElementalLevel`). The gap is the paired kind 13 enemy elemental level minus L. Only gaps -1 to 5 count, and only group sizes 1 (solo) and 2 (duo). Kind 13 itself has no group size, so the group size is taken from the linked kind 25 record. Either record may arrive first. One kill ticks once. Fallback links, missing links, FATE rewards, and ambiguous or unknown EXP sources never tick.
+The level L is `expLevelBefore` of the kind 25 record (else `playerElementalLevel`). The gap is the paired kind 13 enemy elemental level minus L. Only gaps -1 to 5 count, and only group sizes 1 (solo) and 2 (duo). Kind 13 itself has no group size, so the group size is taken from the linked kind 25 record. Either record may arrive first. One kill ticks once. Open links, weak single-name matches, fallback links, missing links, FATE and challenge rewards, and ambiguous or unknown EXP sources never tick.
 
 ### Manual ticks and marks
 

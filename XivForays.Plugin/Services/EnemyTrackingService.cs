@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -23,8 +24,9 @@ public sealed class EnemyTrackingService(
     private Dictionary<ulong, TrackedEnemy> tracked = new();
     // Position of each enemy's last appear/sample record, for the movement threshold.
     private Dictionary<ulong, (float X, float Y, float Z)> lastRecorded = new();
-    // Tracks already named by a defeat notice, so two notices never name the same death.
+    // A weak corpse lookup can reserve a track for the fallback without blocking stronger packet evidence.
     private readonly HashSet<Guid> defeatLinked = new();
+    private readonly HashSet<Guid> actorDeathLinked = new();
     // Scan buffers swapped each scan, so a scan does not allocate two dictionaries and a set.
     private Dictionary<ulong, TrackedEnemy> spareTracked = new();
     private Dictionary<ulong, (float X, float Y, float Z)> spareRecorded = new();
@@ -65,6 +67,7 @@ public sealed class EnemyTrackingService(
         tracked.Clear();
         lastRecorded.Clear();
         defeatLinked.Clear();
+        actorDeathLinked.Clear();
         poseCapture.Reset();
     }
 
@@ -215,6 +218,7 @@ public sealed class EnemyTrackingService(
             foreach (var enemy in next.Values)
                 liveTracks.Add(enemy.Id);
             defeatLinked.RemoveWhere(trackId => !liveTracks.Contains(trackId));
+            actorDeathLinked.RemoveWhere(trackId => !liveTracks.Contains(trackId));
         }
 
         spareTracked = tracked;
@@ -251,15 +255,59 @@ public sealed class EnemyTrackingService(
             return finalAttempt ? defeat with { EnemyMatch = (byte)EnemyMatch.None } : null;
 
         var (target, chosen) = found[choice.Index];
-        // Another player's kill claims the corpse only on an exact match (job 2356P review).
-        if (DefeatMatch.Claims(defeat.DefeatBy, choice.Match))
-            defeatLinked.Add(chosen.Id);
+        return FillDefeat(defeat, chosen, target, choice.Match, choice.Candidates);
+    }
+
+    internal Observation? IdentifyActorDeath(Observation defeat, uint? nameId, ActorDeathEvidence evidence, IPartyList party)
+    {
+        if (visitId != defeat.VisitId)
+            return null;
+
+        // Validate the current object generation when the entity is still visible. A recent death packet may
+        // precede the HP update or outlive the object, so HP zero is not required for this route.
+        TrackedEnemy? Find(uint entity)
+        {
+            if (objectTable.SearchByEntityId(entity) is { } obj)
+                return obj is IBattleNpc enemy && IsEnemy(enemy) &&
+                    tracked.TryGetValue(enemy.GameObjectId, out var match) && match.EntityId == entity &&
+                    match.Position.MobIngameId == enemy.BaseId && match.NameId == enemy.NameId ? match : null;
+            return tracked.Values.FirstOrDefault(t => t.EntityId == entity);
+        }
+
+        var death = evidence.Take(defeat.VisitId, forayService.RecordingVersion, defeat.NoticeMonoMs,
+            Environment.TickCount64, d =>
+                Find(d.Entity) is { } track && !actorDeathLinked.Contains(track.Id) && (nameId == null || track.NameId == nameId));
+        if (death is not { } actor || Find(actor.Entity) is not { } chosen)
+            return null;
+        defeat = DefeatMatch.ApplyActorKiller(defeat, KillerCategory(actor.Killer, party));
+        return FillDefeat(defeat, chosen, objectTable.SearchByEntityId(actor.Entity) as IBattleNpc, EnemyMatch.ActorDeath, 1);
+    }
+
+    private ObjectCategory KillerCategory(uint entity, IPartyList party)
+    {
+        if (objectTable.SearchByEntityId(entity) is { OwnerId: not (0 or 0xE0000000) } owned)
+            entity = owned.OwnerId;
+        if (entity is 0 or 0xE0000000)
+            return ObjectCategory.None;
+        if (objectTable.LocalPlayer?.EntityId == entity)
+            return ObjectCategory.Self;
+        foreach (var member in party)
+            if (member.EntityId == entity)
+                return ObjectCategory.Party;
+        return objectTable.SearchByEntityId(entity) is IPlayerCharacter ? ObjectCategory.OtherPlayer : ObjectCategory.None;
+    }
+
+    private unsafe Observation FillDefeat(Observation defeat, TrackedEnemy chosen, IBattleNpc? target, EnemyMatch match, byte candidates)
+    {
+        if (match == EnemyMatch.ActorDeath)
+            actorDeathLinked.Add(chosen.Id);
+        var firstLink = DefeatMatch.Claims(defeat.DefeatBy, match) && defeatLinked.Add(chosen.Id);
         // The overlay knows own and party kills only; a non-party kill (defeatBy 3) stays an observed death there.
-        if (Overlay is { } session && LogNotices.IsOwnOrParty(defeat.DefeatBy))
+        if (firstLink && Overlay is { } session && LogNotices.IsOwnOrParty(defeat.DefeatBy))
             OverlaySafe(() => session.DefeatLinked(chosen.Id, defeat.DefeatBy ?? 0));
         var form = PoseMath.Form(chosen.Position.IsMutated, chosen.Position.IsAdapted);
         // Another player's kill on a weak match keeps the category and the match kind only (job 2356P review).
-        return DefeatMatch.Fill(defeat, choice.Match, choice.Candidates, () => defeat with
+        return DefeatMatch.Fill(defeat, match, candidates, () => defeat with
         {
             EnemyTrackId = chosen.Id,
             GameId = chosen.Position.MobIngameId,
@@ -271,11 +319,16 @@ public sealed class EnemyTrackingService(
             EnemyElementalLevel = ForayService.IsEureka(defeat.TerritoryId) ? chosen.ForayLevel : null,
             EnemyKnowledgeLevel = ForayService.IsOccultCrescent(defeat.TerritoryId) ? chosen.ForayLevel : null,
             EnemyCombatLevel = chosen.CombatLevel,
-            X = target.Position.X,
-            Y = target.Position.Y,
-            Z = target.Position.Z,
-            EnemyMatch = (byte)choice.Match,
-            EnemyCandidates = choice.Candidates
+            X = target?.Position.X ?? chosen.Position.X,
+            Y = target?.Position.Y ?? chosen.Position.Y,
+            Z = target?.Position.Z ?? chosen.Position.Z,
+            EnemyMatch = (byte)match,
+            EnemyCandidates = candidates,
+#if XIVFORAYS_DEV
+            ObserverNameId = chosen.NameId,
+            ObserverBaseId = chosen.Position.MobIngameId,
+            ObserverClaim = target == null ? null : ((BattleChara*)target.Address)->CombatTagType,
+#endif
         });
     }
 
@@ -364,7 +417,8 @@ public sealed class EnemyTrackingService(
             : homeRaw == Vector3.Zero || !float.IsFinite(homeRaw.X) || !float.IsFinite(homeRaw.Y) || !float.IsFinite(homeRaw.Z)
                 ? null : homeRaw;
         return new TrackedEnemy(previous?.Id ?? Guid.NewGuid(), position, dead, enemy.Level, level, element,
-            modelCharaId, modelScale, layoutId, fateId, home, previous?.FirstPosition ?? enemy.Position);
+            modelCharaId, modelScale, layoutId, fateId, home, previous?.FirstPosition ?? enemy.Position,
+            enemy.EntityId, enemy.NameId);
     }
 
     private static Observation ToObservation(TrackedEnemy enemy, Observation context, ObservationKind kind) =>
@@ -397,7 +451,7 @@ public sealed class EnemyTrackingService(
 
     private sealed record TrackedEnemy(Guid Id, EnemyPosition Position, bool IsDead, byte CombatLevel,
         byte? ForayLevel, byte ElementId, int? ModelCharaId, float? ModelScale, uint LayoutId, ushort FateId,
-        Vector3? Home, Vector3 FirstPosition)
+        Vector3? Home, Vector3 FirstPosition, uint EntityId, uint NameId)
     {
         /// <summary>The scan time (Unix ms) at which the tracker first saw this enemy dead.</summary>
         public long? DiedAtMs { get; init; }

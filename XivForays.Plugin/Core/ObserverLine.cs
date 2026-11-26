@@ -205,7 +205,8 @@ internal static class ObserverLine
         uint? gameId = null, long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default,
         uint? chain = null, byte? expLinkMethod = null, int? expLinkCandidates = null, long? observed = null,
         ulong? objectId = null, uint? fate = null, byte? treasureKind = null, byte? chainEvent = null,
-        int[][]? items = null, byte? defeatBy = null, uint? nameId = null)
+        int[][]? items = null, byte? defeatBy = null, uint? nameId = null, long? ordinal = null,
+        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null, Models.Observation? details = null)
     {
         var line = Start(e, "rec").Append(Format, $" kind={kind}");
         if (source != null)
@@ -251,8 +252,38 @@ internal static class ObserverLine
             Number(line, "by", defeatBy);
         if (nameId.HasValue)
             Number(line, "nameId", nameId);
+        if (ordinal.HasValue)
+            Number(line, "ordinal", ordinal);
+        actualLevel ??= details?.PlayerElementalLevel;
+        effectiveLevel ??= details?.PlayerEffectiveElementalLevel;
+        synced ??= details?.PlayerElementalSynced;
+        if (actualLevel.HasValue)
+            Number(line, "actualLevel", actualLevel);
+        if (effectiveLevel.HasValue)
+            Number(line, "effectiveLevel", effectiveLevel);
+        if (synced.HasValue)
+            Number(line, "synced", (int?)(synced.Value ? 1 : 0));
+        if (details?.BurstUnsynced == true)
+            Number(line, "unsync", (int?)1);
+        if (details?.ObserverResolveAttempts is { } attempts)
+            line.Append(Format, $" resolveAttempts={attempts} resolveMs={details.ObserverResolveMs}");
+        if (details?.EnemyMatch is { } match)
+            line.Append(Format, $" enemyMatch={match} enemyCandidates={details.EnemyCandidates ?? 0}");
+        if (details?.ObserverBaseId is { } baseId)
+            line.Append(Format, $" baseId={baseId}");
+        if (details?.ObserverClaim is { } claim)
+            line.Append(Format, $" claim={claim}");
+        if (details?.DefeatTrackId is { } defeat)
+            line.Append(Format, $" defeatTrackId={defeat:N}");
+        if (details?.DefeatBy is { } by)
+            line.Append(Format, $" defeatBy={by}");
+        if (details?.DefeatAgeMs is { } age)
+            line.Append(Format, $" defeatAgeMs={age}");
         return line.ToString();
     }
+
+    public static string HpTransition(ObserverEvent e, ObserverObject before, ObserverObject after) =>
+        Start(e, "rec").Append(Format, $" kind=13 src=hp object={after.Id} nameId={after.NameId} baseId={after.Base} hpBefore={before.Hp} hpAfter={after.Hp} claim={after.Claim}").ToString();
 
     private static void Number<T>(StringBuilder line, string key, T? value) where T : struct, ISpanFormattable
     {

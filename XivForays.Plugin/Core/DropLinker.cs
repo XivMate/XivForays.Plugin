@@ -12,7 +12,9 @@ internal enum EnemyMatch : byte
     NameUnique = 1,
     NameNearest = 2,
     FreshUnique = 3,
-    FreshNearest = 4
+    FreshNearest = 4,
+    WeakNameOnly = 5,
+    ActorDeath = 6
 }
 
 /// <summary>One enemy that could be the target of a defeat notice: HP 0 now, not yet linked to another notice.</summary>
@@ -41,11 +43,16 @@ internal static class DefeatMatch
 
     /// <summary>
     /// Whether a matched enemy is claimed (no later notice may take it). Own and party kills always claim it; another
-    /// player's kill (defeatBy 3) only with an exact match (one name match), so a weak guess never takes the corpse
+    /// player's kill (defeatBy 3) only with an ActorControl match, so a weak guess never takes the corpse
     /// from a later own or party notice.
     /// </summary>
     public static bool Claims(byte? defeatBy, EnemyMatch match) =>
-        LogNotices.IsOwnOrParty(defeatBy) || match == EnemyMatch.NameUnique;
+        LogNotices.IsOwnOrParty(defeatBy) || match == EnemyMatch.ActorDeath;
+
+    public static Observation ApplyActorKiller(Observation defeat, ObjectCategory killer) =>
+        killer is ObjectCategory.Self or ObjectCategory.Party or ObjectCategory.OtherPlayer
+            ? defeat with { DefeatBy = (byte)killer }
+            : defeat;
 
     public static (int Index, EnemyMatch Match, byte Candidates)? Choose(IReadOnlyList<DefeatCandidate> candidates,
         bool hasName, bool finalAttempt, long nowMs)
@@ -72,18 +79,18 @@ internal static class DefeatMatch
         var best = pool.OrderByDescending(c => c.DiedSinceLastScan).ThenByDescending(c => c.DiedAtMs ?? long.MinValue)
             .ThenBy(c => c.Distance).First();
         var match = byName
-            ? pool.Count == 1 ? EnemyMatch.NameUnique : EnemyMatch.NameNearest
+            ? pool.Count == 1 ? EnemyMatch.WeakNameOnly : EnemyMatch.NameNearest
             : pool.Count == 1 ? EnemyMatch.FreshUnique : EnemyMatch.FreshNearest;
         return (best.Index, match, (byte)Math.Min(pool.Count, byte.MaxValue));
     }
 }
 
 /// <summary>
-/// Links loot (kind 9) to the latest eligible defeat and pairs chain notices (kind 10) in defeat notice order. A defeat notice
+/// Preserves loot (kind 9) and chain notices (kind 10) with their candidates. A defeat notice
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
-/// is never linked to a kill. Both links prefer own and party defeats, with another player's latest defeat as fallback.
+/// is never linked to a kill. An ordinary Eureka receipt is kept open.
 /// Pure (no Dalamud types) so it can be tested.
 /// </summary>
 internal sealed class DropLinker
@@ -115,13 +122,17 @@ internal sealed class DropLinker
         public long Key { get; } = key;
         public bool Resolved { get; set; }
         public List<Observation> Held { get; } = new();
+#if XIVFORAYS_DEV
+        public int Attempts { get; set; }
+#endif
     }
 
     private readonly List<Entry> pending = new();
     private readonly DefeatPairing<Entry> chainDefeats = new();
 
-    /// <summary>The latest own or party defeat, and the latest other player's defeat (kept apart so the first wins).</summary>
-    private Entry? lastOwn, lastOther;
+    private readonly List<Entry> recentLootDefeats = new();
+    private (Guid Visit, long At)? lootEvicted;
+    private (Guid Visit, uint Number)? lastChain;
 
     public int PendingCount => pending.Count;
 
@@ -138,11 +149,15 @@ internal sealed class DropLinker
         FlushOtherVisits(record.VisitId, emit);
         var entry = new Entry(record, nameId, key);
         chainDefeats.Add(record, entry);
-        if (LogNotices.IsOwnOrParty(record.DefeatBy))
-            lastOwn = entry;
-        else
-            lastOther = entry;
-        if (resolve(record, nameId, false, record.ObservedAtMs) is { } found)
+        recentLootDefeats.RemoveAll(d => !InWindow(d, record));
+        if (recentLootDefeats.Count == MaxPending)
+        {
+            var evicted = recentLootDefeats[0].Record;
+            lootEvicted = (evicted.VisitId, evicted.ObservedAtMs);
+            recentLootDefeats.RemoveAt(0);
+        }
+        recentLootDefeats.Add(entry);
+        if (Resolve(entry, resolve, false, record.ObservedAtMs) is { } found)
         {
             entry.Record = found;
             entry.Resolved = true;
@@ -172,25 +187,60 @@ internal sealed class DropLinker
             return;
         }
 
-        Linked(record, DefeatFor(record), emit);
+        var candidates = recentLootDefeats.Where(d => InWindow(d, record)).ToArray();
+        var incomplete = lootEvicted is { } lost && lost.Visit == record.VisitId &&
+            record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs;
+        if (ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
+        {
+            emit(record with
+            {
+                ExpLinkMethod = (byte)ExpLinkMethod.Open,
+                ExpLinkCandidates = candidates.Length,
+                ExpLinkCandidateOrdinals = candidates.Select(d => d.Record.NoticeOrdinal).OfType<long>().ToArray()
+            });
+            return;
+        }
+        if (candidates.Length == 0)
+        {
+            emit(record);
+            return;
+        }
+        var defeat = candidates[0];
+        Linked(new DefeatLink<Entry>(defeat, 0, ExpLinkMethod.SoleCandidate, 1)
+        {
+            CandidateOrdinals = defeat.Record.NoticeOrdinal is { } ordinal ? [ordinal] : null
+        }.Annotate(record), defeat, emit);
     }
 
     /// <summary>A chain notice takes its own newest unconsumed defeat, independently of elemental EXP and loot.</summary>
     public void Chain(Observation record, Action<Observation> emit)
     {
-        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).PairLatest() is not { } pair)
+        var skipped = lastChain is { } last && last.Visit == record.VisitId &&
+            record.ChainNumber is { } number && number > last.Number && number - last.Number > 1;
+        if (record.ChainNumber is { } current)
+            lastChain = (record.VisitId, current);
+        if (chainDefeats.At(record.VisitId, record.ObservedAtMs).PairLatest(blockMs: FieldworkRows.CreditBlockMs,
+                noticeSkipped: skipped) is not { } pair)
         {
             emit(record);
             return;
         }
 
-        Linked(record with { ExpLinkMethod = (byte)pair.Method, ExpLinkCandidates = pair.Candidates }, pair.Defeat, emit);
+        Linked(pair.Annotate(record), pair.Defeat, emit);
+    }
+
+    public void ClearChain(Observation ended, long? seenAt = null)
+    {
+        chainDefeats.ClearThrough(ended.VisitId, seenAt ?? ended.ObservedAtMs);
+        if (lastChain?.Visit == ended.VisitId)
+            lastChain = null;
     }
 
     /// <summary>Drop chain links across a content recording change without disturbing pending loot.</summary>
     public void ClearChain()
     {
         chainDefeats.Clear();
+        lastChain = null;
         foreach (var entry in pending)
             entry.Held.RemoveAll(record => record.Kind == ObservationKind.Chain);
     }
@@ -202,7 +252,7 @@ internal sealed class DropLinker
         {
             var entry = pending[i];
             var final = nowMs - entry.Record.ObservedAtMs >= ResolveMs;
-            var found = resolve(entry.Record, entry.NameId, final, nowMs);
+            var found = Resolve(entry, resolve, final, nowMs);
             if (found == null && !final)
                 continue;
             if (found != null)
@@ -218,8 +268,10 @@ internal sealed class DropLinker
         foreach (var entry in pending)
             Complete(entry, emit);
         pending.Clear();
-        lastOwn = lastOther = null;
+        recentLootDefeats.Clear();
+        lootEvicted = null;
         chainDefeats.Clear();
+        lastChain = null;
     }
 
     /// <summary>
@@ -229,6 +281,8 @@ internal sealed class DropLinker
     public void FlushOtherVisits(Guid current, Action<Observation> emit)
     {
         chainDefeats.FlushOtherVisits(current);
+        if (lastChain?.Visit != current)
+            lastChain = null;
         for (var i = 0; i < pending.Count; i++)
         {
             if (pending[i].Record.VisitId == current)
@@ -237,29 +291,39 @@ internal sealed class DropLinker
             pending.RemoveAt(i--);
         }
 
-        if (lastOwn is { } own && own.Record.VisitId != current)
-            lastOwn = null;
-        if (lastOther is { } other && other.Record.VisitId != current)
-            lastOther = null;
+        recentLootDefeats.RemoveAll(d => d.Record.VisitId != current);
+        if (lootEvicted?.Visit != current)
+            lootEvicted = null;
     }
 
     /// <summary>Drops everything (sharing turned off).</summary>
     public void Clear()
     {
         pending.Clear();
-        lastOwn = lastOther = null;
+        recentLootDefeats.Clear();
+        lootEvicted = null;
         chainDefeats.Clear();
+        lastChain = null;
     }
 
     private static bool InWindow(Entry? defeat, Observation record) =>
         defeat != null && defeat.Record.VisitId == record.VisitId &&
         record.ObservedAtMs - defeat.Record.ObservedAtMs is >= 0 and <= MaxDefeatAgeMs;
 
-    public bool HasDefeatCandidate(Observation record) => DefeatFor(record) != null;
+    public bool HasDefeatCandidate(Observation record) => recentLootDefeats.Any(d => InWindow(d, record));
 
-    // An own or party defeat in the window wins over another player's, even an older one or an unresolved one.
-    private Entry? DefeatFor(Observation record) =>
-        InWindow(lastOwn, record) ? lastOwn : InWindow(lastOther, record) ? lastOther : null;
+    private static Observation? Resolve(Entry entry, Resolver resolve, bool final, long nowMs)
+    {
+#if XIVFORAYS_DEV
+        entry.Record = entry.Record with { ObserverResolveAttempts = ++entry.Attempts, ObserverResolveMs = nowMs - entry.Record.ObservedAtMs };
+        var found = resolve(entry.Record, entry.NameId, final, nowMs);
+        if (ObserverLog.Recording)
+            ObserverLog.NoteResolve(found ?? entry.Record);
+        return found;
+#else
+        return resolve(entry.Record, entry.NameId, final, nowMs);
+#endif
+    }
 
     private static void Linked(Observation record, Entry? defeat, Action<Observation> emit)
     {
@@ -273,7 +337,7 @@ internal sealed class DropLinker
         {
             if (defeat.Held.Count >= MaxHeld)
             {
-                emit(defeat.Held[0] with { ExpLinkMethod = null, ExpLinkCandidates = null });
+                emit(defeat.Held[0] with { ExpLinkMethod = (byte)ExpLinkMethod.Open });
                 defeat.Held.RemoveAt(0);
             }
 

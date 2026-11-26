@@ -67,6 +67,7 @@ internal sealed record PendingExp(
     public GainSample? After { get; init; }
     public bool SharedAfterWindow { get; init; }
     public FateExpClassifier.Gain? Classification { get; init; }
+    public bool Challenge { get; init; }
 
     /// <summary>Emitted early because the pending list was full, or because its visit ended before the after read (flag 64).</summary>
     public bool Early { get; init; }
@@ -95,6 +96,7 @@ internal sealed class ExpQueue
     private readonly List<(Guid Visit, long AtMs, long Seq)> notices = [];
     private long seq;
     private long defeatKey;
+    private (Guid Visit, long At)? challenge;
 
     public int PendingCount => pending.Count;
 
@@ -106,7 +108,10 @@ internal sealed class ExpQueue
         defeats.Clear();
         unresolved.Clear();
         classifier.Clear();
+        challenge = null;
     }
+
+    public void NoteChallenge(Guid visit, long monoMs) => challenge = (visit, monoMs);
 
     public void NoteCompletion(FateExpCompletion completion, long monoMs) => classifier.NoteCompletion(completion, monoMs);
 
@@ -166,8 +171,14 @@ internal sealed class ExpQueue
         {
             PairClassified(visit);
             var window = defeats.At(visit, entry.NoticeMs);
-            entry = entry with { DefeatWindow = window, Classification = classifier.Notice(visit, entry.Context.TerritoryId,
-                entry.NoticeMs, now, amount, window.LatestEvidence != null) };
+            if (challenge is { } completion && completion.Visit == visit && now - completion.At is >= 0 and <= FieldworkRows.ChallengeAwardMs)
+            {
+                challenge = null;
+                entry = entry with { Challenge = true };
+            }
+            else
+                entry = entry with { DefeatWindow = window, Classification = classifier.Notice(visit, entry.Context.TerritoryId,
+                    entry.NoticeMs, now, amount, window.LatestEvidence != null) };
         }
         pending.Add(entry);
         return output;
@@ -257,10 +268,9 @@ internal sealed class ExpQueue
         if (p.DefeatWindow is not { } window)
             return p;
 
-        // A FATE or ambiguous result can show nearby defeat evidence without taking a FIFO slot.
-        return p.Classification?.Result?.Source is ExpSource.FateReward or ExpSource.Ambiguous
-            ? p with { DefeatWindow = null, DiagnosticDefeat = window.LatestEvidence }
-            : p with { DefeatWindow = null, Defeat = window.Pair() };
+        var kill = p.Classification?.Result?.Source == ExpSource.Kill;
+        var pair = window.PairLatest(kill, FieldworkRows.CreditBlockMs);
+        return p with { DefeatWindow = null, Defeat = pair, DiagnosticDefeat = pair?.Defeat == null ? window.LatestEvidence : null };
     }
 
     private Observation Finish(PendingExp p) => ElementalExp.Build(p, SharesWindow(p));
@@ -345,9 +355,9 @@ internal static class ElementalExp
         var situation = pending.Snapshot == null ? null : pending.Snapshot with { CurrentWorldId = null };
         var ownLevel = before?.ElementalLevel ?? pending.Context.PlayerElementalLevel;
         var classification = pending.Classification?.Result;
-        var source = classification?.Reason == ExpSourceReason.NoFateEvidence
-            ? pending.Defeat != null ? ExpSource.Kill : ExpSource.Unknown
-            : classification?.Source ?? ExpSource.Unknown;
+        var source = pending.Challenge ? ExpSource.Challenge : classification?.Source ?? ExpSource.Unknown;
+        if (source == ExpSource.Kill && pending.Defeat?.HasProposal != true)
+            source = ExpSource.Unknown;
         var candidate = (pending.Defeat?.Defeat ?? pending.DiagnosticDefeat)?.Record;
         var record = pending.Context with
         {
@@ -370,7 +380,7 @@ internal static class ElementalExp
             ExpNeededAfter = after?.ExperienceNeeded,
             ExpLevelAfter = after?.ElementalLevel,
             ExpSource = source,
-            ExpSourceReason = classification?.Reason,
+            ExpSourceReason = pending.Challenge ? ExpSourceReason.ChallengeCompletion : classification?.Reason,
             FateRewardId = classification?.FateId,
             ExpFateGapMs = classification?.EndGapMs,
             ExpFateWindowGapMs = classification?.WindowGapMs,
@@ -383,17 +393,17 @@ internal static class ElementalExp
             ExpFlags = Flags(pending.Context.TerritoryId, pending.Row, amount, before, after, ownLevel, pending.ChainNumber, situation,
                 pending.Context.PlayerElementalSynced, shared, pending.Early)
         };
-        if (pending.Defeat is { } d)
+        if (pending.Defeat is { } link)
+            record = link.Annotate(record);
+        if (pending.Defeat is { Defeat: { } defeat } d)
             record = record with
             {
-                DefeatTrackId = d.Defeat.Record.EnemyTrackId,
+                DefeatTrackId = defeat.Record.EnemyTrackId,
                 DefeatAgeMs = d.AgeMs,
-                DefeatBy = d.Defeat.Record.DefeatBy,
-                ExpLinkMethod = (byte)d.Method,
-                ExpLinkCandidates = d.Candidates,
-                GameId = d.Defeat.Record.GameId,
-                EnemyElementalLevel = d.Defeat.Record.EnemyElementalLevel,
-                Form = d.Defeat.Record.Form
+                DefeatBy = defeat.Record.DefeatBy,
+                GameId = defeat.Record.GameId,
+                EnemyElementalLevel = defeat.Record.EnemyElementalLevel,
+                Form = defeat.Record.Form
             };
         return record;
     }

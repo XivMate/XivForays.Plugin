@@ -146,8 +146,10 @@ internal sealed partial class ForaySignalModule
         var sample = new GainSample(context.ObservedAtMs, value?.Yield, value?.Bar, snapshot?.Eureka?.Experience,
             snapshot?.Eureka?.ExperienceNeeded, context.PlayerElementalLevel, context.PlayerEffectiveElementalLevel,
             context.PlayerElementalSynced);
+        ObserveBurst(context, snapshot);
 #if XIVFORAYS_DEV
-        ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience);
+        ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience,
+            actualLevel: sample.ElementalLevel, effectiveLevel: sample.EffectiveLevel, synced: sample.Synced);
 #endif
         lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);

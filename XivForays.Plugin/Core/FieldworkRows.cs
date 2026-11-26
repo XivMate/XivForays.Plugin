@@ -53,6 +53,11 @@ internal static class FieldworkRows
     /// <summary>"You gain N elemental experience points." Game data (LogMessage) plus server shape [0, amount, bonus%].</summary>
     public const uint ExpGainRow = 9051;
 
+    /// <summary>Challenge completion immediately precedes its EXP award in the recorded callback trace.</summary>
+    public const uint ChallengeCompletedRow = 3780;
+    public const long ChallengeAwardMs = 1500;
+    public const long CreditBlockMs = 1000;
+
     /// <summary>"You lose N elemental experience points." ASSUMPTION, verify in game: same layout as 9051 (never seen on the server).</summary>
     public const uint ExpLossRow = 9052;
 

@@ -19,7 +19,7 @@ public class DropLinkingTests
 
     private static Observation Context(long at, Guid? visit = null) => new()
     {
-        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 827, MapId = 520
+        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 920
     };
 
     private static Observation Defeat(long at, byte by = 1, Guid? visit = null) =>
@@ -103,7 +103,7 @@ public class DropLinkingTests
     [Theory]
     [InlineData((byte)1)]
     [InlineData((byte)2)]
-    public void AnOwnOrPartyKillInTheWindowWinsOverALaterNonPartyKill(byte by)
+    public void OwnOrPartyAndOtherNearbyCandidatesLeaveTheLinkOpen(byte by)
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
@@ -112,44 +112,46 @@ public class DropLinkingTests
         linker.Loot(Loot(T0 + 1000), null, sent.Add);
         linker.Chain(Chain(T0 + 1100), sent.Add);
 
-        Assert.Equal(OwnTrack, sent[2].DefeatTrackId);
-        Assert.Equal(1000u, sent[2].DefeatAgeMs);
-        Assert.Equal(by, sent[2].DefeatBy);
-        Assert.Equal(OwnTrack, sent[3].DefeatTrackId);
-        Assert.Equal(by, sent[3].DefeatBy);
+        Assert.All(sent.Skip(2), row =>
+        {
+            Assert.Null(row.DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.Open, row.ExpLinkMethod);
+            Assert.Equal(2, row.ExpLinkCandidates);
+        });
     }
 
     [Fact]
-    public void AnUnresolvedNonPartyKillDoesNotTakeTheLinkFromAnOwnKill()
+    public void LootWithAnUnresolvedCompetingDefeatEmitsOpenImmediately()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
         linker.Defeat(Defeat(T0, by: 1), 7213, FindsOwn, sent.Add);
         linker.Defeat(Defeat(T0 + 300, by: 3), 7213, NeverFinds, sent.Add);
-        linker.Loot(Loot(T0 + 400), null, sent.Add); // not held on the unresolved non-party kill
+        linker.Loot(Loot(T0 + 400), null, sent.Add);
         Assert.Equal(2, sent.Count);
-        Assert.Equal(OwnTrack, sent[1].DefeatTrackId);
-        Assert.Equal((byte)1, sent[1].DefeatBy);
+        Assert.Null(sent[1].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[1].ExpLinkMethod);
         linker.Tick(T0 + 300 + DropLinker.ResolveMs, NeverFinds, sent.Add);
         Assert.Equal((byte)3, sent[2].DefeatBy);
     }
 
     [Fact]
-    public void AnOwnKillAfterANonPartyKillIsPreferredToo()
+    public void AnOwnKillAfterANonPartyKillStillLeavesTheLootOpen()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
         linker.Defeat(Defeat(T0, by: 3), 7213, Finds, sent.Add);
         linker.Defeat(Defeat(T0 + 200, by: 2), 7213, FindsOwn, sent.Add);
         linker.Loot(Loot(T0 + 300), null, sent.Add);
-        Assert.Equal(OwnTrack, sent[2].DefeatTrackId);
-        Assert.Equal((byte)2, sent[2].DefeatBy);
+        Assert.Null(sent[2].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[2].ExpLinkMethod);
     }
 
     [Theory]
     [InlineData((byte)1, (byte)EnemyMatch.FreshNearest, true)] // own and party kills always claim the corpse
     [InlineData((byte)2, (byte)EnemyMatch.NameNearest, true)]
-    [InlineData((byte)3, (byte)EnemyMatch.NameUnique, true)] // another player's kill only on an exact match
+    [InlineData((byte)3, (byte)EnemyMatch.ActorDeath, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.WeakNameOnly, false)]
     [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
     [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
     [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
@@ -157,7 +159,8 @@ public class DropLinkingTests
         Assert.Equal(claims, DefeatMatch.Claims(by, (EnemyMatch)match));
 
     [Theory]
-    [InlineData((byte)3, (byte)EnemyMatch.NameUnique, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.ActorDeath, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.WeakNameOnly, false)]
     [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
     [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
     [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
@@ -241,7 +244,7 @@ public class DropLinkingTests
             new DefeatCandidate(1, true, true, null, 20)
         };
         var choice = DefeatMatch.Choose(candidates, hasName: true, finalAttempt: false, T0);
-        Assert.Equal((1, EnemyMatch.NameUnique, (byte)1), choice);
+        Assert.Equal((1, EnemyMatch.WeakNameOnly, (byte)1), choice);
     }
 
     [Fact]
@@ -324,17 +327,16 @@ public class DropLinkingTests
 
         Assert.Collection(sent.Skip(3), party =>
         {
-            Assert.Equal(OwnTrack, party.DefeatTrackId);
-            Assert.Equal((byte)2, party.DefeatBy);
-            Assert.Equal((byte)1, party.ExpLinkMethod);
-            Assert.Equal(1, party.ExpLinkCandidates);
-            Assert.True(party.HasCleanDefeatLink);
+            Assert.Null(party.DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.Open, party.ExpLinkMethod);
+            Assert.Equal(2, party.ExpLinkCandidates);
+            Assert.False(party.HasCleanDefeatLink);
         }, fallback =>
         {
             Assert.Equal(Track, fallback.DefeatTrackId);
             Assert.Equal((byte)3, fallback.DefeatBy);
             Assert.Equal((byte)3, fallback.ExpLinkMethod);
-            Assert.Equal(0, fallback.ExpLinkCandidates);
+            Assert.Equal(1, fallback.ExpLinkCandidates);
             Assert.False(fallback.HasCleanDefeatLink);
         }, unlinked =>
         {
@@ -477,7 +479,7 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void TwoQuickKillsLinkEachLootToTheLatestDefeat()
+    public void TwoQuickKillsLeaveLootAttributionOpen()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
@@ -485,8 +487,9 @@ public class DropLinkingTests
         linker.Defeat(Defeat(T0), 1, Finds, sent.Add);
         linker.Defeat(Defeat(T0 + 500), 2, (d, _, _, _) => d with { EnemyTrackId = second }, sent.Add);
         linker.Loot(Loot(T0 + 700), null, sent.Add);
-        Assert.Equal(second, sent[^1].DefeatTrackId);
-        Assert.Equal(200u, sent[^1].DefeatAgeMs);
+        Assert.Null(sent[^1].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[^1].ExpLinkMethod);
+        Assert.Equal(2, sent[^1].ExpLinkCandidates);
     }
 
     // ---- chain ----
@@ -636,5 +639,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesNewestFirstChainPairing() => Assert.Equal(14, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesOpenDefeatLinks() => Assert.Equal(15, ContextRules.CaptureRevision);
 }

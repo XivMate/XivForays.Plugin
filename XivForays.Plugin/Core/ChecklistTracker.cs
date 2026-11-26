@@ -33,7 +33,8 @@ internal sealed class ChecklistTracker
         if (TooOld(at) || observation.DefeatBy != 1)
             return null;
 
-        if (observation.Kind == ObservationKind.SelfDefeat && observation.EnemyTrackId is { } defeatTrack &&
+        if (observation.Kind == ObservationKind.SelfDefeat && observation.EnemyMatch is not ((byte)EnemyMatch.WeakNameOnly or (byte)EnemyMatch.NameNearest or (byte)EnemyMatch.FreshNearest) &&
+            observation.EnemyTrackId is { } defeatTrack &&
             observation.EnemyElementalLevel is { } enemyLevel && !countedTracks.Contains(defeatTrack))
         {
             var key = (observation.VisitId, defeatTrack);

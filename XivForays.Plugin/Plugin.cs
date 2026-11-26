@@ -122,7 +122,7 @@ public sealed class Plugin : IDalamudPlugin
         observerForays = provider.GetRequiredService<ForayService>();
         observerSampler = provider.GetRequiredService<ObserverSampler>();
         observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
-        observerHooks = new ObserverHooks(GameInterop, Log, observerLog);
+        observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>());
         ClientState.TerritoryChanged += ClearObserverScope;
         Condition.ConditionChange += ClearObserverScopeOnTransition;
         Framework.Update += UpdateObserverScope;
@@ -274,6 +274,8 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<EnemyTrackingService>();
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
+        services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
+            () => Configuration.CanCrowdsourceData, Log));
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();

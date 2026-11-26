@@ -41,7 +41,7 @@ internal sealed class ObserverPartyIndex
 }
 
 internal readonly record struct ObserverObject(ulong Id, uint Base, byte Kind, uint? NameId,
-    float X, float Y, float Z, byte? Level, uint? Hp);
+    float X, float Y, float Z, byte? Level, uint? Hp, byte? Claim = null);
 
 internal sealed class ObserverObjectDiff
 {
@@ -50,7 +50,7 @@ internal sealed class ObserverObjectDiff
 
     public void Add(ObserverObject sample) => current[sample.Id] = sample;
 
-    public void Finish(Action<ObserverObject, bool> edge)
+    public void Finish(Action<ObserverObject, bool> edge, Action<ObserverObject, ObserverObject>? hpTransition = null)
     {
         foreach (var (id, item) in previous)
             if (!current.TryGetValue(id, out var other) || !SameIdentity(other, item))
@@ -58,6 +58,8 @@ internal sealed class ObserverObjectDiff
         foreach (var (id, item) in current)
             if (!previous.TryGetValue(id, out var other) || !SameIdentity(other, item))
                 edge(item, true);
+            else if (item.Hp.HasValue && other.Hp.HasValue && (item.Hp == 0) != (other.Hp == 0))
+                hpTransition?.Invoke(other, item);
         (previous, current) = (current, previous);
         current.Clear();
     }

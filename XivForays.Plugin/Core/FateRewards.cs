@@ -204,7 +204,8 @@ internal sealed class FateRewardTracker
 
     /// <summary>A loot record that can be a FATE reward item: it follows no kill. (A drop linked to a kill is a monster drop.)</summary>
     public static bool IsRewardLoot(Observation record) =>
-        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null;
+        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null &&
+        (record.FateRewardId != null || record.ExpLinkMethod != (byte)ExpLinkMethod.Open || record.ExpLinkCandidates == 0);
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the

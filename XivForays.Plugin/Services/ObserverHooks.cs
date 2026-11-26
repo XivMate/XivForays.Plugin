@@ -22,7 +22,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
         "the treasure and event-play bindings do not identify a coffer route; treasure recorded zero calls and event play recorded no coffer calls, so coffer visibility uses object-table edges";
 
     private readonly ObserverLog output;
-    private readonly Probe<PacketDispatcher.Delegates.HandleActorControlPacket> ac = new("ac");
+    private readonly ActorDeathHook actorDeath;
+    private long actorControlCalls;
+    private int actorControlWarned;
     private readonly Probe<ActionEffectHandler.Delegates.Receive> fx = new("fx");
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemPacket> inv = new("inv");
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket> invu = new("invu");
@@ -32,11 +34,12 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private volatile bool inScope;
     private bool reportedGaps;
 
-    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output)
+    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath)
     {
         this.log = log;
         this.output = output;
-        ac.Install(interop, log, () => PacketDispatcher.Addresses.HandleActorControlPacket.Value, ActorControl);
+        this.actorDeath = actorDeath;
+        actorDeath.Observed += ActorControl;
         // Generated addresses resolve the relative call patterns to the callee.
         fx.Install(interop, log, () => ActionEffectHandler.Addresses.Receive.Value, ActionEffect);
         inv.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemPacket.Value, InventoryItem);
@@ -66,7 +69,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
     }
 
     public string StatusLine =>
-        $"Observer: {(output.Enabled ? "on" : "off")}, {ac.Status}, {fx.Status}, {inv.Status}, {invu.Status}, " +
+        $"Observer: {(output.Enabled ? "on" : "off")}, " +
+        $"{(actorDeath.Installed ? $"ac {Interlocked.Read(ref actorControlCalls)}" : "ac not available (hook unavailable)")}, " +
+        $"{fx.Status}, {inv.Status}, {invu.Status}, " +
         $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
         $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";
 
@@ -75,7 +80,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
         get
         {
             var unattached = new List<string>();
-            if (!ac.Installed)
+            if (!actorDeath.Installed)
                 unattached.Add("actor control");
             if (!fx.Installed)
                 unattached.Add("action effect");
@@ -93,23 +98,22 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private bool ShouldObserve => output.Enabled && inScope;
 
-    private void ActorControl(uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
+    private void ActorControl(long seq, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
-        var seq = ObserverSeq.Next();
-        ac.Original(entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded);
         if (!ShouldObserve)
             return;
         try
         {
-            ac.Count();
+            Interlocked.Increment(ref actorControlCalls);
             // Death is category 6. Every category keeps the same raw arguments and makes no killer assignment.
             output.Enqueue(ObserverLine.ActorControl(ObserverEvent.Now(seq), entity, category, a1, a2, a3, a4, a5,
                 a6, a7, a8, target.Id, recorded));
         }
         catch (Exception)
         {
-            ac.WarnRead(log);
+            if (Interlocked.Exchange(ref actorControlWarned, 1) == 0)
+                Warn(log, "[dev observer] ac read failed");
         }
     }
 
@@ -253,7 +257,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
         invu.Dispose(log);
         inv.Dispose(log);
         fx.Dispose(log);
-        ac.Dispose(log);
+        actorDeath.Observed -= ActorControl;
     }
 
     private static void Warn(IPluginLog log, string message)

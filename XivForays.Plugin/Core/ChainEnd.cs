@@ -160,7 +160,10 @@ internal sealed class ChainEndDetector
             ChainEvent = ChainEvents.End,
             ChainEndCause = cause,
             ChainNumber = number,
-            ChainSecondsLeft = null
+            ChainSecondsLeft = null,
+            NoticeRow = null,
+            NoticeOrdinal = null,
+            NoticeMonoMs = 0
         };
         ResetChain();
         return record;

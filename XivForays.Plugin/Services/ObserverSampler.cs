@@ -10,6 +10,7 @@ using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
@@ -25,12 +26,13 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
     private readonly HashSet<int> knockedOut = new();
     private readonly HashSet<int> currentKnockouts = new();
     private Action<ObserverObject, bool>? objectEdge;
+    private Action<ObserverObject, ObserverObject>? hpEdge;
     private long nextPoll;
     private Guid? visit;
     private ulong targetId;
     private ulong safeTargetId;
 
-    public void Update(Guid? scope)
+    public unsafe void Update(Guid? scope)
     {
         if (visit != scope)
         {
@@ -68,9 +70,10 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
             var position = obj.Position;
             var npc = obj as IBattleNpc;
             diff.Add(new ObserverObject(obj.GameObjectId, obj.BaseId, (byte)obj.ObjectKind, npc?.NameId,
-                position.X, position.Y, position.Z, npc?.Level, npc?.CurrentHp));
+                position.X, position.Y, position.Z, npc?.Level, npc?.CurrentHp,
+                npc == null ? null : ((BattleChara*)npc.Address)->CombatTagType));
         }
-        diff.Finish(objectEdge ??= RecordObjectEdge);
+        diff.Finish(objectEdge ??= RecordObjectEdge, hpEdge ??= RecordHpEdge);
 
         CheckKOs(player);
         if (party.Length > 0)
@@ -79,6 +82,9 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
 
     private static void RecordObjectEdge(ObserverObject obj, bool appeared) =>
         ObserverLog.Write(ObserverLine.Object(ObserverSeq.Event(), obj, appeared));
+
+    private static void RecordHpEdge(ObserverObject before, ObserverObject after) =>
+        ObserverLog.Write(ObserverLine.HpTransition(ObserverSeq.Event(), before, after));
 
     private void CheckKOs(IPlayerCharacter player)
     {

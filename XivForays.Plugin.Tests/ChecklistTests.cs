@@ -103,6 +103,7 @@ public sealed class ChecklistTests
     [InlineData(0)] // Unknown
     [InlineData(2)] // FateReward
     [InlineData(3)] // Ambiguous
+    [InlineData(4)] // Challenge
     public void NonKillExpSourcesDoNotTick(int source)
     {
         var tracker = new ChecklistTracker();
@@ -113,6 +114,7 @@ public sealed class ChecklistTests
     [Theory]
     [InlineData(null)]
     [InlineData(3)]
+    [InlineData(5)]
     public void UncleanLinkDoesNotTickOrReplaceCleanEvidence(int? method)
     {
         var tracker = new ChecklistTracker();
@@ -132,6 +134,15 @@ public sealed class ChecklistTests
         Assert.Null(tracker.Note(Defeat()));
         Assert.Null(tracker.Note(Defeat() with { ObservedAtMs = At + 121_000 }));
         Assert.Null(tracker.Note(Gain() with { ObservedAtMs = At + 121_100 }));
+    }
+
+    [Fact]
+    public void WeakSingleNameMatchDoesNotTickAnOtherwiseCleanExpLink()
+    {
+        var tracker = new ChecklistTracker();
+        Assert.Null(tracker.Note(Defeat() with { EnemyMatch = (byte)EnemyMatch.WeakNameOnly }));
+        Assert.Null(tracker.Note(Gain()));
+        Assert.Equal((Level, 11), tracker.Note(Defeat() with { EnemyMatch = (byte)EnemyMatch.ActorDeath }));
     }
 
     [Fact]

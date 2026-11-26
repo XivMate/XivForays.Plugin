@@ -94,7 +94,12 @@ internal sealed record Observation
     internal long? CaptureSeq { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal uint? ObserverNameId { get; init; }
+    internal uint? ObserverBaseId { get; init; }
+    internal byte? ObserverClaim { get; init; }
+    internal int? ObserverResolveAttempts { get; init; }
+    internal long? ObserverResolveMs { get; init; }
 #endif
+    internal long NoticeMonoMs { get; init; }
     public ObservationKind Kind { get; init; }
     public long ObservedAtMs { get; init; }
     public Guid VisitId { get; init; }
@@ -243,8 +248,14 @@ internal sealed record Observation
     /// <summary>Kind 13: how many enemies the match chose from.</summary>
     public byte? EnemyCandidates { get; init; }
 
-    /// <summary>Kind 9: the LogMessage row of the notice (657 / 3538 / 3599); absent on the chat fallback.</summary>
+    /// <summary>Structured LogMessage row. Absent on a chat fallback.</summary>
     public uint? NoticeRow { get; init; }
+
+    /// <summary>Arrival order of a defeat, EXP, chain or loot notice within this plugin load.</summary>
+    public long? NoticeOrdinal { get; init; }
+
+    /// <summary>Kind 13: the original notice's killer category before matching ActorControl evidence.</summary>
+    public byte? NoticeDefeatBy { get; init; }
 
     /// <summary>The enemyTrackId of the linked defeat, when the enemy was found.</summary>
     public Guid? DefeatTrackId { get; init; }
@@ -252,11 +263,18 @@ internal sealed record Observation
     /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice.</summary>
     public uint? DefeatAgeMs { get; init; }
 
-    /// <summary>Kinds 10 and 25: 1 sole candidate, 2 oldest of several, 3 other-player fallback, 4 newest of several (chain).</summary>
+    /// <summary>Kinds 9, 10 and 25: 1 sole candidate, 3 other-player fallback, 5 open. Values 2 and 4 are historical.</summary>
     public byte? ExpLinkMethod { get; init; }
 
-    /// <summary>Kinds 10 and 25: unconsumed own or party candidates at pairing, zero for fallback.</summary>
+    /// <summary>Kinds 9, 10 and 25: observed candidate count at pairing.</summary>
     public int? ExpLinkCandidates { get; init; }
+
+    public long[]? ExpLinkCandidateOrdinals { get; init; }
+    public long? ExpLinkProposedOrdinal { get; init; }
+    public bool? BurstLevelChanged { get; init; }
+    public bool? BurstUnsynced { get; init; }
+    public bool? BurstOwnKo { get; init; }
+    public bool? BurstIncompleteRoster { get; init; }
 
     [JsonIgnore]
     public bool HasCleanDefeatLink => DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&

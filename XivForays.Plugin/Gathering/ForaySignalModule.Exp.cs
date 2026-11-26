@@ -21,6 +21,7 @@ internal sealed partial class ForaySignalModule
         {
             ClearExp();
             linker.ClearChain();
+            ClearBurst();
         }
         expRecordingVersion = version;
 
@@ -57,11 +58,13 @@ internal sealed partial class ForaySignalModule
         if (!ForayZones.IsEureka(context.TerritoryId))
             return;
         PrepareExpScope();
+        context = BeginNotice(context, mono);
 #if XIVFORAYS_DEV
-        ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters);
+        ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters, ordinal: context.NoticeOrdinal);
 #endif
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
+        ObserveBurst(context, snapshot, row is FieldworkRows.LevelUpRow or FieldworkRows.LevelDownRow);
         var group = (byte)Math.Clamp(snapshot?.GroupSize ?? partyList.Length, 1, byte.MaxValue);
         EmitExp(expQueue.Notice(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context,
             snapshot, row, parameters, chain.Number, chain.AgeMs, group), mono));
@@ -86,6 +89,7 @@ internal sealed partial class ForaySignalModule
         {
             linker.FlushOtherVisits(currentVisit, Emit);
             EmitExp(expQueue.FlushOtherVisits(currentVisit, Environment.TickCount64));
+            SendBurstRecords(Environment.TickCount64, currentVisit);
         }
         catch (Exception ex)
         {

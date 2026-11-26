@@ -569,8 +569,8 @@ public class FateExpClassifierTests
         Assert.Equal(1_000u, gain.GetProperty("expAfter").GetUInt32());
         Assert.Equal(2u, gain.GetProperty("chainNumber").GetUInt32());
         Assert.False(gain.TryGetProperty("defeatTrackId", out _));
-        Assert.False(gain.TryGetProperty("expLinkMethod", out _));
-        Assert.False(gain.TryGetProperty("expLinkCandidates", out _));
+        Assert.Equal(5, gain.GetProperty("expLinkMethod").GetByte());
+        Assert.Equal(1, gain.GetProperty("expLinkCandidates").GetInt32());
         Assert.Equal(Track, gain.GetProperty("expKillCandidateTrackId").GetGuid());
         Assert.Equal(500, gain.GetProperty("expKillCandidateAgeMs").GetInt32());
         Assert.Equal(1, gain.GetProperty("expKillCandidateBy").GetInt32());
@@ -604,7 +604,7 @@ public class FateExpClassifierTests
             Assert.Equal((ExpSource)expected, fate.ExpSource);
             Assert.Equal(Track, fate.ExpKillCandidateTrackId);
             Assert.Null(fate.DefeatTrackId);
-            Assert.Null(fate.ExpLinkMethod);
+            Assert.Equal((byte)ExpLinkMethod.Open, fate.ExpLinkMethod);
             Assert.False(fate.HasCleanDefeatLink);
         }, kill =>
         {

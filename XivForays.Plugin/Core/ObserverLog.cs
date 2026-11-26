@@ -69,7 +69,8 @@ internal sealed class ObserverLog : IDisposable
 
     public static long? Note(int kind, string? source = null, uint? row = null, uint? gameId = null,
         long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default, uint? chain = null,
-        byte? expLinkMethod = null, int? expLinkCandidates = null)
+        byte? expLinkMethod = null, int? expLinkCandidates = null, long? ordinal = null, uint? nameId = null,
+        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null)
     {
         if (Volatile.Read(ref current) is not { Enabled: true } observer)
             return null;
@@ -80,7 +81,8 @@ internal sealed class ObserverLog : IDisposable
             Interlocked.Increment(ref observer.records);
             if (observer.queue != null)
                 observer.Enqueue(ObserverLine.Record(ObserverEvent.Now(sequence), kind, source, row, gameId,
-                    quantity, enemyTrack, parameters, chain, expLinkMethod, expLinkCandidates));
+                    quantity, enemyTrack, parameters, chain, expLinkMethod, expLinkCandidates, nameId: nameId,
+                    ordinal: ordinal, actualLevel: actualLevel, effectiveLevel: effectiveLevel, synced: synced));
             return sequence;
         }
         catch (Exception)
@@ -110,13 +112,29 @@ internal sealed class ObserverLog : IDisposable
                 expLinkMethod: record.ExpLinkMethod, expLinkCandidates: record.ExpLinkCandidates, observed: record.ObservedAtMs,
                 objectId: record.ObjectId, fate: record.FateRewardId, treasureKind: record.TreasureKind,
                 chainEvent: record.ChainEvent, items: record.ReceivedItems, defeatBy: record.DefeatBy,
-                nameId: record.ObserverNameId));
+                nameId: record.ObserverNameId, ordinal: record.NoticeOrdinal, details: record));
             return record with { CaptureSeq = entry.Sequence };
         }
         catch (Exception)
         {
             observer.queue?.Drop();
             return record;
+        }
+    }
+
+    public static void NoteResolve(Observation record)
+    {
+        if (Volatile.Read(ref current) is not { Enabled: true } observer)
+            return;
+        try
+        {
+            Interlocked.Increment(ref observer.records);
+            observer.Enqueue(ObserverLine.Record(ObserverSeq.Event(), (int)ObservationKind.SelfDefeat, "resolve",
+                enemyTrack: record.EnemyTrackId, nameId: record.ObserverNameId, ordinal: record.NoticeOrdinal, details: record));
+        }
+        catch (Exception)
+        {
+            observer.queue?.Drop();
         }
     }
 

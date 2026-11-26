@@ -159,8 +159,7 @@ public class ChainEndTests
     [Fact]
     public void ChainEndRecordsAreNeverLinkedToAKill()
     {
-        // The module emits chain ends directly; the drop linker only sees chain notices. This checks that a chain end
-        // emitted next to a kill keeps no defeat link and that the linker's state is unchanged.
+        // The chain end clears the candidates for chain credit and preserves the separate loot candidate.
         var linker = new DropLinker();
         var emitted = new List<Observation>();
         var defeat = At(0) with { Kind = ObservationKind.SelfDefeat, DefeatBy = 1 };
@@ -171,9 +170,11 @@ public class ChainEndTests
         var end = d.Sample(At(1200), 0, 30)!;
         Assert.Null(end.DefeatTrackId);
         Assert.Null(end.DefeatAgeMs);
+        linker.ClearChain(end);
+        linker.Chain(At(1300) with { Kind = ObservationKind.Chain }, emitted.Add);
+        Assert.Null(emitted[^1].DefeatTrackId);
         var loot = At(1500) with { Kind = ObservationKind.Loot, GameId = 21801 };
-        linker.Loot(loot, null, emitted.Add);
-        Assert.Equal(defeat.ObservedAtMs, emitted[^1].ObservedAtMs - (long)emitted[^1].DefeatAgeMs!);
+        Assert.True(linker.HasDefeatCandidate(loot));
     }
 
     // ---- review fixes (job 2356P) ----

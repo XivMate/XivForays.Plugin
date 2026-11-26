@@ -9,7 +9,8 @@ internal enum ExpSource : byte
     Unknown = 0,
     Kill = 1,
     FateReward = 2,
-    Ambiguous = 3
+    Ambiguous = 3,
+    Challenge = 4
 }
 
 internal enum ExpSourceReason : byte
@@ -27,7 +28,8 @@ internal enum ExpSourceReason : byte
     IncompleteEvidence = 11,
     VisitChangedWhilePending = 12,
     Interrupted = 13,
-    FateRewardAmountUnusable = 14
+    FateRewardAmountUnusable = 14,
+    ChallengeCompletion = 15
 }
 
 // One immutable tracker update. A valid native read provides an amount, including explicit zero.
