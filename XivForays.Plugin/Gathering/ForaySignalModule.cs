@@ -32,6 +32,7 @@ internal sealed partial class ForaySignalModule(
     IFateTable fateTable,
     ForayService forayService,
     ObservationService observations,
+    ChecklistService checklist,
     PlayerContextSampler playerContext,
     EnemyTrackingService enemies,
     FateRewardWindow fateRewards,
@@ -363,7 +364,16 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
-        observations.Record(observation);
+        if (!observations.TryRecord(observation))
+            return;
+        try
+        {
+            checklist.Note(observation);
+        }
+        catch (Exception)
+        {
+            log.Warning("Checklist observation could not be processed.");
+        }
     }
 
     private LightSnapshot LightNow(Guid currentVisit, long nowMs)

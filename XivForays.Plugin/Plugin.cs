@@ -80,6 +80,7 @@ public sealed class Plugin : IDalamudPlugin
     private Core.MemoryReport? memoryReport;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
+    private ChecklistWindow ChecklistWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
 #if DEV_SCANNER
@@ -109,6 +110,7 @@ public sealed class Plugin : IDalamudPlugin
         InitializeModules();
 
         MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
+        ChecklistWindow = provider.GetRequiredService<ChecklistWindow>();
         CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
         CollectorOverlay.ApplyConfig(Configuration);
 #if XIVFORAYS_DEV
@@ -136,6 +138,8 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(ApiKeyWindow);
+        WindowSystem.AddWindow(ChecklistWindow);
+        Framework.Update += ChecklistWindow.RefreshContext;
 
         if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
         {
@@ -208,6 +212,7 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
+                          "/xivforays checklist opens Data capturing 1 to 60. " +
                           "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
                           $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording. " +
                           "/xivforays quest <note> records a short quest note (no player names) while recording."
@@ -262,11 +267,13 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();
+        services.AddSingleton<ChecklistService>();
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<ObservationService>());
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<FateModule>());
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<EnemyLocationGatherer>());
         services.AddSingleton<IModule, ForaySignalModule>();
         services.AddSingleton<MainWindow>();
+        services.AddSingleton<ChecklistWindow>();
         return services;
     }
 
@@ -288,6 +295,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
         CommandManager.RemoveHandler(CommandName);
+        Framework.Update -= ChecklistWindow.RefreshContext;
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
@@ -333,6 +341,12 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
+        if (string.Equals(args.Trim(), "checklist", StringComparison.OrdinalIgnoreCase))
+        {
+            ChecklistWindow.Toggle();
+            return;
+        }
+
         // in response to the slash command, just toggle the display status of our main ui
         if (args == "config")
             ToggleConfigUI();
@@ -346,23 +360,28 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     private void RecordMark(Core.FieldMarkArgs mark)
     {
-        var recording = false;
+        var recorded = mark.Experiment is { } experiment && mark.Step is { } step && TryRecordMark(experiment, step);
+        ChatGui.Print(Core.FieldMark.Reply(mark, recorded));
+    }
+
+    internal bool CanRecordMark() =>
+        Configuration.CanCrowdsourceData && provider.GetRequiredService<ObservationService>().Enabled &&
+        ObjectTable.LocalPlayer != null && provider.GetRequiredService<ForayService>().IsInRecordableTerritory();
+
+    internal bool TryRecordMark(int experiment, int step)
+    {
         try
         {
-            var forays = provider.GetRequiredService<ForayService>();
+            if (!CanRecordMark())
+                return false;
             var observations = provider.GetRequiredService<ObservationService>();
-            recording = Configuration.CanCrowdsourceData && observations.Enabled && ObjectTable.LocalPlayer != null &&
-                        forays.IsInRecordableTerritory();
-            if (mark.IsValid && recording)
-                observations.Record(Core.FieldMark.Record(observations.GetContext(), mark.Experiment!.Value, mark.Step!.Value));
+            return observations.TryRecord(Core.FieldMark.Record(observations.GetContext(), experiment, step));
         }
         catch (Exception ex)
         {
             Log.Warning($"Field mark failed ({ex.GetType().Name}).");
-            recording = false;
+            return false;
         }
-
-        ChatGui.Print(Core.FieldMark.Reply(mark, recording));
     }
 
     /// <summary>Kind 31: "/xivforays quest note". One local chat line says whether it was recorded; it is never sent.</summary>

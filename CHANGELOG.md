@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `/xivforays checklist` to track Eureka samples at elemental levels 1 to 60, with automatic kill counts and manual field marks.
 - New command `/xivforays quest <note>` records a short quest note (kind 31) with the quest context, your name redacted.
 - Capture revision 12 records Eureka NPC interactions and dialogue, quest step changes and cutscene timing. Kugane and Rhalgr's Reach use a separate setting that starts off.
 - Capture revision 11 records bunny coffer discoveries and matches them to nearby coffers and received loot when the timing fits. It also records carrot hints and related bunny notices as numbers.

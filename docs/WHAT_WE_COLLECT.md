@@ -50,6 +50,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Field marks (field work build):** if you type `/xivforays mark` followed by two numbers, those two numbers are
   recorded with the time and your zone, so a field test can be lined up with the data around it. No text you type is
   recorded.
+- **Data capturing checklist:** the window is local and its ticks stay in your plugin settings. While recording,
+  **Done** and **Noted** send a normal numbers-only field mark for the level and task you selected.
 - **Lockbox openings (field work build):** when a Eureka lockbox (Anemos, Pagos, Cold-warped, Pyros, Heat-warped,
   Hydatos, Moisture-warped) leaves your inventory and the game confirms its exchange within a few seconds, the plugin
   records which lockbox it was, the item and amount received, when the notice appeared, and whether it happened in

@@ -167,7 +167,9 @@ internal sealed class ObservationService(
 
     private static uint? Nonzero(uint value) => value == 0 ? null : value;
 
-    public void Record(Observation observation)
+    public void Record(Observation observation) => TryRecord(observation);
+
+    internal bool TryRecord(Observation observation)
     {
         // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
         // require the existing independent Kugane lockbox path.
@@ -175,17 +177,18 @@ internal sealed class ObservationService(
         {
             if (!forayService.IsInQuestRecordingTerritory() || observation.TerritoryId != forayService.TerritoryId ||
                 observation.VisitId != forayService.VisitId || observation.MapId != forayService.CurrentMapId)
-                return;
+                return false;
         }
         else if (ForayZones.QuestZones.Contains(observation.TerritoryId) && !ForayZones.IsEureka(observation.TerritoryId) &&
                  !KuganeRecords.IsAllowed(observation))
-            return;
+            return false;
         lock (gate)
         {
             if (!enabled)
-                return;
+                return false;
 
             batcher.Enqueue(observation);
+            return true;
         }
     }
 
