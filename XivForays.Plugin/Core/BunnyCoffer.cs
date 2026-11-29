@@ -79,11 +79,11 @@ internal sealed class BunnyCofferMatcher
         pending.Add(entry);
     }
 
-    public void Seen(CofferSighting sample)
+    public bool Seen(CofferSighting sample)
     {
         var distance = Vector3.Distance(sample.Position, sample.PlayerPosition);
         if (!float.IsFinite(distance) || distance > CofferPairMaxDistance || claimedIds.Contains(sample.ObjectId))
-            return;
+            return false;
 
         if (sightings.Count >= CofferSightCap)
         {
@@ -91,6 +91,7 @@ internal sealed class BunnyCofferMatcher
             NoteEvidenceLoss(sample.MonoMs);
         }
         sightings.Add(new Sighting(sample, distance));
+        return true;
     }
 
     public void Gone(ulong objectId, uint baseId, long at)

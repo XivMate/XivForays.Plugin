@@ -611,13 +611,21 @@ internal sealed partial class ForaySignalModule(
             if (EnglishNotices.IsCannotCarry(text))
             {
                 var capItem = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().FirstOrDefault();
-                if (capItem != null && capItem.ItemId != 0)
+                var capItemId = capItem?.ItemId ?? 0;
+                if (capItemId == 0 && EnglishNotices.CannotCarryName(text) is { } name)
+                {
+                    capItemId = EnglishNotices.NamedCurrencyId(name);
+                    if (capItemId == 0)
+                        capItemId = EnglishItemId(name);
+                }
+
+                if (capItemId != 0)
                 {
 #if XIVFORAYS_DEV
-                    ObserverLog.Note(0, "chat", gameId: capItem.ItemId);
+                    ObserverLog.Note(0, "chat", gameId: capItemId);
 #endif
                     var capContext = observations.GetContext();
-                    rewardTracker.NoteCapped(capContext.VisitId, capItem.ItemId, capContext.ObservedAtMs);
+                    rewardTracker.NoteCapped(capContext.VisitId, capItemId, capContext.ObservedAtMs);
                 }
 
                 return;
@@ -645,13 +653,25 @@ internal sealed partial class ForaySignalModule(
             return;
 
         var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).ToArray();
-        if (items.Length != 1 || items[0].ItemId == 0)
+        uint itemId;
+        uint? quantity;
+        if (items.Length == 1 && items[0].ItemId != 0)
+        {
+            itemId = items[0].ItemId;
+            quantity = EnglishNotices.LootQuantity(text);
+        }
+        else if (items.Length == 0 && EnglishNotices.GilAmount(text) is { } amount)
+        {
+            itemId = FieldworkRows.GilItemId;
+            quantity = amount;
+        }
+        else
+        {
             return;
-        var quantity = EnglishNotices.LootQuantity(text);
-        if (!lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, items[0].ItemId, quantity, now))
-            return;
+        }
 
-        RecordLoot(items[0].ItemId, quantity, null, player.Position, now);
+        if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, itemId, quantity, now))
+            RecordLoot(itemId, quantity, null, player.Position, now);
     }
 
     private const string FateRewardAddon = "FateReward";
@@ -864,9 +884,19 @@ internal sealed partial class ForaySignalModule(
             var id = obj.GameObjectId;
             var sample = new TreasureSample(id, obj.BaseId, kind, grade, position);
             var hadPrevious = treasures.TryGetValue(id, out var previous);
-            if (kind == 1 && obj.ObjectKind == ObjectKind.Treasure && (!hadPrevious || sample.IsFirstSight(previous)))
-                coffers.Seen(new CofferSighting(id, obj.BaseId, grade ?? FieldworkRows.BunnyCofferGrade(obj.BaseId),
-                    position, playerPosition, context.ObservedAtMs, mono));
+            var bunnyGrade = FieldworkRows.BunnyCofferGrade(obj.BaseId);
+            if (kind == 1 && (obj.ObjectKind == ObjectKind.Treasure || bunnyGrade != null) &&
+                (!hadPrevious || sample.IsFirstSight(previous)))
+            {
+                var sighting = new CofferSighting(id, obj.BaseId, grade ?? bunnyGrade, position, playerPosition,
+                    context.ObservedAtMs, mono);
+#if XIVFORAYS_DEV
+                if (!coffers.Seen(sighting))
+                    log.Information($"[dev fieldwork] coffer sighting rejected: objectId={id} distance={Vector3.Distance(position, playerPosition):F1}");
+#else
+                coffers.Seen(sighting);
+#endif
+            }
 
             if (sample.Record(context, hadPrevious ? previous : null) is { } record)
             {

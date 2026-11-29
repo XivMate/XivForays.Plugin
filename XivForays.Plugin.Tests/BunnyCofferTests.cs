@@ -15,16 +15,22 @@ public class BunnyCofferTests
         public readonly List<Observation> Records = [];
         public static readonly Guid Visit = new(1, 0, 0, new byte[8]);
 
-        public static Observation Context(long at, Guid? visit = null, uint territory = 1) => new()
+        public static Observation Context(long at, Guid? visit = null, uint territory = 1, long? unixMs = null) => new()
         {
-            VisitId = visit ?? Visit, TerritoryId = territory, MapId = 2, ObservedAtMs = 100_000 + at
+            VisitId = visit ?? Visit, TerritoryId = territory, MapId = 2, ObservedAtMs = unixMs ?? 100_000 + at
         };
 
-        public void Found(long at = 1000) => Matcher.Found(Context(at), at, Records.Add);
+        public void Found(long at = 1000, long? unixMs = null) =>
+            Matcher.Found(Context(at, unixMs: unixMs), at, Records.Add);
 
-        public void Seen(long at = 3000, ulong id = 11, float distance = 5, long? unixMs = null) =>
-            Matcher.Seen(new CofferSighting(id, 12, 3, new Vector3(1, 2 + distance, 3), new Vector3(1, 2, 3),
+        public void Seen(long at = 3000, ulong id = 11, float distance = 5, long? unixMs = null,
+            uint baseId = 12, byte grade = 3, Vector3? position = null)
+        {
+            var cofferPosition = position ?? new Vector3(1, 2 + distance, 3);
+            var playerPosition = cofferPosition - new Vector3(0, distance, 0);
+            Matcher.Seen(new CofferSighting(id, baseId, grade, cofferPosition, playerPosition,
                 unixMs ?? 100_000 + at, at));
+        }
 
         public void Gone(long at, ulong id = 11) => Matcher.Gone(id, 12, at);
         public void Loot(long at, uint item = 20, uint quantity = 2, bool defeat = false, bool fate = false) =>
@@ -34,6 +40,32 @@ public class BunnyCofferTests
     }
 
     private static bool HasFlag(Observation record, byte flag) => (record.Flags.GetValueOrDefault() & flag) != 0;
+
+    [Fact]
+    public void SilverCofferSightedAtThirtyYalmsOpensWithItemsAndGil()
+    {
+        var capture = new Capture();
+        capture.Found(0, unixMs: 1795910396124);
+        capture.Seen(1365, id: 1073765305, distance: 30, unixMs: 1795910397489, baseId: 2009531, grade: 2,
+            position: new Vector3(-70.92f, 672.88f, -193.45f));
+        capture.Loot(5354, 24009, 1);
+        capture.Loot(5354, 18018, 1);
+        capture.Loot(5354, 1, 25000);
+        capture.Tick(10_001);
+        capture.End(5355 + CofferClaimHoldMs);
+
+        var record = Assert.Single(capture.Records);
+        Assert.Equal(ObservationKind.BunnyCoffer, record.Kind);
+        Assert.Equal(BunnyCofferOutcome.Opened, record.CofferOutcome);
+        Assert.Equal(1073765305UL, record.ObjectId);
+        Assert.Equal(2009531u, record.GameId);
+        Assert.Equal((byte)2, record.TreasureGrade);
+        Assert.Equal(30f, record.PairDistance);
+        Assert.Equal(1795910396124L, record.NoticeAtMs);
+        Assert.Equal(1795910397489L, record.PairedAtMs);
+        Assert.Equal(1365L, record.PairedFromNoticeMs);
+        Assert.Equal([[24009, 1], [18018, 1], [1, 25000]], record.ReceivedItems);
+    }
 
     [Fact]
     public void OpenedCofferCarriesSightAndEachLootNoticeEvenIfTheUtcClockChanges()
@@ -197,7 +229,7 @@ public class BunnyCofferTests
         var capture = new Capture();
         capture.Found();
         if (seenTooFar)
-            capture.Seen(distance: 21);
+            capture.Seen(distance: 45);
         capture.Tick(11_000);
         Assert.Empty(capture.Records);
         capture.Tick(11_001);
@@ -260,7 +292,7 @@ public class BunnyCofferTests
     public void PreNoticeSightingRetainsLootAndUsesASignedOffset()
     {
         var capture = new Capture();
-        capture.Seen(1000, distance: 20);
+        capture.Seen(1000, distance: 40);
         capture.Loot(2000);
         capture.Found(3000);
         capture.End(14_000);
