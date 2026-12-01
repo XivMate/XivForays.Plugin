@@ -305,6 +305,8 @@ public class LightGainTests
         Assert.Equal("FATE id 1359", (row with { FateName = "", FateRank = null }).EnemyText);
         Assert.Equal(">=2", (row with { Amount = null, AmountMin = 2, Wrapped = true }).AmountText);
         Assert.Equal("none", (row with { FateId = null, Source = 0 }).EnemyText);
+        Assert.Equal("emptied 8>0", (row with { Type = 9, Amount = null, Wrapped = true, YieldBefore = 8, YieldAfter = 0 }).AmountText);
+        Assert.Equal("wrap?", (row with { Type = 1, Amount = null, Wrapped = true, YieldBefore = 8, YieldAfter = 0 }).AmountText);
     }
 
     [Fact]
