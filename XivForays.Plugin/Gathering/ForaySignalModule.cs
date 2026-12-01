@@ -490,7 +490,7 @@ internal sealed partial class ForaySignalModule(
             NoteGainFate(fate.FateId, now, null);
         }
 
-        lastLightReading = lightSource.Read();
+        lastLightReading = ReadLight(context, "memory");
         light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(context.VisitId, now), context);
         EmitLight(light.Tick(now), context);
     }
@@ -516,13 +516,22 @@ internal sealed partial class ForaySignalModule(
     /// The active content director's address when it is the Eureka director, else 0. Read each sample (never cached). Uses
     /// the FFXIVClientStructs static instance and its type field only; nothing is called that changes game state.
     /// </summary>
-    private static unsafe ulong EurekaDirectorAddress()
+    private static unsafe ulong EurekaDirectorAddress(IProcessMemory memory)
     {
         var events = EventFramework.Instance();
-        var director = events == null ? null : events->DirectorModule.ActiveContentDirector;
-        if (director == null)
+        if (!KettleLightChain.PlausiblePointer((ulong)events))
             return 0;
-        return ((PublicContentDirector*)director)->Type == PublicContentDirectorType.Eureka ? (ulong)director : 0;
+        // Taking a field address only computes its offset. Read the fields through ReadProcessMemory so a stale
+        // framework or director pointer cannot fault, and validate the full range before each read.
+        var slot = (ulong)&events->DirectorModule.ActiveContentDirector;
+        if (!KettleLightChain.CanRead(slot, sizeof(ulong)) || !memory.TryReadPointer(slot, out var director) ||
+            !KettleLightChain.PlausiblePointer(director))
+            return 0;
+        var typeAddress = (ulong)&((PublicContentDirector*)director)->Type;
+        if (!KettleLightChain.CanRead(typeAddress, sizeof(int)) || !memory.TryReadInt32(typeAddress, out var rawType))
+            return 0;
+        var typeMask = (1UL << (sizeof(PublicContentDirectorType) * 8)) - 1;
+        return (PublicContentDirectorType)((ulong)rawType & typeMask) == PublicContentDirectorType.Eureka ? director : 0;
     }
 
     private void ResolveTick()

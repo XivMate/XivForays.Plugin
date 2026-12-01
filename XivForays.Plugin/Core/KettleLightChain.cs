@@ -12,6 +12,9 @@ internal interface IProcessMemory
 /// <summary>The kettle as the game shows it: the "yield" counter (whole kettles filled) and the light bar.</summary>
 internal readonly record struct KettleReading(int Yield, int Bar);
 
+/// <summary>Raw chain diagnostics, including any hops read before a failure. Never uploaded.</summary>
+internal readonly record struct KettleReadTrace(ulong Director, ulong? Block, int? Yield, int? Bar);
+
 internal enum KettleReadStatus : byte
 {
     /// <summary>A plausible reading was made.</summary>
@@ -54,20 +57,42 @@ internal static class KettleLightChain
     /// <summary>User-mode pointer sanity: not null, not in the first 64 KiB, below the 47 bit limit.</summary>
     public static bool PlausiblePointer(ulong p) => p >= 0x10000 && p < 0x0000_8000_0000_0000UL;
 
+    public static bool CanRead(ulong address, int size) => size > 0 && PlausiblePointer(address) &&
+        (ulong)(size - 1) < 0x0000_8000_0000_0000UL - address;
+
     public static bool Plausible(KettleReading r) => r.Bar is >= 0 and <= MaxBar && r.Yield is >= 0 and <= MaxYield;
 
     /// <summary>Reads yield and bar from the Eureka director at <paramref name="director"/> (0 when there is none).</summary>
-    public static KettleReadStatus Try(IProcessMemory memory, ulong director, out KettleReading reading)
+    public static KettleReadStatus Try(IProcessMemory memory, ulong director, out KettleReading reading) =>
+        Try(memory, director, out reading, out _);
+
+    public static KettleReadStatus Try(IProcessMemory memory, ulong director, out KettleReading reading, out KettleReadTrace trace)
     {
         reading = default;
-        if (!PlausiblePointer(director))
+        trace = new KettleReadTrace(director, null, null, null);
+        try
+        {
+            if (!PlausiblePointer(director) || !CanRead(director + BlockPointerOffset, sizeof(ulong)) ||
+                !memory.TryReadPointer(director + BlockPointerOffset, out var block))
+                return KettleReadStatus.Unreadable;
+            trace = trace with { Block = block };
+            if (!PlausiblePointer(block) || !CanRead(block + YieldOffset, sizeof(int)) ||
+                !memory.TryReadInt32(block + YieldOffset, out var yield))
+                return KettleReadStatus.Unreadable;
+            trace = trace with { Yield = yield };
+            if (!CanRead(block + BarOffset, sizeof(int)) || !memory.TryReadInt32(block + BarOffset, out var bar))
+                return KettleReadStatus.Unreadable;
+            trace = trace with { Bar = bar };
+            var candidate = new KettleReading(yield, bar);
+            if (!Plausible(candidate))
+                return KettleReadStatus.OutOfRange;
+            reading = candidate;
+            return KettleReadStatus.Ok;
+        }
+        catch (Exception)
+        {
             return KettleReadStatus.Unreadable;
-        if (!memory.TryReadPointer(director + BlockPointerOffset, out var block) || !PlausiblePointer(block))
-            return KettleReadStatus.Unreadable;
-        if (!memory.TryReadInt32(block + YieldOffset, out var yield) || !memory.TryReadInt32(block + BarOffset, out var bar))
-            return KettleReadStatus.Unreadable;
-        reading = new KettleReading(yield, bar);
-        return Plausible(reading) ? KettleReadStatus.Ok : KettleReadStatus.OutOfRange;
+        }
     }
 
     /// <summary>
@@ -107,17 +132,26 @@ internal static class KettleLightChain
 internal readonly record struct GainAmount(int? Amount, int? AtLeast);
 
 /// <summary>
-/// Decides whether the offsets may be used on this game build. They were checked on one build only; on any other the source
-/// stays off and the kind 20 records are notice-only.
+/// Decides whether the offsets may be used on this game build. Development builds can also read a separately marked,
+/// unverified build. Release builds allow only verified versions.
 /// </summary>
 internal static class KettleLightGuard
 {
     /// <summary>Game versions the offsets are allowed on. Add a version only after step 11 of docs/KETTLE_LIGHT.md passes on it.</summary>
     public static readonly string[] AllowedVersions = ["2026.11.03.0000.0000"];
 
+    public static bool IsUnverified(string? gameVersion)
+    {
+#if XIVFORAYS_DEV
+        return gameVersion == "2026.11.25.0000.0000";
+#else
+        return false;
+#endif
+    }
+
     /// <summary>Null when the offsets may be read, else the reason they are off.</summary>
     public static string? Reason(string? gameVersion) =>
-        gameVersion is null || Array.IndexOf(AllowedVersions, gameVersion) < 0
+        !IsUnverified(gameVersion) && (gameVersion is null || Array.IndexOf(AllowedVersions, gameVersion) < 0)
             ? $"game version {gameVersion ?? "unknown"} is not one the kettle offsets were checked on"
             : null;
 }

@@ -7,28 +7,58 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 /// <summary>
 /// Reads the kettle yield and bar (read-only; see docs/KETTLE_LIGHT.md). The numbers sit behind the active Eureka content
-/// director (FFXIVClientStructs gives the director; the offsets inside it are not named there), so the source is on only for
-/// the game build they were checked on, and it switches itself off for the session, with one log line, if a reading is ever
+/// director (FFXIVClientStructs gives the director; the offsets inside it are not named there), so the source allows only
+/// checked builds or an explicitly marked development allowance. It switches off for the session if a reading is ever
 /// impossible. Every read uses ReadProcessMemory on this process, which fails cleanly instead of faulting. Nothing is written.
 /// </summary>
-internal sealed class KettleLightValueSource(IPluginLog log, Func<string?> gameVersion, Func<ulong> directorAddress, IProcessMemory? memory = null)
+internal sealed class KettleLightValueSource(IPluginLog log, Func<string?> gameVersion, Func<IProcessMemory, ulong> directorAddress, IProcessMemory? memory = null)
 {
     private bool decided;
     private bool usable;
     private bool loggedUnreadable;
     private IProcessMemory? reader;
+    private Guid? visit;
+    private bool unverified;
+
+    public bool IsUnverified
+    {
+        get
+        {
+            if (!decided)
+                Decide();
+            return unverified;
+        }
+    }
+
+    public KettleReadTrace? LastRead { get; private set; }
 
     /// <summary>True once the source has been switched on and has not switched itself off.</summary>
     public bool IsOn => decided && usable;
 
-    /// <summary>The kettle now, or null when it cannot be read. Called at most once per signal tick, in Pagos and Pyros only.</summary>
-    public KettleReading? Read()
+    /// <summary>The kettle now, or null when it cannot be read. Used by the signal tick and development light notices.</summary>
+    public KettleReading? Read(Guid currentVisit)
     {
+        if (visit != currentVisit)
+        {
+            visit = currentVisit;
+            loggedUnreadable = false;
+        }
+        LastRead = null;
         if (!decided)
             Decide();
         if (!usable || reader is null)
             return null;
-        var status = KettleLightChain.Try(reader, directorAddress(), out var reading);
+        KettleReadStatus status;
+        KettleReading reading = default;
+        try
+        {
+            status = KettleLightChain.Try(reader, directorAddress(reader), out reading, out var trace);
+            LastRead = trace;
+        }
+        catch (Exception)
+        {
+            status = KettleReadStatus.Unreadable;
+        }
         switch (status)
         {
             case KettleReadStatus.OutOfRange:
@@ -36,16 +66,15 @@ internal sealed class KettleLightValueSource(IPluginLog log, Func<string?> gameV
                 log.Information("Kettle light value is off for this session: a reading was outside 0 to 120 (bar) or 0 to 999 (yield). Notices are still recorded.");
                 return null;
             case KettleReadStatus.Unreadable:
-                // Not in the Eureka director yet (loading, other zone) is normal; say so once per run of failures.
+                // Loading or an unreadable hop is retried, but reported only once per instance.
                 if (!loggedUnreadable)
                 {
                     loggedUnreadable = true;
-                    log.Debug("Kettle light value: the Eureka director chain did not resolve (logged once per run).");
+                    log.Debug("Kettle light value: the Eureka director chain did not resolve (logged once per instance).");
                 }
 
                 return null;
             default:
-                loggedUnreadable = false;
                 return reading;
         }
     }
@@ -57,12 +86,13 @@ internal sealed class KettleLightValueSource(IPluginLog log, Func<string?> gameV
         {
             reader = memory ?? new SelfProcessMemory();
             var version = gameVersion();
+            unverified = KettleLightGuard.IsUnverified(version);
             var reason = KettleLightGuard.Reason(version);
             usable = reason is null;
             if (reason is not null)
                 log.Information($"Kettle light value is off: {reason}. Notices are still recorded.");
             else
-                log.Information($"Kettle light value is on (game version {version}).");
+                log.Information($"Kettle light value is on (game version {version}){(unverified ? " UNVERIFIED" : "")}.");
         }
         catch (Exception ex)
         {

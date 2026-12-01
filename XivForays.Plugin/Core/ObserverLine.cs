@@ -206,7 +206,8 @@ internal static class ObserverLine
         uint? chain = null, byte? expLinkMethod = null, int? expLinkCandidates = null, long? observed = null,
         ulong? objectId = null, uint? fate = null, byte? treasureKind = null, byte? chainEvent = null,
         int[][]? items = null, byte? defeatBy = null, uint? nameId = null, long? ordinal = null,
-        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null, Models.Observation? details = null)
+        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null, Models.Observation? details = null,
+        bool unverified = false, KettleReadTrace? kettle = null)
     {
         var line = Start(e, "rec").Append(Format, $" kind={kind}");
         if (source != null)
@@ -279,6 +280,14 @@ internal static class ObserverLine
             line.Append(Format, $" defeatBy={by}");
         if (details?.DefeatAgeMs is { } age)
             line.Append(Format, $" defeatAgeMs={age}");
+        if (unverified)
+        {
+            Number(line, "director", kettle?.Director);
+            Number(line, "block", kettle?.Block);
+            Number(line, "yield", kettle?.Yield);
+            Number(line, "bar", kettle?.Bar);
+            line.Append(" unverified=1");
+        }
         return line.ToString();
     }
 

@@ -42,11 +42,23 @@ the same grade has without a wrap, except where two gains shared one sample wind
 The offsets are inside a struct ClientStructs does not describe, so they are only read when:
 
 1. The game version is in `KettleLightGuard.AllowedVersions` (now only `2026.11.03.0000.0000`, the build they were found and
-   checked on). On any other version it logs once ("Kettle light value is off: ...") and returns null; the kind 20 records
+   checked on). Development builds (`XIVFORAYS_DEV`) also allow `2026.11.25.0000.0000` as **unverified**, separately from
+   that verified list. Release builds keep the verified gate unchanged. On any other version it logs once ("Kettle light value is off: ...") and returns null; the kind 20 records
    are then notice-only. On the right version it logs "Kettle light value is on (game version ...)" once.
 2. Every reading passes the sanity check: bar 0 to 120 and yield 0 to 999. One impossible reading switches the source off for
    the rest of the session, with one log line. An unresolved chain (no Eureka director, loading screen) is normal, returns
-   null and is retried at the next sample.
+   null and is retried at the next sample. Chain failures are logged once per instance. The complete address range is
+   checked before each read, including the initial framework director pointer and director type; those fields also use
+   `ReadProcessMemory`. Reader exceptions return no value.
+
+On the unverified development allowance, every light notice (including duplicate notices) and every 1 s tick in Pagos
+or Pyros reads the chain again. `light-gains.log` and the Dalamud log record the raw director address, the block pointer
+read at director +0x440, yield at block +0x78 and bar at block +0x1D8, with `unverified=1`. Observer `hook=rec` lines for
+kinds 20 and 22 append `director`, `block`, `yield`, `bar` and `unverified=1` after the existing fields; missing readings
+use `-`, never a fabricated zero. Their sources are `logmessage` and `memory`. Raw addresses stay in these local
+development diagnostics and are not added to uploaded records. Finished gain log lines also carry `unverified=1`.
+The Debug status reads `kettle value read: unverified` while that source is enabled. Recording opt-ins and zone limits
+still apply. This allowance is for validation and does not establish that the offsets match the new build.
 
 #### Re-finding it after a patch
 
@@ -94,4 +106,4 @@ Needs a build installed by the maintainer; nothing here is done by the plugin fo
 8. Fill the kettle and kill again: a 9027 record with `lightFull` true.
 9. Convert at the Crystal Forge: a record with `forgeEmptied` true (row 3743). If the value source is on, `lightBarAfter` and `lightYieldAfter` drop (usually to 0).
 10. Leave for Anemos or Hydatos: no kind 20 records. Untick Eureka: none either.
-11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)". On any other build it says it is off and why. If the value source is on, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount.
+11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)" for the verified build. Development builds on 2026.11.25.0000.0000 instead show `UNVERIFIED` and the Debug status above; all other builds say the source is off and why. If the value source is on, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount. Unit tests check gating and safe reads only; new-build screen matching remains an in-game check.
