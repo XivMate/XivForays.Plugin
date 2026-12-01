@@ -41,7 +41,9 @@ the same grade has without a wrap, except where two gains shared one sample wind
 
 The offsets are inside a struct ClientStructs does not describe, so they are only read when:
 
-1. The game version is in `KettleLightGuard.AllowedVersions` (now `2026.11.03.0000.0000` and `2026.11.25.0000.0000`, both checked, see the 1 Dec 2026 record at the end). On any other version it logs once ("Kettle light value is off: ...") and returns null; the kind 20 records
+1. The game version is in `KettleLightGuard.AllowedVersions` (now only `2026.11.03.0000.0000`, the build they were found and
+   checked on). Development builds (`XIVFORAYS_DEV`) also allow `2026.11.25.0000.0000` as **unverified**, separately from
+   that verified list. Release builds keep the verified gate unchanged. On any other version it logs once ("Kettle light value is off: ...") and returns null; the kind 20 records
    are then notice-only. On the right version it logs "Kettle light value is on (game version ...)" once.
 2. Every reading passes the sanity check: bar 0 to 120 and yield 0 to 999. One impossible reading switches the source off for
    the rest of the session, with one log line. An unresolved chain (no Eureka director, loading screen) is normal, returns
@@ -105,12 +107,3 @@ Needs a build installed by the maintainer; nothing here is done by the plugin fo
 9. Convert at the Crystal Forge: a record with `forgeEmptied` true (row 3743). If the value source is on, `lightBarAfter` and `lightYieldAfter` drop (usually to 0).
 10. Leave for Anemos or Hydatos: no kind 20 records. Untick Eureka: none either.
 11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)" for the verified build. Development builds on 2026.11.25.0000.0000 instead show `UNVERIFIED` and the Debug status above; all other builds say the source is off and why. If the value source is on, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount. Unit tests check gating and safe reads only; new-build screen matching remains an in-game check.
-
-## Check on game version 2026.11.25.0000.0000 (1 Dec 2026)
-
-Step 11 was checked on this build from the developer log (light-gains.log) with the value source forced on and marked unverified, while the maintainer played in Pyros on Val minotaur.
-- Yield and bar: 43 percent at 23:09 to 23:13 (yield 7; the maintainer read 7 and about 40 percent). Bar 43, 52, 61, 69, 79, 88, 98 (gains of 9, 9, 8, 10, 9, 10), then yield 8 with bar 8 at 23:16:08, the gain where the bar crossed 100. The screen showed yield 8 at 23:16 and again at 23:18, where the log read yield 8, bar 15 (the maintainer saw about 15 to 20 percent).
-- `barBefore + delta == barAfter` on every gain that did not roll over. The rollover gain matches (8 - 7) * 100 + 8 - 98 = 10; the cap is 100 bar points per yield.
-- The gain logged as 20 at chain 19 is two gains of 10 inside one second (23:16:07 and 23:16:08) merged into one record (88 to 108 = yield 7 bar 88 to yield 8 bar 8): (8 - 7) * 100 + 8 - 88 = 20.
-- Feeble amounts 7 to 10 (and the merged 20) sit inside the range logged on the verified 2026.11.03 build (non-zero feeble amounts 1 to 55, 7 to 10 common).
-Result: version 2026.11.25.0000.0000 added to `AllowedVersions`.
