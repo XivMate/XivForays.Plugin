@@ -41,7 +41,7 @@ public class PacketStampTests
         var pair = kind == ObservationKind.Chain ? ledger.PairChain(7, 120) :
             kind == ObservationKind.ElementalExp ? ledger.PairExp(23, 120) : ledger.PairLight(false, 120);
         var original = new Observation { Kind = kind, DefeatTrackId = Track, ExpLinkMethod = 0, EnemyCandidates = 6 };
-        var result = PacketStamp.ForNotice(original, pair, ledger.PathState, ledger.Why, ledger.Entries.Single(e => e.Seq == 4));
+        var result = PacketStamp.ForNotice(original, pair, ledger.PathState, ledger.Why, ledger, ledger.Entries.Single(e => e.Seq == 4));
         Assert.Equal(4, result.PktSeq);
         Assert.Equal(verdictValue, result.PktVerdict);
         Assert.Equal(verdict == LinkVerdict.Linked ? 1L : (long?)null, result.PktOwnerSeq);
@@ -84,7 +84,7 @@ public class PacketStampTests
             PktVerdict = 1, PktCandidates = [1], PktBalance = 1, PktExpAmount = 4, PktChainNumber = 7 };
         foreach (var off in new[] { false, true })
         {
-            var result = PacketStamp.ForNotice(original, null, off ? PacketPath.Off : PacketPath.On, PacketPathWhy.Guard);
+            var result = PacketStamp.ForNotice(original, null, off ? PacketPath.Off : PacketPath.On, PacketPathWhy.Guard, new PacketLedger());
             Assert.Equal(off ? (byte)0 : (byte)2, result.PacketPath);
             Assert.Equal((byte)(off ? PacketPathWhy.Guard : PacketPathWhy.Unpaired), result.PacketPathWhy);
             Assert.Null(result.PktSeq); Assert.Null(result.PktVerdict); Assert.Null(result.PktOwnerSeq);
@@ -100,7 +100,7 @@ public class PacketStampTests
         ledger.Add(11, 100, 71, 6, 91, 0, 0, 0, 0, 0);
         ledger.Add(12, 101, 72, 6, 91, 0, 0, 0, 0, 0);
         var result = PacketStamp.ForNotice(new Observation { Kind = ObservationKind.SelfDefeat }, ledger.PairDefeat(110),
-            ledger.PathState, ledger.Why);
+            ledger.PathState, ledger.Why, ledger);
         Assert.Equal(11, result.PktSeq);
         Assert.True(result.PktAmbiguous);
         Assert.Null(result.PktOwnerSeq);
@@ -114,7 +114,7 @@ public class PacketStampTests
         ledger.Add(1, 100, 71, 6, 91, 0, 0, 0, 0, 0);
         ledger.Add(2, 110, 0, 109, Director, 0x80000010, 123, 500, 23, 10);
         var record = PacketStamp.ForNotice(new Observation { Kind = ObservationKind.ElementalExp }, ledger.PairExp(23, 120),
-            ledger.PathState, ledger.Why);
+            ledger.PathState, ledger.Why, ledger);
         Assert.Null(PacketStamp.AtEmit(record, ledger.PathState, ledger.Why, ledger.BalanceOf(2)).PktBalance);
         ledger.Settle(1_000_000);
         Assert.Equal((byte)Balance.Balanced, PacketStamp.AtEmit(record, ledger.PathState, ledger.Why, ledger.BalanceOf(2)).PktBalance);
@@ -130,7 +130,7 @@ public class PacketStampTests
         ledger.NoteMemoryBaseline(Track, 0, 0, 1);
         ledger.Add(1, 100, 71, 6, 91, 0, 0, 0, 0, 0);
         ledger.Add(2, 110, 0, 109, Director, 6, 0, 10, 1, 0);
-        var notice = PacketLightRecords.Stamp(new Observation(), ledger.PairLight(false, 120), ledger.PathState, ledger.Why);
+        var notice = PacketLightRecords.Stamp(new Observation(), ledger.PairLight(false, 120), ledger.PathState, ledger.Why, ledger);
         var record = GainRecords.Build(new PendingGain(0, 1800, notice, null, 9020, 1, []), null, null, null);
         ledger.Settle(1_800_000);
         record = PacketStamp.AtEmit(PacketStamp.LightIdentity(record, Owner), ledger.PathState, ledger.Why, ledger.BalanceOf(2));

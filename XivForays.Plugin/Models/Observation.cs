@@ -303,6 +303,8 @@ internal sealed record Observation
     // Runtime fallback survives a delayed resolve if the packet path goes off before upload. Never serialized.
     [JsonIgnore] internal bool ChainFromPacket { get; init; }
     [JsonIgnore] internal uint? ChainBeforePacket { get; init; }
+    [JsonIgnore] internal bool? LootTierBeforePacket { get; init; }
+    [JsonIgnore] internal Core.PacketFallback? PacketFallback { get; init; }
 
     /// <summary>Kind 9: true when the linked kill and the receipt have known chain numbers in different tiers.</summary>
     public bool? LootChainTierCrossed { get; init; }
@@ -332,6 +334,9 @@ internal sealed record Observation
     /// <summary>Kinds 10, 13, 20, 22 and 25: sequence of the packet paired at the notice; kind 13 uses its death packet.</summary>
     public long? PktSeq { get; init; }
 
+    /// <summary>The paired packet's monotonic hook-entry tick in microseconds, not the notice context tick.</summary>
+    public long? PktTickUs { get; init; }
+
     /// <summary>Packet ownership verdict: 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE, 5 open.</summary>
     public byte? PktVerdict { get; init; }
 
@@ -340,6 +345,12 @@ internal sealed record Observation
 
     /// <summary>Candidate death capture sequences, oldest first, at most 8; never runtime entities.</summary>
     public long[]? PktCandidates { get; init; }
+
+    /// <summary>Death hook-entry ticks in microseconds, in exactly the same order as PktCandidates.</summary>
+    public long[]? PktCandidateTicksUs { get; init; }
+
+    /// <summary>FATE packet capture sequences in the ownership window; never runtime entities or FATE names.</summary>
+    public long[]? PktFateSeqs { get; init; }
 
     /// <summary>Settled group balance known at emit: 1 balanced, 2 imbalanced, 3 not checkable.</summary>
     public byte? PktBalance { get; init; }
@@ -389,10 +400,10 @@ internal sealed record Observation
     /// <summary>Kinds 20 and 22: amount kind, 1 exact, 2 at least, 3 unknown, 4 forge; absent for fallback values.</summary>
     public byte? PktAmountKind { get; init; }
 
-    /// <summary>Kinds 20 and 22: amount reason, 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full, 5 path off.</summary>
+    /// <summary>Kinds 20 and 22: amount reason, 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full, 5 path off, 6 unclassified a5.</summary>
     public byte? PktAmountWhy { get; init; }
 
-    /// <summary>Kind 20: the kettle light bar before the change (last 1 s sample before the notice).</summary>
+    /// <summary>Kind 20: packet baseline bar, or the last 1 s sample before the notice on fallback.</summary>
     public int? LightBarBefore { get; init; }
 
     /// <summary>Kind 20: the yield counter after the change.</summary>

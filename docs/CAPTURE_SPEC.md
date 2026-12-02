@@ -356,16 +356,19 @@ New nullable fields, omitted when absent:
 
 | Fields | Meaning |
 | --- | --- |
-| `pktSeq`, `pktAmbiguous` | The paired packet capture sequence; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
+| `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
-| `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Omitted while unsettled or unavailable; no later upload rewrite |
+| `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
+| `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |
 | `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the chain packet Linked to the same death |
 | `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
 | `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard |
-| `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 255 is forge, other a5 values are retained without interpreting them |
+| `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 1, 2 and 3 are classified gain updates, 255 is forge; other a5 values remain raw unclassified evidence |
 | `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, or eligible earlier memory baseline |
-| `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge. Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off |
+| `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge. Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off, 6 unclassified a5 |
 
+Only a5 1, 2 and 3 supply gain amounts and death ownership. Other non-forge a5 updates stay in the journal
+with Unknown/UnclassifiedA5, no gain amount and no reward ownership; their value becomes the next baseline.
 For each visit/director, amount = (yield - baseline yield) * 100 + bar - baseline bar. A forge becomes the new
 baseline including its residual bar. A negative step is unknown (continuity lost), then resets the baseline to
 that packet. A first packet without an eligible earlier memory reading is unknown (no baseline). The 1 s valid
@@ -428,6 +431,16 @@ Off-thread packet loss or an observer queue drop marks a gap, clears baselines a
 until the next scope reset. An exception guard or unavailable hook turns it off until plugin reload, logs one
 warning without values, and cannot escape into the game handler. Every later observation carries path 0.
 When off or unpaired, existing sampled fallback values continue with path 0 or 2 and no `pktAmountKind`.
+Fallback values survive packet replacement in an internal, non-serialized per-record carrier until enqueue.
+Under the ledger lock, the final enqueue boundary decides once: On retains packet values; any other state
+restores light amount and bound, kettle before/after/delta/source/forge fields, replaced kill identity and
+candidate tracks, chain and loot tier, and EXP totals, requirements, levels and flags. It strips every packet
+evidence field, including ticks, FATE keys, balance and amount kind, while retaining path and reason.
+This decision and queue insertion share the lock, so an off-thread gap cannot occur between them.
+The local development observer file keeps raw runtime IDs from packet capture as before, including death,
+killer and target identifiers. For this packet path it is the only place they are written: local, development
+builds only, never uploaded. Release builds exclude the observer writer. These runtime identity values are
+never added to the observation wire fields; existing treasure/object capture is described separately above.
 
 Validation boundary: pure synthetic tests cover values, pairing, fallback, bounds, resets and guard behavior.
 The opt-in replay test reads `session-NN.log` files only when `XIVFORAYS_REPLAY_DIR` is set and writes the numeric
@@ -439,17 +452,19 @@ excluded from both. Native hook behavior and the documented two-client zone-hook
 
 ### Ledger ownership and settlement (pure logic)
 
-Ownership is fixed when a reward packet is appended. Eligible deaths precede the reward by at most 150 ms and
-have not already been linked to that reward kind. Exactly one death without FATE evidence links; several
+Ownership and notice pairing are derived from retained entries ordered by hook-entry tick, then capture sequence.
+The in-order append path derives immediately; an earlier-tick entry delivered later rederives links, per-kind
+consumption, pairings and kettle baselines. Already emitted records remain snapshots and are not rewritten.
+Eligible deaths precede the reward by at most 150 ms and have not already been linked to that reward kind. Exactly one death without FATE evidence links; several
 deaths stay grouped and consume none. A death plus FATE evidence stays grouped; only FATE evidence gives
 FATE-associated; neither gives open. Both FATE categories 2353 and 2357 use the same 150 ms window. Candidate
 death capture sequences are oldest first and capped at 8. No group chooses a runtime entity as owner.
 
 Chain notices match positive chain numbers and EXP notices match parameter 1 against the packet amount.
 Defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
-both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. Notice pairing is fixed at
-append, so a notice arriving before its packet stays unmatched. Standalone pair methods append a numeric
-notice when the caller has not already supplied one. `PacketLedger.NoticePairing` is nested because the
+both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. An earlier-tick packet delivered
+after its notice can repair that notice in the retained journal; a packet whose tick is after the notice cannot
+pair backwards. Standalone pair methods append a numeric notice when the caller has not already supplied one. `PacketLedger.NoticePairing` is nested because the
 existing loot notice matcher already uses the top-level name `NoticePairing`. `LightPairing` retains its
 existing amount interface and derives from the ledger pairing result.
 
@@ -458,12 +473,22 @@ The existing 1 s framework signal tick drives it before finishing due records. V
 resets, recording off, disposal and capacity overflow force settlement before clearing or trimming. Every alarm-bearing
 report writes one development observer line with counts and packet sequences. The Dalamud warning has counts only
 and is throttled to one per 60 s. These diagnostics introduce no new release file writes or hooks.
-Unmatched rewards are alarms; deaths without notices have their own count. Connected death candidate lists
-define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
+Unmatched reward and forge packets are alarms; deaths without notices have their own count.
+Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
+counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
+cannot reconstruct all packet evidence, even with packet ticks and FATE capture keys. Raw FATE category, ID and
+state are not uploaded by this block; FATE capture keys preserve the association, not the full packet payload.
+Connected death candidate lists define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
 Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
 amounts, saturation or different directors make that light book not checkable. EXP amounts are compared with
-the total change; changed to-next values or an intervening level up/down notice make EXP not checkable.
-Inventory delta and loot hooks compare per-item batch sums where both exist, without assigning item ownership.
+the total change. With a changed requirement and exactly one intervening level-up notice, the step is
+previous requirement minus previous total plus next total. A single level-down uses next total minus next
+requirement minus previous total. Missing or ambiguous crossing evidence, or an unexplained first total below
+its gain, makes the EXP book not checkable. These book checks do not fill the record's missing `expBefore` at a
+level change. Inventory deltas and loot use retained per-item windows joined by gaps of at most 500 ms,
+independent of settle cutoffs. A window is checked only after every retained member settles, and is associated
+with nearby reward groups without assigning item ownership. Truncated evidence makes a book not checkable.
+Complete internal candidate sets connect books even when the uploaded candidate list is capped at 8.
 Item award packets (director sub 1 and category 517) remain raw entries with no death links. `RecordLoot` supplies
 numeric item/quantity notices to the ledger. Raw awards and development inventory packets count as unmatched when
 no nearby same-item loot notice exists. The existing development inventory probes snapshot packet numbers before
@@ -473,7 +498,8 @@ so their loot-versus-inventory book stays not checkable. Eureka loot links remai
 Any imbalance flags the book without changing ownership or amounts. A present but uncheckable book makes the
 combined result not checkable unless another book is imbalanced. An absent book contributes no verdict.
 
-Entries arriving behind a settled time boundary count as late. A late quantitative reward added to an already
-checked group flags that group imbalanced. Statistics retain session totals across visit resets; raw history,
-links and baselines reset. Overflow forces settlement before dropping the oldest entry and increments Overflow.
+Reordered entries and entries behind a settled time boundary count as late. Changed settled ownership,
+pairings or kettle amounts flag affected groups imbalanced immediately. A late quantitative reward added to
+an already checked group also flags that group imbalanced. Statistics retain session totals across visit
+resets; raw history, links and baselines reset. Overflow forces settlement before dropping the oldest entry and increments Overflow.
 Unmatched audit lists are independently capped at 2048. No disk queue, game operation or record delay is added.

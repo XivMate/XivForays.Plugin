@@ -8,15 +8,17 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <summary>Packet amount snapshots are taken at the notice; later memory samples remain a local cross-check.</summary>
 internal static class PacketLightRecords
 {
-    public static Observation Stamp(Observation record, LightPairing? pair, PacketPath path, PacketPathWhy why)
+    public static Observation Stamp(Observation record, LightPairing? pair, PacketPath path, PacketPathWhy why, PacketLedger ledger)
     {
-        record = PacketStamp.ForNotice(record, pair, path, why);
+        record = PacketStamp.ForNotice(record, pair, path, why, ledger);
         if (path != PacketPath.On || pair == null)
             return record with { PacketPath = path == PacketPath.Off ? (byte)0 : (byte)2,
                 PacketPathWhy = (byte)(path == PacketPath.Off ? why : Core.PacketPathWhy.Unpaired) };
         var a = pair.Amount;
+        var fallback = record.PacketFallback ?? new PacketFallback();
         return record with
         {
+            PacketFallback = fallback with { Gain = fallback.Gain ?? PacketFallback.Snapshot(record) },
             PacketPath = 1, PacketPathWhy = 0, PktSeq = pair.PacketSeq, PktAmbiguous = pair.PairingAmbiguous,
             PktKettleYield = a.Yield, PktKettleBar = a.Bar, PktKettleA5 = a.A5,
             PktKettleBaseYield = a.BaseYield, PktKettleBaseBar = a.BaseBar,
@@ -32,6 +34,7 @@ internal static class PacketLightRecords
 
     public static Observation Gain(Observation sampled, Observation notice) => notice.PktAmountKind == null ? sampled : sampled with
     {
+        PacketFallback = (sampled.PacketFallback ?? new PacketFallback()) with { Gain = PacketFallback.Snapshot(sampled) },
         GainAmount = notice.GainAmount, GainAtLeast = notice.GainAtLeast
     };
 
@@ -45,6 +48,8 @@ internal static class PacketLightRecords
             sampled.PktKettleBar is { } b && sampled.PktKettleBaseBar is { } bb ? (y - by) * 100 + b - bb : (int?)null;
         return sampled with
         {
+            PacketFallback = (sampled.PacketFallback ?? new PacketFallback()) with
+                { Kettle = sampled.PacketFallback?.Kettle ?? PacketFallback.Snapshot(sampled) },
             LightYieldBefore = sampled.PktKettleBaseYield, LightBarBefore = sampled.PktKettleBaseBar,
             LightYieldAfter = sampled.PktKettleYield, LightBarAfter = sampled.PktKettleBar,
             LightDelta = sampled.PktAmountKind is (byte)AmountKind.Exact or (byte)AmountKind.AtLeast ? delta : null,
@@ -53,10 +58,6 @@ internal static class PacketLightRecords
         };
     }
 
-    public static Observation WithoutPacket(Observation record, PacketPathWhy why) => PacketStamp.Clear(record) with
-    {
-        PacketPath = 0, PacketPathWhy = (byte)why, PktSeq = null, PktAmbiguous = null,
-        PktKettleYield = null, PktKettleBar = null, PktKettleA5 = null,
-        PktKettleBaseYield = null, PktKettleBaseBar = null, PktAmountKind = null, PktAmountWhy = null
-    };
+    public static Observation WithoutPacket(Observation record, PacketPathWhy why) =>
+        PacketStamp.AtEnqueue(record, PacketPath.Off, why);
 }

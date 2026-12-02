@@ -42,15 +42,15 @@ internal sealed partial class ForaySignalModule
         {
             var paired = pair?.Invoke();
             var raw = paired == null ? null : ledger.Entries.FirstOrDefault(e => e.Seq == paired.PacketSeq);
-            result = PacketStamp.ForNotice(record, paired, ledger.PathState, ledger.Why, raw);
-        })) return PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why);
+            result = PacketStamp.ForNotice(record, paired, ledger.PathState, ledger.Why, ledger, raw);
+        })) return PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why, ledger);
         return result;
     }
 
     private Observation StampLightNotice(Observation record, LightPairing? packet)
     {
         var result = record;
-        if (!ledger.Guard(() => result = PacketLightRecords.Stamp(record, packet, ledger.PathState, ledger.Why)))
+        if (!ledger.Guard(() => result = PacketLightRecords.Stamp(record, packet, ledger.PathState, ledger.Why, ledger)))
             return PacketLightRecords.WithoutPacket(record, ledger.Why);
         return result;
     }
@@ -87,7 +87,7 @@ internal sealed partial class ForaySignalModule
         if (!ledger.Guard(() =>
         {
             result = PacketStamp.AtEmit(StampPacketChain(record), ledger.PathState, ledger.Why,
-                record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null);
+                PacketStamp.BalanceFor(record, ledger, defeatPacketSeqs));
             if (record.VisitId == forayService.VisitId)
                 result = PacketExpRecords.Apply(result, ledger);
             else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)

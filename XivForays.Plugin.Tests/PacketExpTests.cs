@@ -20,7 +20,7 @@ public class PacketExpTests
         ledger.AddNotice(seq + 1, 9051, tick + 10, [0, (int)amount, 20]);
         var pair = ledger.PairExp((int)amount, tick + 10);
         Assert.NotNull(pair);
-        return PacketStamp.ForNotice(Sampled(), pair, ledger.PathState, ledger.Why,
+        return PacketStamp.ForNotice(Sampled(), pair, ledger.PathState, ledger.Why, ledger,
             ledger.Entries.Single(e => e.Seq == seq));
     }
 
@@ -110,7 +110,7 @@ public class PacketExpTests
     {
         var ledger = new PacketLedger();
         ledger.AddNotice(1, 9051, 100, [0, 50]);
-        var sampled = PacketStamp.ForNotice(Sampled(), ledger.PairExp(50, 100), ledger.PathState, ledger.Why);
+        var sampled = PacketStamp.ForNotice(Sampled(), ledger.PairExp(50, 100), ledger.PathState, ledger.Why, ledger);
         Assert.Equal(sampled with { PktExpBeforeWhy = 3 }, PacketExpRecords.Apply(sampled, ledger));
         Assert.Equal((byte)2, sampled.PacketPath);
     }

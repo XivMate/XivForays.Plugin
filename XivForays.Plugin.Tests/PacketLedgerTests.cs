@@ -141,7 +141,7 @@ public class PacketLedgerTests
         Assert.Null(ledger.PairLight(false, 110));
         for (var i = 0; i < 3; i++)
         {
-            var record = PacketLightRecords.Stamp(new Observation(), null, ledger.PathState, ledger.Why);
+            var record = PacketLightRecords.Stamp(new Observation(), null, ledger.PathState, ledger.Why, ledger);
             Assert.Equal((byte)0, record.PacketPath);
             Assert.Null(record.PktAmountKind);
         }
@@ -178,7 +178,7 @@ public class PacketLedgerTests
         Assert.False(PacketLightRecords.Dedupe([pending], 9020, [0, 3], 1401, false));
         foreach (var path in new[] { PacketPath.Off, PacketPath.On })
         {
-            var stamped = PacketLightRecords.Stamp(context, null, path, PacketPathWhy.Hook);
+            var stamped = PacketLightRecords.Stamp(context, null, path, PacketPathWhy.Hook, new PacketLedger());
             var result = GainRecords.Build(pending with { Context = stamped }, Sample(20), null, Sample(0));
             Assert.Equal(20, result.GainAmount);
             Assert.Equal(path == PacketPath.Off ? (byte)0 : (byte)2, result.PacketPath);
@@ -195,7 +195,7 @@ public class PacketLedgerTests
         ledger.NoteMemoryBaseline(Visit, 0, 31, 1);
         Packet(ledger, 1, 100, 0, 41);
         var pair = Pair(ledger, 110);
-        var context = PacketLightRecords.Stamp(new Observation(), pair, ledger.PathState, ledger.Why);
+        var context = PacketLightRecords.Stamp(new Observation(), pair, ledger.PathState, ledger.Why, ledger);
         var pending = new PendingGain(1000, 2800, context, null, 9020, 1, []);
         var record = GainRecords.Build(pending, Sample(51), null, Sample(31));
         Assert.Equal(10, record.GainAmount);
@@ -233,7 +233,7 @@ public class PacketLedgerTests
         var ledger = new PacketLedger();
         Packet(ledger, 1, 100, 8, 31);
         var unknown = Pair(ledger, 110);
-        var context = PacketLightRecords.Stamp(new Observation(), unknown, ledger.PathState, ledger.Why);
+        var context = PacketLightRecords.Stamp(new Observation(), unknown, ledger.PathState, ledger.Why, ledger);
         var pending = new PendingGain(1000, 2800, context, null, 9020, 1, []);
         var gain = GainRecords.Build(pending, Sample(51), null, Sample(31));
         Assert.Null(gain.GainAmount);
@@ -248,7 +248,7 @@ public class PacketLedgerTests
         // The sample starts an event first; the paired notice must replace its context with the packet snapshot.
         tracker.Value(1000, Visit, ForayZones.EurekaPyros, new KettleReading(0, 31), snapshot, new Observation());
         tracker.Notice(1100, Visit, ForayZones.EurekaPyros, 3743, snapshot,
-            PacketLightRecords.Stamp(new Observation(), forge, ledger.PathState, ledger.Why));
+            PacketLightRecords.Stamp(new Observation(), forge, ledger.PathState, ledger.Why, ledger));
         var evt = Assert.Single(tracker.Flush());
         var record = PacketLightRecords.Kettle(evt.ToObservation(new Observation()), ledger.PathState, ledger.Why);
         Assert.Equal(8, record.LightYieldBefore);

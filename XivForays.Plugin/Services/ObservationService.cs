@@ -188,9 +188,10 @@ internal sealed class ObservationService(
             if (!enabled)
                 return false;
 
-            if (ledger.PathState == PacketPath.Off)
-                observation = observation with { PacketPath = 0, PacketPathWhy = (byte)ledger.Why };
-            batcher.Enqueue(CaptureKey.Stamp(observation));
+            // The ledger lock covers both the path decision and enqueue, including off-thread gap notifications.
+            if (!ledger.Guard(() => batcher.Enqueue(CaptureKey.Stamp(
+                    PacketStamp.AtEnqueue(observation, ledger.PathState, ledger.Why)))))
+                batcher.Enqueue(CaptureKey.Stamp(PacketStamp.AtEnqueue(observation, PacketPath.Off, ledger.Why)));
             return true;
         }
     }

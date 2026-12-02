@@ -17,13 +17,13 @@ public class PacketChainRecordsTests
     {
         Kind = ObservationKind.SelfDefeat, TerritoryId = ForayZones.EurekaPyros,
         ChainNumber = 9, NoticeOrdinal = 71
-    }, ledger.PairDefeat(120), ledger.PathState, ledger.Why);
+    }, ledger.PairDefeat(120), ledger.PathState, ledger.Why, ledger);
     private static Observation Reward(PacketLedger ledger, ObservationKind kind, long tick = 120)
     {
         ledger.Add(4, tick, 0, 109, Director, kind == ObservationKind.ElementalExp ? 0x80000010u : 6u,
             0, 10, 1, 0);
         var pair = kind == ObservationKind.ElementalExp ? ledger.PairExp(1, tick + 10) : ledger.PairLight(false, tick + 10);
-        return PacketStamp.ForNotice(new Observation { Kind = kind, ChainNumber = 9 }, pair, ledger.PathState, ledger.Why);
+        return PacketStamp.ForNotice(new Observation { Kind = kind, ChainNumber = 9 }, pair, ledger.PathState, ledger.Why, ledger);
     }
 
     [Fact]

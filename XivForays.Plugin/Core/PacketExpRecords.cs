@@ -25,6 +25,8 @@ internal static class PacketExpRecords
             flags |= FieldworkRows.ExpFlagCapped;
         return sampled with
         {
+            PacketFallback = (sampled.PacketFallback ?? new PacketFallback()) with
+                { Exp = sampled.PacketFallback?.Exp ?? PacketFallback.Snapshot(sampled) },
             ExpBefore = before, ExpAfter = total, ExpNeededBefore = null, ExpNeededAfter = sampled.PktExpToNext,
             ExpLevelFrom = levels?.From, ExpLevelTo = levels?.To,
             ExpLevelBefore = levelBefore, ExpLevelAfter = levelAfter, ExpFlags = flags,

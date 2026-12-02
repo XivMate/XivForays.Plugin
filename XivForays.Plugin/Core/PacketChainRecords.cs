@@ -11,10 +11,10 @@ internal static class PacketChainRecords
         if (!record.ChainFromPacket) return record;
         var restored = record.Kind == ObservationKind.Loot
             ? record with { LootKillChainNumber = record.ChainBeforePacket,
-                LootChainTierCrossed = LootChainTiers.Crossed(record.ChainBeforePacket, record.ChainNumber),
+                LootChainTierCrossed = record.LootTierBeforePacket,
                 PacketPath = null, PacketPathWhy = null }
             : record with { ChainNumber = record.ChainBeforePacket };
-        return restored with { ChainFromPacket = false, ChainBeforePacket = null,
+        return restored with { ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null,
             PktChainNumber = null, PktChainSecondsX100 = null };
     }
 
@@ -47,6 +47,7 @@ internal static class PacketChainRecords
         if (link?.Verdict != LinkVerdict.Linked || link.OwnerDeathSeq != death) return record;
         var result = record with { ChainFromPacket = true,
             ChainBeforePacket = record.Kind == ObservationKind.Loot ? record.LootKillChainNumber : record.ChainNumber,
+            LootTierBeforePacket = record.Kind == ObservationKind.Loot ? record.LootChainTierCrossed : null,
             PktChainNumber = chain.Number, PktChainSecondsX100 = chain.SecondsX100 };
         return record.Kind == ObservationKind.Loot
             ? result with { LootKillChainNumber = chain.Number,

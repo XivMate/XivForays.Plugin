@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -7,7 +9,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal static class PacketStamp
 {
     public static Observation ForNotice(Observation record, PacketLedger.NoticePairing? pair, PacketPath path,
-        PacketPathWhy why, LedgerEntry? packet = null)
+        PacketPathWhy why, PacketLedger ledger, LedgerEntry? packet = null)
     {
         record = Clear(record);
         if (path != PacketPath.On || pair == null)
@@ -16,9 +18,12 @@ internal static class PacketStamp
         var link = pair.Link;
         return record with
         {
-            PacketPath = 1, PacketPathWhy = 0, PktSeq = pair.PacketSeq,
+            PacketPath = 1, PacketPathWhy = 0, PktSeq = pair.PacketSeq, PktTickUs = pair.PacketTickUs,
             PktVerdict = link == null ? null : (byte)link.Verdict, PktOwnerSeq = link?.OwnerDeathSeq,
             PktCandidates = link is { CandidateDeathSeqs.Length: > 0 } ? (long[])link.CandidateDeathSeqs.Clone() : null,
+            PktCandidateTicksUs = link is { CandidateDeathSeqs.Length: > 0 }
+                ? link.CandidateDeathSeqs.Select(seq => ledger.DeathOf(seq)!.TickUs).ToArray() : null,
+            PktFateSeqs = link is { FateSeqs.Length: > 0 } ? (long[])link.FateSeqs.Clone() : null,
             PktAmbiguous = pair.PairingAmbiguous,
             PktChainNumber = packet?.Category == 12 ? packet.A1 : null,
             PktChainSecondsX100 = packet?.Category == 12 ? packet.A2 : null,
@@ -30,14 +35,31 @@ internal static class PacketStamp
     }
 
     public static Observation AtEmit(Observation record, PacketPath path, PacketPathWhy why, Balance? balance) =>
-        path == PacketPath.Off ? PacketLightRecords.WithoutPacket(record, why) :
-        record with { PktBalance = record.PktSeq.HasValue && balance.HasValue ? (byte)balance.Value : null };
+        path != PacketPath.On ? AtEnqueue(record, path, why) :
+        record with { PktBalance = balance.HasValue ? (byte)balance.Value : null };
+
+    /// <summary>Called under the ledger guard at the final enqueue boundary so a gap cannot split the decision.</summary>
+    public static Observation AtEnqueue(Observation record, PacketPath path, PacketPathWhy why) =>
+        path == PacketPath.On ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null } :
+        Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why };
+
+    public static Balance? BalanceFor(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeatPackets)
+    {
+        if (record.Kind != ObservationKind.Loot)
+            return record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null;
+        var ordinals = record.ExpLinkCandidateOrdinals is { Length: > 0 } candidates ? candidates :
+            record.DefeatTrackId.HasValue && record.ExpLinkProposedOrdinal is { } proposed ? [proposed] : Array.Empty<long>();
+        var deaths = ordinals.Where(defeatPackets.ContainsKey).Select(o => defeatPackets[o]).Distinct().ToArray();
+        var balance = ledger.BalanceOfCandidates(deaths);
+        return deaths.Length == ordinals.Distinct().Count() || balance == Balance.Imbalanced ? balance : null;
+    }
 
     public static Observation Clear(Observation record) => record with
     {
-        PktSeq = null, PktVerdict = null, PktOwnerSeq = null, PktCandidates = null, PktAmbiguous = null,
+        PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktCandidates = null,
+        PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktBalance = null, PktChainNumber = null, PktChainSecondsX100 = null,
-        PktExpTotalAfter = null, PktExpToNext = null, PktExpAmount = null, PktExpBonus = null,
+        PktExpTotalAfter = null, PktExpToNext = null, PktExpAmount = null, PktExpBonus = null, PktExpBeforeWhy = null,
         PktKettleYield = null, PktKettleBar = null, PktKettleA5 = null,
         PktKettleBaseYield = null, PktKettleBaseBar = null, PktAmountKind = null, PktAmountWhy = null
     };
@@ -47,8 +69,10 @@ internal static class PacketStamp
     {
         if (record.PacketPath != 1 || record.PktSeq == null) return record;
         var linked = record.PktVerdict == (byte)LinkVerdict.Linked ? owner : null;
+        var fallback = record.PacketFallback ?? new PacketFallback();
         return record with
         {
+            PacketFallback = fallback with { Identity = fallback.Identity ?? PacketFallback.Snapshot(record) },
             GameId = linked?.GameId, DefeatTrackId = linked?.EnemyTrackId,
             Form = linked?.Form, IsMutated = linked?.IsMutated, IsAdapted = linked?.IsAdapted,
             EnemyCombatLevel = linked?.EnemyCombatLevel, EnemyElementalLevel = linked?.EnemyElementalLevel,

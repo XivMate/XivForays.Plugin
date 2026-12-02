@@ -120,8 +120,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
   Elemental Blessing, Elemental Harmony).
 - **Eureka light gains (Pagos, Pyros):** each time the kettle gets light, the kind of light message, the kettle's
-  value before and after (read from game memory, read only), the kill that caused it, your chain, your party as
-  numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
+  value before and after (from paired packets, with read-only memory readings as fallback), the kill that caused it,
+  your chain, your party as numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
   recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
   that rolls over into the next kettle yield is worked out exactly (one that fills the kettle records the least it can have been). Plus, in Eureka zones, a small throttled list of other game
   message numbers (ids and numbers only, never text).
@@ -185,7 +185,8 @@ The dev observer correlates ActorControl, action effects, inventory item and upd
 
 Field-work recorder (dev builds only, local, never uploaded): also records every LogMessage row with its integer parameters, system, loot, progress and NPC chat with the local player replaced by `<player>`, other players by `<other>` and party members by an index, party snapshots (job, level, position, distance, HP percent, target id), enemy, treasure and event object appear and disappear edges, and local target changes. Unknown free text is withheld. Files rotate per plugin load and closed files are gzip compressed. Release builds do none of this.
 
-Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor IDs. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The files are never uploaded and native capture still requires in-game verification.
+Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor, killer and target IDs. The local development observer file is the only place the packet
+path writes these raw runtime identity values; they are never uploaded. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The files are never uploaded and native capture still requires in-game verification.
 
 The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered segment at 20 MB or on a same-day plugin restart. It removes the oldest observer files to keep the total at 100 MB. The background queue drops new lines past 50,000 pending entries.
 
@@ -196,11 +197,24 @@ Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and an
 ## Packet link evidence
 
 Chain, elemental EXP, defeat and light records can include numeric packet capture sequences, ownership verdicts,
-candidate death capture sequences and a balance flag when settlement has completed before the record leaves.
+candidate death capture sequences with their hook-entry ticks in microseconds, the paired packet's hook-entry
+tick, FATE packet capture sequences in the ownership window, and a balance flag when settlement has completed
+before the record leaves.
 Chain records can include the packet chain number and duration; EXP records can include the packet total after,
 next-level requirement, amount and bonus. Linked light records can include the anonymous enemy track and the
 existing monster identity, form and level fields. Grouped rewards never choose one enemy; kind 20 can list the
 anonymous candidate tracks. Runtime death, killer and inventory object identifiers are never uploaded.
+
+The journal holds at most 2048 entries and removes settled history older than 30 seconds. Links and notice
+pairings are derived again when earlier evidence arrives late; already uploaded records are not rewritten.
+Unclassified kettle a5 values stay raw with no gain amount or death ownership. Supported single-level EXP
+crossings use the requirement and level notices for balance checks. Per-item windows retain evidence across
+settles. Defeat records and loot with candidate death keys can carry the known group balance.
+A reward or death packet without its notice has no upload record; the journal counts it as unmatched. FATE
+capture keys preserve the association but do not upload the raw FATE packet ID, state or category.
+
+Immediately before enqueue, an off packet path restores the retained fallback light, kettle, identity, chain
+and EXP values and removes packet metadata. The path decision and enqueue share the ledger lock.
 
 Item award packets and development inventory changes are kept in the bounded, in-memory ledger for unmatched
 and quantity checks only. They add no death links, upload queue, release inventory hook or release diagnostic file.

@@ -10,6 +10,24 @@ namespace XivForays.Plugin.Tests;
 public class PayloadPrivacyTests
 {
     [Fact]
+    public void PacketWindowIngredientsSerializeOnlyNumericTicksAndCaptureKeys()
+    {
+        var record = new Observation { PktTickUs = 150, PktCandidateTicksUs = [100, 120], PktFateSeqs = [3, 4],
+            PacketFallback = new PacketFallback(Gain: new Observation { GainAmount = 99 }) };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(150, wire.RootElement.GetProperty("pktTickUs").GetInt64());
+        Assert.Equal(new long[] { 100, 120 }, wire.RootElement.GetProperty("pktCandidateTicksUs").EnumerateArray()
+            .Select(v => { Assert.Equal(JsonValueKind.Number, v.ValueKind); return v.GetInt64(); }));
+        Assert.Equal(new long[] { 3, 4 }, wire.RootElement.GetProperty("pktFateSeqs").EnumerateArray()
+            .Select(v => { Assert.Equal(JsonValueKind.Number, v.ValueKind); return v.GetInt64(); }));
+        Assert.False(wire.RootElement.TryGetProperty("packetFallback", out _));
+        using var empty = JsonDocument.Parse(JsonSerializer.Serialize(new Observation(), ObservationJson.Options));
+        Assert.False(empty.RootElement.TryGetProperty("pktTickUs", out _));
+        Assert.False(empty.RootElement.TryGetProperty("pktCandidateTicksUs", out _));
+        Assert.False(empty.RootElement.TryGetProperty("pktFateSeqs", out _));
+    }
+
+    [Fact]
     public void PacketFieldsCannotExposeRuntimeIdentitiesAndContainOnlyNumbersOrFlags()
     {
         var properties = typeof(Observation).GetProperties(BindingFlags.Instance | BindingFlags.Public);
