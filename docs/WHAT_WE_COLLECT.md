@@ -122,8 +122,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   the paired packet sequence, raw kettle yield/bar/a5, the baseline, an amount kind/reason and packet-path status.
   Unknown amounts have no number. Full-kettle steps are bounds. A forge retains its residual bar as the next
   baseline. If the hook is unavailable, continuity is lost or a packet is missing, sampled fallback values continue
-  with an explicit path status. No runtime actor or killer identifier is uploaded. Ownership still uses the existing
-  timing rules. The development light log compares packet and sampled amounts; release builds write neither log.
+  with an explicit path status. No runtime actor or killer identifier is uploaded. Paired light packets supply linked
+  enemy identity or keep several possible deaths grouped. Other assignment fields keep their existing rules.
+  The development light log compares packet and sampled amounts and old kill choices; release builds write neither log.
   See [packet ledger and kettle amounts](CAPTURE_SPEC.md#packet-ledger-and-kettle-amounts) for exact fields and limits.
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
@@ -182,3 +183,17 @@ The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered
 ## Turning it off
 
 Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and anything not yet sent is dropped.
+
+## Packet link evidence
+
+Chain, elemental EXP, defeat and light records can include numeric packet capture sequences, ownership verdicts,
+candidate death capture sequences and a balance flag when settlement has completed before the record leaves.
+Chain records can include the packet chain number and duration; EXP records can include the packet total after,
+next-level requirement, amount and bonus. Linked light records can include the anonymous enemy track and the
+existing monster identity, form and level fields. Grouped rewards never choose one enemy; kind 20 can list the
+anonymous candidate tracks. Runtime death, killer and inventory object identifiers are never uploaded.
+
+Item award packets and development inventory changes are kept in the bounded, in-memory ledger for unmatched
+and quantity checks only. They add no death links, upload queue, release inventory hook or release diagnostic file.
+The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
+for field codes, fallback behavior and validation limits.

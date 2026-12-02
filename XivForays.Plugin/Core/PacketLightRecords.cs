@@ -10,6 +10,7 @@ internal static class PacketLightRecords
 {
     public static Observation Stamp(Observation record, LightPairing? pair, PacketPath path, PacketPathWhy why)
     {
+        record = PacketStamp.ForNotice(record, pair, path, why);
         if (path != PacketPath.On || pair == null)
             return record with { PacketPath = path == PacketPath.Off ? (byte)0 : (byte)2,
                 PacketPathWhy = (byte)(path == PacketPath.Off ? why : Core.PacketPathWhy.Unpaired) };
@@ -52,7 +53,7 @@ internal static class PacketLightRecords
         };
     }
 
-    public static Observation WithoutPacket(Observation record, PacketPathWhy why) => record with
+    public static Observation WithoutPacket(Observation record, PacketPathWhy why) => PacketStamp.Clear(record) with
     {
         PacketPath = 0, PacketPathWhy = (byte)why, PktSeq = null, PktAmbiguous = null,
         PktKettleYield = null, PktKettleBar = null, PktKettleA5 = null,

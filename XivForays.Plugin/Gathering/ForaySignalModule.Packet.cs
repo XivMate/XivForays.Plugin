@@ -1,0 +1,113 @@
+using System;
+using System.Linq;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
+
+internal sealed partial class ForaySignalModule
+{
+    private bool disposing;
+#if XIVFORAYS_DEV
+    private string lastPacketComparison = "";
+#endif
+    private long? lastLedgerWarningUs;
+    private long previousLate, previousOverflow;
+
+    private Observation StampNotice(Observation record, Func<PacketLedger.NoticePairing?>? pair)
+    {
+        var result = record;
+        if (!ledger.Guard(() =>
+        {
+            var paired = pair?.Invoke();
+            var raw = paired == null ? null : ledger.Entries.FirstOrDefault(e => e.Seq == paired.PacketSeq);
+            result = PacketStamp.ForNotice(record, paired, ledger.PathState, ledger.Why, raw);
+        })) return PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why);
+        return result;
+    }
+
+    private Observation StampLightNotice(Observation record, LightPairing? packet)
+    {
+        var result = record;
+        if (!ledger.Guard(() => result = PacketLightRecords.Stamp(record, packet, ledger.PathState, ledger.Why)))
+            return PacketLightRecords.WithoutPacket(record, ledger.Why);
+        return result;
+    }
+
+    private Observation? PacketOwner(Observation record)
+    {
+        if (record.VisitId != forayService.VisitId || record.PktOwnerSeq is not { } seq ||
+            ledger.DeathOf(seq) is not { } death) return null;
+        return enemies.DescribeEntity(death.Entity);
+    }
+
+    private Observation StampLightIdentity(Observation record)
+    {
+        var result = record;
+        if (!ledger.Guard(() =>
+        {
+            if (ledger.PathState != PacketPath.On || record.PacketPath != 1) return;
+            var owner = PacketOwner(record);
+#if XIVFORAYS_DEV
+            ComparePacketOwner(record, owner);
+#endif
+            var candidates = record.VisitId != forayService.VisitId ? [] : (record.PktCandidates ?? [])
+                .Select(seq => ledger.DeathOf(seq))
+                .Select(death => death == null ? null : enemies.DescribeEntity(death.Entity)?.EnemyTrackId)
+                .Where(track => track.HasValue).Select(track => track!.Value).Distinct().ToArray();
+            result = PacketStamp.LightIdentity(record, owner, candidates.Length == 0 ? null : candidates);
+        })) return PacketLightRecords.WithoutPacket(record, ledger.Why);
+        return result;
+    }
+
+    private Observation PacketBeforeEmit(Observation record)
+    {
+        var result = record;
+        if (!ledger.Guard(() =>
+        {
+            result = PacketStamp.AtEmit(record, ledger.PathState, ledger.Why,
+                record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null);
+#if XIVFORAYS_DEV
+            if (result.PacketPath == 1 && result.Kind is ObservationKind.Chain or ObservationKind.ElementalExp)
+                ComparePacketOwner(result, PacketOwner(result));
+#endif
+        })) return PacketLightRecords.WithoutPacket(record, ledger.Why);
+        return result;
+    }
+
+#if XIVFORAYS_DEV
+    private void ComparePacketOwner(Observation record, Observation? owner)
+    {
+        if (record.PktVerdict != (byte)LinkVerdict.Linked || record.DefeatTrackId == owner?.EnemyTrackId) return;
+        var line = FormattableString.Invariant($"packet comparison kind={(byte)record.Kind} seq={record.PktSeq} owner={record.PktOwnerSeq} old={record.DefeatTrackId?.ToString() ?? "none"} pkt={record.PktVerdict}");
+        lightLog.Add(line);
+        ObserverLog.Write(line);
+    }
+#endif
+
+    private void LedgerSettled(SettleReport report)
+    {
+        try
+        {
+            var stats = report.Stats;
+            var late = stats.LateEntries - previousLate;
+            var overflow = stats.Overflow - previousOverflow;
+            previousLate = stats.LateEntries;
+            previousOverflow = stats.Overflow;
+            var imbalance = report.Groups.Count(g => g.Balance == Balance.Imbalanced);
+            if (report.UnmatchedNotices == 0 && report.UnmatchedPackets == 0 && imbalance == 0 && late == 0 && overflow == 0) return;
+            var line = FormattableString.Invariant($"Packet ledger alarms: notices {report.UnmatchedNotices}, packets {report.UnmatchedPackets}, imbalances {imbalance}, late {late}, overflow {overflow}");
+#if XIVFORAYS_DEV
+            ObserverLog.Write(line + " seqs=" + string.Join(",", report.Groups.SelectMany(g => g.PacketSeqs)
+                .Concat(ledger.UnmatchedPackets.TakeLast(report.UnmatchedPackets)).Distinct()));
+#endif
+            var now = CaptureKey.TickUs();
+            if (lastLedgerWarningUs == null || now - lastLedgerWarningUs >= 60_000_000)
+            {
+                lastLedgerWarningUs = now;
+                log.Warning(line);
+            }
+        }
+        catch (Exception) { ledger.Disable("guard"); }
+    }
+}

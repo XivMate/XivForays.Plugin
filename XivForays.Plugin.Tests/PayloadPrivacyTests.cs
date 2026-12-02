@@ -9,6 +9,21 @@ namespace XivForays.Plugin.Tests;
 
 public class PayloadPrivacyTests
 {
+    [Fact]
+    public void PacketFieldsCannotExposeRuntimeIdentitiesAndContainOnlyNumbersOrFlags()
+    {
+        var properties = typeof(Observation).GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        Assert.DoesNotContain(properties, p => p.Name.Contains("Entity", StringComparison.OrdinalIgnoreCase) ||
+            p.Name.Contains("ActorId", StringComparison.OrdinalIgnoreCase) ||
+            p.Name.Contains("ObjectId", StringComparison.OrdinalIgnoreCase) && p.Name != nameof(Observation.ObjectId));
+        foreach (var property in properties.Where(p => p.Name.StartsWith("Pkt") || p.Name.StartsWith("PacketPath")))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (type.IsArray) type = type.GetElementType()!;
+            Assert.Contains(type, new[] { typeof(long), typeof(uint), typeof(int), typeof(byte), typeof(bool) });
+        }
+    }
+
     private static readonly string[] PersonalFragments =
         ["name", "sender", "chat", "message", "text", "content", "account", "character", "world", "party", "retainer", "key", "ip"];
 

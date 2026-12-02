@@ -38,9 +38,19 @@ internal sealed partial class PacketLedger
 
     public void NoteInventoryDelta(int item, int delta, long tickUs) => NoteItem(item, delta, tickUs, true);
     public void NoteLoot(int item, int qty, long tickUs) => NoteItem(item, qty, tickUs, false);
+    /// <summary>Raw development inventory update, even when the preceding stack was not observed.</summary>
+    public void NoteInventoryPacket(long seq, long tickUs, uint item, uint quantity) => Guard(() =>
+    {
+        if (path == PacketPath.On)
+            Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, item, quantity, 0, 0, 0, 0)
+                { InventoryPacket = true });
+    });
     private void NoteItem(int item, int delta, long tickUs, bool inventory) => Guard(() =>
+    {
+        if (path != PacketPath.On) return;
         Append(new LedgerEntry(CaptureKey.SessionId, CaptureKey.Next(), tickUs, 0, 0, 0, 0, 0, 0, 0)
-        { Item = item, Delta = delta, Inventory = inventory }));
+        { Item = item, Delta = delta, Inventory = inventory });
+    });
 
     public SettleReport Settle(long nowTickUs, bool force = false, string? forceReason = null)
     {
@@ -65,6 +75,12 @@ internal sealed partial class PacketLedger
             settled.Add(e);
             if (e.NoticeRow is { } r && IsPairable(r) && noticePairs.GetValueOrDefault(e) == null) noticeCount++;
             if (e.Category == 6 && !pairedPackets.Contains(e.Seq)) { deathsWithoutNotice++; deathCount++; }
+            if (IsUnmatchedItem(e))
+            {
+                unmatchedPacketCount++; packetCount++;
+                unmatchedPackets.Add(e.Seq);
+                if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveAt(0);
+            }
             if (RewardKind(e) == 0) continue;
             if (!pairedPackets.Contains(e.Seq))
             {
@@ -86,7 +102,19 @@ internal sealed partial class PacketLedger
         // when the age cutoff falls inside a burst; each entry's unmatched counters are still taken once.
         var groups = Reconcile(batch);
         Trim(nowTickUs);
-        return new SettleReport(force, forceReason, batch.Length, packetCount, noticeCount, deathCount, groups, StatsCore());
+        var report = new SettleReport(force, forceReason, batch.Length, packetCount, noticeCount, deathCount, groups, StatsCore());
+        Settled?.Invoke(report);
+        return report;
+    }
+
+    // Raw item evidence never participates in death ownership. Both award routes can describe the same notice.
+    private bool IsUnmatchedItem(LedgerEntry entry)
+    {
+        var item = entry.Category == 517 ? (long?)entry.A2 :
+            entry is { Category: 109, A2: 1 } ? entry.A3 : entry.InventoryPacket ? entry.A1 : null;
+        if (item == null) return false;
+        return !entries.Any(n => n.Item == item && !n.Inventory &&
+            (Within(entry.TickUs, n.TickUs, PairUs) || Within(n.TickUs, entry.TickUs, PairUs)));
     }
 
     private GroupBalance[] Reconcile(LedgerEntry[] batch)

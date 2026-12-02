@@ -321,16 +321,46 @@ internal sealed record Observation
     /// <summary>Kind 20: the kettle yield counter (whole kettles) before the change; absent when it cannot be read.</summary>
     public int? LightYieldBefore { get; init; }
 
-    /// <summary>Kinds 20 and 22: sequence of the kettle packet paired at the notice.</summary>
+    /// <summary>Kinds 10, 13, 20, 22 and 25: sequence of the packet paired at the notice; kind 13 uses its death packet.</summary>
     public long? PktSeq { get; init; }
 
-    /// <summary>Kinds 20 and 22: more than one eligible kettle packet existed when the notice paired.</summary>
+    /// <summary>Packet ownership verdict: 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE, 5 open.</summary>
+    public byte? PktVerdict { get; init; }
+
+    /// <summary>The owner death's capture sequence, only for a linked reward; never a runtime entity.</summary>
+    public long? PktOwnerSeq { get; init; }
+
+    /// <summary>Candidate death capture sequences, oldest first, at most 8; never runtime entities.</summary>
+    public long[]? PktCandidates { get; init; }
+
+    /// <summary>Settled group balance known at emit: 1 balanced, 2 imbalanced, 3 not checkable.</summary>
+    public byte? PktBalance { get; init; }
+
+    /// <summary>Kind 10: raw chain number from the paired packet.</summary>
+    public uint? PktChainNumber { get; init; }
+
+    /// <summary>Kind 10: raw chain duration in hundredths of a second.</summary>
+    public uint? PktChainSecondsX100 { get; init; }
+
+    /// <summary>Kind 25: raw elemental EXP total after the packet.</summary>
+    public uint? PktExpTotalAfter { get; init; }
+
+    /// <summary>Kind 25: raw EXP required for the next level.</summary>
+    public uint? PktExpToNext { get; init; }
+
+    /// <summary>Kind 25: raw EXP gained in the paired packet.</summary>
+    public uint? PktExpAmount { get; init; }
+
+    /// <summary>Kind 25: raw EXP bonus percent in the paired packet.</summary>
+    public uint? PktExpBonus { get; init; }
+
+    /// <summary>More than one eligible packet existed when the notice paired.</summary>
     public bool? PktAmbiguous { get; init; }
 
-    /// <summary>Kinds 20 and 22: packet path, 0 off, 1 on, 2 unpaired.</summary>
+    /// <summary>Packet path, 0 off, 1 on, 2 degraded or unpaired.</summary>
     public byte? PacketPath { get; init; }
 
-    /// <summary>Kinds 20 and 22: path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
+    /// <summary>Packet path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
     public byte? PacketPathWhy { get; init; }
 
     /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>

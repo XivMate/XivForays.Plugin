@@ -30,6 +30,26 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     public delegate void ActorControlObserver(long seq, long tick, uint entity, uint category, uint a1, uint a2, uint a3,
         uint a4, uint a5, uint a6, uint a7, uint a8, GameObjectId target, bool recorded);
     public event ActorControlObserver? Observed;
+    private readonly InventoryPacketState inventory = new();
+    private (Guid Visit, uint Territory, int Version)? inventoryScope;
+
+    internal void ClearInventoryPackets() => ledger.Guard(() => { inventory.Clear(); inventoryScope = null; });
+    internal void DisablePacketPath() => ledger.Disable("guard");
+
+    /// <summary>Called only by the existing development inventory probes, with the normal packet gates.</summary>
+    internal void NoteInventory(long seq, long tick, uint context, ushort container, ushort slot, uint item, uint quantity, bool update) =>
+        ledger.Guard(() =>
+    {
+            if (!framework.IsInFrameworkUpdateThread) { ledger.MarkGap("thread"); return; }
+            if (!sharing() || !forays.IsInRecordableTerritory()) { ClearInventoryPackets(); return; }
+            var scope = (forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+            if (inventoryScope != scope) { inventory.Clear(); inventoryScope = scope; }
+            ledger.EnsureScope(scope.VisitId, scope.TerritoryId, scope.RecordingVersion);
+            if (ledger.PathState != PacketPath.On) { inventory.Clear(); return; }
+            if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity);
+            foreach (var delta in inventory.Observe(context, container, slot, item, quantity, update))
+                ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
+    });
 #endif
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,

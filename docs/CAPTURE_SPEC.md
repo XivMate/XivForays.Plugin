@@ -322,22 +322,26 @@ Weather fields (0.0.0.18): every record that carries the shared context has `wea
 The packet path runs in all builds behind the existing sharing, recordable-territory and framework-thread gates.
 `PacketLedger` is an append-only in-memory journal, capped at 2048 entries. Settled history older than 30 seconds
 of event time is removed; unsettled entries are reconciled before capacity eviction.
-It retains raw ActorControl categories 6, 12, 109 (director subs 6 and 0x80000010), 2353 and 2357, and numeric
+It retains raw ActorControl categories 6, 12, 109 (director subs 1, 6 and 0x80000010), 517, 2353 and 2357, and numeric
 LogMessage rows 557, 549, 9051, 9053, 9054, 9020 to 9027 and 3743. Runtime entity values remain internal and
 are never uploaded. The pure ledger computes ownership links, notice pairings and reconciliation results.
-Chain/EXP record integration and framework-tick settlement remain separate work; record builders are unchanged.
-The Debug tab shows current journal size, numeric path/reason, unmatched light notices and unmatched kettle packets.
+Chain (kind 10), EXP (kind 25), defeat (kind 13) and light (kinds 20 and 22) records carry their paired packet
+sequence. Chain and EXP also carry the packet's raw numbers. The existing chain, EXP and loot link fields retain
+their previous rules, including open links. Packet ownership is additional evidence, not a replacement for those fields.
+The Debug tab shows current journal size, numeric path/reason, unmatched notices and packets, imbalance and grouped
+counts, late entries, last and maximum settle lag in ms, forced settles, overflow, unmatched light notices and kettle packets.
 Those existing light counters describe the retained window. The additional ledger statistics count settled session
 results, late arrivals, overflow and forced settles. Pairing metadata is separate from immutable entries.
 
 For kinds 20 and 22, a light notice takes the oldest unpaired kettle packet at or before it within 500 ms,
 with the same forge flag. Multiple candidates mark the local pairing as ambiguous. The ledger also exposes
-the packet's ownership link; the existing light record path does not yet serialize that link.
+the packet's ownership link, which both light record kinds serialize.
 One pairing is shared by both kinds. A paired kind 22 bypasses the 400 ms duplicate-notice filter. The filter
 continues for an unpaired notice. The packet amount is fixed at the notice, before the existing hold finishes.
 Kind 22 keeps sample-based `gainYieldBefore`, `gainBarBefore`, `gainYieldAfter`, `gainBarAfter` and EXP context,
 but sample-derived amounts go only to the development local log as `old=` when a packet amount is available.
-`pkt=<amountKind>:<amount>` in that log permits comparison. The release build writes no diagnostic files.
+`pkt=<amountKind>:<amount>` in that log permits comparison. A separate trailing `old=<track or none> pkt=<verdict>`
+compares the old time-window kill choice with the packet verdict. The release build writes no diagnostic files.
 Kind 20 uses the packet and its baseline for `lightYieldBefore`, `lightBarBefore`, `lightYieldAfter`,
 `lightBarAfter` and `lightDelta`; a forge still sets `forgeEmptied` and has no delta.
 
@@ -345,7 +349,11 @@ New nullable fields, omitted when absent:
 
 | Fields | Meaning |
 | --- | --- |
-| `pktSeq`, `pktAmbiguous` | The paired kettle packet capture sequence; whether several eligible packets existed at pairing |
+| `pktSeq`, `pktAmbiguous` | The paired packet capture sequence; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
+| `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
+| `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Omitted while unsettled or unavailable; no later upload rewrite |
+| `pktChainNumber`, `pktChainSecondsX100` | Kind 10 packet chain number and duration in hundredths of a second |
+| `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
 | `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard |
 | `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 255 is forge, other a5 values are retained without interpreting them |
 | `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, or eligible earlier memory baseline |
@@ -359,6 +367,15 @@ packet from another director. Memory samples never replace an existing packet ba
 the raw computed step is recorded as a bound, including a zero bound while already full; it is never exact.
 Kind 22 sets only `gainAmount` for exact, only `gainAtLeast` for a bound, neither for unknown or forge.
 Kind 20's `lightDelta` carries the step for exact or at least; consult `pktAmountKind` before interpreting it.
+
+When the packet path is on and a light packet is paired, a linked owner supplies `gameId`, `defeatTrackId`, form,
+mutation/adaptation flags and existing enemy level fields in kinds 20 and 22. The framework-thread lookup validates
+the current object generation and can use a retained tracked enemy after despawn. An unavailable identity is empty.
+Grouped light packets leave kill identity empty; kind 20 lists describable anonymous candidate tracks. No grouped
+packet chooses a death. Existing light source/link classifications, killer categories and chain fields retain their
+meaning. The old time-window kill choice runs for local comparison only when a packet is present. Development
+observer and light-gains diagnostics report disagreements between that choice and the packet owner. The dormant
+`NoteGainKill` path remains unused.
 
 A visit, territory or recording-version change resets the journal and its baselines. Hook-entry scope checks run
 before appending, so the next signal tick cannot clear a first packet already received in the new visit.
@@ -392,12 +409,22 @@ existing loot notice matcher already uses the top-level name `NoticePairing`. `L
 existing amount interface and derives from the ledger pairing result.
 
 `Settle` reconciles entries older than 750 ms once, or all entries when forced, preserving the force reason.
+The existing 1 s framework signal tick drives it before finishing due records. Visit, territory and recording-version
+resets, recording off, disposal and capacity overflow force settlement before clearing or trimming. Every alarm-bearing
+report writes one development observer line with counts and packet sequences. The Dalamud warning has counts only
+and is throttled to one per 60 s. These diagnostics introduce no new release file writes or hooks.
 Unmatched rewards are alarms; deaths without notices have their own count. Connected death candidate lists
 define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
 Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
 amounts, saturation or different directors make that light book not checkable. EXP amounts are compared with
 the total change; changed to-next values or an intervening level up/down notice make EXP not checkable.
 Inventory delta and loot hooks compare per-item batch sums where both exist, without assigning item ownership.
+Item award packets (director sub 1 and category 517) remain raw entries with no death links. `RecordLoot` supplies
+numeric item/quantity notices to the ledger. Raw awards and development inventory packets count as unmatched when
+no nearby same-item loot notice exists. The existing development inventory probes snapshot packet numbers before
+the handler and keep bounded per-slot baselines, cleared on scope changes and observation gaps. Only a known
+preceding stack supplies a delta; unseen stacks stay raw. Release builds install no inventory probe for this work,
+so their loot-versus-inventory book stays not checkable. Eureka loot links remain open under their existing rule.
 Any imbalance flags the book without changing ownership or amounts. A present but uncheckable book makes the
 combined result not checkable unless another book is imbalanced. An absent book contributes no verdict.
 

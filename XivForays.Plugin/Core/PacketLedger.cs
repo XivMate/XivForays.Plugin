@@ -32,6 +32,7 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal int? Item { get; init; }
     internal int Delta { get; init; }
     internal bool Inventory { get; init; }
+    internal bool InventoryPacket { get; init; }
     internal bool Gap { get; init; }
 }
 
@@ -63,6 +64,9 @@ internal sealed partial class PacketLedger
     public PacketPathWhy Why { get { lock (gate) return why; } }
     public LedgerEntry[] Entries { get { lock (gate) return entries.ToArray(); } }
 
+    /// <summary>Integration receives every settle, including automatic scope resets and overflow, before history is removed.</summary>
+    public event Action<SettleReport>? Settled;
+
     /// <summary>All integration work may use this guard. One failure disables the path until plugin reload.</summary>
     public bool Guard(Action action)
     {
@@ -83,7 +87,7 @@ internal sealed partial class PacketLedger
         }
     }
 
-    public void Reset(string reason) => Guard(() => ResetCore());
+    public void Reset(string reason) => Guard(() => ResetCore(reason));
 
     /// <summary>Expire the raw window on the signal tick even when no packet or valid memory reading arrives.</summary>
     public void Advance(long tickUs) => Guard(() => Trim(tickUs));
@@ -93,7 +97,7 @@ internal sealed partial class PacketLedger
     {
         if (visit != currentVisit || territory != currentTerritory || version != recordingVersion)
         {
-            ResetCore();
+            ResetCore(visit != currentVisit ? "visit" : territory != currentTerritory ? "territory" : "recording");
             visit = currentVisit;
             territory = currentTerritory;
             version = recordingVersion;
@@ -108,9 +112,9 @@ internal sealed partial class PacketLedger
         if (!disabled) why = PacketPathWhy.Gap;
     });
 
-    private void ResetCore()
+    private void ResetCore(string reason = "reset")
     {
-        if (entries.Count > 0) SettleCore(newestTick, true, "reset");
+        if (entries.Count > 0) SettleCore(newestTick, true, reason);
         entries.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
@@ -123,8 +127,8 @@ internal sealed partial class PacketLedger
 
     private void ClearBaselines() { baselines.Clear(); memory = null; lastKettle = null; }
 
-    public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 2353 or 2357 ||
-        category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 6 or 0x80000010;
+    public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
+        category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557;
 
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>

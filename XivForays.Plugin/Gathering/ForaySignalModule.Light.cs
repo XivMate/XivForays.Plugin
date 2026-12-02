@@ -11,7 +11,7 @@ using XivMate.DataGathering.Forays.Dalamud.Services;
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
 // Kind 22 takes its amount from the paired kettle packet at the notice. Memory sampling keeps the fallback and
-// local cross-check running. Kill identity still uses the existing time windows.
+// local cross-check running. Linked packet owners supply kill identity without guessing grouped rewards.
 internal sealed partial class ForaySignalModule
 {
     /// <summary>A light notice waits this long so the kettle value and EXP have updated and the kill is resolved.</summary>
@@ -145,7 +145,7 @@ internal sealed partial class ForaySignalModule
 #endif
         if (PacketLightRecords.Dedupe(pendingGains, row, parameters, context.ObservedAtMs, packet != null, GainDedupeMs))
             return;
-        context = PacketLightRecords.Stamp(context, packet, ledger.PathState, ledger.Why);
+        context = StampLightNotice(context, packet);
 #if XIVFORAYS_DEV
         if (!lightSource.IsUnverified)
             ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
@@ -199,6 +199,7 @@ internal sealed partial class ForaySignalModule
             Emit(observation);
             var line = LightGainLog.Line(observation);
 #if XIVFORAYS_DEV
+            line += lastPacketComparison;
             if (lightSource.IsUnverified)
                 line += " unverified=1";
 #endif
@@ -222,8 +223,13 @@ internal sealed partial class ForaySignalModule
         var effective = ledger.PathState == PacketPath.Off
             ? pending with { Context = PacketLightRecords.WithoutPacket(pending.Context, ledger.Why) } : pending;
         var record = GainRecords.Build(effective, after, kill, before, fate);
+#if XIVFORAYS_DEV
+        lastPacketComparison = $" old={kill?.Kill.TrackId?.ToString() ?? "none"} pkt={record.PktVerdict.GetValueOrDefault()}";
+#endif
+        record = StampLightIdentity(record);
         if (ledger.PathState == PacketPath.Off)
-            record = PacketLightRecords.WithoutPacket(record, ledger.Why);
+            record = GainRecords.Build(pending with { Context = PacketLightRecords.WithoutPacket(pending.Context, ledger.Why) },
+                after, kill, before, fate);
         var chain = chainNotices.Find(kill?.Kill.AtMs ?? pending.NoticeMs, pending.NoticeMs);
         lastGainExtra = (killGap, chain?.GapMs, kill?.Kill.NameId, kill?.Kill.Level);
         // A FATE source has no kill to take the chain from: its chain number would be the last kill's, so it is left out.

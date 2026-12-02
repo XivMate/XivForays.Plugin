@@ -316,20 +316,11 @@ public sealed class EnemyTrackingService(
         var now = Environment.TickCount64;
         // Validate the current object generation when the entity is still visible. A recent death packet may
         // precede the HP update or outlive the object, so HP zero is not required for this route.
-        TrackedEnemy? Find(uint entity)
-        {
-            if (objectTable.SearchByEntityId(entity) is { } obj)
-                return obj is IBattleNpc enemy && IsEnemy(enemy) &&
-                    tracked.TryGetValue(enemy.GameObjectId, out var match) && match.EntityId == entity &&
-                    match.Position.MobIngameId == enemy.BaseId && match.NameId == enemy.NameId ? match : null;
-            return tracked.Values.FirstOrDefault(t => t.EntityId == entity);
-        }
-
         var result = evidence.Resolve(defeat.VisitId, forayService.RecordingVersion, ordinal, nameId, defeat.NoticeMonoMs,
-            now, defeat.NoticeDefeatBy, death => Find(death.Entity) is { } track
+            now, defeat.NoticeDefeatBy, death => FindEntity(death.Entity) is { } track
                 ? (true, track.NameId, KillerCategory(death.Killer, party)) : default);
         var packetBy = result.Killer == ObjectCategory.None ? (byte?)null : (byte)result.Killer;
-        var chosen = result.Death is { } actor ? Find(actor.Entity) : null;
+        var chosen = result.Death is { } actor ? FindEntity(actor.Entity) : null;
         var sawVisible = visibleDefeats.TryGetValue(ordinal, out var visible);
         var visibleConflict = chosen != null && sawVisible &&
             (visible.Record.EnemyCandidates > 1 || visible.Track != chosen.Id);
@@ -346,6 +337,30 @@ public sealed class EnemyTrackingService(
         defeat = DefeatMatch.ApplyActorKiller(defeat, result.Killer) with { DeathPacketDefeatBy = packetBy };
         ClaimDefeat(chosen.Id, defeat.DefeatBy);
         return FillDefeat(defeat, chosen, objectTable.SearchByEntityId(death.Entity) as IBattleNpc, EnemyMatch.ActorDeath, result.Candidates);
+    }
+
+    private TrackedEnemy? FindEntity(uint entity)
+    {
+        if (objectTable.SearchByEntityId(entity) is { } obj)
+            return obj is IBattleNpc enemy && IsEnemy(enemy) &&
+                tracked.TryGetValue(enemy.GameObjectId, out var match) && match.EntityId == entity &&
+                match.Position.MobIngameId == enemy.BaseId && match.NameId == enemy.NameId ? match : null;
+        return tracked.Values.FirstOrDefault(t => t.EntityId == entity);
+    }
+
+    /// <summary>Framework-thread lookup with generation validation; returns only anonymous enemy identity fields.</summary>
+    internal Observation? DescribeEntity(uint entity)
+    {
+        if (visitId != forayService.VisitId || FindEntity(entity) is not { } enemy) return null;
+        return new Observation
+        {
+            GameId = enemy.Position.MobIngameId, EnemyTrackId = enemy.Id,
+            Form = PoseMath.Form(enemy.Position.IsMutated, enemy.Position.IsAdapted),
+            IsMutated = enemy.Position.IsMutated, IsAdapted = enemy.Position.IsAdapted,
+            EnemyCombatLevel = enemy.CombatLevel,
+            EnemyElementalLevel = ForayService.IsEureka(forayService.TerritoryId) ? enemy.ForayLevel : null,
+            EnemyKnowledgeLevel = ForayService.IsOccultCrescent(forayService.TerritoryId) ? enemy.ForayLevel : null
+        };
     }
 
     private ObjectCategory KillerCategory(uint entity, IPartyList party)

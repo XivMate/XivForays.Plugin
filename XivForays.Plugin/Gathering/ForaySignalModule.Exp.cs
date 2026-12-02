@@ -50,7 +50,7 @@ internal sealed partial class ForaySignalModule
     private void NoteExpDefeatDone(long key, Observation defeat) => expQueue.DefeatFinished(key, defeat);
 
     /// <summary>An EXP LogMessage row (gain, loss, level up or down, far below): remembered now, finished by <see cref="ExpTick"/>.</summary>
-    private void RecordExpNotice(uint row, int[] parameters)
+    private void RecordExpNotice(uint row, int[] parameters, long packetTick)
     {
         var mono = Environment.TickCount64;
         var context = observations.GetContext();
@@ -58,6 +58,8 @@ internal sealed partial class ForaySignalModule
             return;
         PrepareExpScope();
         context = BeginNotice(context, mono);
+        context = StampNotice(context, row == 9051 && parameters.Length > 1
+            ? () => ledger.PairExp(parameters[1], packetTick) : null);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters, ordinal: context.NoticeOrdinal);
 #endif
