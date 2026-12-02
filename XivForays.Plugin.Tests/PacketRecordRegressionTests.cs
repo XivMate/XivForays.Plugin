@@ -20,7 +20,7 @@ public class PacketRecordRegressionTests
         var ledger = new PacketLedger();
         Death(ledger, 1, 100); Death(ledger, 2, 120);
         ledger.Add(3, 130, 0, 2353, 71, 5, 0, 0, 0, 0);
-        ledger.Add(4, 140, 0, 2357, 71, 7, 0, 0, 0, 0);
+        ledger.Add(4, 140, 0, 2357, 72, 7, 0, 0, 0, 0);
         if (kind == 10) ledger.Add(5, 150, 0, 12, 7, 3000, 0, 0, 0, 0);
         else ledger.Add(5, 150, 0, 109, Director, kind == 25 ? 0x80000010u : 6u, 0, 10, 1, 0);
         var pair = kind == 10 ? ledger.PairChain(7, 160) : kind == 25 ? ledger.PairExp(1, 160) : ledger.PairLight(false, 160);
@@ -32,10 +32,35 @@ public class PacketRecordRegressionTests
         Assert.Equal(new long[] { 1, 2 }, record.PktCandidates);
         Assert.Equal(new long[] { 100, 120 }, record.PktCandidateTicksUs);
         Assert.Equal(new long[] { 3, 4 }, record.PktFateSeqs);
+        Assert.Equal(new long[] { 130, 140 }, record.PktFateTicksUs);
+        Assert.Equal(new ushort[] { 2353, 2357 }, record.PktFateCategories);
+        Assert.Equal(new uint[] { 71, 72 }, record.PktFateIds);
+        Assert.Equal(new uint[] { 5, 7 }, record.PktFateStates);
         Assert.Equal((byte)LinkVerdict.GroupedSeveralDeaths, record.PktVerdict);
         Assert.Equal(160, record.CaptureTickUs);
         Assert.NotSame(pair!.Link!.CandidateDeathSeqs, record.PktCandidates);
         Assert.NotSame(pair.Link.FateSeqs, record.PktFateSeqs);
+        AssertNoPacketMetadata(PacketStamp.AtEnqueue(record, PacketPath.Off, PacketPathWhy.Gap));
+    }
+
+    [Fact]
+    public void Sol1DistinctFateIngredientsMustBeDistinguishableOnWire()
+    {
+        static string Build(uint category, uint id, uint state, long tick)
+        {
+            var ledger = new PacketLedger(); Death(ledger, 1, 100);
+            ledger.Add(2, tick, 0, category, id, state, 0, 0, 0, 0);
+            ledger.Add(3, 130, 0, 109, Director, 0x80000010, 10, 100, 10, 0);
+            var record = PacketStamp.ForNotice(new Observation(), ledger.PairExp(10, 140), ledger.PathState,
+                ledger.Why, ledger, ledger.Entries.Single(e => e.Seq == 3));
+            return JsonSerializer.Serialize(record, ObservationJson.Options);
+        }
+        var baseline = Build(2353, 71, 5, 110);
+        Assert.NotEqual(baseline, Build(2357, 72, 7, 120));
+        Assert.NotEqual(baseline, Build(2357, 71, 5, 110));
+        Assert.NotEqual(baseline, Build(2353, 72, 5, 110));
+        Assert.NotEqual(baseline, Build(2353, 71, 7, 110));
+        Assert.NotEqual(baseline, Build(2353, 71, 5, 120));
     }
 
     [Theory]

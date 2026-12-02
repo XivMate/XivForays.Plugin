@@ -14,6 +14,7 @@ internal sealed record ChainReward(long PacketSeq, uint Number, uint SecondsX100
 internal sealed record ExpReward(long PacketSeq, uint TotalAfter, uint ToNext, uint Amount, uint Bonus);
 internal sealed record DeathRewards(ChainReward? Chain, ExpReward? Exp, long? KettlePacketSeq);
 internal sealed record UnmatchedNotice(long Seq, uint Row, long TickUs);
+internal sealed record LedgerFate(long Seq, long TickUs, ushort Category, uint Id, uint State);
 
 internal sealed partial class PacketLedger
 {
@@ -62,6 +63,16 @@ internal sealed partial class PacketLedger
         {
             var e = entries.FirstOrDefault(e => e.Seq == seq && e.Category == 6);
             return e == null ? null : new LedgerDeath(e.Seq, e.TickUs) { Entity = e.Entity, KillerEntity = e.A1 };
+        }
+    }
+
+    /// <summary>Numeric FATE ingredients only, without runtime identities or decoded state claims.</summary>
+    public LedgerFate? FateOf(long seq)
+    {
+        lock (gate)
+        {
+            var e = entries.FirstOrDefault(e => e.Seq == seq && e.Category is 2353 or 2357);
+            return e == null ? null : new LedgerFate(e.Seq, e.TickUs, (ushort)e.Category, e.A1, e.A2);
         }
     }
 

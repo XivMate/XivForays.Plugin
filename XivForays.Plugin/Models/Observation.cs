@@ -352,6 +352,18 @@ internal sealed record Observation
     /// <summary>FATE packet capture sequences in the ownership window; never runtime entities or FATE names.</summary>
     public long[]? PktFateSeqs { get; init; }
 
+    /// <summary>FATE hook-entry ticks in microseconds, in exactly the same order as PktFateSeqs.</summary>
+    public long[]? PktFateTicksUs { get; init; }
+
+    /// <summary>Raw FATE packet categories (2353 or 2357), in exactly the same order as PktFateSeqs.</summary>
+    public ushort[]? PktFateCategories { get; init; }
+
+    /// <summary>Game-defined FATE IDs from packet a1, in exactly the same order as PktFateSeqs; never runtime entities.</summary>
+    public uint[]? PktFateIds { get; init; }
+
+    /// <summary>Raw, undecoded FATE states from packet a2, in exactly the same order as PktFateSeqs.</summary>
+    public uint[]? PktFateStates { get; init; }
+
     /// <summary>Settled group balance known at emit: 1 balanced, 2 imbalanced, 3 not checkable.</summary>
     public byte? PktBalance { get; init; }
 

@@ -155,7 +155,7 @@ internal sealed partial class PacketLedger
 
     private void Append(LedgerEntry entry)
     {
-        var reordered = entries.Any(e => e.TickUs > entry.TickUs);
+        var reordered = entries.Any(e => e.TickUs > entry.TickUs || e.TickUs == entry.TickUs && e.Seq > entry.Seq);
         Trim(entry.TickUs);
         if (entries.Count >= Capacity)
         {

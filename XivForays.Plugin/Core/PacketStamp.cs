@@ -16,6 +16,8 @@ internal static class PacketStamp
             return record with { PacketPath = path == PacketPath.Off ? (byte)0 : (byte)2,
                 PacketPathWhy = (byte)(path == PacketPath.Off ? why : PacketPathWhy.Unpaired) };
         var link = pair.Link;
+        var fates = link is { FateSeqs.Length: > 0 }
+            ? link.FateSeqs.Select(seq => ledger.FateOf(seq)!).ToArray() : null;
         return record with
         {
             PacketPath = 1, PacketPathWhy = 0, PktSeq = pair.PacketSeq, PktTickUs = pair.PacketTickUs,
@@ -24,6 +26,10 @@ internal static class PacketStamp
             PktCandidateTicksUs = link is { CandidateDeathSeqs.Length: > 0 }
                 ? link.CandidateDeathSeqs.Select(seq => ledger.DeathOf(seq)!.TickUs).ToArray() : null,
             PktFateSeqs = link is { FateSeqs.Length: > 0 } ? (long[])link.FateSeqs.Clone() : null,
+            PktFateTicksUs = fates?.Select(f => f.TickUs).ToArray(),
+            PktFateCategories = fates?.Select(f => f.Category).ToArray(),
+            PktFateIds = fates?.Select(f => f.Id).ToArray(),
+            PktFateStates = fates?.Select(f => f.State).ToArray(),
             PktAmbiguous = pair.PairingAmbiguous,
             PktChainNumber = packet?.Category == 12 ? packet.A1 : null,
             PktChainSecondsX100 = packet?.Category == 12 ? packet.A2 : null,
@@ -58,6 +64,7 @@ internal static class PacketStamp
     {
         PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
+        PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,
         PktBalance = null, PktChainNumber = null, PktChainSecondsX100 = null,
         PktExpTotalAfter = null, PktExpToNext = null, PktExpAmount = null, PktExpBonus = null, PktExpBeforeWhy = null,
         PktKettleYield = null, PktKettleBar = null, PktKettleA5 = null,

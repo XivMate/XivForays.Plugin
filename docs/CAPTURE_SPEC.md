@@ -359,6 +359,7 @@ New nullable fields, omitted when absent:
 | `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
+| `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
 | `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |
 | `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the chain packet Linked to the same death |
 | `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
@@ -453,7 +454,8 @@ excluded from both. Native hook behavior and the documented two-client zone-hook
 ### Ledger ownership and settlement (pure logic)
 
 Ownership and notice pairing are derived from retained entries ordered by hook-entry tick, then capture sequence.
-The in-order append path derives immediately; an earlier-tick entry delivered later rederives links, per-kind
+The in-order append path derives immediately; an entry delivered later that sorts before retained evidence
+(earlier tick, or equal tick with lower sequence) rederives links, per-kind
 consumption, pairings and kettle baselines. Already emitted records remain snapshots and are not rewritten.
 Eligible deaths precede the reward by at most 150 ms and have not already been linked to that reward kind. Exactly one death without FATE evidence links; several
 deaths stay grouped and consume none. A death plus FATE evidence stays grouped; only FATE evidence gives
@@ -462,7 +464,8 @@ death capture sequences are oldest first and capped at 8. No group chooses a run
 
 Chain notices match positive chain numbers and EXP notices match parameter 1 against the packet amount.
 Defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
-both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. An earlier-tick packet delivered
+both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. An earlier-tick packet, or an
+equal-tick packet with a lower sequence, delivered
 after its notice can repair that notice in the retained journal; a packet whose tick is after the notice cannot
 pair backwards. Standalone pair methods append a numeric notice when the caller has not already supplied one. `PacketLedger.NoticePairing` is nested because the
 existing loot notice matcher already uses the top-level name `NoticePairing`. `LightPairing` retains its
@@ -476,14 +479,17 @@ and is throttled to one per 60 s. These diagnostics introduce no new release fil
 Unmatched reward and forge packets are alarms; deaths without notices have their own count.
 Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
 counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
-cannot reconstruct all packet evidence, even with packet ticks and FATE capture keys. Raw FATE category, ID and
-state are not uploaded by this block; FATE capture keys preserve the association, not the full packet payload.
+cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
+ticks, categories, game-defined IDs and raw states distinguish the retained FATE inputs without decoding them.
+FATE packets without an associated uploaded reward remain local to the journal.
 Connected death candidate lists define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
 Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
 amounts, saturation or different directors make that light book not checkable. EXP amounts are compared with
-the total change. With a changed requirement and exactly one intervening level-up notice, the step is
-previous requirement minus previous total plus next total. A single level-down uses next total minus next
-requirement minus previous total. Missing or ambiguous crossing evidence, or an unexplained first total below
+the total change. With a changed requirement and exactly one intervening level-up notice whose parameter 0
+(level after) minus parameter 1 (level before) is exactly 1, the step is
+previous requirement minus previous total plus next total. A single level-down requires before minus after
+to be exactly 1 and uses next total minus next requirement minus previous total. Missing parameters,
+multi-level jumps, wrong-direction or ambiguous crossing evidence, or an unexplained first total below
 its gain, makes the EXP book not checkable. These book checks do not fill the record's missing `expBefore` at a
 level change. Inventory deltas and loot use retained per-item windows joined by gaps of at most 500 ms,
 independent of settle cutoffs. A window is checked only after every retained member settles, and is associated

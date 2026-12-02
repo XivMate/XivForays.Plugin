@@ -15,6 +15,28 @@ public class PacketLedgerRegressionTests
         ledger.Add(seq, tick, 0, 109, director, 6, 0, bar, a5, 0);
 
     [Fact]
+    public void SameTickEarlierSequenceMustRederive()
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Exp(ledger, 3, 100); Death(ledger, 2, 100);
+        ledger.Settle(1_000_000);
+        Assert.Equal(LinkVerdict.GroupedSeveralDeaths, ledger.LinkOf(3)!.Verdict);
+        Assert.Equal(new long[] { 1, 2 }, ledger.LinkOf(3)!.CandidateDeathSeqs);
+        Assert.Null(ledger.LinkOf(3)!.OwnerDeathSeq);
+    }
+
+    [Fact]
+    public void SameTickPacketAfterNoticeMustRepairPairing()
+    {
+        var ledger = new PacketLedger();
+        ledger.AddNotice(2, 9051, 100, [0, 10]); Exp(ledger, 1, 100);
+        ledger.Settle(1_000_000);
+        Assert.Equal(1, ledger.PairingOf(2)!.PacketSeq);
+        Assert.Equal(0, ledger.Stats.UnmatchedNotices + ledger.Stats.UnmatchedPackets);
+        Assert.Empty(ledger.UnmatchedNotices); Assert.Empty(ledger.UnmatchedPackets);
+    }
+
+    [Fact]
     public void ReorderedDeathRepairsOwnershipAndNoticeSnapshotsImmediately()
     {
         var ledger = new PacketLedger();
@@ -303,12 +325,51 @@ public class PacketLedgerRegressionTests
         var ledger = new PacketLedger();
         Death(ledger, 1, 100); Death(ledger, 2, 101);
         Exp(ledger, 3, 102, 90, 10, 100);
-        ledger.AddNotice(4, 9053, 103, [1, 2]);
+        ledger.AddNotice(4, 9053, 103, [2, 1]);
         Exp(ledger, 5, 104, 5, amount, 200);
         var report = ledger.Settle(1_000_000);
         Assert.Equal((Balance)expected, Assert.Single(report.Groups).Exp);
         Assert.Equal((Balance)expected, ledger.BalanceOf(1));
         Assert.Equal((Balance)expected, ledger.BalanceOfCandidates(new long[] { 1, 2 }));
+    }
+
+    [Theory]
+    [InlineData(15u)] [InlineData(215u)]
+    public void TwoLevelJumpInSingleNoticeCannotUseSingleCrossingFormula(uint amount)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Death(ledger, 2, 101);
+        Exp(ledger, 3, 102, 90, 10, 100);
+        ledger.AddNotice(4, 9053, 103, [3, 1]);
+        Exp(ledger, 5, 104, 5, amount, 300);
+        Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
+    }
+
+    [Theory]
+    [InlineData(9053u, 1, 2)]
+    [InlineData(9053u, 1, 1)]
+    [InlineData(9054u, 1, 3)]
+    [InlineData(9054u, 2, 1)]
+    public void UnsupportedLevelTransitionIsNotCheckable(uint row, int after, int before)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Death(ledger, 2, 101);
+        Exp(ledger, 3, 102, 90, 10, 100);
+        ledger.AddNotice(4, row, 103, [after, before]);
+        Exp(ledger, 5, 104, 5, 15, 200);
+        Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
+    }
+
+    [Theory]
+    [InlineData(9053u)] [InlineData(9054u)]
+    public void MissingLevelParametersAreNotCheckable(uint row)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Death(ledger, 2, 101);
+        Exp(ledger, 3, 102, 90, 10, 100);
+        ledger.AddNotice(4, row, 103, [2]);
+        Exp(ledger, 5, 104, 5, 15, 200);
+        Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
     }
 
     [Theory]
@@ -319,7 +380,7 @@ public class PacketLedgerRegressionTests
         var ledger = new PacketLedger();
         Death(ledger, 1, 100); Death(ledger, 2, 101);
         Exp(ledger, 3, 102, 90, 10, 100);
-        for (var i = 0; i < notices; i++) ledger.AddNotice(4 + i, 9053, 103, [1, 2]);
+        for (var i = 0; i < notices; i++) ledger.AddNotice(4 + i, 9053, 103, [2, 1]);
         Exp(ledger, 6, 104, 5, 15, 200);
         Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
     }
@@ -338,7 +399,7 @@ public class PacketLedgerRegressionTests
     {
         var ledger = new PacketLedger();
         Exp(ledger, 1, 0, 90, 10, 100);
-        ledger.AddNotice(2, 9053, 200_000, [1, 2]);
+        ledger.AddNotice(2, 9053, 200_000, [2, 1]);
         Death(ledger, 3, 200_001); Exp(ledger, 4, 200_002, 5, 15, 200);
         ledger.Settle(1_000_000);
         Assert.Equal(Balance.Balanced, ledger.BalanceOf(4));

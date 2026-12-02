@@ -253,7 +253,12 @@ internal sealed partial class PacketLedger
             if (previous.A4 == next.A4)
                 return levels.Length == 0 ? (long)next.A3 - previous.A3 : null;
             if (levels.Length != 1) return null;
-            return levels[0].NoticeRow == 9053 ? (long)previous.A4 - previous.A3 + next.A3 :
+            var level = levels[0];
+            var after = level.Parameters.FirstOrDefaultNullable(FieldworkRows.LevelToParam);
+            var before = level.Parameters.FirstOrDefaultNullable(FieldworkRows.LevelFromParam);
+            if (after == null || before == null ||
+                (long)after.Value - before.Value != (level.NoticeRow == 9053 ? 1 : -1)) return null;
+            return level.NoticeRow == 9053 ? (long)previous.A4 - previous.A3 + next.A3 :
                 (long)next.A3 - next.A4 - previous.A3;
         }
         var first = packets[0];

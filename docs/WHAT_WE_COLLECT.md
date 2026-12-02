@@ -198,7 +198,8 @@ Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and an
 
 Chain, elemental EXP, defeat and light records can include numeric packet capture sequences, ownership verdicts,
 candidate death capture sequences with their hook-entry ticks in microseconds, the paired packet's hook-entry
-tick, FATE packet capture sequences in the ownership window, and a balance flag when settlement has completed
+tick, FATE packet capture sequences in the ownership window with their hook-entry ticks, numeric packet
+categories (2353 or 2357), game-defined FATE IDs and raw, undecoded states, and a balance flag when settlement has completed
 before the record leaves.
 Chain records can include the packet chain number and duration; EXP records can include the packet total after,
 next-level requirement, amount and bonus. Linked light records can include the anonymous enemy track and the
@@ -210,8 +211,9 @@ pairings are derived again when earlier evidence arrives late; already uploaded 
 Unclassified kettle a5 values stay raw with no gain amount or death ownership. Supported single-level EXP
 crossings use the requirement and level notices for balance checks. Per-item windows retain evidence across
 settles. Defeat records and loot with candidate death keys can carry the known group balance.
-A reward or death packet without its notice has no upload record; the journal counts it as unmatched. FATE
-capture keys preserve the association but do not upload the raw FATE packet ID, state or category.
+A reward or death packet without its notice has no upload record; the journal counts it as unmatched. The
+parallel FATE arrays describe evidence associated with an uploaded reward, in capture-sequence order. FATE
+packets without an associated uploaded reward remain in the local journal only.
 
 Immediately before enqueue, an off packet path restores the retained fallback light, kettle, identity, chain
 and EXP values and removes packet metadata. The path decision and enqueue share the ledger lock.

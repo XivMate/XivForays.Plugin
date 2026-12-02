@@ -81,7 +81,8 @@ public class PacketStampTests
     public void OffAndUnpairedKindsHaveNoPacketNumbers(int kind)
     {
         var original = new Observation { Kind = (ObservationKind)kind, PktSeq = 4, PktOwnerSeq = 1,
-            PktVerdict = 1, PktCandidates = [1], PktBalance = 1, PktExpAmount = 4, PktChainNumber = 7 };
+            PktVerdict = 1, PktCandidates = [1], PktBalance = 1, PktExpAmount = 4, PktChainNumber = 7,
+            PktFateSeqs = [2], PktFateTicksUs = [100], PktFateCategories = [2353], PktFateIds = [71], PktFateStates = [5] };
         foreach (var off in new[] { false, true })
         {
             var result = PacketStamp.ForNotice(original, null, off ? PacketPath.Off : PacketPath.On, PacketPathWhy.Guard, new PacketLedger());
@@ -90,6 +91,8 @@ public class PacketStampTests
             Assert.Null(result.PktSeq); Assert.Null(result.PktVerdict); Assert.Null(result.PktOwnerSeq);
             Assert.Null(result.PktCandidates); Assert.Null(result.PktBalance);
             Assert.Null(result.PktExpAmount); Assert.Null(result.PktChainNumber);
+            Assert.Null(result.PktFateSeqs); Assert.Null(result.PktFateTicksUs); Assert.Null(result.PktFateCategories);
+            Assert.Null(result.PktFateIds); Assert.Null(result.PktFateStates);
         }
     }
 
