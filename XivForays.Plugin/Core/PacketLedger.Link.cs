@@ -19,6 +19,7 @@ internal sealed partial class PacketLedger
 {
     internal const long OwnershipUs = 150_000, DefeatPairUs = 60_000;
     private readonly Dictionary<long, PacketLink> links = [];
+    private readonly Dictionary<long, long[]> completeCandidates = [];
     private readonly HashSet<(long Death, int Kind)> consumed = [];
     private readonly Dictionary<LedgerEntry, NoticePairing?> noticePairs = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LedgerEntry> delivered = new(ReferenceEqualityComparer.Instance);
@@ -31,7 +32,7 @@ internal sealed partial class PacketLedger
     private static bool OlderThan(long now, long tick, long age) => (decimal)now - tick > age;
     private static int RewardKind(LedgerEntry e) => e.NoticeRow != null ? 0 :
         e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
-        e.Kettle != null && e.A5 != 255 ? 3 : 0;
+        e.Category == 109 && e.A2 == 6 && e.A5 is 1 or 2 or 3 ? 3 : 0;
     private static PacketLink Copy(PacketLink link) => link with
     { CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone() };
 
@@ -45,6 +46,7 @@ internal sealed partial class PacketLedger
         var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
             (fates.Length == 0 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
+        completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
         links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
             verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(), fates, false)
         { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null };
@@ -83,13 +85,13 @@ internal sealed partial class PacketLedger
         549 => RewardKind(p) == 1 && discriminator is >= 0 && p.A1 == (uint)discriminator.Value,
         9051 => RewardKind(p) == 2 && discriminator is >= 0 && p.A5 == (uint)discriminator.Value,
         3743 => p.Kettle != null && p.A5 == 255,
-        >= 9020 and <= 9027 => p.Kettle != null && p.A5 != 255,
+        >= 9020 and <= 9027 => RewardKind(p) == 3,
         _ => false
     };
     private static int? Discriminator(LedgerEntry n) => n.NoticeRow == 549 ? n.Parameters.FirstOrDefaultNullable(0) :
         n.NoticeRow == 9051 ? n.Parameters.FirstOrDefaultNullable(1) : null;
 
-    // Pair on append so a subsequently arriving packet cannot repair an earlier unmatched notice.
+    // The in-order fast path pairs on append; reordered evidence replays these same rules.
     private void PairNotice(LedgerEntry notice)
     {
         var row = notice.NoticeRow!.Value;
@@ -138,8 +140,8 @@ internal sealed partial class PacketLedger
                 n = entries.LastOrDefault(e => e.NoticeRow == row && e.TickUs == tickUs);
             }
             if (n == null) return;
-            delivered.Add(n);
             var pair = noticePairs.GetValueOrDefault(n);
+            if (pair != null) delivered.Add(n);
             result = pair == null ? null : pair with { Link = pair.Link == null ? null : Copy(pair.Link) };
         });
         return result;
@@ -148,6 +150,16 @@ internal sealed partial class PacketLedger
     public NoticePairing? PairChain(int number, long tickUs) => Pair(549, number, tickUs);
     public NoticePairing? PairExp(int amount, long tickUs) => Pair(9051, amount, tickUs);
     public NoticePairing? PairDefeat(long tickUs) => Pair(557, null, tickUs);
+    /// <summary>Current derived pairing without consuming a notice or recalling an emitted record.</summary>
+    public NoticePairing? PairingOf(long noticeSeq)
+    {
+        lock (gate)
+        {
+            var notice = entries.FirstOrDefault(e => e.NoticeRow != null && e.Seq == noticeSeq);
+            var pair = notice == null ? null : noticePairs.GetValueOrDefault(notice);
+            return pair == null ? null : pair with { Link = pair.Link == null ? null : Copy(pair.Link) };
+        }
+    }
     public LightPairing? PairLight(bool forge, long tickUs)
     {
         if (forge) return Pair(3743, null, tickUs) as LightPairing;

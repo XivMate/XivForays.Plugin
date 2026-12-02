@@ -24,10 +24,15 @@ internal sealed partial class PacketLedger
     private readonly HashSet<LedgerEntry> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LedgerEntry> late = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<long, Balance> balances = [];
-    private readonly Dictionary<long, Balance> lootBalances = [];
+    private readonly Dictionary<long, long[]> groupMembers = [];
+    private readonly Dictionary<LedgerEntry, Balance> itemWindowResults = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LedgerEntry> itemAlarmed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LedgerEntry> incompleteItems = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<long> lateImbalanced = [];
     private readonly HashSet<long> alarmed = [];
     private readonly HashSet<long> checkedQuantities = [];
+    private readonly HashSet<long> rederivedChanges = [];
+    private readonly HashSet<long> incompleteBooks = [];
     private readonly List<long> unmatchedPackets = [];
     private long? settledBoundary;
     private long unmatchedPacketCount, deathsWithoutNotice, imbalanced, grouped, fateAssociated, open;
@@ -39,6 +44,20 @@ internal sealed partial class PacketLedger
     public long[] UnmatchedPackets { get { lock (gate) return unmatchedPackets.ToArray(); } }
     public Balance? BalanceOf(long packetSeq)
     { lock (gate) return balances.TryGetValue(packetSeq, out var b) ? b : null; }
+
+    /// <summary>Loot can query its candidate death capture keys without selecting an owner.</summary>
+    public Balance? BalanceOfCandidates(IReadOnlyList<long>? deathSeqs)
+    {
+        Balance? result = null;
+        Guard(() =>
+        {
+            if (deathSeqs == null || deathSeqs.Count == 0) return;
+            var known = deathSeqs.Where(balances.ContainsKey).Select(s => balances[s]).ToArray();
+            if (known.Contains(Balance.Imbalanced)) result = Balance.Imbalanced;
+            else if (known.Length == deathSeqs.Count) result = Combine(known);
+        });
+        return result;
+    }
 
     public void NoteInventoryDelta(int item, int delta, long tickUs) => NoteItem(item, delta, tickUs, true);
     public void NoteLoot(int item, int qty, long tickUs) => NoteItem(item, qty, tickUs, false);
@@ -79,19 +98,13 @@ internal sealed partial class PacketLedger
             settled.Add(e);
             if (e.NoticeRow is { } r && IsPairable(r) && noticePairs.GetValueOrDefault(e) == null) noticeCount++;
             if (e.Category == 6 && !pairedPackets.Contains(e.Seq)) { deathsWithoutNotice++; deathCount++; }
-            if (IsUnmatchedItem(e))
+            if (IsUnmatchedPacket(e))
             {
                 unmatchedPacketCount++; packetCount++;
                 unmatchedPackets.Add(e.Seq);
                 if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveAt(0);
             }
             if (RewardKind(e) == 0) continue;
-            if (!pairedPackets.Contains(e.Seq))
-            {
-                unmatchedPacketCount++; packetCount++;
-                unmatchedPackets.Add(e.Seq);
-                if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveAt(0);
-            }
             switch (links.GetValueOrDefault(e.Seq)?.Verdict)
             {
                 case LinkVerdict.GroupedSeveralDeaths: case LinkVerdict.GroupedDeathAndFate: grouped++; break;
@@ -105,6 +118,7 @@ internal sealed partial class PacketLedger
         // Reconcile connected components over retained history, not just this batch. This preserves books
         // when the age cutoff falls inside a burst; each entry's unmatched counters are still taken once.
         var groups = Reconcile(batch);
+        rederivedChanges.Clear();
         Trim(nowTickUs);
         var report = new SettleReport(force, forceReason, batch.Length, packetCount, noticeCount, deathCount, groups, StatsCore());
         Settled?.Invoke(report);
@@ -121,7 +135,10 @@ internal sealed partial class PacketLedger
             (Within(entry.TickUs, n.TickUs, PairUs) || Within(n.TickUs, entry.TickUs, PairUs)));
     }
 
-    private GroupBalance[] Reconcile(LedgerEntry[] batch)
+    private bool IsUnmatchedPacket(LedgerEntry entry) => IsUnmatchedItem(entry) ||
+        (RewardKind(entry) != 0 || entry.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(entry.Seq);
+
+    private GroupBalance[] Reconcile(LedgerEntry[] batch, bool rederived = false)
     {
         var rewards = entries.Where(e => RewardKind(e) != 0 && links.ContainsKey(e.Seq)).ToArray();
         var parent = rewards.ToDictionary(e => e.Seq, e => e.Seq);
@@ -133,27 +150,34 @@ internal sealed partial class PacketLedger
         var owners = new Dictionary<long, long>();
         foreach (var e in rewards)
         {
-            var link = links[e.Seq];
-            foreach (var key in link.CandidateDeathSeqs)
+            foreach (var key in completeCandidates.GetValueOrDefault(e.Seq, []))
             {
                 if (owners.TryGetValue(key, out var other)) parent[Root(e.Seq)] = Root(other);
                 else owners[key] = e.Seq;
             }
         }
         var result = new List<GroupBalance>();
-        // The item hooks deliberately provide batch totals only, with no invented death ownership.
-        var items = batch.Where(e => e.Item != null).ToArray();
-        var loot = ItemBalance(items);
+        var windows = ItemWindows();
+        var associated = new HashSet<LedgerEntry>(ReferenceEqualityComparer.Instance);
+        groupMembers.Clear();
         foreach (var component in rewards.GroupBy(e => Root(e.Seq)))
         {
             var all = component.ToArray();
-            var book = all.Where(e => settled.Contains(e)).OrderBy(e => e.Seq).ToArray();
+            var book = all.Where(e => settled.Contains(e)).OrderBy(e => e.TickUs).ThenBy(e => e.Seq).ToArray();
+            var deaths = all.SelectMany(e => completeCandidates.GetValueOrDefault(e.Seq, [])).Distinct().ToArray();
+            var start = entries.Where(e => e.Category == 6 && deaths.Contains(e.Seq)).Select(e => e.TickUs)
+                .Concat(all.Select(e => e.TickUs)).Min();
+            var end = all.Max(e => e.TickUs);
+            var itemWindows = windows.Where(w => w.Any(e =>
+                (decimal)e.TickUs >= (decimal)start - PairUs && (decimal)e.TickUs <= (decimal)end + PairUs)).ToArray();
+            foreach (var window in itemWindows) associated.Add(window[0]);
             if (book.Length == 0) continue;
-            var changed = book.Any(e => batch.Contains(e));
-            var groupLoot = book.Select(e => lootBalances.GetValueOrDefault(e.Seq, Balance.NotCheckable))
-                .FirstOrDefault(b => b != Balance.NotCheckable, Balance.NotCheckable);
-            if (changed && items.Length > 0) groupLoot = loot;
-            foreach (var e in book) lootBalances[e.Seq] = groupLoot;
+            var settledDeaths = entries.Where(e => e.Category == 6 && deaths.Contains(e.Seq) && settled.Contains(e)).Select(e => e.Seq);
+            var members = book.Select(e => e.Seq).Concat(settledDeaths).Distinct().ToArray();
+            foreach (var seq in members) groupMembers[seq] = members;
+            var changed = book.Any(e => batch.Contains(e)) || members.Any(rederivedChanges.Contains);
+            var groupLoot = ItemResults(itemWindows.Select(WindowBalance).ToArray());
+            changed |= itemWindows.Any(w => w.Any(batch.Contains));
             var expWasChecked = book.Any(e => RewardKind(e) == 2 && checkedQuantities.Contains(e.Seq));
             var lightWasChecked = book.Any(e => RewardKind(e) == 3 && checkedQuantities.Contains(e.Seq));
             if (book.Any(e => batch.Contains(e) && late.Contains(e) &&
@@ -164,27 +188,38 @@ internal sealed partial class PacketLedger
             foreach (var e in book)
                 if (RewardKind(e) == 2 && exp != Balance.NotCheckable || RewardKind(e) == 3 && light != Balance.NotCheckable)
                     checkedQuantities.Add(e.Seq);
-            var previousLootAlarm = book.Any(e => lateImbalanced.Contains(e.Seq));
+            var previousAlarm = members.Any(lateImbalanced.Contains);
             var books = new List<Balance>();
             if (book.Any(e => RewardKind(e) == 3)) books.Add(light);
             if (book.Any(e => RewardKind(e) == 2)) books.Add(exp);
             if (groupLoot != Balance.NotCheckable) books.Add(groupLoot);
             var balance = Combine(books.ToArray());
-            if (previousLootAlarm) balance = Balance.Imbalanced;
-            if (groupLoot == Balance.Imbalanced)
-                foreach (var e in book) lateImbalanced.Add(e.Seq);
+            if (balance == Balance.Balanced && all.Any(e => incompleteBooks.Contains(e.Seq))) balance = Balance.NotCheckable;
+            if (rederived && members.Any(s => balances.TryGetValue(s, out var old) && old != balance))
+            {
+                foreach (var seq in members) lateImbalanced.Add(seq);
+                previousAlarm = true;
+            }
+            if (previousAlarm) balance = Balance.Imbalanced;
             var balanceChanged = book.Any(e => !balances.TryGetValue(e.Seq, out var old) || old != balance);
-            foreach (var e in book) balances[e.Seq] = balance;
-            if (balance == Balance.Imbalanced && !book.Any(e => alarmed.Contains(e.Seq))) imbalanced++;
-            if (balance == Balance.Imbalanced) foreach (var e in book) alarmed.Add(e.Seq);
+            foreach (var seq in members) balances[seq] = balance;
+            if (balance == Balance.Imbalanced && !members.Any(alarmed.Contains)) imbalanced++;
+            if (balance == Balance.Imbalanced) foreach (var seq in members) alarmed.Add(seq);
             if (changed || balanceChanged)
                 result.Add(new GroupBalance(book.Select(e => e.Seq).ToArray(), light, exp, groupLoot, balance));
         }
-        // Item-only batches still expose their check in the report.
-        if (result.Count == 0 && items.Length > 0)
+        foreach (var window in windows)
         {
-            if (loot == Balance.Imbalanced) imbalanced++;
-            result.Add(new GroupBalance([], Balance.NotCheckable, Balance.NotCheckable, loot, loot));
+            var loot = WindowBalance(window);
+            var changed = window.Any(batch.Contains) || !itemWindowResults.TryGetValue(window[0], out var old) || old != loot;
+            itemWindowResults[window[0]] = loot;
+            if (associated.Contains(window[0]) || !window.Any(settled.Contains)) continue;
+            if (loot == Balance.Imbalanced && !window.Any(itemAlarmed.Contains))
+            {
+                imbalanced++;
+                foreach (var entry in window) itemAlarmed.Add(entry);
+            }
+            if (changed) result.Add(new GroupBalance([], Balance.NotCheckable, Balance.NotCheckable, loot, loot));
         }
         return result.ToArray();
     }
@@ -209,13 +244,57 @@ internal sealed partial class PacketLedger
     private Balance ExpBalance(LedgerEntry[] book)
     {
         var packets = book.Where(e => RewardKind(e) == 2).ToArray();
-        if (packets.Length == 0 || packets.Select(e => e.A4).Distinct().Count() != 1) return Balance.NotCheckable;
-        var first = packets[0]; var last = packets[^1];
-        if (entries.Any(e => e.NoticeRow is 9053 or 9054 && e.TickUs >= first.TickUs && e.TickUs <= last.TickUs))
-            return Balance.NotCheckable;
-        var change = (long)last.A3 - ((long)first.A3 - first.A5);
+        if (packets.Length == 0 || packets.Select(e => e.A1).Distinct().Count() != 1) return Balance.NotCheckable;
+        static bool Before(LedgerEntry a, LedgerEntry b) => a.TickUs < b.TickUs || a.TickUs == b.TickUs && a.Seq < b.Seq;
+        long? Step(LedgerEntry previous, LedgerEntry next)
+        {
+            if (entries.Any(e => e.Gap && Before(previous, e) && Before(e, next))) return null;
+            var levels = entries.Where(e => e.NoticeRow is 9053 or 9054 && Before(previous, e) && Before(e, next)).ToArray();
+            if (previous.A4 == next.A4)
+                return levels.Length == 0 ? (long)next.A3 - previous.A3 : null;
+            if (levels.Length != 1) return null;
+            return levels[0].NoticeRow == 9053 ? (long)previous.A4 - previous.A3 + next.A3 :
+                (long)next.A3 - next.A4 - previous.A3;
+        }
+        var first = packets[0];
+        long change = first.A5;
+        if (first.A3 < first.A5)
+        {
+            var prior = entries.Where(e => RewardKind(e) == 2 && e.A1 == first.A1 && Before(e, first))
+                .OrderBy(e => e.TickUs).ThenBy(e => e.Seq).LastOrDefault();
+            if (prior == null || prior.A4 == first.A4 || Step(prior, first) is not { } initial) return Balance.NotCheckable;
+            change = initial;
+        }
+        for (var i = 1; i < packets.Length; i++)
+        {
+            if (Step(packets[i - 1], packets[i]) is not { } step) return Balance.NotCheckable;
+            change += step;
+        }
         return packets.Sum(e => (long)e.A5) == change ? Balance.Balanced : Balance.Imbalanced;
     }
+
+    // Per-item windows use the existing notice window and retained journal, independently of settle cutoffs.
+    private LedgerEntry[][] ItemWindows()
+    {
+        var windows = new List<LedgerEntry[]>();
+        foreach (var item in entries.Where(e => e.Item != null).GroupBy(e => e.Item))
+        {
+            var current = new List<LedgerEntry>();
+            foreach (var entry in item.OrderBy(e => e.TickUs).ThenBy(e => e.Seq))
+            {
+                if (current.Count > 0 && !Within(current[^1].TickUs, entry.TickUs, PairUs))
+                { windows.Add(current.ToArray()); current.Clear(); }
+                current.Add(entry);
+            }
+            if (current.Count > 0) windows.Add(current.ToArray());
+        }
+        return windows.ToArray();
+    }
+
+    private Balance WindowBalance(LedgerEntry[] window) => window.All(settled.Contains) && !window.Any(incompleteItems.Contains)
+        ? ItemBalance(window) : Balance.NotCheckable;
+    private static Balance ItemResults(Balance[] results) => results.Contains(Balance.Imbalanced) ? Balance.Imbalanced :
+        results.Contains(Balance.Balanced) ? Balance.Balanced : Balance.NotCheckable;
 
     private static Balance ItemBalance(LedgerEntry[] items)
     {
@@ -234,33 +313,53 @@ internal sealed partial class PacketLedger
     private LedgerStats StatsCore() => new(unmatchedNoticeCount, unmatchedPacketCount, imbalanced, grouped,
         fateAssociated, open, lateEntries, lagLast, lagMax, entries.Count, forcedSettles, overflow, deathsWithoutNotice,
         path, why, entries.Count(e => e.NoticeRow is { } r && LightGainRows.Type(r) != null && noticePairs.GetValueOrDefault(e) == null),
-        entries.Count(e => e.Kettle != null && !pairedPackets.Contains(e.Seq))) { ChainDiffs = chainDiffs };
+        entries.Count(e => (RewardKind(e) == 3 || e.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(e.Seq))) { ChainDiffs = chainDiffs };
 
     private void Drop(LedgerEntry[] expired)
     {
         if (expired.Length == 0) return;
         var removed = expired.ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var window in ItemWindows())
+            if (window.Any(removed.Contains))
+                foreach (var remaining in window.Where(e => !removed.Contains(e))) incompleteItems.Add(remaining);
+        var expiredDeaths = expired.Where(e => e.Category == 6).Select(e => e.Seq).ToHashSet();
+        foreach (var pair in completeCandidates)
+            if (pair.Value.Any(expiredDeaths.Contains)) incompleteBooks.Add(pair.Key);
         entries.RemoveAll(e => removed.Contains(e));
         foreach (var e in expired)
         {
+            if (e.Category == 109 && e.A2 == 6 &&
+                (!prefixBaselines.TryGetValue(e.A1, out var previous) || previous.Tick <= e.TickUs))
+            {
+                if (prefixBaselines.Count >= Capacity && !prefixBaselines.ContainsKey(e.A1)) prefixBaselines.Clear();
+                prefixBaselines[e.A1] = (checked((int)e.A3), checked((int)e.A4), e.TickUs);
+                if (prefixLastKettle == null || prefixLastKettle.Value.Tick <= e.TickUs) prefixLastKettle = (e.A1, e.TickUs);
+            }
             settled.Remove(e); late.Remove(e); delivered.Remove(e); noticePairs.Remove(e);
+            itemWindowResults.Remove(e); itemAlarmed.Remove(e); incompleteItems.Remove(e); groupMembers.Remove(e.Seq);
             if (e.NoticeRow != null) pairedNotices.Remove(e.Seq);
             else
             {
                 pairedPackets.Remove(e.Seq); links.Remove(e.Seq); balances.Remove(e.Seq);
-                lootBalances.Remove(e.Seq);
+                completeCandidates.Remove(e.Seq);
                 lateImbalanced.Remove(e.Seq); alarmed.Remove(e.Seq);
                 checkedQuantities.Remove(e.Seq);
+                rederivedChanges.Remove(e.Seq); incompleteBooks.Remove(e.Seq);
             }
         }
         var deaths = entries.Where(e => e.Category == 6).Select(e => e.Seq).ToHashSet();
         consumed.RemoveWhere(c => !deaths.Contains(c.Death));
+        var retained = entries.Select(e => e.Seq).ToHashSet();
+        foreach (var seq in groupMembers.Keys.ToArray()) groupMembers[seq] = groupMembers[seq].Where(retained.Contains).ToArray();
     }
 
     private void ClearReconciliation()
     {
         links.Clear(); consumed.Clear(); noticePairs.Clear(); delivered.Clear(); settled.Clear(); late.Clear();
-        balances.Clear(); lootBalances.Clear(); lateImbalanced.Clear(); alarmed.Clear(); checkedQuantities.Clear(); settledBoundary = null;
+        balances.Clear(); groupMembers.Clear(); itemWindowResults.Clear(); itemAlarmed.Clear(); incompleteItems.Clear(); completeCandidates.Clear();
+        memoryHistory.Clear(); prefixBaselines.Clear(); prefixLastKettle = null;
+        lateImbalanced.Clear(); alarmed.Clear(); checkedQuantities.Clear(); settledBoundary = null;
+        rederivedChanges.Clear(); incompleteBooks.Clear();
         // Session counters and the bounded unmatched audit lists survive visit resets.
     }
 }

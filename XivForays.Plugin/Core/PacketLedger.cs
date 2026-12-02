@@ -8,7 +8,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal enum PacketPath : byte { Off = 0, On = 1, Degraded = 2 }
 internal enum PacketPathWhy : byte { None = 0, Hook = 1, Gap = 2, Unpaired = 3, Guard = 4 }
 internal enum AmountKind : byte { Exact = 1, AtLeast = 2, Unknown = 3, Forge = 4 }
-internal enum KettleWhy : byte { None = 0, NoBaseline = 1, ContinuityLost = 2, Forge = 3, FullKettle = 4, PathOff = 5 }
+internal enum KettleWhy : byte { None = 0, NoBaseline = 1, ContinuityLost = 2, Forge = 3, FullKettle = 4, PathOff = 5, UnclassifiedA5 = 6 }
 internal enum LinkVerdict : byte { None = 0, Linked = 1, GroupedSeveralDeaths = 2, GroupedDeathAndFate = 3, FateAssociated = 4, Open = 5 }
 
 // Runtime entities never leave this process.
@@ -40,6 +40,7 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
 internal sealed partial class PacketLedger
 {
     internal record NoticePairing(long PacketSeq, long PacketTickUs, PacketLink? Link, bool PairingAmbiguous);
+    // Retain at most 2048 entries and 30 s of settled history to reconcile split bursts without a disk queue.
     internal const int Capacity = 2048;
     internal const long KeepUs = 30_000_000, PairUs = 500_000;
     private readonly object gate = new();
@@ -134,10 +135,8 @@ internal sealed partial class PacketLedger
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
-        var amount = category == 109 && a2 == 6 ? ComputeAmount(a1, a3, a4, a5, tickUs) : null;
-        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6, Kettle: amount) { Entity = entity };
+        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6) { Entity = entity };
         Append(entry);
-        if (RewardKind(entry) != 0) ComputeLink(entry);
     });
 
     public void AddNotice(uint row, long tickUs, int[] parameters) => Guard(() =>
@@ -152,11 +151,11 @@ internal sealed partial class PacketLedger
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, 0, 0, 0, 0, 0, 0, row)
         { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) };
         Append(entry);
-        PairNotice(entry);
     });
 
     private void Append(LedgerEntry entry)
     {
+        var reordered = entries.Any(e => e.TickUs > entry.TickUs);
         Trim(entry.TickUs);
         if (entries.Count >= Capacity)
         {
@@ -164,12 +163,24 @@ internal sealed partial class PacketLedger
             SettleCore(Math.Max(newestTick, entry.TickUs), true, "overflow");
             Drop(entries.Take(entries.Count - Capacity + 1).ToArray());
         }
-        if (settledBoundary is { } boundary && entry.TickUs < boundary)
+        if (reordered || settledBoundary is { } boundary && entry.TickUs < boundary)
         {
             lateEntries++;
             late.Add(entry);
         }
         entries.Add(entry);
+        if (reordered) Rederive();
+        else
+        {
+            if (entry.Category == 109 && entry.A2 == 6)
+            {
+                var updated = entry with { Kettle = ComputeAmount(entry.A1, entry.A3, entry.A4, entry.A5, entry.TickUs) };
+                if (late.Remove(entry)) late.Add(updated);
+                entries[^1] = entry = updated;
+            }
+            if (RewardKind(entry) != 0) ComputeLink(entry);
+            if (entry.NoticeRow != null) PairNotice(entry);
+        }
     }
 
     private void Trim(long tickUs)
@@ -183,6 +194,8 @@ internal sealed partial class PacketLedger
         if (path != PacketPath.On || yield is < 0 or > 9 || bar is < 0 or > 100) return;
         if (visit != null && visit != currentVisit) ResetCore();
         visit = currentVisit;
+        memoryHistory.Add((yield, bar, tickUs));
+        if (memoryHistory.Count > Capacity) memoryHistory.RemoveAt(0);
         if (memory == null || tickUs >= memory.Value.Tick) memory = (yield, bar, tickUs);
         Trim(tickUs);
     });
@@ -200,6 +213,7 @@ internal sealed partial class PacketLedger
         var reason = KettleWhy.NoBaseline;
         int? amount = null;
         if (a5 == 255) { kind = AmountKind.Forge; reason = KettleWhy.Forge; }
+        else if (a5 is not (1 or 2 or 3)) reason = KettleWhy.UnclassifiedA5;
         else if (baseline is { } first)
         {
             var delta = checked((y - first.Yield) * 100 + b - first.Bar);

@@ -100,14 +100,14 @@ public class PacketLedgerTests
     }
 
     [Fact]
-    public void NegativeStepLosesContinuityThenUsesNewBaselineAndKeepsUnknownA5()
+    public void NegativeStepLosesContinuityThenUsesNewBaseline()
     {
         var ledger = new PacketLedger();
         ledger.NoteMemoryBaseline(Visit, 0, 90, 1);
-        Packet(ledger, 1, 100, 0, 10, 77);
+        Packet(ledger, 1, 100, 0, 10);
         var amount = Pair(ledger, 110).Amount;
         Assert.Equal(KettleWhy.ContinuityLost, amount.Why);
-        Assert.Equal(77u, amount.A5);
+        Assert.Equal(1u, amount.A5);
         Assert.Null(amount.Amount);
         Packet(ledger, 2, 200, 0, 20);
         Assert.Equal(10, Pair(ledger, 210).Amount.Amount);

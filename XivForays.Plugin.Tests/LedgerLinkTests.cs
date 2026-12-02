@@ -122,19 +122,19 @@ public class LedgerLinkTests
     }
 
     [Fact]
-    public void NoticeBeforePacketStaysUnmatchedEvenWhenEarlierTickArrivesLater()
+    public void NoticeBeforePacketPairsWhenEarlierTickArrivesLater()
     {
         var l = Ledger();
         Assert.Null(l.PairExp(10, 200));
         Exp(l, 10, 100);
-        Assert.Null(l.PairExp(10, 200));
+        Assert.Equal(10, l.PairExp(10, 200)!.PacketSeq);
         var report = l.Settle(1_000_000);
-        Assert.Equal(1, report.UnmatchedNotices); Assert.Equal(1, report.UnmatchedPackets);
-        Assert.Equal(9051u, Assert.Single(l.UnmatchedNotices).Row);
-        Assert.Equal(1, l.Stats.UnmatchedPackets);
-        Assert.Equal(1, l.Stats.UnmatchedNotices);
+        Assert.Equal(0, report.UnmatchedNotices); Assert.Equal(0, report.UnmatchedPackets);
+        Assert.Empty(l.UnmatchedNotices);
+        Assert.Equal(0, l.Stats.UnmatchedPackets);
+        Assert.Equal(0, l.Stats.UnmatchedNotices);
         Assert.Equal(0, l.Settle(2_000_000).SettledEntries);
-        Assert.Equal(1, l.Stats.UnmatchedPackets);
+        Assert.Equal(0, l.Stats.UnmatchedPackets);
     }
 
     [Fact]
@@ -257,8 +257,8 @@ public class LedgerLinkTests
         l.Settle(1_000_000);
         l.AddNotice(5, 9054, 103, [1]);
         var report = l.Settle(1_000_001);
-        Assert.Equal(Balance.NotCheckable, Assert.Single(report.Groups).Balance);
-        Assert.Equal(Balance.NotCheckable, l.BalanceOf(3));
+        Assert.Equal(Balance.Imbalanced, Assert.Single(report.Groups).Balance);
+        Assert.Equal(Balance.Imbalanced, l.BalanceOf(3));
         Assert.Equal(1, l.Stats.LateEntries);
     }
 
@@ -335,22 +335,22 @@ public class LedgerLinkTests
     }
 
     [Fact]
-    public void KettleJumpOutsideGroupIsFlaggedWithoutCorrectingRawAmounts()
+    public void ReorderedKettleCorrectsAmountsInTickOrder()
     {
         var l = Ledger(); Death(l, 1, 100); Death(l, 2, 101);
         Kettle(l, 3, 102, 10);
         Kettle(l, 4, 200_000, 20); // No death candidates, a separate book.
         Kettle(l, 5, 103, 30); // Reordered tick reconnects to the first group.
         l.Settle(1_000_000);
-        Assert.Equal(Balance.Imbalanced, l.BalanceOf(3)); Assert.Equal(Balance.Imbalanced, l.BalanceOf(5));
-        Assert.Equal(10, l.Entries.Single(e => e.Seq == 5).Kettle!.Amount);
+        Assert.Equal(Balance.Balanced, l.BalanceOf(3)); Assert.Equal(Balance.Balanced, l.BalanceOf(5));
+        Assert.Equal(20, l.Entries.Single(e => e.Seq == 5).Kettle!.Amount);
         Assert.Equal(LinkVerdict.GroupedSeveralDeaths, l.LinkOf(5)!.Verdict);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void LevelChangesMakeExpBookNotCheckable(bool noticeOnly)
+    public void MissingOrInconsistentLevelEvidenceMakesExpBookNotCheckable(bool noticeOnly)
     {
         var l = Ledger(); Death(l, 1, 100); Death(l, 2, 101); Exp(l, 3, 102, 90);
         if (noticeOnly) l.AddNotice(8, 9053, 103, [2]);
@@ -375,7 +375,7 @@ public class LedgerLinkTests
     [Theory]
     [InlineData(2, 1)]
     [InlineData(3, 2)]
-    public void InventoryAndLootComparePerItemOverBatch(int delta, int expected)
+    public void InventoryAndLootComparePerItemOverRetainedWindow(int delta, int expected)
     {
         var l = Ledger(); Exp(l, 1, 100);
         l.NoteLoot(1, 1, 101); l.NoteLoot(1, 1, 102); l.NoteInventoryDelta(1, delta, 103);
