@@ -18,6 +18,7 @@ internal class DebugTab(
     PlayerContextSampler playerContext,
     ForayService forays,
     LightGainLog lightGains,
+    PacketLedger ledger,
 #if XIVFORAYS_DEV
     Plugin plugin,
 #endif
@@ -62,6 +63,7 @@ internal class DebugTab(
 
         ImGui.PushTextWrapPos(0);
         RenderUploads(uploads, now);
+        ImGui.TextUnformatted(DebugStatus.Ledger(ledger.Stats));
 #if XIVFORAYS_DEV
         ImGui.TextUnformatted(plugin.ObserverStatus);
 #endif

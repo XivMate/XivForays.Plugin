@@ -7,6 +7,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal static class DebugStatus
 {
     internal readonly record struct Line(string Text, bool Ok);
+    internal static string Ledger(LedgerStats stats) =>
+        $"Ledger: {stats.Size}, path {(byte)stats.Path}, why {(byte)stats.Why}, unmatched light notices {stats.UnmatchedLightNotices}, unmatched kettle packets {stats.UnmatchedKettlePackets}";
     internal readonly record struct Recording(uint TerritoryId, bool AnyContentEnabled, bool ContentEnabled, bool Ready);
 
 #if XIVFORAYS_DEV

@@ -18,6 +18,7 @@ internal sealed class ObservationService(
     ForayService forayService,
     SchedulerService scheduler,
     ApiService api,
+    PacketLedger ledger,
     IPluginLog log) : IModule
 {
     private readonly object gate = new();
@@ -187,6 +188,8 @@ internal sealed class ObservationService(
             if (!enabled)
                 return false;
 
+            if (ledger.PathState == PacketPath.Off)
+                observation = observation with { PacketPath = 0, PacketPathWhy = (byte)ledger.Why };
             batcher.Enqueue(CaptureKey.Stamp(observation));
             return true;
         }

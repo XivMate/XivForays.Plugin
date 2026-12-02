@@ -116,6 +116,15 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
   that rolls over into the next kettle yield is worked out exactly (one that fills the kettle records the least it can have been). Plus, in Eureka zones, a small throttled list of other game
   message numbers (ids and numbers only, never text).
+  While sharing is on in a recorded zone, the existing packet hook now keeps a bounded in-memory journal of
+  death, chain, elemental EXP, kettle, FATE packets and the listed numeric notices. Kettle notices pair with the
+  preceding kettle update so separate gains in a burst retain separate amounts. Light records additionally send
+  the paired packet sequence, raw kettle yield/bar/a5, the baseline, an amount kind/reason and packet-path status.
+  Unknown amounts have no number. Full-kettle steps are bounds. A forge retains its residual bar as the next
+  baseline. If the hook is unavailable, continuity is lost or a packet is missing, sampled fallback values continue
+  with an explicit path status. No runtime actor or killer identifier is uploaded. Ownership still uses the existing
+  timing rules. The development light log compares packet and sampled amounts; release builds write neither log.
+  See [packet ledger and kettle amounts](CAPTURE_SPEC.md#packet-ledger-and-kettle-amounts) for exact fields and limits.
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
   they are synced; in Bozja and Zadnor their resistance rank; in the Occult Crescent their knowledge level and the

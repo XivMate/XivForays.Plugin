@@ -375,7 +375,8 @@ internal sealed class LightGainLog(string? filePath = null)
             o.IsMutated == true ? 1 : 0, o.IsAdapted == true ? 1 : 0, Num(o.ChainNumber), buffs, Num(exp),
             o.Situation?.GroupSize ?? 0, gain.AtLeast is { } min ? " (at least " + min + ")" : "",
             o.GainSource is { } src ? GainSources.Name(src) : "-",
-            o.FateRewardId is { } fid ? " fate " + fid + (GainSources.RankName(o.GainFateRank) is { Length: > 0 } rn ? " " + rn : "") : "");
+            o.FateRewardId is { } fid ? " fate " + fid + (GainSources.RankName(o.GainFateRank) is { Length: > 0 } rn ? " " + rn : "") : "") +
+            $" pkt={Num(o.PktAmountKind)}:{Num(o.PktAmountKind == null ? null : o.GainAmount ?? o.GainAtLeast)} old={Num(gain.Amount ?? gain.AtLeast)}";
     }
 }
 
@@ -476,6 +477,6 @@ internal static class GainRecords
                 DefeatTrackId = k.Kill.TrackId,
                 GainKillGapMs = k.GapMs
             };
-        return record;
+        return PacketLightRecords.Gain(record, pending.Context);
     }
 }

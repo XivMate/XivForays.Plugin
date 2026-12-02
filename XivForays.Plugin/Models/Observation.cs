@@ -321,6 +321,39 @@ internal sealed record Observation
     /// <summary>Kind 20: the kettle yield counter (whole kettles) before the change; absent when it cannot be read.</summary>
     public int? LightYieldBefore { get; init; }
 
+    /// <summary>Kinds 20 and 22: sequence of the kettle packet paired at the notice.</summary>
+    public long? PktSeq { get; init; }
+
+    /// <summary>Kinds 20 and 22: more than one eligible kettle packet existed when the notice paired.</summary>
+    public bool? PktAmbiguous { get; init; }
+
+    /// <summary>Kinds 20 and 22: packet path, 0 off, 1 on, 2 unpaired.</summary>
+    public byte? PacketPath { get; init; }
+
+    /// <summary>Kinds 20 and 22: path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
+    public byte? PacketPathWhy { get; init; }
+
+    /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>
+    public int? PktKettleYield { get; init; }
+
+    /// <summary>Kinds 20 and 22: kettle packet bar after the update.</summary>
+    public int? PktKettleBar { get; init; }
+
+    /// <summary>Kinds 20 and 22: raw kettle packet a5, including unclassified values; 255 denotes a forge.</summary>
+    public uint? PktKettleA5 { get; init; }
+
+    /// <summary>Kinds 20 and 22: baseline yield from the prior packet or an eligible earlier memory reading.</summary>
+    public int? PktKettleBaseYield { get; init; }
+
+    /// <summary>Kinds 20 and 22: baseline bar from the prior packet or an eligible earlier memory reading.</summary>
+    public int? PktKettleBaseBar { get; init; }
+
+    /// <summary>Kinds 20 and 22: amount kind, 1 exact, 2 at least, 3 unknown, 4 forge; absent for fallback values.</summary>
+    public byte? PktAmountKind { get; init; }
+
+    /// <summary>Kinds 20 and 22: amount reason, 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full, 5 path off.</summary>
+    public byte? PktAmountWhy { get; init; }
+
     /// <summary>Kind 20: the kettle light bar before the change (last 1 s sample before the notice).</summary>
     public int? LightBarBefore { get; init; }
 

@@ -14,6 +14,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly IFramework framework;
     private readonly Func<bool> sharing;
     private readonly IPluginLog log;
+    private readonly PacketLedger ledger;
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
@@ -32,12 +33,13 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 #endif
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
-        Func<bool> sharing, IPluginLog log)
+        Func<bool> sharing, IPluginLog log, PacketLedger ledger)
     {
         this.framework = framework;
         this.forays = forays;
         this.sharing = sharing;
         this.log = log;
+        this.ledger = ledger;
         guard.Install(() => PacketDispatcher.Addresses.HandleActorControlPacket.Value, address =>
         {
             hook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleActorControlPacket>(address, Detour);
@@ -48,6 +50,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             try { hook?.Dispose(); }
             catch (Exception) { }
             hook = null;
+            ledger.Disable("hook");
             Warn("ActorControl death hook unavailable. Defeat notices use visible-enemy matching.");
         });
     }
@@ -63,12 +66,28 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         }
         catch (Exception)
         {
+            ledger.Disable("hook");
             if (!captureWarned)
             {
                 captureWarned = true;
                 Warn("ActorControl capture key unavailable.");
             }
         }
+        // Feed packets before the handler, which can raise a notice synchronously.
+        try
+        {
+            if (PacketLedger.AcceptsPacket(category, a1, a2))
+            {
+                if (!framework.IsInFrameworkUpdateThread)
+                    ledger.MarkGap("thread");
+                else if (sharing() && forays.IsInRecordableTerritory())
+                {
+                    ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                }
+            }
+        }
+        catch (Exception) { ledger.Disable("hook"); }
         // The original handler can trigger a notice synchronously. Make its death evidence available first.
         if (ActorDeath.Parse(category, entity, a1) is { } death)
         {
