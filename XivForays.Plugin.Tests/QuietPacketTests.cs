@@ -804,6 +804,21 @@ public class QuietPacketTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplayBoundaryDropsEarlierGilCarrier(bool backwardTick)
+    {
+        var result = LedgerReplay.ReplaySession("session-01", new[]
+        {
+            "seq=1 tick=100 hook=ac cat=517 a1=1258 a2=1",
+            backwardTick ? "seq=2 tick=50 hook=rec kind=1" : "seq=2 tick=101 hook=gap reason=recording",
+            $"seq=3 tick={(backwardTick ? 51 : 102)} hook=invu container=2000 context=1 slot=0 item=1 qty=20"
+        });
+        Assert.Equal(1, result.Stats.UnmatchedPackets);
+        Assert.Equal(1, result.Stats.QuietPackets);
+    }
+
+    [Theory]
     [InlineData("chat")]
     [InlineData("logmessage")]
     public void ReplayFeedsLootOnlyFromTheInitialReceipt(string source)

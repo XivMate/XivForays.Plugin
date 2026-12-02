@@ -41,7 +41,8 @@ internal static class LedgerReplay
             .Where(e => e.ContainsKey("seq") && e.ContainsKey("tick"))
             .OrderBy(e => Number(e, "seq")).ToList();
         var ledger = new PacketLedger();
-        var visit = new Guid(1, 0, 0, new byte[8]);
+        var scopeNumber = 1;
+        var visit = new Guid(scopeNumber, 0, 0, new byte[8]);
         ledger.EnsureScope(visit, 0, 0);
         var result = new List<Row>();
         var linkRows = new List<LinkRow>();
@@ -64,7 +65,15 @@ internal static class LedgerReplay
             // Recordings lack visit/territory fields. Baselines are conservative only within one
             // recording scope: a gap or backward tick makes all observed inventory stacks unknown.
             if (e.GetValueOrDefault("hook") == "gap" || previousTick is { } prior && tick < prior)
+            {
                 inventoryState.Clear();
+                // A boundary also ends the ledger scope: earlier carriers, notices and packets
+                // must not explain anything after it. Settle first so their balances are kept.
+                if (previousTick is { } before) Settle(Math.Max(lastTick, before), true);
+                visit = new Guid(++scopeNumber, 0, 0, new byte[8]);
+                ledger.EnsureScope(visit, 0, 0);
+                nextSettle = null;
+            }
             previousTick = tick;
             nextSettle ??= tick + 1_000_000;
             while (tick >= nextSettle.Value)
