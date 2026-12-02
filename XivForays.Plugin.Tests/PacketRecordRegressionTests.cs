@@ -6,8 +6,11 @@ using Xunit;
 
 namespace XivForays.Plugin.Tests;
 
+[Collection("Capture key")] // the capture sequence is global: these tests use small literal sequence numbers
 public class PacketRecordRegressionTests
 {
+    public PacketRecordRegressionTests() => CaptureKeyFloor.Raise();
+
     private const uint Director = 0x80040001;
     private static readonly Guid Track = new(1, 0, 0, new byte[8]);
     private static void Death(PacketLedger ledger, long seq, long tick) =>
