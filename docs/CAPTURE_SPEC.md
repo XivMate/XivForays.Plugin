@@ -513,7 +513,7 @@ except for these quiet classes:
   that packet has a1 3743 and its own consumed notice, and the update is within 500 ms of the packet in either
   direction.
 - Raw inventory updates in container 1000 (equipped gear) or 3200 to 3599 (armory) are quiet only when metadata-only:
-  the exact context, container and slot already have the same item and quantity before observing the update.
+  the same container slot already has the same item and quantity before observing the update (context ignored).
   Unknown baselines, item changes and quantity changes remain alarms.
 - Container 2000 (currency) updates are quiet when metadata-only, or when explained by a category 517 gil carrier
   (a1 1258 or 1605) within 500 ms in either direction. Non-metadata currency updates, ordered by tick and sequence,
