@@ -23,6 +23,8 @@ internal sealed partial class PacketLedger
     private void Rederive()
     {
         var derived = new PacketLedger();
+        foreach (var p in explanations) derived.explanations[p.Key] = p.Value;
+        derived.consumedEvidence.UnionWith(consumedEvidence);
         var ordered = entries.OrderBy(e => e.TickUs).ThenBy(e => e.Seq).ToArray();
         var samples = memoryHistory.OrderBy(m => m.Tick).ToArray();
         var sampleIndex = 0;
@@ -81,7 +83,7 @@ internal sealed partial class PacketLedger
         foreach (var old in settled)
         {
             var current = replacements[old];
-            CountPacket(old, derived.ClassifyPacket(current, quietEvidence));
+            CountPacket(old, derived.ClassifyPacket(current, quietEvidence), quietEvidence);
             if (old.Category == 6)
                 deathsWithoutNotice += (derived.pairedPackets.Contains(old.Seq) ? 0 : 1) - (pairedPackets.Contains(old.Seq) ? 0 : 1);
             var before = links.GetValueOrDefault(old.Seq)?.Verdict;

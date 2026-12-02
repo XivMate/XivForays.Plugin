@@ -37,6 +37,13 @@ internal sealed partial class PacketLedger
     private readonly List<long> quietPackets = [];
     private enum PacketClassification : byte { None, Alarm, Quiet }
     private readonly Dictionary<LedgerEntry, PacketClassification> countedPackets = new(ReferenceEqualityComparer.Instance);
+    private readonly record struct EntryKey(long Seq, long TickUs);
+    private sealed record QuietExplanation(EntryKey Evidence, EntryKey? Notice = null);
+    // Recipient reservations and evidence consumption have independent eviction lifetimes.
+    // Stable keys preserve both through rederivation without retaining expired entry objects.
+    private readonly Dictionary<EntryKey, QuietExplanation> explanations = [];
+    private readonly HashSet<EntryKey> consumedEvidence = [];
+    private static EntryKey Key(LedgerEntry entry) => new(entry.Seq, entry.TickUs);
     private long? settledBoundary;
     private long unmatchedPacketCount, deathsWithoutNotice, imbalanced, grouped, fateAssociated, open;
     private long lateEntries, lagLast, lagMax, forcedSettles, overflow;
@@ -106,7 +113,7 @@ internal sealed partial class PacketLedger
             if (e.NoticeRow is { } r && IsPairable(r) && noticePairs.GetValueOrDefault(e) == null) noticeCount++;
             if (e.Category == 6 && !pairedPackets.Contains(e.Seq)) { deathsWithoutNotice++; deathCount++; }
             var classification = ClassifyPacket(e, quietEvidence);
-            CountPacket(e, classification);
+            CountPacket(e, classification, quietEvidence);
             if (classification == PacketClassification.Alarm) packetCount++;
             if (classification == PacketClassification.Quiet) quietCount++;
             if (RewardKind(e) == 0) continue;
@@ -146,46 +153,64 @@ internal sealed partial class PacketLedger
     private bool Nearby(LedgerEntry a, LedgerEntry b) =>
         Within(a.TickUs, b.TickUs, PairUs) || Within(b.TickUs, a.TickUs, PairUs);
 
-    private sealed record QuietEvidence(HashSet<LedgerEntry> Carriers, HashSet<LedgerEntry> Currency);
+    private sealed record QuietEvidence(Dictionary<EntryKey, QuietExplanation> Assignments);
 
-    // Assign from retained raw entries only, independent of arrival order and prior settlement.
-    private HashSet<LedgerEntry> ConsumeNearby(IEnumerable<LedgerEntry> recipients, IEnumerable<LedgerEntry> evidence)
+    // Uncounted assignments use retained evidence; counted reservations survive evidence eviction.
+    private void ConsumeNearby(IEnumerable<LedgerEntry> recipients, IEnumerable<LedgerEntry> evidence,
+        Dictionary<EntryKey, QuietExplanation> assignments, bool bag = false)
     {
-        var available = evidence.ToList();
-        var explained = new HashSet<LedgerEntry>(ReferenceEqualityComparer.Instance);
+        var available = evidence.Where(e => !consumedEvidence.Contains(Key(e))).ToList();
         foreach (var recipient in recipients.OrderBy(e => e.TickUs).ThenBy(e => e.Seq))
         {
-            var match = available.Where(e => Nearby(recipient, e))
+            if (explanations.ContainsKey(Key(recipient))) continue;
+            var match = available.Where(e => Nearby(recipient, e) && (!bag || e.A2 == recipient.A1))
                 .OrderBy(e => Math.Abs((decimal)e.TickUs - recipient.TickUs)).ThenBy(e => e.Seq).FirstOrDefault();
             if (match == null) continue;
-            explained.Add(recipient);
+            assignments[Key(recipient)] = new QuietExplanation(Key(match), bag ? assignments[Key(match)].Evidence : null);
             available.Remove(match);
         }
-        return explained;
     }
 
-    private QuietEvidence FindQuietEvidence() => new(
-        ConsumeNearby(entries.Where(e => e.Category == 517 && e.A1 == 3743), entries.Where(e => e.NoticeRow == 3743)),
-        ConsumeNearby(entries.Where(e => e.InventoryPacket && e.Container == 2000 && !e.MetadataOnly),
-            entries.Where(e => e.Category == 517 && LogNotices.GilRows.Contains(e.A1))));
+    private QuietEvidence FindQuietEvidence()
+    {
+        var assignments = new Dictionary<EntryKey, QuietExplanation>(explanations);
+        var notices = entries.Where(e => e.NoticeRow == 3743).ToArray();
+        var carriers = entries.Where(e => e.Category == 517 && e.A1 == 3743).ToArray();
+        ConsumeNearby(carriers, notices, assignments);
+        ConsumeNearby(entries.Where(e => e.InventoryPacket && e.Container == 2000 &&
+                e.A1 == FieldworkRows.GilItemId && !e.MetadataOnly),
+            entries.Where(e => e.Category == 517 && LogNotices.GilRows.Contains(e.A1)), assignments);
+        var retainedNotices = notices.Select(Key).ToHashSet();
+        ConsumeNearby(entries.Where(e => e.InventoryPacket && e.Container is >= 0 and <= 3),
+            carriers.Where(e => assignments.TryGetValue(Key(e), out var explanation) &&
+                retainedNotices.Contains(explanation.Evidence)), assignments, bag: true);
+        return new QuietEvidence(assignments);
+    }
 
     private PacketClassification ClassifyPacket(LedgerEntry entry, QuietEvidence evidence)
     {
         if (!IsUnmatchedPacket(entry)) return PacketClassification.None;
-        if (entry.InventoryPacket && (
-            entry.MetadataOnly && (entry.Container is 1000 or 2000 or >= 3200 and <= 3599) ||
-            entry.Container == 2000 && evidence.Currency.Contains(entry) ||
-            entry.Container is >= 0 and <= 3 && evidence.Carriers.Any(e => e.A2 == entry.A1 && Nearby(entry, e))))
+        if (evidence.Assignments.ContainsKey(Key(entry))) return PacketClassification.Quiet;
+        if (entry.InventoryPacket && entry.MetadataOnly &&
+            (entry.Container is 1000 or 2000 or >= 3200 and <= 3599))
             return PacketClassification.Quiet;
         if (entry.Category == 517 && (LogNotices.IsExchange(entry.A1) || LogNotices.GilRows.Contains(entry.A1) ||
-            entry.A1 == 2173 || evidence.Carriers.Contains(entry)))
+            entry.A1 == 2173))
             return PacketClassification.Quiet;
         return PacketClassification.Alarm;
     }
 
     // Compare with what was counted, not a classification recomputed after new evidence arrived.
-    private void CountPacket(LedgerEntry entry, PacketClassification classification)
+    private void CountPacket(LedgerEntry entry, PacketClassification classification, QuietEvidence evidence)
     {
+        if (classification == PacketClassification.Quiet && !explanations.ContainsKey(Key(entry)) &&
+            evidence.Assignments.TryGetValue(Key(entry), out var explanation))
+        {
+            // A settled bag also reserves its carrier's notice, even if the carrier has not settled yet.
+            if (explanation.Notice is { } notice && !explanations.ContainsKey(explanation.Evidence))
+                ReserveExplanation(explanation.Evidence, new QuietExplanation(notice));
+            ReserveExplanation(Key(entry), explanation);
+        }
         var before = countedPackets.GetValueOrDefault(entry);
         countedPackets[entry] = classification;
         if (before == classification) return;
@@ -205,15 +230,21 @@ internal sealed partial class PacketLedger
         }
     }
 
+    private void ReserveExplanation(EntryKey recipient, QuietExplanation explanation)
+    {
+        if (explanations.Count >= Capacity)
+            explanations.Remove(explanations.Keys.OrderBy(k => k.TickUs).ThenBy(k => k.Seq).First());
+        explanations[recipient] = explanation;
+        consumedEvidence.Add(explanation.Evidence);
+    }
+
     private void RefreshCountedPackets()
     {
         var evidence = FindQuietEvidence();
         foreach (var entry in settled)
         {
             var classification = ClassifyPacket(entry, evidence);
-            if (countedPackets.GetValueOrDefault(entry) == PacketClassification.Quiet && classification == PacketClassification.Alarm)
-                continue;
-            CountPacket(entry, classification);
+            CountPacket(entry, classification, evidence);
         }
     }
 
@@ -423,6 +454,8 @@ internal sealed partial class PacketLedger
             }
             settled.Remove(e); late.Remove(e); delivered.Remove(e); noticePairs.Remove(e);
             countedPackets.Remove(e);
+            explanations.Remove(Key(e));
+            consumedEvidence.Remove(Key(e));
             itemWindowResults.Remove(e); itemAlarmed.Remove(e); incompleteItems.Remove(e); groupMembers.Remove(e.Seq);
             if (e.NoticeRow != null) pairedNotices.Remove(e.Seq);
             else
@@ -448,6 +481,7 @@ internal sealed partial class PacketLedger
         lateImbalanced.Clear(); alarmed.Clear(); checkedQuantities.Clear(); settledBoundary = null;
         rederivedChanges.Clear(); incompleteBooks.Clear();
         countedPackets.Clear();
+        explanations.Clear(); consumedEvidence.Clear();
         // Session counters and the bounded alarm and quiet audit lists survive visit resets.
     }
 }

@@ -56,10 +56,16 @@ internal static class LedgerReplay
                 foreach (var seq in group.PacketSeqs) balances[seq] = group.Balance;
         }
         var inventoryState = new InventoryPacketState();
+        long? previousTick = null;
         foreach (var e in events)
         {
             var seq = Number(e, "seq");
             var tick = Number(e, "tick");
+            // Recordings lack visit/territory fields. Baselines are conservative only within one
+            // recording scope: a gap or backward tick makes all observed inventory stacks unknown.
+            if (e.GetValueOrDefault("hook") == "gap" || previousTick is { } prior && tick < prior)
+                inventoryState.Clear();
+            previousTick = tick;
             nextSettle ??= tick + 1_000_000;
             while (tick >= nextSettle.Value)
             {
