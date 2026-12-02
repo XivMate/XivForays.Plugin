@@ -145,6 +145,10 @@ internal sealed record Observation
     public byte? EnemyElementalLevel { get; init; }
     public byte? EnemyKnowledgeLevel { get; init; }
     public byte? EnemyCombatLevel { get; init; }
+    /// <summary>Kind 13: 1 death-callback snapshot, 2 tracker cache, 3 state read at resolve. Independent of EnemyMatch identity confidence.</summary>
+    public byte? StateConfidence { get; init; }
+    /// <summary>Kind 13: 0 for a death snapshot; cache age for confidence 2; ms since the death packet for confidence 3 (absent without packet timing).</summary>
+    public uint? StateAgeMs { get; init; }
     public byte? ElementId { get; init; }
     public bool? IsAdapted { get; init; }
     public bool? IsMutated { get; init; }
@@ -604,22 +608,27 @@ internal sealed record Observation
 
     public int? ExpLevelTo { get; init; }
 
-    /// <summary>Kind 25: Eureka EXP and EXP needed from the last sample before the notice.</summary>
+    /// <summary>Kind 25: packet total minus amount without an event level change; otherwise the last sample on fallback.</summary>
     public uint? ExpBefore { get; init; }
 
+    /// <summary>Kind 25: why packet EXP before is absent: 1 event level change, 2 amount exceeds total, 3 no usable packet (sample fallback).</summary>
+    public byte? PktExpBeforeWhy { get; init; }
+
+    /// <summary>Kind 25: last sampled requirement on fallback; absent on the packet path.</summary>
     public uint? ExpNeededBefore { get; init; }
 
-    /// <summary>Kind 25: Eureka EXP and EXP needed read about 1 s after the notice.</summary>
+    /// <summary>Kind 25: paired packet total after; fallback is the read 1 s after the notice.</summary>
     public uint? ExpAfter { get; init; }
 
+    /// <summary>Kind 25: paired packet requirement after; sampled requirement on fallback.</summary>
     public uint? ExpNeededAfter { get; init; }
 
-    /// <summary>Kind 25: elemental level before (last sample) and about 1 s after the notice.</summary>
+    /// <summary>Kind 25: event level notices supply before/after; without a level notice the prior level is retained. Fallback uses both samples.</summary>
     public uint? ExpLevelBefore { get; init; }
 
     public uint? ExpLevelAfter { get; init; }
 
-    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
+    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 gain but EXP did not move, 4 chain maximum, 8 party spread over 8, 16 FATE synced, 32 level changed at event (or fallback window), 64 EXP or level read missing. Bit 128 means a shared sample window only on fallback (then 2 and 32 are suppressed); packet values never set 128.</summary>
     public int? ExpFlags { get; init; }
 
     /// <summary>Kind 25: source of the elemental EXP gain, and the evidence or interruption behind that decision.</summary>

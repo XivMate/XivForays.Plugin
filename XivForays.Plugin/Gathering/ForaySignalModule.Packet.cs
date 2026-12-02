@@ -88,6 +88,10 @@ internal sealed partial class ForaySignalModule
         {
             result = PacketStamp.AtEmit(StampPacketChain(record), ledger.PathState, ledger.Why,
                 record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null);
+            if (record.VisitId == forayService.VisitId)
+                result = PacketExpRecords.Apply(result, ledger);
+            else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)
+                result = result with { PktExpBeforeWhy = 3 };
             // Count once per emitted correction, not on each unresolved defeat retry.
             var number = result.Kind == ObservationKind.Loot ? result.LootKillChainNumber : result.ChainNumber;
             if (result.ChainFromPacket && result.ChainBeforePacket is { } old && number is { } packet && old != packet)

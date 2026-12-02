@@ -17,7 +17,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 public sealed class EnemyTrackingService(
     IObjectTable objectTable, IDataManager dataManager, ForayService forayService, IClientState clientState,
-    PoseCaptureService poseCapture, PlayerContextSampler playerContext)
+    PoseCaptureService poseCapture, PlayerContextSampler playerContext, IFramework framework, IPluginLog log)
 {
     private readonly Lazy<HashSet<uint>> adaptationIds = new(() => FindStatuses(dataManager, "Adaptation", "Adaption"));
     private readonly Lazy<HashSet<uint>> mutationIds = new(() => FindStatuses(dataManager, "Mutation"));
@@ -33,6 +33,7 @@ public sealed class EnemyTrackingService(
     // Resolved monster name by name id (the sheet text and the display name never change for a name id).
     private readonly Dictionary<uint, string> names = new();
     private Guid visitId;
+    private bool snapshotDisabled;
 
     private readonly record struct VisibleDefeat(Guid Track, Observation Record);
 
@@ -336,7 +337,47 @@ public sealed class EnemyTrackingService(
         visibleDefeats.Remove(ordinal);
         defeat = DefeatMatch.ApplyActorKiller(defeat, result.Killer) with { DeathPacketDefeatBy = packetBy };
         ClaimDefeat(chosen.Id, defeat.DefeatBy);
-        return FillDefeat(defeat, chosen, objectTable.SearchByEntityId(death.Entity) as IBattleNpc, EnemyMatch.ActorDeath, result.Candidates);
+        // A matched callback snapshot is sufficient even after the native object has disappeared.
+        return FillDefeat(defeat, chosen, result.Snapshot == null ? objectTable.SearchByEntityId(death.Entity) as IBattleNpc : null,
+            EnemyMatch.ActorDeath, result.Candidates, result.Snapshot, result.DeathTickUs);
+    }
+
+    /// <summary>Called only inside the hook's recording guard. A fault affects this optional path alone.</summary>
+    internal EnemyStateSnapshot? SnapshotEnemyState(uint entity)
+    {
+        if (snapshotDisabled) return null;
+        try
+        {
+            if (!framework.IsInFrameworkUpdateThread || visitId != forayService.VisitId ||
+                FindEntity(entity) is not { } track || objectTable.SearchByEntityId(entity) is not IBattleNpc enemy ||
+                !IsEnemy(enemy) || enemy.EntityId != track.EntityId || enemy.BaseId != track.Position.MobIngameId ||
+                enemy.NameId != track.NameId) return null;
+            return ReadEnemyState(enemy);
+        }
+        catch (Exception)
+        {
+            snapshotDisabled = true;
+            try { log.Warning("Enemy death snapshot disabled."); } catch (Exception) { }
+            return null;
+        }
+    }
+
+    private unsafe EnemyStateSnapshot ReadEnemyState(IBattleNpc enemy)
+    {
+        var native = (BattleChara*)enemy.Address;
+        var level = native->ForayInfo.Level;
+        var mutated = false;
+        var adapted = false;
+        foreach (var status in enemy.StatusList)
+        {
+            mutated |= mutationIds.Value.Contains(status.StatusId);
+            adapted |= adaptationIds.Value.Contains(status.StatusId);
+        }
+        var position = enemy.Position;
+        return new EnemyStateSnapshot(
+            ForayService.IsEureka(forayService.TerritoryId) && level > 0 ? level : null,
+            ForayService.IsOccultCrescent(forayService.TerritoryId) && level > 0 ? level : null,
+            enemy.Level, PoseMath.Form(mutated, adapted), position.X, position.Y, position.Z, 0, CaptureKey.TickUs());
     }
 
     private TrackedEnemy? FindEntity(uint entity)
@@ -386,33 +427,38 @@ public sealed class EnemyTrackingService(
         return true;
     }
 
-    private static unsafe Observation FillDefeat(Observation defeat, TrackedEnemy chosen, IBattleNpc? target, EnemyMatch match,
-        byte candidates)
+    private unsafe Observation FillDefeat(Observation defeat, TrackedEnemy chosen, IBattleNpc? target, EnemyMatch match,
+        byte candidates, EnemyStateSnapshot? snapshot = null, long? deathTickUs = null)
     {
         var form = PoseMath.Form(chosen.Position.IsMutated, chosen.Position.IsAdapted);
         // Another player's kill on a weak match keeps the category and the match kind only (job 2356P review).
-        return DefeatMatch.Fill(defeat, match, candidates, () => defeat with
+        return DefeatMatch.Fill(defeat, match, candidates, () =>
         {
-            EnemyTrackId = chosen.Id,
-            GameId = chosen.Position.MobIngameId,
-            LayoutId = chosen.LayoutId == 0 ? null : chosen.LayoutId,
-            FateId = chosen.FateId == 0 ? null : chosen.FateId,
-            Form = form,
-            IsMutated = chosen.Position.IsMutated,
-            IsAdapted = chosen.Position.IsAdapted,
-            EnemyElementalLevel = ForayService.IsEureka(defeat.TerritoryId) ? chosen.ForayLevel : null,
-            EnemyKnowledgeLevel = ForayService.IsOccultCrescent(defeat.TerritoryId) ? chosen.ForayLevel : null,
-            EnemyCombatLevel = chosen.CombatLevel,
-            X = target?.Position.X ?? chosen.Position.X,
-            Y = target?.Position.Y ?? chosen.Position.Y,
-            Z = target?.Position.Z ?? chosen.Position.Z,
-            EnemyMatch = (byte)match,
-            EnemyCandidates = candidates,
+            var fallback = new EnemyStateSnapshot(
+                ForayService.IsEureka(defeat.TerritoryId) ? chosen.ForayLevel : null,
+                ForayService.IsOccultCrescent(defeat.TerritoryId) ? chosen.ForayLevel : null,
+                chosen.CombatLevel, form, chosen.Position.X, chosen.Position.Y, chosen.Position.Z, 0, chosen.ReadTickUs);
+            var cached = true;
+            if (snapshot == null && target != null)
+            {
+                try { fallback = ReadEnemyState(target); cached = false; }
+                catch (Exception) { } // The retained numeric cache remains usable after a failed resolve read.
+            }
+            var record = defeat with
+            {
+                EnemyTrackId = chosen.Id,
+                GameId = chosen.Position.MobIngameId,
+                LayoutId = chosen.LayoutId == 0 ? null : chosen.LayoutId,
+                FateId = chosen.FateId == 0 ? null : chosen.FateId,
+                EnemyMatch = (byte)match,
+                EnemyCandidates = candidates,
 #if XIVFORAYS_DEV
-            ObserverNameId = chosen.NameId,
-            ObserverBaseId = chosen.Position.MobIngameId,
-            ObserverClaim = target == null ? null : ((BattleChara*)target.Address)->CombatTagType,
+                ObserverNameId = chosen.NameId,
+                ObserverBaseId = chosen.Position.MobIngameId,
+                ObserverClaim = target == null ? null : ((BattleChara*)target.Address)->CombatTagType,
 #endif
+            };
+            return EnemyStateSelection.Apply(record, snapshot, fallback, cached, CaptureKey.TickUs(), deathTickUs);
         });
     }
 
@@ -502,7 +548,7 @@ public sealed class EnemyTrackingService(
                 ? null : homeRaw;
         return new TrackedEnemy(previous?.Id ?? Guid.NewGuid(), position, dead, enemy.Level, level, element,
             modelCharaId, modelScale, layoutId, fateId, home, previous?.FirstPosition ?? enemy.Position,
-            enemy.EntityId, enemy.NameId);
+            enemy.EntityId, enemy.NameId) { ReadTickUs = CaptureKey.TickUs() };
     }
 
     private static Observation ToObservation(TrackedEnemy enemy, Observation context, ObservationKind kind) =>
@@ -537,6 +583,8 @@ public sealed class EnemyTrackingService(
         byte? ForayLevel, byte ElementId, int? ModelCharaId, float? ModelScale, uint LayoutId, ushort FateId,
         Vector3? Home, Vector3 FirstPosition, uint EntityId, uint NameId)
     {
+        /// <summary>Monotonic tick of the cached state read, independent of the coarse position timestamp.</summary>
+        public long ReadTickUs { get; init; }
         /// <summary>The scan time (Unix ms) at which the tracker first saw this enemy dead.</summary>
         public long? DiedAtMs { get; init; }
     }

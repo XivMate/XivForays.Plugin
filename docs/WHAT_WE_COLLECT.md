@@ -8,6 +8,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
   mutation/adaptation, when it appears, dies and respawns, and when it starts fighting.
+  Defeat records use levels, form and position captured in the death callback when available, with numeric
+  state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
 - **Treasure sightings:** the positions, game IDs and runtime object IDs of coffers, Happy Bunnies, pots and carrots.
   Bunnies are recorded once while visible. Other treasure is recorded when first seen and when it moves at least
@@ -40,7 +42,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   happened and which monster it was, as "someone else's kill", and nothing about who made it.
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
-  elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
+  elemental EXP before and after the gain from its paired packet, level changes from the event's level notices,
+  your chain, your party size and levels, and the
   recent defeat candidates. From capture revision 16, gains and chain notices keep separate histories of nearby
   own, party and outside-party defeats. A timing-only EXP match stays open and can retain a proposed defeat. FATE
   and ambiguous gains leave defeats available for later gains and may carry nearby defeat context.
@@ -49,6 +52,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   recorded in a successful FATE's reward window identifies that FATE as the source. Reason 14 marks an ambiguous gain
   near a successful Eureka FATE when the only candidate FATE amounts are zero or unknown. The record keeps the
   candidate FATE game IDs.
+  When no usable packet is paired, EXP and levels keep the existing timer reads with a numeric reason.
+  A level change or a gain larger than the packet total leaves packet EXP before empty with a reason.
   No names or text are sent.
 - **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
   down and when you got back up, whether a Raise, Reraise or Spirit of the Remembered status was seen, and your elemental level and EXP just before

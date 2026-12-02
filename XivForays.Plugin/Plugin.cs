@@ -283,7 +283,8 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<ForayService>();
         services.AddSingleton(_ => new Core.PacketLedger(() => Log.Warning("Packet capture disabled.")));
         services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
-            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>()));
+            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>())
+        { SnapshotProvider = sp.GetRequiredService<EnemyTrackingService>().SnapshotEnemyState });
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();

@@ -20,8 +20,10 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
     private bool warned;
     private bool captureWarned;
+    private readonly EnemyStateCapture snapshots = new();
 
     public ActorDeathEvidence Evidence { get; } = new();
+    internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
 #if XIVFORAYS_DEV
     private long offThreadDrops;
@@ -120,7 +122,12 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 #endif
                 }
                 else if (sharing() && forays.IsInRecordableTerritory())
-                    Evidence.Add(forays.VisitId, forays.RecordingVersion, Environment.TickCount64, death);
+                {
+                    var deathMonoMs = Environment.TickCount64;
+                    var snapshot = snapshots.Capture(death.Entity, seq, tick, SnapshotProvider,
+                        () => Warn("Enemy death snapshot disabled."));
+                    Evidence.Add(forays.VisitId, forays.RecordingVersion, deathMonoMs, death, snapshot, tick);
+                }
             }
             catch (Exception)
             {

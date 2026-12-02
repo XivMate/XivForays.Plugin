@@ -250,6 +250,12 @@ In dev builds, the local `fate-rewards.log` window line includes the amount as `
 
 The release and development builds share one read-only ActorControl hook. While sharing is enabled in a recorded foray, category 6 supplies the defeated entity and the killer from argument 1. The capture code retains the first time for a packet and waits at least 72 ms for overlapping notices and packets before confirming a compatible tracked enemy. Overlap, a conflicting killer category or an already claimed track leaves the match open. The notice ordinal and original category identify the notice whose packet evidence was evaluated. Packet and visible matches share a track claim. Runtime actor identifiers remain in memory. An unavailable address or failed installation logs once and leaves visible-enemy matching active. The local recorder and its files remain development-only. The generated binding, callback order and category mapping still require an in-game check on the supported client.
 
+Kind 13 uses the matched death's numeric state snapshot when available. `stateConfidence` is 1 for
+that callback snapshot, 2 for tracker cache, or 3 for a read at resolution. `stateAgeMs` is 0 for a
+snapshot, cache age for 2, or time since the death packet for 3 (absent without packet timing).
+These fields describe state separately from `enemyMatch`. See [enemy state capture](DEATH_STATE_CAPTURE.md)
+for provider guards, failure isolation, coherent fallback state and validation boundaries.
+
 ### Elemental EXP source (kind 25)
 
 - `expSource` is numeric. 0 unknown, 1 kill, 2 FATE reward, 3 ambiguous, 4 challenge reward. Only positive 9051 gains are classified. A challenge completion (row 3780) makes gains within 1500 ms on either side candidates. A single eligible gain with no competing defeat can be classified as the challenge award. Competing gains around a completion, or gains that share a possible defeat even when completion was missed, stay ambiguous. A challenge, FATE, ambiguous or unknown gain takes no defeat slot. Rows 9052, 9053, 9054 and 9061, and 9051 with absent or non-positive amounts, use source 0 and omit classification details.
@@ -377,6 +383,25 @@ packet chooses a death. Existing light source/link classifications, killer categ
 meaning. The old time-window kill choice runs for local comparison only when a packet is present. Development
 observer and light-gains diagnostics report disagreements between that choice and the packet owner. The dormant
 `NoteGainKill` path remains unused.
+
+### EXP values at the event
+
+Kind 25 row 9051 uses the paired EXP packet's total and requirement for `expAfter` and `expNeededAfter`.
+Without an event level notice, `expBefore` is total minus packet amount when total is at least amount.
+`pktExpBeforeWhy` is absent on success, 1 for a level change at this event, 2 when amount exceeds total,
+and 3 when no usable packet exists and the sampled fallback is retained. The packet does not provide
+`expNeededBefore`, so that field is absent on this path.
+
+The ledger associates following 9053/9054 notices in notice order within its 500 ms pairing window,
+stopping at the next defeat or EXP notice. Their parameters supply `expLevelFrom`/`expLevelTo` and
+`expLevelBefore`/`expLevelAfter`; multiple level notices retain the first from and last to. A level change
+leaves `expBefore` absent. Without a level notice, the notice context level (or prior sampled level)
+supplies both levels; a later timer read cannot assign another kill's level change to this gain.
+Bit 32 describes the event level change, bit 64 a missing EXP or level value, and bit 128 is never set
+for packet-derived values. On the sampled fallback, bits 32, 64 and 128 keep their existing meanings.
+The unchanged sampled record still goes to the development EXP log for comparison. No extra hold is added.
+Synthetic tests cover independent burst totals, level up/down ordering, underflow prevention and fallback.
+The callback ordering and level notice association still need the documented live EXP crossing check.
 
 ### Chain number from the same kill
 
