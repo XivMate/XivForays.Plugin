@@ -8,7 +8,7 @@ internal static class DebugStatus
 {
     internal readonly record struct Line(string Text, bool Ok);
     internal static string Ledger(LedgerStats stats) =>
-        FormattableString.Invariant($"Ledger: {stats.LedgerSize}, path {(byte)stats.Path}, why {(byte)stats.Why}, unmatched notices {stats.UnmatchedNotices}, unmatched packets {stats.UnmatchedPackets}, imbalances {stats.Imbalanced}, grouped {stats.Grouped}, late entries {stats.LateEntries}, settle lag ms {stats.SettleLagMsLast}/{stats.SettleLagMsMax}, forced settles {stats.ForcedSettles}, overflow {stats.Overflow}, unmatched light notices {stats.UnmatchedLightNotices}, unmatched kettle packets {stats.UnmatchedKettlePackets}, chainDiffs {stats.ChainDiffs}");
+        FormattableString.Invariant($"Ledger: {stats.LedgerSize}, path {(byte)stats.Path}, why {(byte)stats.Why}, unmatched notices {stats.UnmatchedNotices}, unmatched packets {stats.UnmatchedPackets}, quiet packets {stats.QuietPackets}, imbalances {stats.Imbalanced}, grouped {stats.Grouped}, late entries {stats.LateEntries}, settle lag ms {stats.SettleLagMsLast}/{stats.SettleLagMsMax}, forced settles {stats.ForcedSettles}, overflow {stats.Overflow}, unmatched light notices {stats.UnmatchedLightNotices}, unmatched kettle packets {stats.UnmatchedKettlePackets}, chainDiffs {stats.ChainDiffs}");
     internal readonly record struct Recording(uint TerritoryId, bool AnyContentEnabled, bool ContentEnabled, bool Ready);
 
 #if XIVFORAYS_DEV

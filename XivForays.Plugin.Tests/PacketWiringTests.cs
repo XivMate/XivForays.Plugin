@@ -11,7 +11,7 @@ public class PacketWiringTests
         var ledger = new PacketLedger();
         ledger.Add(1, 100, 11, 6, 99, 0, 0, 0, 0, 0);
         ledger.Add(2, 101, 0, 109, 0x80040001, 1, 71, 2, 0, 0);
-        ledger.Add(3, 102, 0, 517, 1948, 72, 3, 0, 0, 0);
+        ledger.Add(3, 102, 0, 517, 3743, 72, 3, 0, 0, 0);
         ledger.NoteInventoryPacket(4, 103, 73, 9);
         Assert.Equal(4, ledger.Stats.LedgerSize);
         var report = ledger.Settle(1_000_000);
@@ -76,7 +76,7 @@ public class PacketWiringTests
         ledger.EnsureScope(new Guid(2, 0, 0, new byte[8]), 2, 2);
         Assert.Equal("visit", reports.Last().ForceReason);
         for (var i = 1; i <= PacketLedger.Capacity + 1; i++)
-            ledger.Add(100 + i, 1000 + i, 0, 517, 1948, 71, 1, 0, 0, 0);
+            ledger.Add(100 + i, 1000 + i, 0, 517, 3743, 71, 1, 0, 0, 0);
         Assert.Equal("overflow", reports.Last().ForceReason);
         Assert.Equal(PacketLedger.Capacity, sizes.Last());
         Assert.Equal(1, reports.Last().Stats.Overflow);

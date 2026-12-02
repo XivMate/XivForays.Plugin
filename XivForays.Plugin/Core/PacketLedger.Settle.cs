@@ -8,7 +8,7 @@ internal enum Balance : byte { Balanced = 1, Imbalanced = 2, NotCheckable = 3 }
 internal sealed record LedgerStats(long UnmatchedNotices, long UnmatchedPackets, long Imbalanced, long Grouped,
     long FateAssociated, long Open, long LateEntries, long SettleLagMsLast, long SettleLagMsMax,
     int LedgerSize, long ForcedSettles, long Overflow, long DeathsWithoutNotice,
-    PacketPath Path, PacketPathWhy Why, int UnmatchedLightNotices, int UnmatchedKettlePackets)
+    PacketPath Path, PacketPathWhy Why, int UnmatchedLightNotices, int UnmatchedKettlePackets, long QuietPackets)
 {
     // Compatibility for the existing numeric debug view; integration of the new counters is a later step.
     public int Size => LedgerSize;
@@ -16,7 +16,7 @@ internal sealed record LedgerStats(long UnmatchedNotices, long UnmatchedPackets,
 }
 internal sealed record GroupBalance(long[] PacketSeqs, Balance Light, Balance Exp, Balance Loot, Balance Balance);
 internal sealed record SettleReport(bool Forced, string? ForceReason, int SettledEntries, int UnmatchedPackets,
-    int UnmatchedNotices, int DeathsWithoutNotice, GroupBalance[] Groups, LedgerStats Stats);
+    int UnmatchedNotices, int DeathsWithoutNotice, GroupBalance[] Groups, LedgerStats Stats, long QuietPackets);
 
 internal sealed partial class PacketLedger
 {
@@ -34,14 +34,19 @@ internal sealed partial class PacketLedger
     private readonly HashSet<long> rederivedChanges = [];
     private readonly HashSet<long> incompleteBooks = [];
     private readonly List<long> unmatchedPackets = [];
+    private readonly List<long> quietPackets = [];
+    private enum PacketClassification : byte { None, Alarm, Quiet }
+    private readonly Dictionary<LedgerEntry, PacketClassification> countedPackets = new(ReferenceEqualityComparer.Instance);
     private long? settledBoundary;
     private long unmatchedPacketCount, deathsWithoutNotice, imbalanced, grouped, fateAssociated, open;
     private long lateEntries, lagLast, lagMax, forcedSettles, overflow;
     private long chainDiffs;
+    private long quietPacketCount;
 
     public void NoteChainDifference() => Guard(() => chainDiffs++);
 
     public long[] UnmatchedPackets { get { lock (gate) return unmatchedPackets.ToArray(); } }
+    public long[] QuietPackets { get { lock (gate) return quietPackets.ToArray(); } }
     public Balance? BalanceOf(long packetSeq)
     { lock (gate) return balances.TryGetValue(packetSeq, out var b) ? b : null; }
 
@@ -62,11 +67,11 @@ internal sealed partial class PacketLedger
     public void NoteInventoryDelta(int item, int delta, long tickUs) => NoteItem(item, delta, tickUs, true);
     public void NoteLoot(int item, int qty, long tickUs) => NoteItem(item, qty, tickUs, false);
     /// <summary>Raw development inventory update, even when the preceding stack was not observed.</summary>
-    public void NoteInventoryPacket(long seq, long tickUs, uint item, uint quantity) => Guard(() =>
+    public void NoteInventoryPacket(long seq, long tickUs, uint item, uint quantity, ushort? container = null) => Guard(() =>
     {
         if (path == PacketPath.On)
             Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, item, quantity, 0, 0, 0, 0)
-                { InventoryPacket = true });
+                { InventoryPacket = true, Container = container });
     });
     private void NoteItem(int item, int delta, long tickUs, bool inventory) => Guard(() =>
     {
@@ -79,7 +84,7 @@ internal sealed partial class PacketLedger
     {
         SettleReport? report = null;
         Guard(() => report = SettleCore(nowTickUs, force, forceReason));
-        lock (gate) return report ?? new SettleReport(force, forceReason, 0, 0, 0, 0, [], StatsCore());
+        lock (gate) return report ?? new SettleReport(force, forceReason, 0, 0, 0, 0, [], StatsCore(), 0);
     }
 
     private SettleReport SettleCore(long nowTickUs, bool force, string? forceReason)
@@ -91,6 +96,7 @@ internal sealed partial class PacketLedger
         lagMax = Math.Max(lagMax, lagLast);
         var batch = pending.Where(e => force || OlderThan(nowTickUs, e.TickUs, SettleAgeUs)).ToArray();
         var packetCount = 0;
+        long quietCount = 0;
         var noticeCount = 0;
         var deathCount = 0;
         foreach (var e in batch)
@@ -98,12 +104,10 @@ internal sealed partial class PacketLedger
             settled.Add(e);
             if (e.NoticeRow is { } r && IsPairable(r) && noticePairs.GetValueOrDefault(e) == null) noticeCount++;
             if (e.Category == 6 && !pairedPackets.Contains(e.Seq)) { deathsWithoutNotice++; deathCount++; }
-            if (IsUnmatchedPacket(e))
-            {
-                unmatchedPacketCount++; packetCount++;
-                unmatchedPackets.Add(e.Seq);
-                if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveAt(0);
-            }
+            var classification = ClassifyPacket(e);
+            CountPacket(e, classification);
+            if (classification == PacketClassification.Alarm) packetCount++;
+            if (classification == PacketClassification.Quiet) quietCount++;
             if (RewardKind(e) == 0) continue;
             switch (links.GetValueOrDefault(e.Seq)?.Verdict)
             {
@@ -120,7 +124,7 @@ internal sealed partial class PacketLedger
         var groups = Reconcile(batch);
         rederivedChanges.Clear();
         Trim(nowTickUs);
-        var report = new SettleReport(force, forceReason, batch.Length, packetCount, noticeCount, deathCount, groups, StatsCore());
+        var report = new SettleReport(force, forceReason, batch.Length, packetCount, noticeCount, deathCount, groups, StatsCore(), quietCount);
         Settled?.Invoke(report);
         return report;
     }
@@ -137,6 +141,48 @@ internal sealed partial class PacketLedger
 
     private bool IsUnmatchedPacket(LedgerEntry entry) => IsUnmatchedItem(entry) ||
         (RewardKind(entry) != 0 || entry.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(entry.Seq);
+
+    private bool Nearby(LedgerEntry a, LedgerEntry b) =>
+        Within(a.TickUs, b.TickUs, PairUs) || Within(b.TickUs, a.TickUs, PairUs);
+
+    private PacketClassification ClassifyPacket(LedgerEntry entry)
+    {
+        if (!IsUnmatchedPacket(entry)) return PacketClassification.None;
+        if (entry.InventoryPacket && (entry.Container is 1000 or 2000 or >= 3200 and <= 3599 ||
+            entry.Container is >= 0 and <= 3 && entries.Any(e => e.Category == 517 && e.A2 == entry.A1 && Nearby(entry, e))))
+            return PacketClassification.Quiet;
+        if (entry.Category == 517 && (!IsPairable(entry.A1) ||
+            entries.Any(e => e.NoticeRow == entry.A1 && Nearby(entry, e))))
+            return PacketClassification.Quiet;
+        return PacketClassification.Alarm;
+    }
+
+    // Compare with what was counted, not a classification recomputed after new evidence arrived.
+    private void CountPacket(LedgerEntry entry, PacketClassification classification)
+    {
+        var before = countedPackets.GetValueOrDefault(entry);
+        countedPackets[entry] = classification;
+        if (before == classification) return;
+        if (before == PacketClassification.Alarm) { unmatchedPacketCount--; unmatchedPackets.Remove(entry.Seq); }
+        if (before == PacketClassification.Quiet) { quietPacketCount--; quietPackets.Remove(entry.Seq); }
+        if (classification == PacketClassification.Alarm)
+        {
+            unmatchedPacketCount++;
+            unmatchedPackets.Add(entry.Seq);
+            if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveAt(0);
+        }
+        if (classification == PacketClassification.Quiet)
+        {
+            quietPacketCount++;
+            quietPackets.Add(entry.Seq);
+            if (quietPackets.Count > Capacity) quietPackets.RemoveAt(0);
+        }
+    }
+
+    private void RefreshCountedPackets()
+    {
+        foreach (var entry in settled) CountPacket(entry, ClassifyPacket(entry));
+    }
 
     private GroupBalance[] Reconcile(LedgerEntry[] batch, bool rederived = false)
     {
@@ -320,7 +366,7 @@ internal sealed partial class PacketLedger
     private LedgerStats StatsCore() => new(unmatchedNoticeCount, unmatchedPacketCount, imbalanced, grouped,
         fateAssociated, open, lateEntries, lagLast, lagMax, entries.Count, forcedSettles, overflow, deathsWithoutNotice,
         path, why, entries.Count(e => e.NoticeRow is { } r && LightGainRows.Type(r) != null && noticePairs.GetValueOrDefault(e) == null),
-        entries.Count(e => (RewardKind(e) == 3 || e.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(e.Seq))) { ChainDiffs = chainDiffs };
+        entries.Count(e => (RewardKind(e) == 3 || e.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(e.Seq)), quietPacketCount) { ChainDiffs = chainDiffs };
 
     private void Drop(LedgerEntry[] expired)
     {
@@ -343,6 +389,7 @@ internal sealed partial class PacketLedger
                 if (prefixLastKettle == null || prefixLastKettle.Value.Tick <= e.TickUs) prefixLastKettle = (e.A1, e.TickUs);
             }
             settled.Remove(e); late.Remove(e); delivered.Remove(e); noticePairs.Remove(e);
+            countedPackets.Remove(e);
             itemWindowResults.Remove(e); itemAlarmed.Remove(e); incompleteItems.Remove(e); groupMembers.Remove(e.Seq);
             if (e.NoticeRow != null) pairedNotices.Remove(e.Seq);
             else
@@ -367,6 +414,7 @@ internal sealed partial class PacketLedger
         memoryHistory.Clear(); prefixBaselines.Clear(); prefixLastKettle = null;
         lateImbalanced.Clear(); alarmed.Clear(); checkedQuantities.Clear(); settledBoundary = null;
         rederivedChanges.Clear(); incompleteBooks.Clear();
-        // Session counters and the bounded unmatched audit lists survive visit resets.
+        countedPackets.Clear();
+        // Session counters and the bounded alarm and quiet audit lists survive visit resets.
     }
 }

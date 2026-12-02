@@ -8,7 +8,7 @@ internal static class LedgerReplay
 {
     internal const string Header = "session\tseq\ttick_us\tkind\tpkt_seq\tamount_kind\tamount\twhy\tbase_yield\tbase_bar\tyield\tbar\ta5";
     internal const string LinksHeader = "session\tseq\ttick_us\tkind\tpkt_seq\tverdict\towner_death_seq\tcandidates\tfate_seqs\tambiguous\tbalance";
-    internal const string StatsHeader = "session\tunmatched_notices\tunmatched_packets\timbalanced\tgrouped\tfate_associated\topen\tlate_entries\tsettle_lag_ms_last\tsettle_lag_ms_max\tledger_size\tforced_settles\toverflow\tdeaths_without_notice\tpath\twhy\tunmatched_light_notices\tunmatched_kettle_packets";
+    internal const string StatsHeader = "session\tunmatched_notices\tunmatched_packets\timbalanced\tgrouped\tfate_associated\topen\tlate_entries\tsettle_lag_ms_last\tsettle_lag_ms_max\tledger_size\tforced_settles\toverflow\tdeaths_without_notice\tpath\twhy\tunmatched_light_notices\tunmatched_kettle_packets\tquiet_packets";
     internal sealed record LinkRow(string Session, long Seq, long TickUs, string Kind, long? PacketSeq,
         PacketLink? Link, bool Ambiguous, Balance? Balance)
     {
@@ -22,7 +22,7 @@ internal static class LedgerReplay
         public string StatsTsv(string session) => Fields(session, Stats.UnmatchedNotices, Stats.UnmatchedPackets,
             Stats.Imbalanced, Stats.Grouped, Stats.FateAssociated, Stats.Open, Stats.LateEntries,
             Stats.SettleLagMsLast, Stats.SettleLagMsMax, Stats.LedgerSize, Stats.ForcedSettles, Stats.Overflow,
-            Stats.DeathsWithoutNotice, (byte)Stats.Path, (byte)Stats.Why, Stats.UnmatchedLightNotices, Stats.UnmatchedKettlePackets);
+            Stats.DeathsWithoutNotice, (byte)Stats.Path, (byte)Stats.Why, Stats.UnmatchedLightNotices, Stats.UnmatchedKettlePackets, Stats.QuietPackets);
     }
     private static string Fields(params object?[] values) => string.Join("\t", values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""));
     internal sealed record Row(string Session, long Seq, long TickUs, string Kind, long? PacketSeq, KettleAmount? Amount)
@@ -55,6 +55,7 @@ internal static class LedgerReplay
             foreach (var group in report.Groups)
                 foreach (var seq in group.PacketSeqs) balances[seq] = group.Balance;
         }
+        var inventoryState = new InventoryPacketState();
         foreach (var e in events)
         {
             var seq = Number(e, "seq");
@@ -79,6 +80,16 @@ internal static class LedgerReplay
                     linkRows.Add(new LinkRow(session, seq, tick, kind, seq, link, false, null));
                 }
             }
+            else if (e.GetValueOrDefault("hook") is "invu" or "inv")
+            {
+                var update = e.GetValueOrDefault("hook") == "invu";
+                if (update) ledger.NoteInventoryPacket(seq, tick, (uint)Number(e, "item"), (uint)Number(e, "qty"), (ushort)Number(e, "container"));
+                foreach (var delta in inventoryState.Observe((uint)Number(e, "context"), (ushort)Number(e, "container"), (ushort)Number(e, "slot"),
+                    (uint)Number(e, "item"), (uint)Number(e, "qty"), update))
+                    ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
+            }
+            else if (e.GetValueOrDefault("hook") == "rec" && Number(e, "kind") == 9 && e.ContainsKey("game"))
+                ledger.NoteLoot((int)Number(e, "game"), (int)Math.Max(1, Number(e, "qty")), tick);
             else if (e.GetValueOrDefault("hook") == "lm")
             {
                 var row = (uint)Number(e, "row");
@@ -118,6 +129,11 @@ internal static class LedgerReplay
                 ledger.NoteMemoryBaseline(visit, y, b, tick);
         }
         Settle(lastTick, true);
+        if (Environment.GetEnvironmentVariable("XIVFORAYS_REPLAY_OUTDIR") is { Length: > 0 } alarmDir)
+        {
+            Directory.CreateDirectory(alarmDir);
+            File.WriteAllText(Path.Combine(alarmDir, "alarm-" + session + ".txt"), string.Join(",", ledger.UnmatchedPackets));
+        }
         linkRows = linkRows.Select(r => r with
         {
             Balance = r.PacketSeq is { } s && balances.TryGetValue(s, out var b) ? b : null,

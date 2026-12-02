@@ -80,11 +80,7 @@ internal sealed partial class PacketLedger
         foreach (var old in settled)
         {
             var current = replacements[old];
-            var wasUnmatched = IsUnmatchedPacket(old);
-            var isUnmatched = derived.IsUnmatchedPacket(current);
-            unmatchedPacketCount += (isUnmatched ? 1 : 0) - (wasUnmatched ? 1 : 0);
-            if (wasUnmatched && !isUnmatched) unmatchedPackets.Remove(old.Seq);
-            if (!wasUnmatched && isUnmatched) unmatchedPackets.Add(old.Seq);
+            CountPacket(old, derived.ClassifyPacket(current));
             if (old.Category == 6)
                 deathsWithoutNotice += (derived.pairedPackets.Contains(old.Seq) ? 0 : 1) - (pairedPackets.Contains(old.Seq) ? 0 : 1);
             var before = links.GetValueOrDefault(old.Seq)?.Verdict;
@@ -94,7 +90,9 @@ internal sealed partial class PacketLedger
             fateAssociated += (after == LinkVerdict.FateAssociated ? 1 : 0) - (before == LinkVerdict.FateAssociated ? 1 : 0);
             open += (after == LinkVerdict.Open ? 1 : 0) - (before == LinkVerdict.Open ? 1 : 0);
         }
-        if (unmatchedPackets.Count > Capacity) unmatchedPackets.RemoveRange(0, unmatchedPackets.Count - Capacity);
+        var remappedCounts = countedPackets.Select(p => (Entry: replacements[p.Key], p.Value)).ToArray();
+        countedPackets.Clear();
+        foreach (var p in remappedCounts) countedPackets[p.Entry] = p.Value;
         void Remap(HashSet<LedgerEntry> set)
         {
             var updated = set.Select(e => replacements[e]).ToArray();

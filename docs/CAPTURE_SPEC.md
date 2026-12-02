@@ -334,7 +334,7 @@ are never uploaded. The pure ledger computes ownership links, notice pairings an
 Chain (kind 10), EXP (kind 25), defeat (kind 13) and light (kinds 20 and 22) records carry their paired packet
 sequence. Chain and EXP also carry the packet's raw numbers. The existing chain, EXP and loot link fields retain
 their previous rules, including open links. Packet ownership is additional evidence, not a replacement for those fields.
-The Debug tab shows current journal size, numeric path/reason, unmatched notices and packets, imbalance and grouped
+The Debug tab shows current journal size, numeric path/reason, unmatched notices, alarm packets and quiet packets, imbalance and grouped
 counts, late entries, last and maximum settle lag in ms, forced settles, overflow, unmatched light notices and kettle packets,
 and `chainDiffs` (numeric chain corrections that differed from the prior value, counted across the session).
 Those existing light counters describe the retained window. The additional ledger statistics count settled session
@@ -476,7 +476,8 @@ The existing 1 s framework signal tick drives it before finishing due records. V
 resets, recording off, disposal and capacity overflow force settlement before clearing or trimming. Every alarm-bearing
 report writes one development observer line with counts and packet sequences. The Dalamud warning has counts only
 and is throttled to one per 60 s. These diagnostics introduce no new release file writes or hooks.
-Unmatched reward and forge packets are alarms; deaths without notices have their own count.
+Unmatched reward and forge packets are alarms; deaths without notices have their own count and never enter the
+alarm or quiet packet counters. Quiet packets do not trigger or change the packet alarm line.
 Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
 counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
 cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
@@ -498,8 +499,25 @@ independent of settle cutoffs. A window is checked only after every retained mem
 with nearby reward groups without assigning item ownership. Truncated evidence makes a book not checkable.
 Complete internal candidate sets connect books even when the uploaded candidate list is capped at 8.
 Item award packets (director sub 1 and category 517) remain raw entries with no death links. `RecordLoot` supplies
-numeric item/quantity notices to the ledger. Raw awards and development inventory packets count as unmatched when
-no nearby same-item loot notice exists. The existing development inventory probes snapshot packet numbers before
+numeric item/quantity notices to the ledger. A raw award or development inventory packet with a same-item loot
+notice within 500 ms in either direction is matched and enters neither packet counter. Otherwise it is an alarm,
+except for these quiet classes:
+
+- Raw inventory updates in container 1000 (equipped gear), 2000 (currency), or 3200 to 3599 (armory).
+- Raw inventory updates in bags 0 to 3 whose item equals a category 517 packet's a2 within 500 ms in either direction.
+- Category 517 packets whose a1 is not a pairable notice row. These packets carry the notice themselves.
+- Category 517 packets whose a1 is pairable (557, 549, 9051, 9020 to 9027, or 3743), with a notice of that exact row
+  within 500 ms in either direction. Without that notice they remain alarms.
+
+Bag updates without an explaining same-item 517, unknown or missing containers, other containers, director sub 1
+item awards, and reward or forge packets without a notice remain alarms. `UnmatchedPackets` counts only alarms;
+`QuietPackets` counts quiet entries once per settled entry in session statistics and per settlement report.
+Raw inventory entries retain the nullable container number; older four-argument callers mean unknown container.
+Stored settled classifications are corrected when retained evidence arrives, including in-order appends after
+settlement and reordered entries. Alarm, quiet and matched transitions update counts and remove obsolete audit
+rows without double counting on repeated settlement. Expired history totals remain counted.
+
+The existing development inventory probes snapshot packet numbers before
 the handler and keep bounded per-slot baselines, cleared on scope changes and observation gaps. Only a known
 preceding stack supplies a delta; unseen stacks stay raw. Release builds install no inventory probe for this work,
 so their loot-versus-inventory book stays not checkable. Eureka loot links remain open under their existing rule.
@@ -510,4 +528,6 @@ Reordered entries and entries behind a settled time boundary count as late. Chan
 pairings or kettle amounts flag affected groups imbalanced immediately. A late quantitative reward added to
 an already checked group also flags that group imbalanced. Statistics retain session totals across visit
 resets; raw history, links and baselines reset. Overflow forces settlement before dropping the oldest entry and increments Overflow.
-Unmatched audit lists are independently capped at 2048. No disk queue, game operation or record delay is added.
+Alarm, quiet and unmatched-notice audit lists are independently capped at 2048 and survive visit resets with
+their session counters. Replay feeds raw recorded inventory updates, without synthesizing deltas or loot notices,
+and appends `quiet_packets` as the last statistics TSV column. No disk queue, game operation or record delay is added.
