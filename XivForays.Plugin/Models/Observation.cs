@@ -293,8 +293,12 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: chain number from the linked defeat's paired chain notice or the chain sampled at defeat.</summary>
+    /// <summary>Kind 9: the sole candidate or linked defeat's linked chain packet; otherwise the existing defeat-chain value.</summary>
     public uint? LootKillChainNumber { get; init; }
+
+    // Runtime fallback survives a delayed resolve if the packet path goes off before upload. Never serialized.
+    [JsonIgnore] internal bool ChainFromPacket { get; init; }
+    [JsonIgnore] internal uint? ChainBeforePacket { get; init; }
 
     /// <summary>Kind 9: true when the linked kill and the receipt have known chain numbers in different tiers.</summary>
     public bool? LootChainTierCrossed { get; init; }
@@ -336,10 +340,10 @@ internal sealed record Observation
     /// <summary>Settled group balance known at emit: 1 balanced, 2 imbalanced, 3 not checkable.</summary>
     public byte? PktBalance { get; init; }
 
-    /// <summary>Kind 10: raw chain number from the paired packet.</summary>
+    /// <summary>Kind 10: paired chain number. Kinds 9, 13, 20, 22 and 25: chain packet linked to the same death.</summary>
     public uint? PktChainNumber { get; init; }
 
-    /// <summary>Kind 10: raw chain duration in hundredths of a second.</summary>
+    /// <summary>Chain packet duration in hundredths of a second, paired on kind 10 or from the same death on kinds 9, 13, 20, 22 and 25.</summary>
     public uint? PktChainSecondsX100 { get; init; }
 
     /// <summary>Kind 25: raw elemental EXP total after the packet.</summary>

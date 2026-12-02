@@ -12,6 +12,7 @@ internal sealed record LedgerStats(long UnmatchedNotices, long UnmatchedPackets,
 {
     // Compatibility for the existing numeric debug view; integration of the new counters is a later step.
     public int Size => LedgerSize;
+    public long ChainDiffs { get; init; }
 }
 internal sealed record GroupBalance(long[] PacketSeqs, Balance Light, Balance Exp, Balance Loot, Balance Balance);
 internal sealed record SettleReport(bool Forced, string? ForceReason, int SettledEntries, int UnmatchedPackets,
@@ -31,6 +32,9 @@ internal sealed partial class PacketLedger
     private long? settledBoundary;
     private long unmatchedPacketCount, deathsWithoutNotice, imbalanced, grouped, fateAssociated, open;
     private long lateEntries, lagLast, lagMax, forcedSettles, overflow;
+    private long chainDiffs;
+
+    public void NoteChainDifference() => Guard(() => chainDiffs++);
 
     public long[] UnmatchedPackets { get { lock (gate) return unmatchedPackets.ToArray(); } }
     public Balance? BalanceOf(long packetSeq)
@@ -230,7 +234,7 @@ internal sealed partial class PacketLedger
     private LedgerStats StatsCore() => new(unmatchedNoticeCount, unmatchedPacketCount, imbalanced, grouped,
         fateAssociated, open, lateEntries, lagLast, lagMax, entries.Count, forcedSettles, overflow, deathsWithoutNotice,
         path, why, entries.Count(e => e.NoticeRow is { } r && LightGainRows.Type(r) != null && noticePairs.GetValueOrDefault(e) == null),
-        entries.Count(e => e.Kettle != null && !pairedPackets.Contains(e.Seq)));
+        entries.Count(e => e.Kettle != null && !pairedPackets.Contains(e.Seq))) { ChainDiffs = chainDiffs };
 
     private void Drop(LedgerEntry[] expired)
     {

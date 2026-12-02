@@ -358,6 +358,8 @@ internal sealed partial class ForaySignalModule(
             ChainAgeMs = kettleChain.AgeMs
         };
         defeat = StampNotice(defeat, packetTick == null ? null : () => ledger.PairDefeat(packetTick.Value));
+        RememberDefeatPacket(defeat);
+        defeat = StampPacketChain(defeat);
         if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
             actorDeath.Evidence.Note(defeat.VisitId, forayService.RecordingVersion, ordinal, enemyNameId, mono, mono);
         // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
@@ -372,6 +374,8 @@ internal sealed partial class ForaySignalModule(
 
     private Observation? ResolveDefeat(Observation defeat, uint? nameId, bool final, long now)
     {
+        // The chain packet can follow the defeat notice. Re-query its death sequence on every resolve attempt.
+        defeat = StampPacketChain(defeat);
         if (!actorDeath.Installed)
             return enemies.IdentifyDefeat(defeat, nameId, final, now);
         enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);

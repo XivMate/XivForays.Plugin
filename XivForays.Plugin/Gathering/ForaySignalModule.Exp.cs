@@ -11,7 +11,11 @@ internal sealed partial class ForaySignalModule
     private readonly ExpQueue expQueue = new();
     private Guid? expVisit;
 
-    private void ClearExp() => expQueue.Clear();
+    private void ClearExp()
+    {
+        expQueue.Clear();
+        defeatPacketSeqs.Clear();
+    }
 
     private void PrepareExpScope()
     {
@@ -26,7 +30,10 @@ internal sealed partial class ForaySignalModule
         }
         var visit = forayService.VisitId;
         if (expVisit is { } previousVisit && previousVisit != visit)
+        {
             FlushDepartedExp(visit);
+            defeatPacketSeqs.Clear();
+        }
         expVisit = visit;
     }
 

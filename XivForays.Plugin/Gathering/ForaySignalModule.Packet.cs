@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
@@ -13,6 +14,26 @@ internal sealed partial class ForaySignalModule
 #endif
     private long? lastLedgerWarningUs;
     private long previousLate, previousOverflow;
+    private readonly Dictionary<long, long> defeatPacketSeqs = [];
+
+    private void RememberDefeatPacket(Observation record) => ledger.Guard(() =>
+    {
+        if (record.NoticeOrdinal is not { } ordinal || record.PktSeq is not { } seq || ledger.DeathOf(seq) == null) return;
+        defeatPacketSeqs[ordinal] = seq;
+        if (defeatPacketSeqs.Count > DropLinker.MaxPending * 2)
+            defeatPacketSeqs.Remove(defeatPacketSeqs.Keys.First());
+    });
+
+    private Observation StampPacketChain(Observation record)
+    {
+        var result = PacketChainRecords.Restore(record);
+        if (record.VisitId != forayService.VisitId) return result;
+        if (!ledger.Guard(() =>
+        {
+            result = PacketChainRecords.Apply(record, ledger, defeatPacketSeqs);
+        })) return PacketLightRecords.WithoutPacket(PacketChainRecords.Restore(record), ledger.Why);
+        return result;
+    }
 
     private Observation StampNotice(Observation record, Func<PacketLedger.NoticePairing?>? pair)
     {
@@ -65,13 +86,22 @@ internal sealed partial class ForaySignalModule
         var result = record;
         if (!ledger.Guard(() =>
         {
-            result = PacketStamp.AtEmit(record, ledger.PathState, ledger.Why,
+            result = PacketStamp.AtEmit(StampPacketChain(record), ledger.PathState, ledger.Why,
                 record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null);
+            // Count once per emitted correction, not on each unresolved defeat retry.
+            var number = result.Kind == ObservationKind.Loot ? result.LootKillChainNumber : result.ChainNumber;
+            if (result.ChainFromPacket && result.ChainBeforePacket is { } old && number is { } packet && old != packet)
+            {
+                ledger.NoteChainDifference();
+#if XIVFORAYS_DEV
+                lightLog.Add(FormattableString.Invariant($"chain old={old} pkt={packet}"));
+#endif
+            }
 #if XIVFORAYS_DEV
             if (result.PacketPath == 1 && result.Kind is ObservationKind.Chain or ObservationKind.ElementalExp)
                 ComparePacketOwner(result, PacketOwner(result));
 #endif
-        })) return PacketLightRecords.WithoutPacket(record, ledger.Why);
+        })) return PacketLightRecords.WithoutPacket(PacketChainRecords.Restore(record), ledger.Why);
         return result;
     }
 
