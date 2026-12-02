@@ -76,7 +76,7 @@ internal sealed class ObservationService(
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var weatherId = CalculatedWeather.Pick(now, WeatherTable(territory));
         var player = PlayerState.Instance();
-        var result = new Observation
+        var result = CaptureKey.Stamp(new Observation
         {
             ObservedAtMs = now,
             VisitId = forayService.VisitId,
@@ -84,7 +84,7 @@ internal sealed class ObservationService(
             MapId = clientState.MapId,
             WeatherId = weatherId == 0 ? null : weatherId,
             ShownWeatherId = shownWeatherId == 0 ? null : shownWeatherId
-        };
+        });
 
         if (player == null)
             return result;
@@ -109,7 +109,7 @@ internal sealed class ObservationService(
     internal unsafe Observation GetQuestContext(Vector3 position, uint[][]? activeQuests)
     {
         var territory = forayService.TerritoryId;
-        var context = new Observation
+        var context = CaptureKey.Stamp(new Observation
         {
             ObservedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             VisitId = forayService.VisitId,
@@ -119,7 +119,7 @@ internal sealed class ObservationService(
             PlayerY = position.Y,
             PlayerZ = position.Z,
             ActiveQuests = activeQuests
-        };
+        });
         return ForayZones.IsEureka(territory) ? WithElementalLevels(context, PlayerState.Instance()) : context;
     }
 
@@ -187,7 +187,7 @@ internal sealed class ObservationService(
             if (!enabled)
                 return false;
 
-            batcher.Enqueue(observation);
+            batcher.Enqueue(CaptureKey.Stamp(observation));
             return true;
         }
     }

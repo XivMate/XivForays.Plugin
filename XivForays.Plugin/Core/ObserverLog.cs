@@ -115,7 +115,7 @@ internal sealed class ObserverLog : IDisposable
                 objectId: record.ObjectId, fate: record.FateRewardId, treasureKind: record.TreasureKind,
                 chainEvent: record.ChainEvent, items: record.ReceivedItems, defeatBy: record.DefeatBy,
                 nameId: record.ObserverNameId, ordinal: record.NoticeOrdinal, details: record));
-            return record with { CaptureSeq = entry.Sequence };
+            return record;
         }
         catch (Exception)
         {

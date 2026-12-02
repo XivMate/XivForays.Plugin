@@ -98,7 +98,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private bool ShouldObserve => output.Enabled && inScope;
 
-    private void ActorControl(long seq, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
+    private void ActorControl(long seq, long tick, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
         if (!ShouldObserve)
@@ -107,7 +107,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
         {
             Interlocked.Increment(ref actorControlCalls);
             // Death is category 6. Every category keeps the same raw arguments and makes no killer assignment.
-            output.Enqueue(ObserverLine.ActorControl(ObserverEvent.Now(seq), entity, category, a1, a2, a3, a4, a5,
+            var entry = new ObserverEvent(seq, tick, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Environment.CurrentManagedThreadId);
+            output.Enqueue(ObserverLine.ActorControl(entry, entity, category, a1, a2, a3, a4, a5,
                 a6, a7, a8, target.Id, recorded));
         }
         catch (Exception)

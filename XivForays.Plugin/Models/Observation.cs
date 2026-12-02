@@ -89,9 +89,13 @@ internal enum FateOutcome : byte
 
 internal sealed record Observation
 {
+    /// <summary>Random positive numeric session ID, shared by captures from this plugin load.</summary>
+    public long? CaptureSession { get; init; }
+    /// <summary>Sequence in the session's shared record and hook event stream, starting at 1.</summary>
+    public long? CaptureSeq { get; init; }
+    /// <summary>Monotonic microseconds at capture, retained when a context produces a record.</summary>
+    public long? CaptureTickUs { get; init; }
 #if XIVFORAYS_DEV
-    [System.Text.Json.Serialization.JsonIgnore]
-    internal long? CaptureSeq { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal uint? ObserverNameId { get; init; }
     internal uint? ObserverBaseId { get; init; }

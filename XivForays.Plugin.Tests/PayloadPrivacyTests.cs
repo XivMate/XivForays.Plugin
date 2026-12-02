@@ -44,6 +44,22 @@ public class PayloadPrivacyTests
     [InlineData(typeof(OccultContext))]
     public void UploadTypesHaveOnlyApprovedFields(Type type) => AssertOnlyApprovedFields(type, new HashSet<Type>());
 
+    [Theory]
+    [InlineData(nameof(Observation.CaptureSession), "captureSession", 71L)]
+    [InlineData(nameof(Observation.CaptureSeq), "captureSeq", 81L)]
+    [InlineData(nameof(Observation.CaptureTickUs), "captureTickUs", 91L)]
+    public void CaptureKeysAreNullableLongsAndSerializeOnlyAsNumbers(string property, string wireName, long value)
+    {
+        Assert.Equal(typeof(long?), typeof(Observation).GetProperty(property)!.PropertyType);
+        var record = Context with { CaptureSession = 71, CaptureSeq = 81, CaptureTickUs = 91 };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(JsonValueKind.Number, wire.RootElement.GetProperty(wireName).ValueKind);
+        Assert.Equal(value, wire.RootElement.GetProperty(wireName).GetInt64());
+        using var original = JsonDocument.Parse(JsonSerializer.Serialize(Context, ObservationJson.Options));
+        Assert.Equal(new[] { "captureSeq", "captureSession", "captureTickUs" }, wire.RootElement.EnumerateObject()
+            .Select(p => p.Name).Except(original.RootElement.EnumerateObject().Select(p => p.Name)).Order());
+    }
+
     // Walks the upload type and every nested record: only numbers, bools, enums, Guids (random track/visit ids) and
     // arrays of those or of nested upload records. Kind 33 alone has two allow-listed string fields.
     private static void AssertOnlyApprovedFields(Type type, HashSet<Type> seen)

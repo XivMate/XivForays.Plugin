@@ -18,6 +18,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
     private bool warned;
+    private bool captureWarned;
 
     public ActorDeathEvidence Evidence { get; } = new();
     public bool Installed => guard.Installed;
@@ -25,7 +26,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private long offThreadDrops;
     private int observerWarning;
     public long OffThreadDrops => System.Threading.Interlocked.Read(ref offThreadDrops);
-    public delegate void ActorControlObserver(long seq, uint entity, uint category, uint a1, uint a2, uint a3,
+    public delegate void ActorControlObserver(long seq, long tick, uint entity, uint category, uint a1, uint a2, uint a3,
         uint a4, uint a5, uint a6, uint a7, uint a8, GameObjectId target, bool recorded);
     public event ActorControlObserver? Observed;
 #endif
@@ -54,9 +55,20 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private void Detour(uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
-#if XIVFORAYS_DEV
-        var seq = ObserverSeq.Next();
-#endif
+        long seq = 0, tick = 0;
+        try
+        {
+            seq = CaptureKey.Next();
+            tick = CaptureKey.TickUs();
+        }
+        catch (Exception)
+        {
+            if (!captureWarned)
+            {
+                captureWarned = true;
+                Warn("ActorControl capture key unavailable.");
+            }
+        }
         // The original handler can trigger a notice synchronously. Make its death evidence available first.
         if (ActorDeath.Parse(category, entity, a1) is { } death)
         {
@@ -85,7 +97,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         if (Observed is { } observers)
             foreach (ActorControlObserver observer in observers.GetInvocationList())
             {
-                try { observer(seq, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded); }
+                try { observer(seq, tick, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded); }
                 catch (Exception)
                 {
                     if (System.Threading.Interlocked.Exchange(ref observerWarning, 1) == 0)
