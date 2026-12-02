@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Serialization;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+internal sealed record LedgerDeath(long Seq, long TickUs)
+{
+    [JsonIgnore] internal uint Entity { get; init; }
+    [JsonIgnore] internal uint KillerEntity { get; init; }
+}
+internal sealed record ChainReward(long PacketSeq, uint Number, uint SecondsX100);
+internal sealed record ExpReward(long PacketSeq, uint TotalAfter, uint ToNext, uint Amount, uint Bonus);
+internal sealed record DeathRewards(ChainReward? Chain, ExpReward? Exp, long? KettlePacketSeq);
+internal sealed record UnmatchedNotice(long Seq, uint Row, long TickUs);
+
+internal sealed partial class PacketLedger
+{
+    internal const long OwnershipUs = 150_000, DefeatPairUs = 60_000;
+    private readonly Dictionary<long, PacketLink> links = [];
+    private readonly HashSet<(long Death, int Kind)> consumed = [];
+    private readonly Dictionary<LedgerEntry, NoticePairing?> noticePairs = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LedgerEntry> delivered = new(ReferenceEqualityComparer.Instance);
+    private readonly List<UnmatchedNotice> unmatchedNotices = [];
+    private long unmatchedNoticeCount;
+
+    // Decimal arithmetic also accepts extreme synthetic ticks without overflowing a subtraction.
+    private static bool Within(long before, long after, long window) =>
+        before <= after && (decimal)after - before <= window;
+    private static bool OlderThan(long now, long tick, long age) => (decimal)now - tick > age;
+    private static int RewardKind(LedgerEntry e) => e.NoticeRow != null ? 0 :
+        e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
+        e.Kettle != null && e.A5 != 255 ? 3 : 0;
+    private static PacketLink Copy(PacketLink link) => link with
+    { CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone() };
+
+    private void ComputeLink(LedgerEntry packet)
+    {
+        var kind = RewardKind(packet);
+        var deaths = entries.Where(e => e.Category == 6 && Within(e.TickUs, packet.TickUs, OwnershipUs) && !consumed.Contains((e.Seq, kind)))
+            .OrderBy(e => e.Seq).ToArray();
+        var fates = entries.Where(e => e.Category is 2353 or 2357 && Within(e.TickUs, packet.TickUs, OwnershipUs))
+            .OrderBy(e => e.Seq).Select(e => e.Seq).ToArray();
+        var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
+            (fates.Length == 0 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
+            fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
+        links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
+            verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(), fates, false)
+        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null };
+        if (verdict == LinkVerdict.Linked) consumed.Add((deaths[0].Seq, kind));
+    }
+
+    public PacketLink? LinkOf(long packetSeq)
+    { lock (gate) return links.TryGetValue(packetSeq, out var link) ? Copy(link) : null; }
+
+    public LedgerDeath? DeathOf(long seq)
+    {
+        lock (gate)
+        {
+            var e = entries.FirstOrDefault(e => e.Seq == seq && e.Category == 6);
+            return e == null ? null : new LedgerDeath(e.Seq, e.TickUs) { Entity = e.Entity, KillerEntity = e.A1 };
+        }
+    }
+
+    public DeathRewards RewardsOf(long deathSeq)
+    {
+        lock (gate)
+        {
+            var packets = entries.Where(e => links.TryGetValue(e.Seq, out var l) && l.OwnerDeathSeq == deathSeq).ToArray();
+            var c = packets.FirstOrDefault(e => RewardKind(e) == 1);
+            var x = packets.FirstOrDefault(e => RewardKind(e) == 2);
+            return new DeathRewards(c == null ? null : new ChainReward(c.Seq, c.A1, c.A2),
+                x == null ? null : new ExpReward(x.Seq, x.A3, x.A4, x.A5, x.A6),
+                packets.FirstOrDefault(e => RewardKind(e) == 3)?.Seq);
+        }
+    }
+
+    private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743;
+    private static bool Matches(LedgerEntry p, uint row, int? discriminator) => row switch
+    {
+        557 => p.Category == 6,
+        549 => RewardKind(p) == 1 && discriminator is >= 0 && p.A1 == (uint)discriminator.Value,
+        9051 => RewardKind(p) == 2 && discriminator is >= 0 && p.A5 == (uint)discriminator.Value,
+        3743 => p.Kettle != null && p.A5 == 255,
+        >= 9020 and <= 9027 => p.Kettle != null && p.A5 != 255,
+        _ => false
+    };
+    private static int? Discriminator(LedgerEntry n) => n.NoticeRow == 549 ? n.Parameters.FirstOrDefaultNullable(0) :
+        n.NoticeRow == 9051 ? n.Parameters.FirstOrDefaultNullable(1) : null;
+
+    // Pair on append so a subsequently arriving packet cannot repair an earlier unmatched notice.
+    private void PairNotice(LedgerEntry notice)
+    {
+        var row = notice.NoticeRow!.Value;
+        if (!IsPairable(row)) return;
+        var candidates = entries.Where(e => Matches(e, row, Discriminator(notice)) && !pairedPackets.Contains(e.Seq) &&
+            Within(e.TickUs, notice.TickUs, row == 557 ? DefeatPairUs : PairUs)).OrderBy(e => e.Seq).ToArray();
+        NoticePairing? pair = null;
+        if (candidates.Length > 0)
+        {
+            var p = candidates[0];
+            var ambiguous = candidates.Length > 1;
+            var link = links.GetValueOrDefault(p.Seq);
+            if (link != null)
+            {
+                links[p.Seq] = link with { PairingAmbiguous = ambiguous };
+                link = Copy(links[p.Seq]);
+            }
+            pair = p.Kettle is { } amount ? new LightPairing(p.Seq, p.TickUs, amount, ambiguous, link) :
+                new NoticePairing(p.Seq, p.TickUs, link, ambiguous);
+            pairedPackets.Add(p.Seq);
+            pairedNotices.Add(notice.Seq);
+        }
+        else
+        {
+            unmatchedNoticeCount++;
+            unmatchedNotices.Add(new UnmatchedNotice(notice.Seq, row, notice.TickUs));
+            if (unmatchedNotices.Count > Capacity) unmatchedNotices.RemoveAt(0);
+        }
+        noticePairs[notice] = pair;
+    }
+
+    private NoticePairing? Pair(uint row, int? discriminator, long tickUs)
+    {
+        NoticePairing? result = null;
+        Guard(() =>
+        {
+            if (path != PacketPath.On) return;
+            var n = entries.FirstOrDefault(e => e.NoticeRow == row && e.TickUs == tickUs &&
+                Discriminator(e) == discriminator && !delivered.Contains(e));
+            if (n == null)
+            {
+                // Standalone callers need not append a notice first. Do not retry an already consumed notice.
+                if (entries.Any(e => e.NoticeRow == row && e.TickUs == tickUs && Discriminator(e) == discriminator)) return;
+                var parameters = row == 549 ? new[] { discriminator ?? -1 } : row == 9051 ? new[] { 0, discriminator ?? -1 } : Array.Empty<int>();
+                AddNotice(CaptureKey.Next(), row, tickUs, parameters);
+                n = entries.LastOrDefault(e => e.NoticeRow == row && e.TickUs == tickUs);
+            }
+            if (n == null) return;
+            delivered.Add(n);
+            var pair = noticePairs.GetValueOrDefault(n);
+            result = pair == null ? null : pair with { Link = pair.Link == null ? null : Copy(pair.Link) };
+        });
+        return result;
+    }
+
+    public NoticePairing? PairChain(int number, long tickUs) => Pair(549, number, tickUs);
+    public NoticePairing? PairExp(int amount, long tickUs) => Pair(9051, amount, tickUs);
+    public NoticePairing? PairDefeat(long tickUs) => Pair(557, null, tickUs);
+    public LightPairing? PairLight(bool forge, long tickUs)
+    {
+        if (forge) return Pair(3743, null, tickUs) as LightPairing;
+        uint row;
+        lock (gate) row = entries.FirstOrDefault(e => e.NoticeRow is >= 9020 and <= 9027 &&
+            e.TickUs == tickUs && !delivered.Contains(e))?.NoticeRow ?? 9020;
+        return Pair(row, null, tickUs) as LightPairing;
+    }
+
+    public UnmatchedNotice[] UnmatchedNotices { get { lock (gate) return unmatchedNotices.ToArray(); } }
+}
+
+internal static class LedgerParameters
+{
+    internal static int? FirstOrDefaultNullable(this IReadOnlyList<int> values, int index) => index < values.Count ? values[index] : null;
+}

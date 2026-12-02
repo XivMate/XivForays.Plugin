@@ -11,7 +11,7 @@ internal enum AmountKind : byte { Exact = 1, AtLeast = 2, Unknown = 3, Forge = 4
 internal enum KettleWhy : byte { None = 0, NoBaseline = 1, ContinuityLost = 2, Forge = 3, FullKettle = 4, PathOff = 5 }
 internal enum LinkVerdict : byte { None = 0, Linked = 1, GroupedSeveralDeaths = 2, GroupedDeathAndFate = 3, FateAssociated = 4, Open = 5 }
 
-// Ownership is deliberately left to the next step. Runtime entities never leave this process.
+// Runtime entities never leave this process.
 internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict Verdict, long? OwnerDeathSeq,
     long[] CandidateDeathSeqs, long[] FateSeqs, bool PairingAmbiguous)
 {
@@ -20,8 +20,8 @@ internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict
 
 internal sealed record KettleAmount(AmountKind Kind, int? Amount, KettleWhy Why, int Yield, int Bar, uint A5,
     int? BaseYield, int? BaseBar, bool BaselineFromMemory);
-internal sealed record LightPairing(long PacketSeq, long PacketTickUs, KettleAmount Amount, bool PairingAmbiguous);
-internal sealed record LedgerStats(int Size, PacketPath Path, PacketPathWhy Why, int UnmatchedLightNotices, int UnmatchedKettlePackets);
+internal sealed record LightPairing(long PacketSeq, long PacketTickUs, KettleAmount Amount, bool PairingAmbiguous,
+    PacketLink? Link = null) : PacketLedger.NoticePairing(PacketSeq, PacketTickUs, Link, PairingAmbiguous);
 
 /// <summary>Immutable raw ingredients. Trimming removes only the oldest entries; pairing never rewrites them.</summary>
 internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint Category, uint A1, uint A2,
@@ -29,13 +29,18 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
 {
     [JsonIgnore] internal uint Entity { get; init; }
     internal IReadOnlyList<int> Parameters { get; init; } = Array.AsReadOnly(Array.Empty<int>());
+    internal int? Item { get; init; }
+    internal int Delta { get; init; }
+    internal bool Inventory { get; init; }
+    internal bool Gap { get; init; }
 }
 
 /// <summary>A bounded, session-local packet and notice journal. One lock protects entries and derived amount state.</summary>
-internal sealed class PacketLedger
+internal sealed partial class PacketLedger
 {
-    internal const int Capacity = 256;
-    internal const long KeepUs = 10_000_000, PairUs = 500_000;
+    internal record NoticePairing(long PacketSeq, long PacketTickUs, PacketLink? Link, bool PairingAmbiguous);
+    internal const int Capacity = 2048;
+    internal const long KeepUs = 30_000_000, PairUs = 500_000;
     private readonly object gate = new();
     private readonly List<LedgerEntry> entries = [];
     private readonly HashSet<long> pairedPackets = [];
@@ -97,6 +102,7 @@ internal sealed class PacketLedger
 
     public void MarkGap(string reason) => Guard(() =>
     {
+        Append(new LedgerEntry(CaptureKey.SessionId, CaptureKey.Next(), newestTick, 0, 0, 0, 0, 0, 0, 0) { Gap = true });
         ClearBaselines();
         path = PacketPath.Off;
         if (!disabled) why = PacketPathWhy.Gap;
@@ -104,9 +110,11 @@ internal sealed class PacketLedger
 
     private void ResetCore()
     {
+        if (entries.Count > 0) SettleCore(newestTick, true, "reset");
         entries.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
+        ClearReconciliation();
         ClearBaselines();
         newestTick = 0;
         visit = null;
@@ -123,7 +131,9 @@ internal sealed class PacketLedger
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
         var amount = category == 109 && a2 == 6 ? ComputeAmount(a1, a3, a4, a5, tickUs) : null;
-        Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6, Kettle: amount) { Entity = entity });
+        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6, Kettle: amount) { Entity = entity };
+        Append(entry);
+        if (RewardKind(entry) != 0) ComputeLink(entry);
     });
 
     public void AddNotice(uint row, long tickUs, int[] parameters) => Guard(() =>
@@ -135,23 +145,33 @@ internal sealed class PacketLedger
     public void AddNotice(long seq, uint row, long tickUs, int[] parameters) => Guard(() =>
     {
         if (path != PacketPath.On || !AcceptsNotice(row)) return;
-        Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, 0, 0, 0, 0, 0, 0, row)
-        { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) });
+        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, 0, 0, 0, 0, 0, 0, row)
+        { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) };
+        Append(entry);
+        PairNotice(entry);
     });
 
     private void Append(LedgerEntry entry)
     {
-        entries.Add(entry);
         Trim(entry.TickUs);
+        if (entries.Count >= Capacity)
+        {
+            overflow++;
+            SettleCore(Math.Max(newestTick, entry.TickUs), true, "overflow");
+            Drop(entries.Take(entries.Count - Capacity + 1).ToArray());
+        }
+        if (settledBoundary is { } boundary && entry.TickUs < boundary)
+        {
+            lateEntries++;
+            late.Add(entry);
+        }
+        entries.Add(entry);
     }
 
     private void Trim(long tickUs)
     {
         newestTick = Math.Max(newestTick, tickUs);
-        entries.RemoveAll(e => e.TickUs < newestTick - KeepUs);
-        if (entries.Count > Capacity) entries.RemoveRange(0, entries.Count - Capacity);
-        pairedPackets.RemoveWhere(s => !entries.Exists(e => e.Seq == s));
-        pairedNotices.RemoveWhere(s => !entries.Exists(e => e.Seq == s));
+        Drop(entries.Where(e => settled.Contains(e) && OlderThan(newestTick, e.TickUs, KeepUs)).ToArray());
     }
 
     public void NoteMemoryBaseline(Guid currentVisit, int yield, int bar, long tickUs) => Guard(() =>
@@ -193,33 +213,4 @@ internal sealed class PacketLedger
         return new KettleAmount(kind, amount, reason, y, b, a5, baseline?.Yield, baseline?.Bar, fromMemory);
     }
 
-    public LightPairing? PairLight(bool forge, long tickUs)
-    {
-        LightPairing? result = null;
-        Guard(() =>
-        {
-            Trim(tickUs);
-            if (path != PacketPath.On) return;
-            var candidates = entries.Where(e => e.Kettle != null && (e.A5 == 255) == forge &&
-                !pairedPackets.Contains(e.Seq) && e.TickUs <= tickUs && tickUs - e.TickUs <= PairUs).OrderBy(e => e.Seq).ToArray();
-            if (candidates.Length == 0) return;
-            var packet = candidates[0];
-            pairedPackets.Add(packet.Seq);
-            var notice = entries.FirstOrDefault(e => e.NoticeRow is { } r && LightGainRows.Type(r) != null &&
-                (r == 3743) == forge && e.TickUs == tickUs && !pairedNotices.Contains(e.Seq));
-            if (notice != null) pairedNotices.Add(notice.Seq);
-            result = new LightPairing(packet.Seq, packet.TickUs, packet.Kettle!, candidates.Length > 1);
-        });
-        return result;
-    }
-
-    public LedgerStats Stats
-    {
-        get
-        {
-            lock (gate) return new LedgerStats(entries.Count, path, why,
-                entries.Count(e => e.NoticeRow is { } r && LightGainRows.Type(r) != null && !pairedNotices.Contains(e.Seq)),
-                entries.Count(e => e.Kettle != null && !pairedPackets.Contains(e.Seq)));
-        }
-    }
 }

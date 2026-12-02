@@ -154,8 +154,9 @@ public class PacketLedgerTests
         ledger.EnsureScope(Visit, 1, 1);
         ledger.NoteMemoryBaseline(Visit, 0, 1, 1);
         for (var i = 1; i <= 300; i++) ledger.Add(i, i, 0, 12, 0, 0, 0, 0, 0, 0);
-        Assert.Equal(256, ledger.Stats.Size);
-        ledger.AddNotice(557, 10_000_301, []);
+        Assert.Equal(300, ledger.Stats.Size);
+        ledger.Settle(1_000_000);
+        ledger.AddNotice(557, 30_000_301, []);
         Assert.Single(ledger.Entries);
         ledger.MarkGap("thread");
         Assert.Equal(PacketPath.Off, ledger.PathState);

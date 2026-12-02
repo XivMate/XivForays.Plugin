@@ -7,6 +7,24 @@ namespace XivForays.Plugin.Tests;
 internal static class LedgerReplay
 {
     internal const string Header = "session\tseq\ttick_us\tkind\tpkt_seq\tamount_kind\tamount\twhy\tbase_yield\tbase_bar\tyield\tbar\ta5";
+    internal const string LinksHeader = "session\tseq\ttick_us\tkind\tpkt_seq\tverdict\towner_death_seq\tcandidates\tfate_seqs\tambiguous\tbalance";
+    internal const string StatsHeader = "session\tunmatched_notices\tunmatched_packets\timbalanced\tgrouped\tfate_associated\topen\tlate_entries\tsettle_lag_ms_last\tsettle_lag_ms_max\tledger_size\tforced_settles\toverflow\tdeaths_without_notice\tpath\twhy\tunmatched_light_notices\tunmatched_kettle_packets";
+    internal sealed record LinkRow(string Session, long Seq, long TickUs, string Kind, long? PacketSeq,
+        PacketLink? Link, bool Ambiguous, Balance? Balance)
+    {
+        public string Tsv() => Fields(Session, Seq, TickUs, Kind, PacketSeq,
+            Link?.Verdict.ToString() ?? (PacketSeq == null ? "Open" : "None"), Link?.OwnerDeathSeq,
+            string.Join(",", Link?.CandidateDeathSeqs ?? []), string.Join(",", Link?.FateSeqs ?? []), Ambiguous ? 1 : 0,
+            Balance == null ? null : (byte)Balance.Value);
+    }
+    internal sealed record SessionResult(List<Row> Light, List<LinkRow> Links, LedgerStats Stats)
+    {
+        public string StatsTsv(string session) => Fields(session, Stats.UnmatchedNotices, Stats.UnmatchedPackets,
+            Stats.Imbalanced, Stats.Grouped, Stats.FateAssociated, Stats.Open, Stats.LateEntries,
+            Stats.SettleLagMsLast, Stats.SettleLagMsMax, Stats.LedgerSize, Stats.ForcedSettles, Stats.Overflow,
+            Stats.DeathsWithoutNotice, (byte)Stats.Path, (byte)Stats.Why, Stats.UnmatchedLightNotices, Stats.UnmatchedKettlePackets);
+    }
+    private static string Fields(params object?[] values) => string.Join("\t", values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? ""));
     internal sealed record Row(string Session, long Seq, long TickUs, string Kind, long? PacketSeq, KettleAmount? Amount)
     {
         public string Tsv() => string.Join("\t", new object?[] { Session, Seq, TickUs, Kind, PacketSeq,
@@ -14,7 +32,9 @@ internal static class LedgerReplay
             .Select(x => Convert.ToString(x, CultureInfo.InvariantCulture) ?? ""));
     }
 
-    internal static List<Row> Replay(string session, IEnumerable<string> lines)
+    internal static List<Row> Replay(string session, IEnumerable<string> lines) => ReplaySession(session, lines).Light;
+
+    internal static SessionResult ReplaySession(string session, IEnumerable<string> lines)
     {
         var events = lines.Select(line => Regex.Matches(line, @"(?:^|\s)([a-zA-Z0-9_]+)=([^\s]+)")
             .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value))
@@ -24,10 +44,28 @@ internal static class LedgerReplay
         var visit = new Guid(1, 0, 0, new byte[8]);
         ledger.EnsureScope(visit, 0, 0);
         var result = new List<Row>();
+        var linkRows = new List<LinkRow>();
+        var balances = new Dictionary<long, Balance>();
+        var ambiguities = new Dictionary<long, bool>();
+        long? nextSettle = null;
+        long lastTick = 0;
+        void Settle(long tick, bool force = false)
+        {
+            var report = ledger.Settle(tick, force, force ? "replay_end" : null);
+            foreach (var group in report.Groups)
+                foreach (var seq in group.PacketSeqs) balances[seq] = group.Balance;
+        }
         foreach (var e in events)
         {
             var seq = Number(e, "seq");
             var tick = Number(e, "tick");
+            nextSettle ??= tick + 1_000_000;
+            while (tick >= nextSettle.Value)
+            {
+                Settle(nextSettle.Value);
+                nextSettle += 1_000_000;
+            }
+            lastTick = Math.Max(lastTick, tick);
             if (e.GetValueOrDefault("hook") == "ac")
             {
                 ledger.Add(seq, tick, (uint)Number(e, "ent"), (uint)Number(e, "cat"),
@@ -35,6 +73,11 @@ internal static class LedgerReplay
                     (uint)Number(e, "a4"), (uint)Number(e, "a5"), (uint)Number(e, "a6"));
                 var entry = ledger.Entries.LastOrDefault(p => p.Seq == seq);
                 if (entry?.Kettle is { } amount) result.Add(new Row(session, seq, tick, "pkt_kettle", seq, amount));
+                if (ledger.LinkOf(seq) is { } link)
+                {
+                    var kind = entry!.Category == 12 ? "pkt_chain" : entry.Kettle != null ? "pkt_kettle" : "pkt_exp";
+                    linkRows.Add(new LinkRow(session, seq, tick, kind, seq, link, false, null));
+                }
             }
             else if (e.GetValueOrDefault("hook") == "lm")
             {
@@ -46,10 +89,26 @@ internal static class LedgerReplay
                     parameters.Add(n);
                 }
                 ledger.AddNotice(seq, row, tick, parameters.ToArray());
+                PacketLedger.NoticePairing? pairing = row switch
+                {
+                    557 => ledger.PairDefeat(tick),
+                    549 when parameters.Count > 0 => ledger.PairChain(parameters[0], tick),
+                    9051 when parameters.Count > 1 => ledger.PairExp(parameters[1], tick),
+                    >= 9020 and <= 9027 or 3743 => ledger.PairLight(row == 3743, tick),
+                    _ => null
+                };
                 if (LightGainRows.Type(row) != null)
                 {
-                    var pair = ledger.PairLight(row == 3743, tick);
+                    var pair = pairing as LightPairing;
                     result.Add(new Row(session, seq, tick, row == 3743 ? "forge" : "light", pair?.PacketSeq, pair?.Amount));
+                }
+                if (PacketLedger.AcceptsNotice(row))
+                {
+                    var kind = row switch { 557 => "n_defeat", 549 => "n_chain", 9051 => "n_exp", 3743 => "n_forge",
+                        9053 => "n_level_up", 9054 => "n_level_down", _ => "n_light" };
+                    linkRows.Add(new LinkRow(session, seq, tick, kind, pairing?.PacketSeq, pairing?.Link,
+                        pairing?.PairingAmbiguous ?? false, null));
+                    if (pairing != null) ambiguities[pairing.PacketSeq] = pairing.PairingAmbiguous;
                 }
             }
             else if (e.GetValueOrDefault("hook") == "rec" && Number(e, "kind") == 20 &&
@@ -58,7 +117,14 @@ internal static class LedgerReplay
                      int.TryParse(e.GetValueOrDefault("bar"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var b))
                 ledger.NoteMemoryBaseline(visit, y, b, tick);
         }
-        return result;
+        Settle(lastTick, true);
+        linkRows = linkRows.Select(r => r with
+        {
+            Balance = r.PacketSeq is { } s && balances.TryGetValue(s, out var b) ? b : null,
+            Ambiguous = r.Kind.StartsWith("pkt_", StringComparison.Ordinal) && r.PacketSeq is { } p
+                ? ambiguities.GetValueOrDefault(p) : r.Ambiguous
+        }).ToList();
+        return new SessionResult(result, linkRows, ledger.Stats);
     }
 
     private static long Number(Dictionary<string, string> e, string key)

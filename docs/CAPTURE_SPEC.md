@@ -320,15 +320,19 @@ Weather fields (0.0.0.18): every record that carries the shared context has `wea
 ## Packet ledger and kettle amounts
 
 The packet path runs in all builds behind the existing sharing, recordable-territory and framework-thread gates.
-`PacketLedger` is an append-only in-memory journal, trimmed to at most 256 entries and 10 seconds of event time.
+`PacketLedger` is an append-only in-memory journal, capped at 2048 entries. Settled history older than 30 seconds
+of event time is removed; unsettled entries are reconciled before capacity eviction.
 It retains raw ActorControl categories 6, 12, 109 (director subs 6 and 0x80000010), 2353 and 2357, and numeric
 LogMessage rows 557, 549, 9051, 9053, 9054, 9020 to 9027 and 3743. Runtime entity values remain internal and
-are never uploaded. Ownership linking, chain/EXP packet use and reconciliation are not implemented in this step.
+are never uploaded. The pure ledger computes ownership links, notice pairings and reconciliation results.
+Chain/EXP record integration and framework-tick settlement remain separate work; record builders are unchanged.
 The Debug tab shows current journal size, numeric path/reason, unmatched light notices and unmatched kettle packets.
-Counts describe the retained window, not settled session totals. Pairing metadata is separate from immutable entries.
+Those existing light counters describe the retained window. The additional ledger statistics count settled session
+results, late arrivals, overflow and forced settles. Pairing metadata is separate from immutable entries.
 
 For kinds 20 and 22, a light notice takes the oldest unpaired kettle packet at or before it within 500 ms,
-with the same forge flag. Multiple candidates mark the local pairing as ambiguous; no death owner is assigned.
+with the same forge flag. Multiple candidates mark the local pairing as ambiguous. The ledger also exposes
+the packet's ownership link; the existing light record path does not yet serialize that link.
 One pairing is shared by both kinds. A paired kind 22 bypasses the 400 ms duplicate-notice filter. The filter
 continues for an unpaired notice. The packet amount is fixed at the notice, before the existing hold finishes.
 Kind 22 keeps sample-based `gainYieldBefore`, `gainBarBefore`, `gainYieldAfter`, `gainBarAfter` and EXP context,
@@ -365,5 +369,39 @@ When off or unpaired, existing sampled fallback values continue with path 0 or 2
 
 Validation boundary: pure synthetic tests cover values, pairing, fallback, bounds, resets and guard behavior.
 The opt-in replay test reads `session-NN.log` files only when `XIVFORAYS_REPLAY_DIR` is set and writes the numeric
-TSV only when `XIVFORAYS_REPLAY_OUT` is set. It does not settle or assign owners. Native hook behavior and the
-documented two-client zone-hook check still require in-game evidence.
+light TSV only when `XIVFORAYS_REPLAY_OUT` is set. It settles every second of replay tick time and forces a final
+settle. `XIVFORAYS_REPLAY_OUTDIR` independently selects a directory for `links.tsv` and `stats.tsv`. The first
+contains every chain, EXP and non-forge kettle reward and every supported notice, including level up/down
+(`n_level_up`, `n_level_down`). The second contains final per-session numeric statistics. Runtime entities are
+excluded from both. Native hook behavior and the documented two-client zone-hook check still require in-game evidence.
+
+### Ledger ownership and settlement (pure logic)
+
+Ownership is fixed when a reward packet is appended. Eligible deaths precede the reward by at most 150 ms and
+have not already been linked to that reward kind. Exactly one death without FATE evidence links; several
+deaths stay grouped and consume none. A death plus FATE evidence stays grouped; only FATE evidence gives
+FATE-associated; neither gives open. Both FATE categories 2353 and 2357 use the same 150 ms window. Candidate
+death capture sequences are oldest first and capped at 8. No group chooses a runtime entity as owner.
+
+Chain notices match positive chain numbers and EXP notices match parameter 1 against the packet amount.
+Defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
+both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. Notice pairing is fixed at
+append, so a notice arriving before its packet stays unmatched. Standalone pair methods append a numeric
+notice when the caller has not already supplied one. `PacketLedger.NoticePairing` is nested because the
+existing loot notice matcher already uses the top-level name `NoticePairing`. `LightPairing` retains its
+existing amount interface and derives from the ledger pairing result.
+
+`Settle` reconciles entries older than 750 ms once, or all entries when forced, preserving the force reason.
+Unmatched rewards are alarms; deaths without notices have their own count. Connected death candidate lists
+define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
+Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
+amounts, saturation or different directors make that light book not checkable. EXP amounts are compared with
+the total change; changed to-next values or an intervening level up/down notice make EXP not checkable.
+Inventory delta and loot hooks compare per-item batch sums where both exist, without assigning item ownership.
+Any imbalance flags the book without changing ownership or amounts. A present but uncheckable book makes the
+combined result not checkable unless another book is imbalanced. An absent book contributes no verdict.
+
+Entries arriving behind a settled time boundary count as late. A late quantitative reward added to an already
+checked group flags that group imbalanced. Statistics retain session totals across visit resets; raw history,
+links and baselines reset. Overflow forces settlement before dropping the oldest entry and increments Overflow.
+Unmatched audit lists are independently capped at 2048. No disk queue, game operation or record delay is added.
