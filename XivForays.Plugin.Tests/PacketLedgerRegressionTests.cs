@@ -346,6 +346,56 @@ public class PacketLedgerRegressionTests
     }
 
     [Theory]
+    [InlineData(100u, 0u, 9053u, 60, 59, 0u, 10u, 3)]
+    [InlineData(100u, 0u, 9053u, 60, 59, 0u, 11u, 3)]
+    [InlineData(0u, 200u, 9053u, 2, 1, 95u, 5u, 3)]
+    [InlineData(0u, 200u, 9053u, 2, 1, 95u, 6u, 3)]
+    [InlineData(100u, 0u, 9054u, 1, 2, 95u, 5u, 3)]
+    [InlineData(0u, 200u, 9054u, 1, 2, 95u, 5u, 3)]
+    [InlineData(100u, 200u, 9053u, 2, 1, 0u, 10u, 1)]
+    public void CrossingBoundaryRejectsZeroRequirementsButAllowsZeroTotal(uint previousNext, uint next,
+        uint row, int after, int before, uint total, uint amount, int expected)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Death(ledger, 2, 101);
+        Exp(ledger, 3, 102, 90, 10, previousNext);
+        ledger.AddNotice(4, row, 103, [after, before]);
+        Exp(ledger, 5, 104, total, amount, next);
+        Assert.Equal((Balance)expected, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
+        Assert.Equal((Balance)expected, ledger.BalanceOf(1));
+    }
+
+    [Theory]
+    [InlineData(5u)] [InlineData(6u)]
+    public void ZeroRequirementsWithoutLevelNoticeAreNotCheckable(uint amount)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger, 1, 100); Death(ledger, 2, 101);
+        Exp(ledger, 3, 102, 90, 10, 0); Exp(ledger, 4, 103, 95, amount, 0);
+        Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
+    }
+
+    [Fact]
+    public void SingleZeroRequirementPacketIsNotCheckable()
+    {
+        var ledger = new PacketLedger();
+        Exp(ledger, 1, 100, 90, 10, 0);
+        Assert.Equal(Balance.NotCheckable, Assert.Single(ledger.Settle(1_000_000).Groups).Exp);
+    }
+
+    [Theory]
+    [InlineData(0u, 3)] [InlineData(100u, 1)]
+    public void InitialCrossingRequiresUsableRequirementFromPrecedingBook(uint previousNext, int expected)
+    {
+        var ledger = new PacketLedger();
+        Exp(ledger, 1, 0, 90, 10, previousNext);
+        ledger.AddNotice(2, 9053, 200_000, [2, 1]);
+        Death(ledger, 3, 200_001); Exp(ledger, 4, 200_002, 5, 15, 200);
+        ledger.Settle(1_000_000);
+        Assert.Equal((Balance)expected, ledger.BalanceOf(4));
+    }
+
+    [Theory]
     [InlineData(9053u, 1, 2)]
     [InlineData(9053u, 1, 1)]
     [InlineData(9054u, 1, 3)]

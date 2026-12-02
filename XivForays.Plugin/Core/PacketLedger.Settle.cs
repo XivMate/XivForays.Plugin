@@ -244,10 +244,12 @@ internal sealed partial class PacketLedger
     private Balance ExpBalance(LedgerEntry[] book)
     {
         var packets = book.Where(e => RewardKind(e) == 2).ToArray();
-        if (packets.Length == 0 || packets.Select(e => e.A1).Distinct().Count() != 1) return Balance.NotCheckable;
+        if (packets.Length == 0 || packets.Any(e => e.A4 == 0) ||
+            packets.Select(e => e.A1).Distinct().Count() != 1) return Balance.NotCheckable;
         static bool Before(LedgerEntry a, LedgerEntry b) => a.TickUs < b.TickUs || a.TickUs == b.TickUs && a.Seq < b.Seq;
         long? Step(LedgerEntry previous, LedgerEntry next)
         {
+            if (previous.A4 == 0 || next.A4 == 0) return null;
             if (entries.Any(e => e.Gap && Before(previous, e) && Before(e, next))) return null;
             var levels = entries.Where(e => e.NoticeRow is 9053 or 9054 && Before(previous, e) && Before(e, next)).ToArray();
             if (previous.A4 == next.A4)

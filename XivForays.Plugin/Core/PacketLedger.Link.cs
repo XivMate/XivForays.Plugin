@@ -35,7 +35,10 @@ internal sealed partial class PacketLedger
         e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
         e.Category == 109 && e.A2 == 6 && e.A5 is 1 or 2 or 3 ? 3 : 0;
     private static PacketLink Copy(PacketLink link) => link with
-    { CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone() };
+    {
+        CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone(),
+        Fates = (LedgerFate[])link.Fates.Clone()
+    };
 
     private void ComputeLink(LedgerEntry packet)
     {
@@ -43,14 +46,15 @@ internal sealed partial class PacketLedger
         var deaths = entries.Where(e => e.Category == 6 && Within(e.TickUs, packet.TickUs, OwnershipUs) && !consumed.Contains((e.Seq, kind)))
             .OrderBy(e => e.Seq).ToArray();
         var fates = entries.Where(e => e.Category is 2353 or 2357 && Within(e.TickUs, packet.TickUs, OwnershipUs))
-            .OrderBy(e => e.Seq).Select(e => e.Seq).ToArray();
+            .OrderBy(e => e.Seq).Select(e => new LedgerFate(e.Seq, e.TickUs, (ushort)e.Category, e.A1, e.A2)).ToArray();
         var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
             (fates.Length == 0 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
         links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
-            verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(), fates, false)
-        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null };
+            verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(),
+            fates.Select(f => f.Seq).ToArray(), false)
+        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates };
         if (verdict == LinkVerdict.Linked) consumed.Add((deaths[0].Seq, kind));
     }
 

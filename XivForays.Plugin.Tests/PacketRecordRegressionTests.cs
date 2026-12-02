@@ -64,6 +64,38 @@ public class PacketRecordRegressionTests
     }
 
     [Theory]
+    [InlineData(1)] [InlineData(2)]
+    public void FateEvictedAtNoticeCapacityMustNotDisablePath(int fateCount)
+    {
+        var ledger = new PacketLedger();
+        ledger.Add(1, 100, 0, 2353, 71, 5, 0, 0, 0, 0);
+        if (fateCount == 2) ledger.Add(2, 105, 0, 2357, 72, 7, 0, 0, 0, 0);
+        var rewardSeq = fateCount + 1;
+        ledger.Add(rewardSeq, 110, 0, 109, Director, 0x80000010, 10, 100, 10, 0);
+        for (var seq = rewardSeq + 1; seq <= PacketLedger.Capacity; seq++)
+            ledger.Add(seq, 110 + seq, 0, 517, 0, 71, 1, 0, 0, 0);
+        ledger.AddNotice(PacketLedger.Capacity + 1, 9051, 3000, [0, 10]);
+        Assert.Equal(1, ledger.Stats.Overflow);
+        Assert.Null(ledger.FateOf(1));
+        if (fateCount == 2) Assert.NotNull(ledger.FateOf(2));
+        var pair = ledger.PairExp(10, 3000);
+        Assert.NotNull(pair);
+        Assert.Equal(LinkVerdict.FateAssociated, pair.Link!.Verdict);
+        Observation? record = null;
+        Assert.True(ledger.Guard(() => record = PacketStamp.ForNotice(new Observation(), pair,
+            ledger.PathState, ledger.Why, ledger)));
+        Assert.False(ledger.Disabled);
+        Assert.Equal(PacketPath.On, ledger.PathState);
+        Assert.NotNull(record);
+        Assert.Equal((byte)1, record.PacketPath);
+        Assert.Equal(fateCount == 1 ? new long[] { 1 } : new long[] { 1, 2 }, record.PktFateSeqs);
+        Assert.Equal(fateCount == 1 ? new long[] { 100 } : new long[] { 100, 105 }, record.PktFateTicksUs);
+        Assert.Equal(fateCount == 1 ? new ushort[] { 2353 } : new ushort[] { 2353, 2357 }, record.PktFateCategories);
+        Assert.Equal(fateCount == 1 ? new uint[] { 71 } : new uint[] { 71, 72 }, record.PktFateIds);
+        Assert.Equal(fateCount == 1 ? new uint[] { 5 } : new uint[] { 5, 7 }, record.PktFateStates);
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public void FinalBoundaryRestoresExactAndSaturatedLightFallbacks(bool full)
     {

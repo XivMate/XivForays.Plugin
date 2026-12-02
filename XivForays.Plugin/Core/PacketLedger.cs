@@ -16,6 +16,7 @@ internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict
     long[] CandidateDeathSeqs, long[] FateSeqs, bool PairingAmbiguous)
 {
     [JsonIgnore] internal uint? OwnerDeathEntity { get; init; }
+    [JsonIgnore] internal LedgerFate[] Fates { get; init; } = [];
 }
 
 internal sealed record KettleAmount(AmountKind Kind, int? Amount, KettleWhy Why, int Yield, int Bar, uint A5,

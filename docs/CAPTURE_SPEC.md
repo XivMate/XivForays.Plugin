@@ -482,9 +482,11 @@ counts the missing notice as unmatched (deaths in the separate deaths-without-no
 cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
 ticks, categories, game-defined IDs and raw states distinguish the retained FATE inputs without decoding them.
 FATE packets without an associated uploaded reward remain local to the journal.
+Associated FATE sequence, tick, category, ID and state are retained with the reward link so history eviction cannot remove its stamping ingredients or misalign the parallel arrays.
 Connected death candidate lists define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
 Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
-amounts, saturation or different directors make that light book not checkable. EXP amounts are compared with
+amounts, saturation or different directors make that light book not checkable.
+A zero EXP requirement in the book or a preceding packet used for crossing arithmetic makes the EXP book NotCheckable. EXP amounts are compared with
 the total change. With a changed requirement and exactly one intervening level-up notice whose parameter 0
 (level after) minus parameter 1 (level before) is exactly 1, the step is
 previous requirement minus previous total plus next total. A single level-down requires before minus after
