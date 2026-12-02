@@ -12,8 +12,16 @@ public class QuietPacketTests
     public void FateCarrierAndTenEquippedUpdatesAreQuiet()
     {
         var ledger = new PacketLedger();
+        var inventory = new InventoryPacketState();
         Carrier(ledger, 1, 100);
-        for (var i = 0; i < 10; i++) ledger.NoteInventoryPacket(2 + i, 101 + i, (uint)(71 + i), 1, 1000);
+        for (ushort i = 0; i < 10; i++)
+        {
+            var item = (uint)(71 + i);
+            inventory.Observe(1, 1000, i, item, 1, false);
+            var metadataOnly = inventory.IsMetadataOnly(1, 1000, i, item, 1);
+            ledger.NoteInventoryPacket(2 + i, 101 + i, item, 1, 1000, metadataOnly);
+            Assert.Empty(inventory.Observe(1, 1000, i, item, 1, true));
+        }
         var report = ledger.Settle(1_000_000);
         Assert.Equal(0, report.UnmatchedPackets);
         Assert.Equal(0, ledger.Stats.UnmatchedPackets);
@@ -75,13 +83,178 @@ public class QuietPacketTests
     [InlineData(3400)]
     [InlineData(3500)]
     [InlineData(3599)]
-    public void NoticeLessInventoryContainersAreQuiet(int container)
+    public void MetadataOnlyInventoryContainersAreQuiet(int container)
     {
         var ledger = new PacketLedger();
-        ledger.NoteInventoryPacket(1, 100, 71, 1, (ushort)container);
+        ledger.NoteInventoryPacket(1, 100, 71, 1, (ushort)container, metadataOnly: true);
         Assert.Equal((ushort)container, Assert.Single(ledger.Entries).Container);
         Assert.Equal(1, ledger.Settle(1_000_000).QuietPackets);
         Assert.Equal(0, ledger.Stats.UnmatchedPackets);
+    }
+
+    [Theory]
+    [InlineData(657)]
+    [InlineData(3538)]
+    [InlineData(3599)]
+    [InlineData(1232)]
+    [InlineData(1233)]
+    [InlineData(3783)]
+    [InlineData(9999)]
+    public void LootAndUnknownCarriersDoNotExplainBagUpdates(uint row)
+    {
+        var ledger = new PacketLedger();
+        ledger.NoteInventoryPacket(1, 100, 71, 1, 0);
+        Carrier(ledger, 2, 101, row, 71);
+        var report = ledger.Settle(1_000_000);
+        Assert.Equal(2, report.UnmatchedPackets);
+        Assert.Equal(0, report.QuietPackets);
+        Assert.Equal(new long[] { 1, 2 }, ledger.UnmatchedPackets);
+    }
+
+    [Theory]
+    [InlineData(1946)]
+    [InlineData(1948)]
+    [InlineData(3980)]
+    [InlineData(1258)]
+    [InlineData(1605)]
+    [InlineData(2173)]
+    public void AllowListedCarriersAreQuietButDoNotExplainBags(uint row)
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, 1, 100, row, 71);
+        ledger.NoteInventoryPacket(2, 101, 71, 1, 0);
+        var report = ledger.Settle(1_000_000);
+        Assert.Equal(1, report.UnmatchedPackets);
+        Assert.Equal(1, report.QuietPackets);
+        Assert.Equal(new long[] { 1 }, ledger.QuietPackets);
+        Assert.Equal(new long[] { 2 }, ledger.UnmatchedPackets);
+    }
+
+    [Fact]
+    public void MetadataRequiresTheExactKnownStackBeforeObservation()
+    {
+        var inventory = new InventoryPacketState();
+        Assert.False(inventory.IsMetadataOnly(1, 1000, 2, 71, 1));
+        inventory.Observe(1, 1000, 2, 71, 1, false);
+        Assert.True(inventory.IsMetadataOnly(1, 1000, 2, 71, 1));
+        Assert.True(inventory.IsMetadataOnly(2, 1000, 2, 71, 1));
+        Assert.False(inventory.IsMetadataOnly(1, 3200, 2, 71, 1));
+        Assert.False(inventory.IsMetadataOnly(1, 1000, 3, 71, 1));
+        Assert.False(inventory.IsMetadataOnly(1, 1000, 2, 72, 1));
+        Assert.False(inventory.IsMetadataOnly(1, 1000, 2, 71, 2));
+        inventory.Observe(1, 1000, 2, 71, 2, true);
+        Assert.True(inventory.IsMetadataOnly(1, 1000, 2, 71, 2));
+        inventory.Clear();
+        Assert.False(inventory.IsMetadataOnly(1, 1000, 2, 71, 2));
+    }
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(2000)]
+    [InlineData(3200)]
+    [InlineData(3599)]
+    public void UnknownOrChangedStacksStayAlarm(int container)
+    {
+        foreach (var (known, item, quantity) in new[] { (false, 71u, 1u), (true, 71u, 2u), (true, 72u, 1u) })
+        {
+            var ledger = new PacketLedger();
+            var inventory = new InventoryPacketState();
+            if (known) inventory.Observe(1, (ushort)container, 0, 71, 1, false);
+            var metadataOnly = inventory.IsMetadataOnly(1, (ushort)container, 0, item, quantity);
+            ledger.NoteInventoryPacket(1, 100, item, quantity, (ushort)container, metadataOnly);
+            inventory.Observe(1, (ushort)container, 0, item, quantity, true);
+            Assert.False(Assert.Single(ledger.Entries).MetadataOnly);
+            Assert.Equal(1, ledger.Settle(1_000_000).UnmatchedPackets);
+            Assert.Equal(0, ledger.Stats.QuietPackets);
+        }
+    }
+
+    [Theory]
+    [InlineData(1258)]
+    [InlineData(1605)]
+    public void GilCarrierExplainsOnlyOneCurrencyUpdate(uint row)
+    {
+        var ledger = new PacketLedger();
+        ledger.NoteInventoryPacket(1, 100, 1, 10, 2000);
+        ledger.NoteInventoryPacket(2, 101, 1, 20, 2000);
+        Carrier(ledger, 3, 102, row, 1);
+        var report = ledger.Settle(1_000_000);
+        Assert.Equal(1, report.UnmatchedPackets);
+        Assert.Equal(2, report.QuietPackets);
+        Assert.Equal(new long[] { 2 }, ledger.UnmatchedPackets);
+        Assert.Equal(new long[] { 1, 3 }, ledger.QuietPackets);
+        ledger.AddNotice(4, 9053, 99, [2, 1]);
+        Assert.False(ledger.Disabled);
+        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(2, ledger.Stats.QuietPackets);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ForgeNoticesAreConsumedOnceBeforeAndAfterSettlement(bool settleFirst, bool reverse)
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, reverse ? 2 : 1, reverse ? 200 : 100, 3743, 71);
+        Carrier(ledger, reverse ? 1 : 2, reverse ? 100 : 200, 3743, 72);
+        if (settleFirst)
+        {
+            ledger.Settle(1_000_000);
+            Assert.Equal(2, ledger.Stats.UnmatchedPackets);
+        }
+        // The earlier carrier takes the notice, even though it is nearer the second carrier.
+        ledger.AddNotice(3, 3743, reverse ? 199 : 201, []);
+        ledger.Settle(1_000_000);
+        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(1, ledger.Stats.QuietPackets);
+        Assert.Equal(new long[] { 1 }, ledger.QuietPackets);
+        Assert.Equal(new long[] { 2 }, ledger.UnmatchedPackets);
+        // Force another derivation over the same carrier and notice evidence.
+        ledger.AddNotice(4, 9053, 50, [2, 1]);
+        Assert.False(ledger.Disabled);
+        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(1, ledger.Stats.QuietPackets);
+        Assert.Equal(new long[] { 1 }, ledger.QuietPackets);
+        Assert.Equal(new long[] { 2 }, ledger.UnmatchedPackets);
+        ledger.Settle(2_000_000);
+        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(1, ledger.Stats.QuietPackets);
+    }
+
+    [Theory]
+    [InlineData(50, 160, 200, 1)]
+    [InlineData(50, 250, 200, 0)]
+    [InlineData(50, 250, 100, 0)]
+    public void ForgeAssignmentUsesNearestNoticeThenSequence(long firstNotice, long secondNotice, long secondCarrier, int alarms)
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, 1, 150, 3743);
+        // Near the window edge, this carrier can reach the second notice but not the first.
+        Carrier(ledger, 2, secondCarrier + PacketLedger.PairUs, 3743);
+        ledger.AddNotice(3, 3743, firstNotice, []);
+        ledger.AddNotice(4, 3743, secondNotice, []);
+        ledger.Settle(2_000_000);
+        Assert.False(ledger.Disabled);
+        Assert.Equal(alarms, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(2 - alarms, ledger.Stats.QuietPackets);
+    }
+
+    [Fact]
+    public void BagRequiresItsCarriersOwnConsumedNotice()
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, 1, 100, 3743, 71);
+        Carrier(ledger, 2, 200, 3743, 72);
+        ledger.NoteInventoryPacket(3, 201, 72, 1, 0);
+        ledger.AddNotice(4, 3743, 202, []);
+        ledger.Settle(1_000_000);
+        Assert.Equal(2, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(new long[] { 1 }, ledger.QuietPackets);
+        ledger.AddNotice(5, 3743, 203, []);
+        Assert.Equal(0, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(3, ledger.Stats.QuietPackets);
     }
 
     [Fact]
@@ -89,7 +262,8 @@ public class QuietPacketTests
     {
         var ledger = new PacketLedger();
         ledger.NoteInventoryPacket(1, 100, 71, 1, 0);
-        Carrier(ledger, 2, 101, item: 72);
+        Carrier(ledger, 2, 101, 3743, 72);
+        ledger.AddNotice(3, 3743, 102, []);
         ledger.Settle(1_000_000);
         Assert.Equal(1, ledger.Stats.UnmatchedPackets);
         Assert.Equal(new long[] { 1 }, ledger.UnmatchedPackets);
@@ -109,7 +283,7 @@ public class QuietPacketTests
     [InlineData(9026)]
     [InlineData(9027)]
     [InlineData(3743)]
-    public void PairableCarrierRequiresSameRowNotice(int row)
+    public void OnlyForgeCarrierCanBeQuietedBySameRowNotice(int row)
     {
         var ledger = new PacketLedger();
         Carrier(ledger, 1, 100, (uint)row);
@@ -118,9 +292,9 @@ public class QuietPacketTests
         Assert.Equal(1, ledger.Stats.UnmatchedPackets);
         Assert.Equal(0, ledger.Stats.QuietPackets);
         ledger.AddNotice(3, (uint)row, 102, [1, 1]);
-        Assert.Equal(0, ledger.Stats.UnmatchedPackets);
-        Assert.Equal(1, ledger.Stats.QuietPackets);
-        Assert.Empty(ledger.UnmatchedPackets);
+        Assert.Equal(row == 3743 ? 0 : 1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(row == 3743 ? 1 : 0, ledger.Stats.QuietPackets);
+        if (row == 3743) Assert.Empty(ledger.UnmatchedPackets);
     }
 
     [Theory]
@@ -133,7 +307,8 @@ public class QuietPacketTests
     {
         var bag = new PacketLedger();
         bag.NoteInventoryPacket(1, 1_000_000, 71, 1, 3);
-        Carrier(bag, 2, 1_000_000 + offset, item: 71);
+        Carrier(bag, 2, 1_000_000 + offset, 3743, 71);
+        bag.AddNotice(3, 3743, 1_000_000 + offset, []);
         bag.Settle(3_000_000);
         Assert.Equal(quiet ? 0 : 1, bag.Stats.UnmatchedPackets);
         Assert.Equal(quiet ? 2 : 1, bag.Stats.QuietPackets);
@@ -173,8 +348,8 @@ public class QuietPacketTests
         ledger.NoteInventoryPacket(1, 200, 24122, 1, 0);
         Carrier(ledger, 2, 201, 3743);
         ledger.Settle(1_000_000);
-        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
-        Assert.Equal(1, ledger.Stats.QuietPackets);
+        Assert.Equal(2, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(0, ledger.Stats.QuietPackets);
         ledger.AddNotice(3, 3743, reordered ? 199 : 202, []);
         Assert.False(ledger.Disabled);
         Assert.Equal(0, ledger.Stats.UnmatchedPackets);
@@ -200,7 +375,8 @@ public class QuietPacketTests
         ledger.NoteInventoryPacket(1, 200, 71, 1, 0);
         ledger.Settle(1_000_000);
         Assert.Equal(1, ledger.Stats.UnmatchedPackets);
-        Carrier(ledger, 2, reordered ? 199 : 201, item: 71);
+        ledger.AddNotice(3, 3743, 198, []);
+        Carrier(ledger, 2, reordered ? 199 : 201, 3743, 71);
         Assert.Equal(0, ledger.Stats.UnmatchedPackets);
         Assert.Equal(1, ledger.Stats.QuietPackets);
         Assert.Empty(ledger.UnmatchedPackets);
@@ -228,13 +404,14 @@ public class QuietPacketTests
     public void RederivationCanMoveQuietToAlarmWhenRetainedExplanationExpires()
     {
         var ledger = new PacketLedger();
-        Carrier(ledger, 1, 100, item: 71);
+        Carrier(ledger, 1, 100, 3743, 71);
+        ledger.AddNotice(3, 3743, 100, []);
         ledger.NoteInventoryPacket(2, 200, 71, 1, 0);
         ledger.Settle(1_000_000);
         ledger.Advance(PacketLedger.KeepUs + 101);
         Assert.Single(ledger.Entries);
         // Reordered evidence re-evaluates the bag, while preserving the expired carrier's session total.
-        ledger.AddNotice(3, 9053, 150, [2, 1]);
+        ledger.AddNotice(4, 9053, 150, [2, 1]);
         Assert.False(ledger.Disabled);
         Assert.Equal(1, ledger.Stats.UnmatchedPackets);
         Assert.Equal(1, ledger.Stats.QuietPackets);
@@ -246,12 +423,58 @@ public class QuietPacketTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EvictionAndUnrelatedRefreshNeverTurnQuietIntoAlarm(bool capacity)
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, 1, 100, 3743, 71);
+        ledger.AddNotice(2, 3743, 101, []);
+        ledger.NoteInventoryPacket(3, 200, 71, 1, 0);
+        ledger.Settle(1_000_000);
+        Assert.Equal(2, ledger.Stats.QuietPackets);
+        if (capacity)
+        {
+            for (var i = 0; i < PacketLedger.Capacity - 3; i++)
+                ledger.NoteInventoryPacket(4 + i, 201 + i, 72, 1, 1000, metadataOnly: true);
+        }
+        else ledger.Advance(PacketLedger.KeepUs + 102);
+        ledger.AddNotice(10_000, 9053, capacity ? 3000 : PacketLedger.KeepUs + 102, [2, 1]);
+        Assert.False(ledger.Disabled);
+        Assert.DoesNotContain(ledger.Entries, e => e.Seq == 1);
+        Assert.Contains(ledger.Entries, e => e.Seq == 3);
+        Assert.Contains(3L, ledger.QuietPackets);
+        Assert.DoesNotContain(3L, ledger.UnmatchedPackets);
+        Assert.Equal(0, ledger.Stats.UnmatchedPackets);
+    }
+
+    [Fact]
+    public void ExpiredEvidenceCannotCreateANewQuietEntry()
+    {
+        var ledger = new PacketLedger();
+        Carrier(ledger, 1, 100, 3743, 71);
+        ledger.AddNotice(2, 3743, 100, []);
+        ledger.Settle(1_000_000);
+        ledger.Advance(PacketLedger.KeepUs + 101);
+        Assert.Empty(ledger.Entries);
+        ledger.NoteInventoryPacket(3, 200, 71, 1, 0);
+        ledger.Settle(PacketLedger.KeepUs + 102);
+        Assert.False(ledger.Disabled);
+        Assert.Equal(1, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(1, ledger.Stats.QuietPackets);
+        Assert.Equal(new long[] { 3 }, ledger.UnmatchedPackets);
+    }
+
+    [Theory]
     [InlineData(0, 2173)]
     [InlineData(1000, 2173)]
     [InlineData(4000, 2173)]
     [InlineData(0, 3743)]
     [InlineData(1000, 3743)]
     [InlineData(4000, 3743)]
+    [InlineData(0, 657)]
+    [InlineData(0, 1232)]
+    [InlineData(0, 3783)]
     public void SameItemLootMatchesInventoryAndCarrierBeforeQuietClassification(int container, uint row)
     {
         var ledger = new PacketLedger();
@@ -279,7 +502,7 @@ public class QuietPacketTests
             if (quiet)
             {
                 Carrier(ledger, 5, 104);
-                ledger.NoteInventoryPacket(6, 105, 72, 1, 1000);
+                ledger.NoteInventoryPacket(6, 105, 72, 1, 1000, metadataOnly: true);
             }
             ledger.AddNotice(7, 557, 110, []);
             ledger.AddNotice(8, 549, 111, [1]);
@@ -324,7 +547,7 @@ public class QuietPacketTests
     {
         var ledger = new PacketLedger();
         for (var i = 0; i <= PacketLedger.Capacity; i++)
-            ledger.NoteInventoryPacket(1 + i, 100 + i, 71, 1, 1000);
+            ledger.NoteInventoryPacket(1 + i, 100 + i, 71, 1, 1000, metadataOnly: true);
         ledger.Settle(1_000_000);
         Assert.Equal(PacketLedger.Capacity + 1, ledger.Stats.QuietPackets);
         Assert.Equal(PacketLedger.Capacity, ledger.QuietPackets.Length);
@@ -349,7 +572,8 @@ public class QuietPacketTests
     {
         var result = LedgerReplay.ReplaySession("session-01", new[]
         {
-            "seq=1 tick=100 hook=invu container=1000 item=71 qty=1",
+            "seq=0 tick=99 hook=inv context=1 container=1000 slot=1 item=71 qty=1",
+            "seq=1 tick=100 hook=invu context=1 container=1000 slot=1 item=71 qty=1",
             "seq=2 tick=101 hook=invu container=0 item=24122 qty=2",
             "seq=3 tick=102 hook=ac cat=517 a1=3743 a2=24122",
             "seq=4 tick=103 hook=lm row=3743 p=0",
@@ -365,5 +589,79 @@ public class QuietPacketTests
         Assert.Equal(LedgerReplay.StatsHeader.Split('\t').Length, result.StatsTsv("session-01").Split('\t').Length);
         Assert.Single(result.Light);
         Assert.Single(result.Links);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("container=invalid")]
+    [InlineData("container=65536")]
+    public void ReplayUnknownContainerCannotBeExplainedByForgeCarrier(string container)
+    {
+        var result = LedgerReplay.ReplaySession("session-01", new[]
+        {
+            $"seq=1 tick=100 hook=invu {container} context=1 slot=0 item=71 qty=1",
+            "seq=2 tick=101 hook=ac cat=517 a1=3743 a2=71",
+            "seq=3 tick=102 hook=lm row=3743 p=0"
+        });
+        Assert.Equal(1, result.Stats.UnmatchedPackets);
+        Assert.Equal(1, result.Stats.QuietPackets);
+        Assert.Equal(3, result.Stats.LedgerSize);
+    }
+
+    [Theory]
+    [InlineData("context=0")]
+    [InlineData("slot=0")]
+    [InlineData("context=invalid slot=0")]
+    [InlineData("context=0 slot=invalid")]
+    public void ReplayIncompleteStackCoordinatesSupplyNeitherMetadataNorDeltas(string coordinates)
+    {
+        foreach (var quantity in new[] { 1, 2 })
+        {
+            var result = LedgerReplay.ReplaySession("session-01", new[]
+            {
+                "seq=1 tick=100 hook=inv container=1000 context=0 slot=0 item=71 qty=1",
+                $"seq=2 tick=101 hook=invu container=1000 {coordinates} item=71 qty={quantity}"
+            });
+            Assert.Equal(1, result.Stats.UnmatchedPackets);
+            Assert.Equal(0, result.Stats.QuietPackets);
+            Assert.Equal(1, result.Stats.LedgerSize);
+        }
+    }
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(2000)]
+    [InlineData(3200)]
+    [InlineData(3599)]
+    public void ReplayChecksMetadataBeforeUpdatingTheBaseline(int container)
+    {
+        var result = LedgerReplay.ReplaySession("session-01", new[]
+        {
+            $"seq=1 tick=100 hook=inv container={container} context=1 slot=0 item=71 qty=1",
+            $"seq=2 tick=101 hook=invu container={container} context=1 slot=0 item=71 qty=1",
+            $"seq=3 tick=102 hook=invu container={container} context=1 slot=0 item=71 qty=2"
+        });
+        Assert.Equal(1, result.Stats.UnmatchedPackets);
+        Assert.Equal(1, result.Stats.QuietPackets);
+        Assert.Equal(3, result.Stats.LedgerSize);
+    }
+
+    [Theory]
+    [InlineData("chat")]
+    [InlineData("logmessage")]
+    public void ReplayFeedsLootOnlyFromTheInitialReceipt(string source)
+    {
+        var result = LedgerReplay.ReplaySession("session-01", new[]
+        {
+            "seq=1 tick=100 hook=inv container=0 context=1 slot=0 item=71 qty=1",
+            "seq=2 tick=101 hook=invu container=0 context=1 slot=0 item=71 qty=2",
+            $"seq=3 tick=102 hook=rec kind=9 src={source} game=71 qty=1 noticeOrdinal=1",
+            "seq=4 tick=103 hook=rec kind=9 game=71 qty=1 noticeOrdinal=1"
+        });
+        Assert.Equal(0, result.Stats.Imbalanced);
+        Assert.Equal(0, result.Stats.UnmatchedPackets);
+        Assert.Equal(0, result.Stats.QuietPackets);
+        // One raw update, one inventory +1 delta and one loot receipt, with no entry for the copy.
+        Assert.Equal(3, result.Stats.LedgerSize);
     }
 }

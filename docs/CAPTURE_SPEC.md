@@ -503,19 +503,40 @@ numeric item/quantity notices to the ledger. A raw award or development inventor
 notice within 500 ms in either direction is matched and enters neither packet counter. Otherwise it is an alarm,
 except for these quiet classes:
 
-- Raw inventory updates in container 1000 (equipped gear), 2000 (currency), or 3200 to 3599 (armory).
-- Raw inventory updates in bags 0 to 3 whose item equals a category 517 packet's a2 within 500 ms in either direction.
-- Category 517 packets whose a1 is not a pairable notice row. These packets carry the notice themselves.
-- Category 517 packets whose a1 is pairable (557, 549, 9051, 9020 to 9027, or 3743), with a notice of that exact row
-  within 500 ms in either direction. Without that notice they remain alarms.
+- Category 517 packets are quiet only for a1 rows 1946, 1948 and 3980 (exchange), 1258 and 1605 (gil),
+  2173 (system error text), or 3743 with its own consumed 3743 notice. Loot rows 657, 3538 and 3599, item-gain
+  rows 1232 and 1233, row 3783 and all other rows remain alarms without a matching same-item loot notice.
+- Each 3743 carrier, ordered by tick and then sequence, consumes the nearest unused notice of row 3743 within
+  500 ms in either direction, with notice sequence breaking equal-distance ties. A notice explains one carrier.
+  This assignment is computed from retained entries, independently of arrival order and settlement.
+- Raw inventory updates in bags 0 to 3 are quiet only when their item equals a category 517 packet's a2,
+  that packet has a1 3743 and its own consumed notice, and the update is within 500 ms of the packet in either
+  direction.
+- Raw inventory updates in container 1000 (equipped gear) or 3200 to 3599 (armory) are quiet only when metadata-only:
+  the exact context, container and slot already have the same item and quantity before observing the update.
+  Unknown baselines, item changes and quantity changes remain alarms.
+- Container 2000 (currency) updates are quiet when metadata-only, or when explained by a category 517 gil carrier
+  (a1 1258 or 1605) within 500 ms in either direction. Non-metadata currency updates, ordered by tick and sequence,
+  consume the nearest unused gil carrier, with carrier sequence breaking equal-distance ties. One gil carrier
+  explains one currency update.
 
-Bag updates without an explaining same-item 517, unknown or missing containers, other containers, director sub 1
+Bag updates without an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
 item awards, and reward or forge packets without a notice remain alarms. `UnmatchedPackets` counts only alarms;
 `QuietPackets` counts quiet entries once per settled entry in session statistics and per settlement report.
-Raw inventory entries retain the nullable container number; older four-argument callers mean unknown container.
+The metadata-only test compares the stack with the last seen item and quantity of the same container slot, ignoring the update context (recordings show the context changes between updates of one stack). The first update after a login dump of a slot has no baseline and stays an alarm.
+Raw inventory entries retain the nullable container number and a metadata-only flag, which defaults to false;
+older four-argument callers mean unknown container.
 Stored settled classifications are corrected when retained evidence arrives, including in-order appends after
 settlement and reordered entries. Alarm, quiet and matched transitions update counts and remove obsolete audit
-rows without double counting on repeated settlement. Expired history totals remain counted.
+rows without double counting on repeated settlement. Quiet classifications are sticky during eviction and ordinary
+refresh: losing an explanation cannot turn an already counted quiet entry into an alarm. Rederivation after reordered
+evidence may still reclassify retained entries. No new quiet classification uses evidence already evicted.
+Expired history totals remain counted.
+
+The replay preserves missing or non-numeric containers as unknown. Missing or invalid context or slot prevents
+baseline and delta feeds for that line. Inventory dumps only seed baselines; updates check metadata before observing
+the stack and also append the raw packet. Replay loot comes only from initial kind 9 receipts with source chat or
+logmessage; the later observation copy without a source does not feed loot again.
 
 The existing development inventory probes snapshot packet numbers before
 the handler and keep bounded per-slot baselines, cleared on scope changes and observation gaps. Only a known

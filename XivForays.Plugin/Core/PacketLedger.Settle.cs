@@ -67,11 +67,11 @@ internal sealed partial class PacketLedger
     public void NoteInventoryDelta(int item, int delta, long tickUs) => NoteItem(item, delta, tickUs, true);
     public void NoteLoot(int item, int qty, long tickUs) => NoteItem(item, qty, tickUs, false);
     /// <summary>Raw development inventory update, even when the preceding stack was not observed.</summary>
-    public void NoteInventoryPacket(long seq, long tickUs, uint item, uint quantity, ushort? container = null) => Guard(() =>
+    public void NoteInventoryPacket(long seq, long tickUs, uint item, uint quantity, ushort? container = null, bool metadataOnly = false) => Guard(() =>
     {
         if (path == PacketPath.On)
             Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, item, quantity, 0, 0, 0, 0)
-                { InventoryPacket = true, Container = container });
+                { InventoryPacket = true, Container = container, MetadataOnly = metadataOnly });
     });
     private void NoteItem(int item, int delta, long tickUs, bool inventory) => Guard(() =>
     {
@@ -99,12 +99,13 @@ internal sealed partial class PacketLedger
         long quietCount = 0;
         var noticeCount = 0;
         var deathCount = 0;
+        var quietEvidence = FindQuietEvidence();
         foreach (var e in batch)
         {
             settled.Add(e);
             if (e.NoticeRow is { } r && IsPairable(r) && noticePairs.GetValueOrDefault(e) == null) noticeCount++;
             if (e.Category == 6 && !pairedPackets.Contains(e.Seq)) { deathsWithoutNotice++; deathCount++; }
-            var classification = ClassifyPacket(e);
+            var classification = ClassifyPacket(e, quietEvidence);
             CountPacket(e, classification);
             if (classification == PacketClassification.Alarm) packetCount++;
             if (classification == PacketClassification.Quiet) quietCount++;
@@ -145,14 +146,39 @@ internal sealed partial class PacketLedger
     private bool Nearby(LedgerEntry a, LedgerEntry b) =>
         Within(a.TickUs, b.TickUs, PairUs) || Within(b.TickUs, a.TickUs, PairUs);
 
-    private PacketClassification ClassifyPacket(LedgerEntry entry)
+    private sealed record QuietEvidence(HashSet<LedgerEntry> Carriers, HashSet<LedgerEntry> Currency);
+
+    // Assign from retained raw entries only, independent of arrival order and prior settlement.
+    private HashSet<LedgerEntry> ConsumeNearby(IEnumerable<LedgerEntry> recipients, IEnumerable<LedgerEntry> evidence)
+    {
+        var available = evidence.ToList();
+        var explained = new HashSet<LedgerEntry>(ReferenceEqualityComparer.Instance);
+        foreach (var recipient in recipients.OrderBy(e => e.TickUs).ThenBy(e => e.Seq))
+        {
+            var match = available.Where(e => Nearby(recipient, e))
+                .OrderBy(e => Math.Abs((decimal)e.TickUs - recipient.TickUs)).ThenBy(e => e.Seq).FirstOrDefault();
+            if (match == null) continue;
+            explained.Add(recipient);
+            available.Remove(match);
+        }
+        return explained;
+    }
+
+    private QuietEvidence FindQuietEvidence() => new(
+        ConsumeNearby(entries.Where(e => e.Category == 517 && e.A1 == 3743), entries.Where(e => e.NoticeRow == 3743)),
+        ConsumeNearby(entries.Where(e => e.InventoryPacket && e.Container == 2000 && !e.MetadataOnly),
+            entries.Where(e => e.Category == 517 && LogNotices.GilRows.Contains(e.A1))));
+
+    private PacketClassification ClassifyPacket(LedgerEntry entry, QuietEvidence evidence)
     {
         if (!IsUnmatchedPacket(entry)) return PacketClassification.None;
-        if (entry.InventoryPacket && (entry.Container is 1000 or 2000 or >= 3200 and <= 3599 ||
-            entry.Container is >= 0 and <= 3 && entries.Any(e => e.Category == 517 && e.A2 == entry.A1 && Nearby(entry, e))))
+        if (entry.InventoryPacket && (
+            entry.MetadataOnly && (entry.Container is 1000 or 2000 or >= 3200 and <= 3599) ||
+            entry.Container == 2000 && evidence.Currency.Contains(entry) ||
+            entry.Container is >= 0 and <= 3 && evidence.Carriers.Any(e => e.A2 == entry.A1 && Nearby(entry, e))))
             return PacketClassification.Quiet;
-        if (entry.Category == 517 && (!IsPairable(entry.A1) ||
-            entries.Any(e => e.NoticeRow == entry.A1 && Nearby(entry, e))))
+        if (entry.Category == 517 && (LogNotices.IsExchange(entry.A1) || LogNotices.GilRows.Contains(entry.A1) ||
+            entry.A1 == 2173 || evidence.Carriers.Contains(entry)))
             return PacketClassification.Quiet;
         return PacketClassification.Alarm;
     }
@@ -181,7 +207,14 @@ internal sealed partial class PacketLedger
 
     private void RefreshCountedPackets()
     {
-        foreach (var entry in settled) CountPacket(entry, ClassifyPacket(entry));
+        var evidence = FindQuietEvidence();
+        foreach (var entry in settled)
+        {
+            var classification = ClassifyPacket(entry, evidence);
+            if (countedPackets.GetValueOrDefault(entry) == PacketClassification.Quiet && classification == PacketClassification.Alarm)
+                continue;
+            CountPacket(entry, classification);
+        }
     }
 
     private GroupBalance[] Reconcile(LedgerEntry[] batch, bool rederived = false)

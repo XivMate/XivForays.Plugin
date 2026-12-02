@@ -35,6 +35,7 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal bool Inventory { get; init; }
     internal bool InventoryPacket { get; init; }
     internal ushort? Container { get; init; }
+    internal bool MetadataOnly { get; init; }
     internal bool Gap { get; init; }
 }
 

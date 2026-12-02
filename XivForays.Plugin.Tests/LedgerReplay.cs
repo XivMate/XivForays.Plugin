@@ -83,12 +83,20 @@ internal static class LedgerReplay
             else if (e.GetValueOrDefault("hook") is "invu" or "inv")
             {
                 var update = e.GetValueOrDefault("hook") == "invu";
-                if (update) ledger.NoteInventoryPacket(seq, tick, (uint)Number(e, "item"), (uint)Number(e, "qty"), (ushort)Number(e, "container"));
-                foreach (var delta in inventoryState.Observe((uint)Number(e, "context"), (ushort)Number(e, "container"), (ushort)Number(e, "slot"),
-                    (uint)Number(e, "item"), (uint)Number(e, "qty"), update))
-                    ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
+                var container = OptionalNumber(e, "container") is { } c && c is >= 0 and <= ushort.MaxValue ? (ushort?)c : null;
+                var slot = OptionalNumber(e, "slot") is { } s && s is >= 0 and <= ushort.MaxValue ? (ushort?)s : null;
+                var context = OptionalNumber(e, "context") is { } x && x is >= 0 and <= uint.MaxValue ? (uint?)x : null;
+                var item = (uint)Number(e, "item");
+                var quantity = (uint)Number(e, "qty");
+                var metadataOnly = container is { } mc && slot is { } ms && context is { } mx &&
+                    inventoryState.IsMetadataOnly(mx, mc, ms, item, quantity);
+                if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly);
+                if (container is { } ic && slot is { } ins && context is { } ix)
+                    foreach (var delta in inventoryState.Observe(ix, ic, ins, item, quantity, update))
+                        ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
             }
-            else if (e.GetValueOrDefault("hook") == "rec" && Number(e, "kind") == 9 && e.ContainsKey("game"))
+            else if (e.GetValueOrDefault("hook") == "rec" && Number(e, "kind") == 9 && e.ContainsKey("game") &&
+                     e.GetValueOrDefault("src") is "chat" or "logmessage")
                 ledger.NoteLoot((int)Number(e, "game"), (int)Math.Max(1, Number(e, "qty")), tick);
             else if (e.GetValueOrDefault("hook") == "lm")
             {
@@ -141,6 +149,14 @@ internal static class LedgerReplay
                 ? ambiguities.GetValueOrDefault(p) : r.Ambiguous
         }).ToList();
         return new SessionResult(result, linkRows, ledger.Stats);
+    }
+
+    private static long? OptionalNumber(Dictionary<string, string> e, string key)
+    {
+        if (!e.TryGetValue(key, out var value)) return null;
+        return value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? long.TryParse(value.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hex) ? hex : null
+            : long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
     }
 
     private static long Number(Dictionary<string, string> e, string key)

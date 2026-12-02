@@ -7,11 +7,20 @@ internal sealed class InventoryPacketState
 {
     private readonly Dictionary<(uint Context, ushort Container, ushort Slot), (uint Item, uint Quantity)> slots = [];
 
-    public void Clear() => slots.Clear();
+    // Last seen stack per container slot. Recordings show the context changes between updates of the same stack,
+    // so the metadata-only test ignores it (an item or quantity change is never metadata-only).
+    private readonly Dictionary<(ushort Container, ushort Slot), (uint Item, uint Quantity)> lastBySlot = [];
+
+    public void Clear() { slots.Clear(); lastBySlot.Clear(); }
+
+    public bool IsMetadataOnly(uint context, ushort container, ushort slot, uint item, uint quantity) =>
+        lastBySlot.TryGetValue((container, slot), out var before) && before.Item == item && before.Quantity == quantity;
 
     public (int Item, int Delta)[] Observe(uint context, ushort container, ushort slot, uint item, uint quantity, bool update)
     {
         var key = (context, container, slot);
+        if (lastBySlot.Count >= PacketLedger.Capacity && !lastBySlot.ContainsKey((container, slot))) lastBySlot.Clear();
+        lastBySlot[(container, slot)] = (item, quantity);
         var known = slots.TryGetValue(key, out var before);
         if (slots.Count >= PacketLedger.Capacity && !slots.ContainsKey(key)) slots.Clear();
         slots[key] = (item, quantity);

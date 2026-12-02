@@ -77,10 +77,11 @@ internal sealed partial class PacketLedger
         unmatchedNotices.RemoveAll(n => entries.Any(e => e.NoticeRow == n.Row && e.Seq == n.Seq && e.TickUs == n.TickUs));
         unmatchedNotices.AddRange(derived.unmatchedNotices);
         if (unmatchedNotices.Count > Capacity) unmatchedNotices.RemoveRange(0, unmatchedNotices.Count - Capacity);
+        var quietEvidence = derived.FindQuietEvidence();
         foreach (var old in settled)
         {
             var current = replacements[old];
-            CountPacket(old, derived.ClassifyPacket(current));
+            CountPacket(old, derived.ClassifyPacket(current, quietEvidence));
             if (old.Category == 6)
                 deathsWithoutNotice += (derived.pairedPackets.Contains(old.Seq) ? 0 : 1) - (pairedPackets.Contains(old.Seq) ? 0 : 1);
             var before = links.GetValueOrDefault(old.Seq)?.Verdict;
