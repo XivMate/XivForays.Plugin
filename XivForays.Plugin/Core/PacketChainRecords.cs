@@ -6,6 +6,19 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <summary>Uses only a chain reward linked to the same death; notice order never supplies ownership.</summary>
 internal static class PacketChainRecords
 {
+    /// <summary>A display copy only. The observation supplied to enqueue keeps its original fields.</summary>
+    public static Observation ForDisplay(Observation record, PacketLedger ledger)
+    {
+        if (record.Kind == ObservationKind.LightGain && record.GainSource == GainSources.Fate)
+            return record with { ChainNumber = null };
+        if (record.Kind == ObservationKind.LightGain && ledger.PathState == PacketPath.On && record.PacketPath == 1 &&
+            record.PktVerdict == (byte)LinkVerdict.Linked && record.PktSeq is { } seq &&
+            ledger.LinkOf(seq) is { Verdict: LinkVerdict.Linked, OwnerDeathSeq: { } death } && death == record.PktOwnerSeq &&
+            ledger.ChainForDisplay(death) is { } chain)
+            return record with { ChainNumber = chain.Number };
+        return record;
+    }
+
     public static Observation Restore(Observation record)
     {
         if (!record.ChainFromPacket) return record;

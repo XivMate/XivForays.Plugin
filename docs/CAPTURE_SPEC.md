@@ -418,6 +418,8 @@ Loot follows the sole-candidate or linked-defeat rule above without changing loo
 current visit and the existing ledger ownership rules. `chainAgeMs` keeps its existing notice-based meaning;
 `pktChainSecondsX100` is the duration supplied by the selected chain packet.
 
+The Debug light table, local light text and CSV use a display copy with the linked kill's packet chain, including chain 0. The display lookup uses the same 150 ms death window, grouping and per-chain consumption rules, including zero packets without adding notice pairings. FATE-only gains have no display chain. Neither the observation supplied to enqueue nor upload stamping changes.
+
 Absent chain packets and an off packet path retain the existing chain value. If the path fails after a correction
 but before upload, an in-memory, non-serialized fallback restores that value. No extra upload delay is added and
 records already sent are not rewritten. Each differing numeric replacement writes `chain old=<n> pkt=<n>` to the
@@ -478,6 +480,9 @@ report writes one development observer line with counts and packet sequences. Th
 and is throttled to one per 60 s. These diagnostics introduce no new release file writes or hooks.
 Unmatched reward and forge packets are alarms; deaths without notices have their own count and never enter the
 alarm or quiet packet counters. Quiet packets do not trigger or change the packet alarm line.
+
+Bag containers 0 to 3 keep the last received item and quantity per slot in a map bounded to 2048 slots and cleared on scope reset. A same-item decrease, or item 0 or quantity 0 emptying an observed stack, is quiet even near a loot notice. Entries save the previous stack at arrival, independent of settlement order, and every update advances the baseline. Increases retain loot pairing and alarm behavior, except that an exact same-item decrease from another slot within 500 ms can explain one increase from a known stack or empty slot. Each decrease explains at most one increase; unknown slots and different nonempty items cannot establish a move.
+
 Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
 counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
 cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
@@ -499,7 +504,7 @@ independent of settle cutoffs. A window is checked only after every retained mem
 with nearby reward groups without assigning item ownership. Truncated evidence makes a book not checkable.
 Complete internal candidate sets connect books even when the uploaded candidate list is capped at 8.
 Item award packets (director sub 1 and category 517) remain raw entries with no death links. `RecordLoot` supplies
-numeric item/quantity notices to the ledger. A raw award or development inventory packet with a same-item loot
+numeric item/quantity notices to the ledger. A raw award or development inventory packet other than a bag decrease with a same-item loot
 notice within 500 ms in either direction is matched and enters neither packet counter. Otherwise it is an alarm,
 except for these quiet classes:
 
@@ -509,7 +514,7 @@ except for these quiet classes:
 - Each 3743 carrier, ordered by tick and then sequence, consumes the nearest unused notice of row 3743 within
   500 ms in either direction, with notice sequence breaking equal-distance ties. A notice explains one carrier.
   New assignments use retained entries; counted reservations take precedence over later arrivals.
-- Raw inventory updates in bags 0 to 3 are quiet only when their item equals a category 517 packet's a2,
+- Raw inventory updates in bags 0 to 3 can also be quiet when their item equals a category 517 packet's a2,
   that packet has a1 3743 and its own consumed notice, and the update is within 500 ms of the packet in either
   direction. Updates ordered by tick and sequence consume the nearest unused explained carrier, with carrier
   sequence breaking equal-distance ties. One carrier explains one bag update.
@@ -521,11 +526,11 @@ except for these quiet classes:
   consume the nearest unused gil carrier, with carrier sequence breaking equal-distance ties. One gil carrier
   explains one gil update. Other currency items with a changed or unknown stack remain alarms.
 
-Bag updates without an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
+Bag updates without a decrease, an exact move or an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
 item awards, and reward or forge packets without a notice remain alarms. `UnmatchedPackets` counts only alarms;
 `QuietPackets` counts quiet entries once per settled entry in session statistics and per settlement report.
 The metadata-only test compares the stack with the last seen item and quantity of the same container slot, ignoring the update context (recordings show the context changes between updates of one stack). An observed login dump seeds that slot's baseline, so an identical update is metadata-only and quiet in the eligible containers above. An update to a slot never observed has no baseline and stays an alarm unless explained by a carrier under the rules above.
-Raw inventory entries retain the nullable container number and a metadata-only flag, which defaults to false;
+Raw inventory entries retain nullable container and slot numbers, the previous bag stack when known, and a metadata-only flag, which defaults to false;
 older four-argument callers mean unknown container.
 Stored settled classifications are corrected when retained evidence arrives, including in-order appends after
 settlement and reordered entries. Alarm, quiet and matched transitions update counts and remove obsolete audit
@@ -538,10 +543,10 @@ Consumed evidence is tracked separately until that evidence itself is evicted, e
 has already gone. This set is bounded by retained history and prevents reuse by another recipient. Scope resets
 clear both structures. Losing evidence or receiving an unrelated reordered entry cannot turn a reserved quiet entry
 into an alarm. New evidence may change an unreserved recipient's classification; a matching loot notice still removes
-an entry from both counters. No new quiet classification uses evidence already evicted. Expired history totals remain counted.
+an entry other than a bag decrease from both counters. No new quiet classification uses evidence already evicted. Expired history totals remain counted.
 
 The replay preserves missing or non-numeric containers as unknown. Missing or invalid context or slot prevents
-baseline and delta feeds for that line. Inventory dumps only seed baselines; updates check metadata before observing
+metadata baseline and delta feeds for that line; the ledger's bag comparison needs a valid container and slot but ignores context. Inventory dumps only seed metadata and delta baselines; updates check metadata before observing
 the stack and also append the raw packet. Replay loot comes only from initial kind 9 receipts with source chat or
 logmessage; the later observation copy without a source does not feed loot again.
 Recordings have no visit or territory fields, so replay baselines are conservative only within one recording scope.

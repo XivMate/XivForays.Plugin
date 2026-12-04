@@ -93,6 +93,27 @@ internal sealed partial class PacketLedger
         }
     }
 
+    /// <summary>Display ownership includes chain zero, which has no chain notice. No journal state is changed.</summary>
+    public ChainReward? ChainForDisplay(long deathSeq)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On) return null;
+            var used = new HashSet<long>();
+            foreach (var packet in entries.Where(e => e.NoticeRow == null && e.Category == 12)
+                         .OrderBy(e => e.TickUs).ThenBy(e => e.Seq))
+            {
+                var deaths = entries.Where(e => e.Category == 6 && !used.Contains(e.Seq) &&
+                    Within(e.TickUs, packet.TickUs, OwnershipUs)).ToArray();
+                if (deaths.Length != 1 || entries.Any(e => e.Category is 2353 or 2357 &&
+                        Within(e.TickUs, packet.TickUs, OwnershipUs))) continue;
+                used.Add(deaths[0].Seq);
+                if (deaths[0].Seq == deathSeq) return new ChainReward(packet.Seq, packet.A1, packet.A2);
+            }
+            return null;
+        }
+    }
+
     private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743;
     private static bool Matches(LedgerEntry p, uint row, int? discriminator) => row switch
     {

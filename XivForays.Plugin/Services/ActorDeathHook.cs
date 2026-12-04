@@ -49,7 +49,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             ledger.EnsureScope(scope.VisitId, scope.TerritoryId, scope.RecordingVersion);
             if (ledger.PathState != PacketPath.On) { inventory.Clear(); return; }
             var metadataOnly = inventory.IsMetadataOnly(context, container, slot, item, quantity);
-            if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly);
+            if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly, slot);
             foreach (var delta in inventory.Observe(context, container, slot, item, quantity, update))
                 ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
     });

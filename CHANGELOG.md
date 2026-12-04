@@ -2,6 +2,7 @@
 
 ## 0.0.0.21
 
+- The Debug tab light table now shows the chain number from the kill's own chain packet when the packet path is on, and the unmatched packets alarm no longer counts a bag stack decrease (item use or a move) as a loot gap.
 - Eurekan kettle light: the kettle value reading is now switched on for game version 2026.11.25, which was checked against the screen (bar, yield, rollover and feeble amounts).
 - Every record now carries a session key, sequence and monotonic tick. Paired light uses packet amounts, ownership follows packet order with conservative grouping, and a settle step reports unmatched evidence and balance alarms. EXP uses packet values and defeats retain the enemy state snapshot at death. Packet ticks and candidate/FATE keys accompany verdicts; an off path restores fallback values at enqueue.
 

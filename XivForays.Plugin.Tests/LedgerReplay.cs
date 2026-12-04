@@ -105,7 +105,7 @@ internal static class LedgerReplay
                 var quantity = (uint)Number(e, "qty");
                 var metadataOnly = container is { } mc && slot is { } ms && context is { } mx &&
                     inventoryState.IsMetadataOnly(mx, mc, ms, item, quantity);
-                if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly);
+                if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly, slot);
                 if (container is { } ic && slot is { } ins && context is { } ix)
                     foreach (var delta in inventoryState.Observe(ix, ic, ins, item, quantity, update))
                         ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);

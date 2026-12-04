@@ -197,13 +197,16 @@ internal sealed partial class ForaySignalModule
             pendingGains.Remove(pending);
             var observation = BuildGain(pending, after);
             Emit(observation);
-            var line = LightGainLog.Line(observation);
+            var display = observation;
+            if (observation.VisitId == forayService.VisitId)
+                ledger.Guard(() => display = PacketChainRecords.ForDisplay(observation, ledger));
+            var line = LightGainLog.Line(display);
 #if XIVFORAYS_DEV
             line += lastPacketComparison;
             if (lightSource.IsUnverified)
                 line += " unverified=1";
 #endif
-            lightLog.Add(line, MakeRow(observation));
+            lightLog.Add(line, MakeRow(display));
             log.Information(line);
         }
     }

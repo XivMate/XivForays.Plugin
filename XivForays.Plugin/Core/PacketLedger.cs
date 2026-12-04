@@ -35,6 +35,9 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal bool Inventory { get; init; }
     internal bool InventoryPacket { get; init; }
     internal ushort? Container { get; init; }
+    internal ushort? Slot { get; init; }
+    internal uint? PreviousItem { get; init; }
+    internal uint? PreviousQuantity { get; init; }
     internal bool MetadataOnly { get; init; }
     internal bool Gap { get; init; }
 }
@@ -183,7 +186,7 @@ internal sealed partial class PacketLedger
             }
             if (RewardKind(entry) != 0) ComputeLink(entry);
             if (entry.NoticeRow != null) PairNotice(entry);
-            if (entry.Category == 517 || entry.NoticeRow != null || entry.Item != null && !entry.Inventory)
+            if (entry.Category == 517 || entry.InventoryPacket || entry.NoticeRow != null || entry.Item != null && !entry.Inventory)
                 RefreshCountedPackets();
         }
     }

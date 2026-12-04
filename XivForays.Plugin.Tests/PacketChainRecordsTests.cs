@@ -7,6 +7,87 @@ namespace XivForays.Plugin.Tests;
 
 public class PacketChainRecordsTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public void LightDisplayUsesOwnKillPacketWithoutChangingEnqueueInput(int number)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: (uint)number);
+        var record = Reward(ledger, ObservationKind.LightGain) with { ChainNumber = 1, GainSource = GainSources.Kill };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(record, ObservationJson.Options);
+        var upload = JsonSerializer.SerializeToUtf8Bytes(PacketChainRecords.Apply(record, ledger, Defeats), ObservationJson.Options);
+        var stats = ledger.Stats;
+        var entries = ledger.Entries;
+        Observation display = record;
+        Assert.True(ledger.Guard(() => display = PacketChainRecords.ForDisplay(record, ledger)));
+        Assert.Equal((uint)number, display.ChainNumber);
+        Assert.Equal(record with { ChainNumber = (uint)number }, display);
+        Assert.Contains($" chain {number} ", LightGainLog.Line(display));
+        Assert.Equal(bytes, JsonSerializer.SerializeToUtf8Bytes(record, ObservationJson.Options));
+        Assert.Equal(upload, JsonSerializer.SerializeToUtf8Bytes(PacketChainRecords.Apply(record, ledger, Defeats), ObservationJson.Options));
+        Assert.Equal(1u, record.ChainNumber);
+        Assert.False(record.ChainFromPacket);
+        Assert.Equal(stats, ledger.Stats);
+        Assert.Equal(entries, ledger.Entries);
+        // Chain zero remains display-only and must not create an upload chain reward or notice pairing.
+        if (number == 0) Assert.Null(ledger.RewardsOf(1).Chain);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LightDisplayFallsBackWhenPathOffOrRewardUnlinked(bool off)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        var record = Reward(ledger, ObservationKind.LightGain) with { ChainNumber = 1 };
+        if (off) ledger.Disable("hook");
+        else record = record with { PktVerdict = (byte)LinkVerdict.Open, PktOwnerSeq = null };
+        Assert.Equal(record, PacketChainRecords.ForDisplay(record, ledger));
+    }
+
+    [Fact]
+    public void FateOnlyLightDisplayNeverAcquiresAKillChain()
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        var record = Reward(ledger, ObservationKind.LightGain) with
+            { ChainNumber = null, GainSource = GainSources.Fate, FateRewardId = 71 };
+        Assert.Null(PacketChainRecords.ForDisplay(record, ledger).ChainNumber);
+        Assert.Null(record.ChainNumber);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisplayChainCannotChooseBetweenDeathsOrFateEvidence(bool fate)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        if (fate) ledger.Add(3, 105, 0, 2353, 71, 1, 0, 0, 0, 0);
+        else Death(ledger, 3, 105);
+        Chain(ledger, number: 0);
+        Assert.Null(ledger.ChainForDisplay(1));
+    }
+
+    [Fact]
+    public void DisplayChainConsumesEachKillsChainOnceIncludingZero()
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        Death(ledger, 3, 115);
+        Chain(ledger, 4, 120, 1);
+        Assert.Equal(0u, ledger.ChainForDisplay(1)?.Number);
+        Assert.Equal(1u, ledger.ChainForDisplay(3)?.Number);
+        // The ordinary positive-chain link stays grouped, preserving upload behavior.
+        Assert.Equal(LinkVerdict.GroupedSeveralDeaths, ledger.LinkOf(4)?.Verdict);
+    }
+
     private const uint Director = 0x80040001;
     private static readonly Dictionary<long, long> Defeats = new() { [71] = 1 };
     private static void Death(PacketLedger ledger, long seq = 1, long tick = 100) =>
