@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -16,6 +17,7 @@ internal static class ForayZones
     public const uint EurekaPagos = 763;
     public const uint EurekaPyros = 795;
     public const uint EurekaHydatos = 827;
+    public const uint RhalgrsReach = 635;
 
     // Save the Queen: Bozjan Southern Front (incl. Castrum Lacus Litore map 616), Zadnor
     // (the Dalriada is map layers 673-675 of Zadnor), Delubrum Reginae normal and Savage.
@@ -37,6 +39,14 @@ internal static class ForayZones
 
     public static bool IsForayTerritory(uint territory) => All.Contains(territory);
 
+    public static IReadOnlySet<uint> QuestZones { get; } = new HashSet<uint>
+    {
+        EurekaAnemos, EurekaPagos, EurekaPyros, EurekaHydatos, FieldworkRows.Kugane, RhalgrsReach
+    };
+
+    public static bool IsQuestRecordingEnabled(uint territory, bool eureka, bool outsideEureka) =>
+        QuestZones.Contains(territory) && (IsEureka(territory) ? eureka : outsideEureka);
+
     public static bool IsEureka(uint territory) =>
         territory is EurekaAnemos or EurekaPagos or EurekaPyros or EurekaHydatos;
 
@@ -53,6 +63,13 @@ internal static class ForayZones
         IsEureka(territory) ? eureka :
         IsBozja(territory) ? bozja :
         IsOccultCrescent(territory) && occultCrescent;
+
+    /// <summary>
+    /// True when <paramref name="territory"/> is a gated foray zone (Eureka, Bozja, Occult Crescent) whose content is
+    /// not ticked in Record in; false outside the gate.
+    /// </summary>
+    public static bool IsUnticked(uint territory, Func<uint, bool> recordsTerritory) =>
+        (IsEureka(territory) || IsBozja(territory) || IsOccultCrescent(territory)) && !recordsTerritory(territory);
 
     /// <summary>Zones whose critical engagements come from a DynamicEventContainer (Bozja field zones and the Horns).</summary>
     public static bool HasCriticalEngagements(uint territory) =>

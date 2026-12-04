@@ -84,6 +84,22 @@ public class KettleLightTests
     }
 
     [Fact]
+    public void AnEventPendingAtAVisitChangeKeepsItsOwnVisitAndKill()
+    {
+        // Review (job 0056C): a pending event must not take the next visit's id, territory or kills.
+        var other = Guid.Parse("00000000-0000-4000-8000-0000000000ee");
+        var t = new LightTracker();
+        t.NoteKill(Visit, Pagos, Kill(T0, TrackA));
+        t.Notice(T0 + 300, Visit, Pagos, 9022, Snap);
+        t.NoteKill(other, 795, Kill(T0 + 400, TrackB)); // the next visit starts (Pyros) before the hold ends
+        var e = Assert.Single(t.Tick(T0 + 500));
+        Assert.Equal(Visit, e.VisitId);
+        Assert.Equal(Pagos, e.TerritoryId);
+        Assert.Equal(LightLinkKind.Kill, e.Link.Kind);
+        Assert.Empty(t.Tick(T0 + 300 + LightTracker.HoldMs));
+    }
+
+    [Fact]
     public void NoticeWithoutAReadableValueStillGivesAnEventAfterTheHold()
     {
         var t = new LightTracker();
@@ -275,7 +291,7 @@ public class KettleLightTests
         Assert.Equal(5, root.GetProperty("lightYieldBefore").GetInt32());
         Assert.Equal(5, root.GetProperty("lightYieldAfter").GetInt32());
         Assert.Equal(12, root.GetProperty("lightDelta").GetInt32());
-        Assert.False(root.TryGetProperty("lightCap", out _));
+        Assert.Equal(100, root.GetProperty("lightCap").GetInt32());
         Assert.False(root.TryGetProperty("fateRewardId", out _));
         foreach (var p in root.EnumerateObject())
             if (p.Value.ValueKind == JsonValueKind.String)
@@ -300,5 +316,22 @@ public class KettleLightTests
         Assert.Null(o.GameId);
         Assert.Null(o.DefeatTrackId);
         Assert.Equal(2, o.LightCandidateTracks!.Length);
+    }
+
+    [Fact]
+    public void AnEventFinishingAfterAZoneChangeKeepsItsOwnVisitsContext()
+    {
+        // Job 0056C review: a kind 20 event that finishes in another zone (Kugane, say) must not take that zone's map
+        // or weather from the resolve tick.
+        var tracker = new LightTracker();
+        var pagosContext = new Observation { ObservedAtMs = T0, VisitId = Visit, TerritoryId = Pagos, MapId = 415, WeatherId = 7 };
+        tracker.Notice(T0, Visit, Pagos, 9022, Snap, pagosContext);
+        var e = Assert.Single(tracker.Tick(T0 + LightTracker.HoldMs));
+        var kugane = new Observation { TerritoryId = 628, MapId = 9, WeatherId = 1 };
+        var o = e.ToObservation(kugane);
+        Assert.Equal(Pagos, o.TerritoryId);
+        Assert.Equal(415u, o.MapId);
+        Assert.Equal<byte?>(7, o.WeatherId);
+        Assert.Equal(Visit, o.VisitId);
     }
 }

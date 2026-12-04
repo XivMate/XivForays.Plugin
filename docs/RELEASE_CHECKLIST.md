@@ -1,14 +1,20 @@
-# Friends release checklist (0.0.0.19)
+# Friends release checklist (0.0.0.20)
 
 Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 1. Before tagging
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
-2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.19</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 6` (0.0.0.19). Bump both whenever capture logic changes.
+2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.20</Version>`; `Core/ContextRules.cs` has
+   `CaptureRevision = 7` (0.0.0.20). Bump both whenever capture logic changes.
+   The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
+   is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
+   build unless `-p:XivForaysDev=false` is given.
+   Release 0.0.0.20 was made by squashing the dev line `feature/collector-overlay` into one commit on `master`, so
+   only that commit's message is public.
 3. `dotnet test XivForays.Plugin.Tests -c Release -p:Platform=x64` is green.
-4. Build `dotnet build XivForays.Plugin/XivForays.Plugin.csproj -c Release -p:Platform=x64` and check one session in game:
+4. Build `dotnet build XivForays.Plugin/XivForays.Plugin.csproj -c Release -p:Platform=x64` (a dev build, for the in-game check;
+   add `-p:XivForaysDev=false` for exactly what friends get) and check one session in game:
    - the Debug tab shows pose and player-context lines, and dalamud.log has no `[XivForays.Plugin]` warnings;
    - in a party in Eureka, the Debug tab "Group" line shows each member's effective/current elemental level as the
      party list does (and "synced" while a member is synced to a FATE or NM); in Bozja the resistance rank; in the
@@ -18,25 +24,25 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 2. Publish: option A, public GitHub repo (chosen)
 
-1. On GitHub: `XivMate/XivForays` -> Settings -> General -> Danger Zone -> Change repository visibility -> Public.
+1. On GitHub: `XivMate/XivForays.Plugin` -> Settings -> General -> Danger Zone -> Change repository visibility -> Public.
    Check first that no file or commit holds a key or private data.
 2. Tag and push:
    ```
-   git tag friends-v0.0.0.19
-   git push origin master friends-v0.0.0.19
+   git tag friends-v0.0.0.20
+   git push origin master friends-v0.0.0.20
    ```
 3. The "Publish Friends Release" workflow (`.github/workflows/release.yml`) builds, tests, writes `repo.json` with
-   `releases/download/friends-v0.0.0.19/XivForays.Plugin.zip` and publishes the release as Latest.
+   `releases/download/friends-v0.0.0.20/XivForays.Plugin.zip` and publishes the release as Latest.
 4. Check without signing in (private browser window or curl):
-   `curl -sL https://github.com/XivMate/XivForays/releases/latest/download/repo.json`
-   must return the JSON with `"AssemblyVersion": "0.0.0.19"`.
+   `curl -sL https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json`
+   must return the JSON with `"AssemblyVersion": "0.0.0.20"`.
 
 ## 3. Publish: option B, host on web.xivforays.com (repo stays private)
 
-1. Build the package locally (step 1.4); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
+1. Build the package locally with `-p:XivForaysDev=false` (step 1.4, never a dev build); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
 2. Make the listing:
    ```
-   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.19 -Repository XivMate/XivForays `
+   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.20 -Repository XivMate/XivForays.Plugin `
      -Package XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip -OutputDirectory out/friends
    ```
    Then edit `out/friends/repo.json`: set `DownloadLinkInstall` and `DownloadLinkUpdate` to
@@ -49,7 +55,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 ## 4. How friends install
 
 1. In game: `/xlsettings` -> Experimental -> Custom Plugin Repositories.
-2. Paste `https://github.com/XivMate/XivForays/releases/latest/download/repo.json` (option A) or
+2. Paste `https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json` (option A) or
    `https://web.xivforays.com/plugin/repo.json` (option B), click **+**, tick **Enabled**, Save and Close.
 3. `/xlplugins` -> search "XivMate Foray Data Gathering" -> Install.
 4. `/xivforays config`: paste the personal API key, tick **Crowdsource data**.

@@ -141,4 +141,34 @@ public class ContentToggleTests
         Assert.False(config.RecordBozja);
         Assert.True(config.RecordOccultCrescent);
     }
+
+    [Fact]
+    public void TheRecordingVersionCountsRealChangesOnly()
+    {
+        var c = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration();
+        var v0 = c.RecordingVersion;
+        c.RecordEureka = true; // unchanged
+        Assert.Equal(v0, c.RecordingVersion);
+        c.RecordEureka = false;
+        c.RecordEureka = true; // untick and retick: two changes, so a tick in between is not needed to see it
+        Assert.Equal(v0 + 2, c.RecordingVersion);
+        Assert.DoesNotContain("RecordingVersion", Newtonsoft.Json.JsonConvert.SerializeObject(c));
+    }
+
+    [Fact]
+    public void TheKuganeLockboxOptInIsOffByDefaultAndCountsAsARecordingChange()
+    {
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>(SavedBy014,
+            new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.None })!;
+        Assert.False(config.RecordLockboxesInKugane);
+        var c = new PluginConfiguration();
+        Assert.False(c.RecordLockboxesInKugane);
+        var v0 = c.RecordingVersion;
+        c.RecordLockboxesInKugane = true;
+        Assert.Equal(v0 + 1, c.RecordingVersion);
+        var back = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(c))!;
+        Assert.True(back.RecordLockboxesInKugane);
+        // Kugane is never a foray zone: the opt-in does not open the zone gate.
+        Assert.False(c.RecordsTerritory(FieldworkRows.Kugane));
+    }
 }

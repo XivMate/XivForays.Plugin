@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -13,12 +14,14 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 internal static class FateRewardReader
 {
     /// <summary>The reward entry at the front of the queue, or null when none is queued or the read looks wrong.</summary>
-    public static unsafe RewardWindowRead? ReadFront()
+    public static unsafe RewardWindowRead? ReadFront(out bool empty)
     {
+        empty = false;
         var agent = AgentFateReward.Instance();
         if (agent == null)
             return null;
         var count = agent->Rewards.Count;
+        empty = count == 0;
         if (count is <= 0 or > 16)
             return null;
 
@@ -35,8 +38,17 @@ internal static class FateRewardReader
             if (item.ItemId != 0)
                 extra.Add(new RewardItem(item.ItemId, item.Amount, 0));
 
+        var entry = new ReadOnlySpan<byte>(Unsafe.AsPointer(ref reward), sizeof(AgentFateReward.Reward));
+        var elementalExperience = FateRewardEntry.ReadElementalExperience(entry);
         var read = RewardWindowRead.FromFields(reward.Id, reward.IsSuccess, reward.EurekaFate, reward.Medal,
-            reward.Experience, reward.ExperienceFlags, reward.CurrencyAmount, items, extra);
-        return read.IsPlausible ? read : null;
+            reward.Experience, elementalExperience, reward.ExperienceFlags, reward.CurrencyAmount, items, extra);
+        if (!read.IsPlausible)
+            return null;
+#if XIVFORAYS_DEV
+        var tail = new ReadOnlySpan<byte>((byte*)Unsafe.AsPointer(ref reward) + FateRewardRawDump.BaseOffset,
+            FateRewardRawDump.ByteCount);
+        read = read with { RawWords = FateRewardRawDump.CopyWords(tail) };
+#endif
+        return read;
     }
 }

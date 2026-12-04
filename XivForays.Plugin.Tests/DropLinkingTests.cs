@@ -19,7 +19,7 @@ public class DropLinkingTests
 
     private static Observation Context(long at, Guid? visit = null) => new()
     {
-        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 827, MapId = 520
+        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 920
     };
 
     private static Observation Defeat(long at, byte by = 1, Guid? visit = null) =>
@@ -29,7 +29,7 @@ public class DropLinkingTests
         Context(at, visit) with { Kind = ObservationKind.Loot, GameId = 21801, Quantity = 1, NoticeRow = 657 };
 
     private static Observation Chain(long at) =>
-        Context(at) with { Kind = ObservationKind.Chain, ChainNumber = 30, ChainSecondsLeft = 0 };
+        Context(at) with { Kind = ObservationKind.Chain, ChainNumber = 1, ChainSecondsLeft = 0 };
 
     private static Observation Named(Observation defeat) => defeat with
     {
@@ -45,16 +45,186 @@ public class DropLinkingTests
     // ---- who made the kill ----
 
     [Theory]
-    [InlineData(true, false, false, (byte)1)]
-    [InlineData(false, true, false, (byte)2)]
-    [InlineData(false, false, false, null)] // another player's kill is not recorded
-    [InlineData(true, false, true, null)] // a player target (PvP) is not a kill
-    [InlineData(false, true, true, null)]
-    public void DefeatByIsSelfOrPartyOnly(bool self, bool party, bool targetIsPlayer, byte? expected) =>
-        Assert.Equal(expected, LogNotices.DefeatBy(LogNotices.DefeatRow, self, party, targetIsPlayer));
+    [InlineData(true, false, true, false, (byte)1)]
+    [InlineData(false, true, true, false, (byte)2)]
+    [InlineData(false, false, true, false, (byte)3)] // another player's kill: category only (field work P3)
+    [InlineData(false, false, false, false, null)] // a non-player source (NPC ally, pet) is not recorded
+    [InlineData(true, false, true, true, null)] // a player target (PvP) is not a kill
+    [InlineData(false, true, true, true, null)]
+    [InlineData(false, false, true, true, null)]
+    public void DefeatByIsSelfPartyOrOtherPlayer(bool self, bool party, bool sourceIsPlayer, bool targetIsPlayer, byte? expected) =>
+        Assert.Equal(expected, LogNotices.DefeatBy(LogNotices.DefeatRow, self, party, sourceIsPlayer, targetIsPlayer));
 
     [Fact]
-    public void DefeatByNeedsTheDefeatRow() => Assert.Null(LogNotices.DefeatBy(558, true, false, false));
+    public void DefeatByNeedsTheDefeatRow() => Assert.Null(LogNotices.DefeatBy(558, true, false, true, false));
+
+    [Theory]
+    [InlineData((byte)1, true)]
+    [InlineData((byte)2, true)]
+    [InlineData((byte)3, false)] // a non-party kill never feeds kettle light or the light gain kill link
+    [InlineData((byte)0, false)]
+    [InlineData(null, false)]
+    public void OnlyOwnAndPartyKillsFeedLight(byte? by, bool expected) => Assert.Equal(expected, LogNotices.IsOwnOrParty(by));
+
+    private static readonly Guid OwnTrack = Guid.Parse("0f8e0000-0000-0000-0000-000000000002");
+
+    private static DropLinker.Resolver FindsOwn => (d, _, _, _) => d with { EnemyTrackId = OwnTrack };
+
+    [Fact]
+    public void CofferCanCheckForAStillUnresolvedKind9DefeatLink()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0), 11, NeverFinds, sent.Add);
+
+        Assert.True(linker.HasDefeatCandidate(Loot(T0 + 5000)));
+        Assert.False(linker.HasDefeatCandidate(Loot(T0 + 5001)));
+        Assert.False(linker.HasDefeatCandidate(Loot(T0 + 1000, Guid.Empty)));
+        Assert.Empty(sent);
+    }
+
+    [Fact]
+    public void LootAfterANonPartyKillLinksToItWhenNoOwnOrPartyKillIsInTheWindow()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by: 1), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + DropLinker.MaxDefeatAgeMs + 500, by: 3), 7213, Finds, sent.Add);
+        linker.Loot(Loot(T0 + DropLinker.MaxDefeatAgeMs + 700), null, sent.Add);
+
+        Assert.Equal((byte)3, sent[1].DefeatBy);
+        Assert.Equal(Track, sent[1].EnemyTrackId); // the enemy is looked up exactly as for party kills
+        var loot = sent[2];
+        Assert.Equal(Track, loot.DefeatTrackId);
+        Assert.Equal(200u, loot.DefeatAgeMs);
+        Assert.Equal((byte)3, loot.DefeatBy);
+    }
+
+    [Theory]
+    [InlineData((byte)1)]
+    [InlineData((byte)2)]
+    public void OwnOrPartyAndOtherNearbyCandidatesLeaveTheLinkOpen(byte by)
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + 800, by: 3), 7213, Finds, sent.Add);
+        linker.Loot(Loot(T0 + 1000), null, sent.Add);
+        linker.Chain(Chain(T0 + 1100), sent.Add);
+
+        Assert.All(sent.Skip(2), row =>
+        {
+            Assert.Null(row.DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.Open, row.ExpLinkMethod);
+            Assert.Equal(2, row.ExpLinkCandidates);
+        });
+    }
+
+    [Fact]
+    public void LootWithAnUnresolvedCompetingDefeatEmitsOpenImmediately()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by: 1), 7213, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(T0 + 300, by: 3), 7213, NeverFinds, sent.Add);
+        linker.Loot(Loot(T0 + 400), null, sent.Add);
+        Assert.Equal(2, sent.Count);
+        Assert.Null(sent[1].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[1].ExpLinkMethod);
+        linker.Tick(T0 + 300 + DropLinker.ResolveMs, NeverFinds, sent.Add);
+        Assert.Equal((byte)3, sent[2].DefeatBy);
+    }
+
+    [Fact]
+    public void AnOwnKillAfterANonPartyKillStillLeavesTheLootOpen()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0, by: 3), 7213, Finds, sent.Add);
+        linker.Defeat(Defeat(T0 + 200, by: 2), 7213, FindsOwn, sent.Add);
+        linker.Loot(Loot(T0 + 300), null, sent.Add);
+        Assert.Null(sent[2].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[2].ExpLinkMethod);
+    }
+
+    [Theory]
+    [InlineData((byte)1, (byte)EnemyMatch.FreshNearest, false)]
+    [InlineData((byte)2, (byte)EnemyMatch.NameNearest, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.ActorDeath, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.WeakNameOnly, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
+    public void ANonPartyKillClaimsACorpseOnlyOnAnExactMatch(byte by, byte match, bool claims) =>
+        Assert.Equal(claims, DefeatMatch.Claims(by, (EnemyMatch)match));
+
+    [Theory]
+    [InlineData((byte)3, (byte)EnemyMatch.ActorDeath, true)]
+    [InlineData((byte)3, (byte)EnemyMatch.WeakNameOnly, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.NameNearest, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshUnique, false)]
+    [InlineData((byte)3, (byte)EnemyMatch.FreshNearest, false)]
+    [InlineData((byte)1, (byte)EnemyMatch.FreshNearest, false)]
+    [InlineData((byte)2, (byte)EnemyMatch.NameNearest, false)]
+    public void AmbiguousMatchesKeepTheCategoryAndMatchKindOnly(byte by, byte match, bool enemyFields)
+    {
+        var defeat = Defeat(T0, by);
+        var record = DefeatMatch.Fill(defeat, (EnemyMatch)match, 2, () => Named(defeat) with
+        {
+            EnemyMatch = match, EnemyCandidates = 2
+        });
+        Assert.Equal(by, record.DefeatBy);
+        Assert.Equal(match, record.EnemyMatch);
+        Assert.Equal((byte)2, record.EnemyCandidates);
+        if (enemyFields)
+        {
+            Assert.Equal(Track, record.EnemyTrackId);
+            Assert.Equal(7213u, record.GameId);
+            return;
+        }
+
+        Assert.Null(record.EnemyTrackId);
+        Assert.Null(record.GameId);
+        Assert.Null(record.LayoutId);
+        Assert.Null(record.Form);
+        Assert.Null(record.IsMutated);
+        Assert.Null(record.EnemyElementalLevel);
+        Assert.Null(record.EnemyCombatLevel);
+        Assert.Null(record.X);
+    }
+
+    [Fact]
+    public void UnresolvedDefeatsAreBoundedTheOldestFinalisedWithoutAnEnemy()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        DropLinker.Resolver never = (_, _, _, _) => null;
+        for (var i = 0; i < DropLinker.MaxPending + 3; i++)
+            linker.Defeat(Defeat(T0 + i), 7213, never, sent.Add);
+        Assert.Equal(DropLinker.MaxPending, linker.PendingCount);
+        Assert.Equal(3, sent.Count);
+        Assert.Equal([T0, T0 + 1, T0 + 2], sent.Select(o => o.ObservedAtMs));
+        Assert.All(sent, o => Assert.Equal((byte)EnemyMatch.None, o.EnemyMatch));
+    }
+
+    [Fact]
+    public void NoticesHeldOnOneDefeatAreBoundedTheOldestSentUnlinked()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        var found = false;
+        DropLinker.Resolver later = (d, _, _, _) => found ? Named(d) : null;
+        linker.Defeat(Defeat(T0), 7213, later, sent.Add);
+        for (var i = 0; i < DropLinker.MaxHeld + 2; i++)
+            linker.Loot(Loot(T0 + 10 + i), null, sent.Add);
+        Assert.Equal(2, sent.Count);
+        Assert.All(sent, o => Assert.Null(o.DefeatAgeMs));
+        Assert.Equal(T0 + 10, sent[0].ObservedAtMs);
+        found = true;
+        linker.Tick(T0 + 500, later, sent.Add);
+        Assert.Equal(2 + 1 + DropLinker.MaxHeld, sent.Count);
+        Assert.All(sent.Skip(3), o => Assert.Equal(Track, o.DefeatTrackId));
+    }
 
     [Theory]
     [InlineData(7213u, 7213u)]
@@ -73,8 +243,8 @@ public class DropLinkingTests
             new DefeatCandidate(0, false, true, null, 1),
             new DefeatCandidate(1, true, true, null, 20)
         };
-        var choice = DefeatMatch.Choose(candidates, hasName: true, finalAttempt: false, T0);
-        Assert.Equal((1, EnemyMatch.NameUnique, (byte)1), choice);
+        var choice = DefeatMatch.Choose(candidates, hasName: true, T0);
+        Assert.Equal((1, EnemyMatch.WeakNameOnly, (byte)1), choice);
     }
 
     [Fact]
@@ -87,34 +257,33 @@ public class DropLinkingTests
             new DefeatCandidate(2, true, true, null, 10) // died since the last scan, near
         };
         Assert.Equal((2, EnemyMatch.NameNearest, (byte)3),
-            DefeatMatch.Choose(candidates, true, false, T0));
+            DefeatMatch.Choose(candidates, true, T0));
 
         var seenDead = new[]
         {
             new DefeatCandidate(0, true, false, T0 - 2000, 1),
             new DefeatCandidate(1, true, false, T0 - 500, 50)
         };
-        Assert.Equal(1, DefeatMatch.Choose(seenDead, true, false, T0)!.Value.Index);
+        Assert.Equal(1, DefeatMatch.Choose(seenDead, true, T0)!.Value.Index);
     }
 
     [Fact]
     public void StaleDeathsAreNotCandidates()
     {
         var candidates = new[] { new DefeatCandidate(0, true, false, T0 - DefeatMatch.FreshMs - 1, 1) };
-        Assert.Null(DefeatMatch.Choose(candidates, true, true, T0));
+        Assert.Null(DefeatMatch.Choose(candidates, true, T0));
     }
 
     [Fact]
-    public void WithoutANameMatchOnlyTheFinalAttemptTakesAnyFreshDeath()
+    public void NamedNoticeNeverTakesAnUnrelatedFreshDeath()
     {
         var candidates = new[] { new DefeatCandidate(0, false, true, null, 5) };
-        Assert.Null(DefeatMatch.Choose(candidates, hasName: true, finalAttempt: false, T0));
-        Assert.Equal((0, EnemyMatch.FreshUnique, (byte)1), DefeatMatch.Choose(candidates, true, true, T0));
+        Assert.Null(DefeatMatch.Choose(candidates, hasName: true, T0));
 
         // The English chat fallback has no name row: any fresh death on any attempt.
         var two = new[] { new DefeatCandidate(0, false, true, null, 9), new DefeatCandidate(1, false, true, null, 3) };
-        Assert.Equal((1, EnemyMatch.FreshNearest, (byte)2), DefeatMatch.Choose(two, hasName: false, false, T0));
-        Assert.Null(DefeatMatch.Choose([], false, true, T0));
+        Assert.Equal((1, EnemyMatch.FreshNearest, (byte)2), DefeatMatch.Choose(two, hasName: false, T0));
+        Assert.Null(DefeatMatch.Choose([], false, T0));
     }
 
     // ---- linking ----
@@ -140,6 +309,74 @@ public class DropLinkingTests
         Assert.Null(loot.FateRewardId);
         Assert.Equal(Track, sent[2].DefeatTrackId);
         Assert.Equal(300u, sent[2].DefeatAgeMs);
+    }
+
+    [Fact]
+    public void ChainSkipsExpiredDefeatsAndKeepsCompetingCategoriesOpen()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        var at = T0 + FieldworkRows.ExpDefeatWindowMs + 1;
+        linker.Defeat(Defeat(T0), 21, Finds, sent.Add);
+        linker.Defeat(Defeat(at - 200, by: 2), 22, FindsOwn, sent.Add);
+        linker.Defeat(Defeat(at - 100, by: 3), 23, Finds, sent.Add);
+        linker.Chain(Chain(at), sent.Add);
+        linker.Chain(Chain(at + 1), sent.Add);
+        linker.Chain(Chain(at + FieldworkRows.ExpDefeatWindowMs), sent.Add);
+
+        Assert.Collection(sent.Skip(3), party =>
+        {
+            Assert.Null(party.DefeatTrackId);
+            Assert.Equal((byte)ExpLinkMethod.Open, party.ExpLinkMethod);
+            Assert.Equal(2, party.ExpLinkCandidates);
+            Assert.False(party.HasCleanDefeatLink);
+        }, fallback =>
+        {
+            Assert.Null(fallback.DefeatTrackId);
+            Assert.Null(fallback.DefeatBy);
+            Assert.Equal((byte)ExpLinkMethod.Open, fallback.ExpLinkMethod);
+            Assert.Equal(2, fallback.ExpLinkCandidates);
+            Assert.False(fallback.HasCleanDefeatLink);
+        }, unlinked =>
+        {
+            Assert.Null(unlinked.DefeatAgeMs);
+            Assert.Null(unlinked.ExpLinkMethod);
+            Assert.Null(unlinked.ExpLinkCandidates);
+            Assert.False(unlinked.HasCleanDefeatLink);
+        });
+    }
+
+    [Fact]
+    public void ChainNoticeCannotTakeALaterOrAlreadyConsumedDefeat()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Chain(Chain(T0 - 2), sent.Add);
+        linker.Defeat(Defeat(T0), 21, Finds, sent.Add);
+        linker.Chain(Chain(T0 - 1), sent.Add);
+        linker.Chain(Chain(T0), sent.Add);
+        linker.Chain(Chain(T0 + 1), sent.Add);
+
+        var chains = sent.Where(o => o.Kind == ObservationKind.Chain).ToArray();
+        Assert.Equal(new Guid?[] { null, null, Track, null }, chains.Select(o => o.DefeatTrackId));
+        Assert.Equal((byte)ExpLinkMethod.SoleCandidate, chains[2].ExpLinkMethod);
+    }
+
+    [Fact]
+    public void RecordingChangeDropsPendingDefeatLootAndChainLinks()
+    {
+        var linker = new DropLinker();
+        var sent = new List<Observation>();
+        linker.Defeat(Defeat(T0), 21, NeverFinds, sent.Add);
+        linker.Chain(Chain(T0 + 100), sent.Add);
+        linker.Loot(Loot(T0 + 100), null, sent.Add);
+        linker.Clear();
+        linker.Tick(T0 + 200, Finds, sent.Add);
+        linker.Chain(Chain(T0 + 250), sent.Add);
+
+        linker.Loot(Loot(T0 + 300), null, sent.Add);
+        Assert.Equal([ObservationKind.Chain, ObservationKind.Loot], sent.Select(o => o.Kind));
+        Assert.All(sent, o => Assert.Null(o.ExpLinkMethod));
     }
 
     [Fact]
@@ -207,8 +444,9 @@ public class DropLinkingTests
         var linker = new DropLinker();
         var sent = new List<Observation>();
         linker.Defeat(Defeat(T0), 7213, Finds, sent.Add);
-        linker.Loot(Loot(T0 + 300), fateRewardId: 1367, sent.Add);
-        Assert.Equal(1367u, sent[1].FateRewardId);
+        linker.Loot(Loot(T0 + 300), fateCandidate: 1367, sent.Add);
+        Assert.Equal(1367u, sent[1].FateRewardCandidateId);
+        Assert.Null(sent[1].FateRewardId);
         Assert.Null(sent[1].DefeatTrackId);
         Assert.Null(sent[1].DefeatAgeMs);
         Assert.Null(sent[1].DefeatBy);
@@ -216,7 +454,8 @@ public class DropLinkingTests
         // Also while the defeat is still unresolved: the FATE reward is sent at once, not held.
         linker.Defeat(Defeat(T0 + 1000), 7213, NeverFinds, sent.Add);
         linker.Loot(Loot(T0 + 1100), 1367, sent.Add);
-        Assert.Equal(1367u, sent[^1].FateRewardId);
+        Assert.Equal(1367u, sent[^1].FateRewardCandidateId);
+        Assert.Null(sent[^1].FateRewardId);
         Assert.Null(sent[^1].DefeatAgeMs);
         Assert.Equal(1, linker.PendingCount);
     }
@@ -239,7 +478,7 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void TwoQuickKillsLinkEachLootToTheLatestDefeat()
+    public void TwoQuickKillsLeaveLootAttributionOpen()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
@@ -247,8 +486,9 @@ public class DropLinkingTests
         linker.Defeat(Defeat(T0), 1, Finds, sent.Add);
         linker.Defeat(Defeat(T0 + 500), 2, (d, _, _, _) => d with { EnemyTrackId = second }, sent.Add);
         linker.Loot(Loot(T0 + 700), null, sent.Add);
-        Assert.Equal(second, sent[^1].DefeatTrackId);
-        Assert.Equal(200u, sent[^1].DefeatAgeMs);
+        Assert.Null(sent[^1].DefeatTrackId);
+        Assert.Equal((byte)ExpLinkMethod.Open, sent[^1].ExpLinkMethod);
+        Assert.Equal(2, sent[^1].ExpLinkCandidates);
     }
 
     // ---- chain ----
@@ -259,6 +499,36 @@ public class DropLinkingTests
         Assert.Equal((29u, 1500u), ChainNow.At(29, T0, true, T0 + 1500));
         Assert.Equal((0u, (uint?)null), ChainNow.At(29, T0, false, T0 + 1500)); // the chain ran out
         Assert.Equal(((uint?)null, (uint?)null), ChainNow.At(null, null, true, T0)); // running, no notice seen
+    }
+
+    [Fact]
+    public void AChainEndClearsTheNumberUntilTheNextNoticeEvenIfTheTimerIsRunning()
+    {
+        var chain = new ChainNow();
+        chain.Note(Visit, 12, T0);
+        chain.End(Visit, Visit);
+
+        Assert.Equal((0u, (uint?)null), chain.At(Visit, true, T0 + 1000));
+        Assert.Equal((0u, (uint?)null), chain.At(Visit, null, T0 + 1000));
+        Assert.Null(chain.LastNumber);
+        Assert.Null(chain.LastAtMs);
+
+        chain.Note(Visit, 1, T0 + 1000);
+        Assert.Equal((1u, 500u), chain.At(Visit, true, T0 + 1500));
+    }
+
+    [Fact]
+    public void APreviousVisitEndCannotClearTheNewVisitsNotice()
+    {
+        var chain = new ChainNow();
+        var nextVisit = Guid.NewGuid();
+        chain.Note(Visit, 12, T0);
+        Assert.Equal(((uint?)null, (uint?)null), chain.At(nextVisit, true, T0 + 1000));
+
+        chain.Note(nextVisit, 1, T0 + 1000);
+        chain.End(nextVisit, Visit);
+        chain.Follow(nextVisit);
+        Assert.Equal((1u, 500u), chain.At(nextVisit, true, T0 + 1500));
     }
 
     // ---- FATE reward window ----
@@ -368,5 +638,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIsSixForTheFateRewardRecord() => Assert.Equal(6, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesOpenDefeatLinks() => Assert.Equal(17, ContextRules.CaptureRevision);
 }

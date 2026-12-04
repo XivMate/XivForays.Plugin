@@ -37,9 +37,9 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: |
-          dotnet build XivForays.Plugin.sln -c Release -p:Platform=x64 -p:RestoreLockedMode=true
+          dotnet build XivForays.Plugin.sln -c Release -p:Platform=x64 -p:RestoreLockedMode=true -p:XivForaysDev=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test XivForays.Plugin.sln -c Release -p:Platform=x64 --no-build --no-restore
+          dotnet test XivForays.Plugin.sln -c Release -p:Platform=x64 -p:XivForaysDev=false --no-build --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare package and repository listing
         shell: pwsh

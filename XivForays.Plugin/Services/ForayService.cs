@@ -42,23 +42,64 @@ public sealed class ForayService : IDisposable
     /// <summary>True when the user has ticked the content (Eureka, Bozja or Occult Crescent) this territory belongs to.</summary>
     public bool IsContentEnabled(uint territory) => plugin.Configuration.RecordsTerritory(territory);
 
+    /// <summary>Changes whenever a Record in toggle changes (job 2356P).</summary>
+    public int RecordingVersion => plugin.Configuration.RecordingVersion;
+
+    /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
+    public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
+
+    /// <summary>The client's map id now (a plain property read, no game function call): the Kugane kind 26 mapId.</summary>
+    public uint CurrentMapId => clientState.MapId;
+
+    /// <summary>The territory the player is in (from TerritoryChanged).</summary>
+    public uint TerritoryId => territoryId;
+
+    internal bool IsLoggedIn => clientState.IsLoggedIn;
+
     public bool IsInRecordableTerritory()
     {
-        if (!forayTerritory || !IsContentEnabled(territoryId) || !clientState.IsLoggedIn || territoryId != clientState.TerritoryType ||
-            condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51])
-            return false;
+        return forayTerritory && IsContentEnabled(territoryId) && HasLoadedTerritory() && MapMatchesTerritory();
+    }
 
+    public bool IsInQuestRecordingTerritory()
+    {
+        var config = plugin.Configuration;
+        return ForayZones.IsQuestRecordingEnabled(territoryId, config.RecordEureka, config.RecordQuestNpcsOutsideEureka) &&
+               HasLoadedTerritory() && MapMatchesTerritory();
+    }
+
+    private bool HasLoadedTerritory() =>
+        clientState.IsLoggedIn && territoryId == clientState.TerritoryType && !condition[ConditionFlag.BetweenAreas] &&
+        !condition[ConditionFlag.BetweenAreas51];
+
+    private bool MapMatchesTerritory()
+    {
         var mapId = clientState.MapId;
         if (mapId != cachedMapId)
         {
             cachedMapId = mapId;
             cachedMapRecordable = mapId != 0 &&
                                   dataManager.GetExcelSheet<Map>().TryGetRow(mapId, out var map) &&
-                                  ForayZones.IsRecordable(territoryId, mapId, map.TerritoryType.RowId);
+                                  map.TerritoryType.RowId == ForayZones.MapOwner(territoryId);
         }
 
         return cachedMapRecordable;
     }
+
+    /// <summary>
+    /// Kind 26 (field work P4): where a lockbox opening can be recorded now: 1 a recorded Eureka zone, 2 Kugane with the
+    /// opt-in "Record lockbox openings in Kugane" on (territory only: the lockpick NPC's spot is not known), else 0.
+    /// </summary>
+    public byte LockboxPlace()
+    {
+        if (ForayZones.IsEureka(territoryId))
+            return IsInRecordableTerritory() ? FieldworkRows.PlaceEureka : (byte)0;
+        return IsInKuganeOptIn() ? FieldworkRows.PlaceKugane : (byte)0;
+    }
+
+    /// <summary>In Kugane, logged in, not loading, with the Kugane lockbox opt-in on.</summary>
+    public bool IsInKuganeOptIn() =>
+        territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && HasLoadedTerritory();
 
     private void OnTerritoryChanged(uint territory)
     {

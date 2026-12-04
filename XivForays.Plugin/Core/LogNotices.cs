@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -14,7 +15,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class LogNotices
 {
-    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached).</summary>
+    /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached; a missing parameter is unknown, never maximum).</summary>
     public const uint ChainRow = 549;
 
     /// <summary>"[source] defeat(s) [target]": source and target are entities (compared in memory only).</summary>
@@ -23,12 +24,36 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
-    public static (uint Number, uint SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
+    public static readonly IReadOnlySet<uint> CofferFoundRows = new HashSet<uint>
+    {
+        FieldworkRows.EurekaCofferFoundRow, FieldworkRows.OccultCofferFoundRow
+    };
+
+    public static bool IsCofferFound(uint rowId) => CofferFoundRows.Contains(rowId);
+
+    public static byte? CarrotHintLevel(uint rowId) => rowId switch
+    {
+        >= FieldworkRows.EurekaHintFirstRow and <= FieldworkRows.EurekaHintLastRow =>
+            (byte)(rowId - FieldworkRows.EurekaHintFirstRow + 1),
+        >= FieldworkRows.OccultHintFirstRow and <= FieldworkRows.OccultHintLastRow =>
+            (byte)(rowId - FieldworkRows.OccultHintFirstRow + 1),
+        >= FieldworkRows.EurekaBunnyFirstRow and <= FieldworkRows.EurekaBunnyLastRow => 0,
+        >= FieldworkRows.OccultBunnyFirstRow and <= FieldworkRows.OccultBunnyLastRow => 0,
+        _ => null
+    };
+
+    // English LogMessage sheet: "[quantity] [item] exchanged for [quantity] [item]."
+    public static bool IsExchange(uint rowId) => rowId is 1946 or 1948 or ExchangeDiscardedRow;
+
+    // The exchange line and "[item] was discarded due to lack of inventory space." are in the same row.
+    public const uint ExchangeDiscardedRow = 3980;
+
+    public static (uint Number, uint? SecondsLeft)? Chain(uint rowId, Func<int, int?> intParameter)
     {
         if (rowId != ChainRow || intParameter(0) is not { } number || number <= 0)
             return null;
-        var left = intParameter(1) ?? 0;
-        return ((uint)number, (uint)Math.Max(0, left));
+        uint? left = intParameter(1) is { } seconds and >= 0 ? (uint)seconds : null;
+        return ((uint)number, left);
     }
 
     public static (uint ItemId, uint Quantity)? Loot(uint rowId, Func<int, int?> intParameter)
@@ -45,17 +70,27 @@ internal static class LogNotices
 
     /// <summary>
     /// Row 557 with a non-player target: 1 when the source is the local player, 2 when it is a member of the local
-    /// player's party, else null (other players' kills are not recorded). Who the party member is never leaves this
-    /// check.
+    /// player's party, 3 when it is another player (field work P3, job 2356P), else null (a non-player source). Who the
+    /// party member or the other player is never leaves this check: the record carries the category only.
     /// </summary>
-    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool targetIsPlayer)
+    public static byte? DefeatBy(uint rowId, bool sourceIsLocalPlayer, bool sourceIsPartyMember, bool sourceIsPlayer,
+        bool targetIsPlayer)
     {
         if (rowId != DefeatRow || targetIsPlayer)
             return null;
         if (sourceIsLocalPlayer)
             return (byte)ObjectCategory.Self;
-        return sourceIsPartyMember ? (byte)ObjectCategory.Party : null;
+        if (sourceIsPartyMember)
+            return (byte)ObjectCategory.Party;
+        return sourceIsPlayer ? (byte)ObjectCategory.OtherPlayer : null;
     }
+
+    /// <summary>
+    /// An own or party kill (defeatBy 1 or 2). Only these feed kettle light and the light gain kill link: the player
+    /// gets no light or EXP from another player's kill they took no part in, and the notice does not say whether they
+    /// did. A defeatBy 3 kill is recorded and is a drop link candidate, nothing more.
+    /// </summary>
+    public static bool IsOwnOrParty(byte? defeatBy) => defeatBy is (byte)ObjectCategory.Self or (byte)ObjectCategory.Party;
 
     /// <summary>The BNpcName row of a notice's non-player entity: ObjStr ids below 1,000,000 are BNpcName rows.</summary>
     public static uint? EnemyNameId(uint objStrId) => objStrId is > 0 and < 1_000_000 ? objStrId : null;
@@ -90,6 +125,35 @@ internal static partial class EnglishNotices
 
     public static bool IsSelfDefeat(string text) => text.StartsWith("You defeat ", StringComparison.Ordinal);
 
+    public static bool IsCofferFound(string text) =>
+        text.TrimEnd().Equals("You discover a treasure coffer!", StringComparison.OrdinalIgnoreCase);
+
+    public static (byte Level, byte Direction)? CarrotHint(string text)
+    {
+        var match = CarrotHintNotice().Match(text);
+        if (!match.Success)
+            return null;
+        byte level = match.Groups[1].Value.ToLowerInvariant() switch
+        {
+            " immediately" => 1,
+            " far" => 3,
+            " far, far" => 4,
+            _ => 2
+        };
+        byte direction = match.Groups[2].Value.ToLowerInvariant() switch
+        {
+            "north" => 1,
+            "northeast" => 2,
+            "east" => 3,
+            "southeast" => 4,
+            "south" => 5,
+            "southwest" => 6,
+            "west" => 7,
+            _ => 8
+        };
+        return (level, direction);
+    }
+
     /// <summary>
     /// "You cannot carry any more [item]." Real sample: "You cannot carry any more Allagan tomestones of poetics."
     /// (ACT chat code 083C, system error). The sheet rows with this text are 1958, 2173, 2175, 3539, 4512, 4575, 4577,
@@ -111,6 +175,34 @@ internal static partial class EnglishNotices
 
     public static bool IsLoot(string text) => text.StartsWith("You obtain ", StringComparison.Ordinal);
 
+    public static (uint SourceItem, uint Item, uint Quantity, bool Discarded)? LockboxExchange(
+        string text, IReadOnlyList<uint> itemLinks, Func<string, uint> lockboxByName, Func<string, uint> itemByName)
+    {
+        var match = ExchangeNotice().Match(text);
+        if (!match.Success || !uint.TryParse(match.Groups[2].ValueSpan, NumberStyles.AllowThousands,
+                CultureInfo.InvariantCulture, out var quantity) || quantity == 0)
+            return null;
+
+        var source = itemLinks.Count >= 2 || itemLinks.Count == 1 && FieldworkRows.IsLockbox(itemLinks[0])
+            ? itemLinks[0]
+            : lockboxByName(match.Groups[1].Value);
+        if (!FieldworkRows.IsLockbox(source))
+            return null;
+
+        var item = itemLinks.Count > 0 && itemLinks[^1] != source
+            ? itemLinks[^1]
+            : itemByName(match.Groups[3].Value);
+        return item == 0 || FieldworkRows.IsLockbox(item)
+            ? null
+            : (source, item, quantity, InventoryDiscardedItem(text[match.Length..].TrimStart()) != null);
+    }
+
+    public static string? InventoryDiscardedItem(string text)
+    {
+        var match = InventoryDiscard().Match(text);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
     public static uint? LootQuantity(string text)
     {
         if (text.StartsWith("You obtain a ", StringComparison.Ordinal) || text.StartsWith("You obtain an ", StringComparison.Ordinal))
@@ -123,25 +215,52 @@ internal static partial class EnglishNotices
     [GeneratedRegex(@"^EXP chain #([0-9]+)!", RegexOptions.CultureInvariant)]
     private static partial Regex ChainNotice();
 
+    [GeneratedRegex(@"^You sense something( immediately| far, far| far)? to the (north|northeast|east|southeast|south|southwest|west|northwest)\.\s*$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CarrotHintNotice();
+
     [GeneratedRegex(@"^You obtain ([0-9,]+) ", RegexOptions.CultureInvariant)]
     private static partial Regex Quantity();
+
+    [GeneratedRegex(@"^1 (.+?) exchanged for ([0-9,]+) ([^\r\n]+?)\.(?=\s*(?:[^\r\n]+ was discarded due to lack of inventory space\.)?$)",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex ExchangeNotice();
+
+    [GeneratedRegex(@"^(?:The )?([^\r\n]+) was discarded due to lack of inventory space\.$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex InventoryDiscard();
 }
 
 /// <summary>
 /// Pairs the two paths so a notice is recorded once: every structured record leaves one token for its kind, and the
 /// chat fallback for that kind consumes a token instead of recording (the chat line follows its LogMessage at once).
-/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback.
+/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback. Expired tokens are also
+/// dropped when a new one is left, and each kind keeps at most <see cref="MaxTokens"/>, so tokens never pile up when
+/// no fallback line follows.
 /// </summary>
 internal sealed class NoticePairing
 {
     public const long TokenMs = 3000;
+    public const int MaxTokens = 64;
     private readonly Dictionary<int, Queue<long>> tokens = new();
 
     public void Structured(int kind, long nowMs)
     {
         if (!tokens.TryGetValue(kind, out var queue))
             tokens[kind] = queue = new Queue<long>();
+        Prune(queue, nowMs);
+        if (queue.Count >= MaxTokens)
+            queue.Dequeue();
         queue.Enqueue(nowMs);
+    }
+
+    /// <summary>Tokens waiting for this kind (tests).</summary>
+    public int Count(int kind) => tokens.TryGetValue(kind, out var queue) ? queue.Count : 0;
+
+    private static void Prune(Queue<long> queue, long nowMs)
+    {
+        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
+            queue.Dequeue();
     }
 
     /// <summary>True when the chat fallback should record this notice itself.</summary>
@@ -149,12 +268,88 @@ internal sealed class NoticePairing
     {
         if (!tokens.TryGetValue(kind, out var queue))
             return true;
-        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
-            queue.Dequeue();
+        Prune(queue, nowMs);
         if (queue.Count == 0)
             return true;
         queue.Dequeue();
         return false;
+    }
+
+    public void Clear() => tokens.Clear();
+}
+
+/// <summary>
+/// Pairs the two loot paths (the structured LogMessage row and the English chat fallback) by the notice itself: visit,
+/// item id and quantity (also the source item id for exchanges), within <see cref="TokenMs"/> on the monotonic clock.
+/// Whichever path sees a notice first records
+/// it and leaves a token; the other path then finds that token and does not record. So the order of the two callbacks
+/// does not matter, two identical drops in a row are two records, and a token of one item never hides another item.
+/// Each path keeps at most <see cref="MaxTokens"/> tokens. Item ids are compared without the HQ (1,000,000) and
+/// collectable (500,000) offsets, since the two paths may carry the id differently. A fallback line whose quantity could
+/// not be read (null) pairs with any quantity.
+/// </summary>
+internal sealed class LootPairing
+{
+    public const long TokenMs = 3000;
+    public const int MaxTokens = 64;
+
+    public enum Route : byte
+    {
+        Structured = 1,
+        Fallback = 2
+    }
+
+    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem);
+
+    private readonly List<Token> tokens = new();
+
+    public int Count => tokens.Count;
+
+    /// <summary>True when this path should record the notice (the other path has not taken it).</summary>
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null)
+    {
+        tokens.RemoveAll(t => monoMs - t.AtMs > TokenMs);
+        var item = BaseItem(itemId);
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var t = tokens[i];
+            if (t.Path == path || t.Visit != visit || t.Item != item || t.SourceItem != sourceItem ||
+                t.Quantity is { } q && quantity is { } mine && q != mine)
+                continue;
+            tokens.RemoveAt(i);
+            return false;
+        }
+
+        if (tokens.Count(t => t.Path == path) >= MaxTokens)
+            tokens.RemoveAt(tokens.FindIndex(t => t.Path == path));
+        tokens.Add(new Token(path, visit, item, quantity, monoMs, sourceItem));
+        return true;
+    }
+
+    public void Clear() => tokens.Clear();
+
+    private static uint BaseItem(uint id) => id % 500_000;
+}
+
+/// <summary>Deduplicates alternate chain routes within the same visit and chain number.</summary>
+internal sealed class ChainNoticePairing
+{
+    private const long RouteWindowMs = 250;
+    private readonly List<(Guid Visit, uint Number, bool Structured, long At)> tokens = [];
+
+    public bool Records(Guid visit, uint number, bool structured, long now)
+    {
+        tokens.RemoveAll(t => t.Visit != visit || now - t.At > RouteWindowMs);
+        var other = tokens.FindIndex(t => t.Number == number && t.Structured != structured);
+        if (other >= 0)
+        {
+            tokens.RemoveAt(other);
+            return false;
+        }
+        if (tokens.Count == NoticePairing.MaxTokens)
+            tokens.RemoveAt(0);
+        tokens.Add((visit, number, structured, now));
+        return true;
     }
 
     public void Clear() => tokens.Clear();

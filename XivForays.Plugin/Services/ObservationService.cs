@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
@@ -25,9 +26,28 @@ internal sealed class ObservationService(
     private int uploading;
     private volatile bool enabled;
     private UploadOutcome? lastWarned;
+    private UploadOutcome? lastOutcome;
+    private DateTimeOffset? lastAcceptedAt;
+    private int failuresBeforeRecovery;
+    private int droppedAtFirstFailure;
     private readonly Dictionary<uint, (byte WeatherId, byte Rate)[]> weatherTables = new();
 
     public bool Enabled => enabled;
+
+    /// <summary>The upload queue now (Debug tab, job 2210P). Numbers only, in memory only.</summary>
+    internal UploadStatus Status()
+    {
+        lock (gate)
+        {
+            var now = Environment.TickCount64;
+            return new UploadStatus(batcher.PendingCount, batcher.InFlightCount, batcher.RetryBatches, batcher.Accepted,
+                batcher.DroppedQueueFull, batcher.DroppedBulkFull, batcher.DroppedRefused, batcher.DroppedTooLarge,
+                policy.ConsecutiveFailures, lastOutcome, lastAcceptedAt,
+                policy.NextAttemptAtMs > now ? (int)((policy.NextAttemptAtMs - now) / 1000) : 0);
+        }
+    }
+
+    private int DroppedTotal() => batcher.DroppedQueueFull + batcher.DroppedBulkFull + batcher.DroppedRefused + batcher.DroppedTooLarge;
 
     public void LoadConfig(Configuration.Configuration configuration)
     {
@@ -71,13 +91,7 @@ internal sealed class ObservationService(
 
         if (ForayZones.IsEureka(territory))
         {
-            var effective = player->GetContentValue(2);
-            return result with
-            {
-                PlayerEffectiveElementalLevel = Nonzero(effective),
-                PlayerElementalLevel = Nonzero(player->GetContentValue(4)),
-                PlayerElementalSynced = effective == 0 ? null : player->GetContentValue(3) != 0
-            };
+            return WithElementalLevels(result, player);
         }
 
         if (ForayZones.IsOccultCrescent(territory))
@@ -90,6 +104,37 @@ internal sealed class ObservationService(
         }
 
         return result;
+    }
+
+    internal unsafe Observation GetQuestContext(Vector3 position, uint[][]? activeQuests)
+    {
+        var territory = forayService.TerritoryId;
+        var context = new Observation
+        {
+            ObservedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            VisitId = forayService.VisitId,
+            TerritoryId = territory,
+            MapId = forayService.CurrentMapId,
+            PlayerX = position.X,
+            PlayerY = position.Y,
+            PlayerZ = position.Z,
+            ActiveQuests = activeQuests
+        };
+        return ForayZones.IsEureka(territory) ? WithElementalLevels(context, PlayerState.Instance()) : context;
+    }
+
+    private static unsafe Observation WithElementalLevels(Observation context, PlayerState* player)
+    {
+        if (player == null)
+            return context;
+
+        var effective = player->GetContentValue(2);
+        return context with
+        {
+            PlayerEffectiveElementalLevel = Nonzero(effective),
+            PlayerElementalLevel = Nonzero(player->GetContentValue(4)),
+            PlayerElementalSynced = effective == 0 ? null : player->GetContentValue(3) != 0
+        };
     }
 
     // The zone's weather rate table, read once per territory from the TerritoryType and WeatherRate sheets.
@@ -122,14 +167,28 @@ internal sealed class ObservationService(
 
     private static uint? Nonzero(uint value) => value == 0 ? null : value;
 
-    public void Record(Observation observation)
+    public void Record(Observation observation) => TryRecord(observation);
+
+    internal bool TryRecord(Observation observation)
     {
+        // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
+        // require the existing independent Kugane lockbox path.
+        if (QuestCapture.IsQuestKind(observation.Kind))
+        {
+            if (!forayService.IsInQuestRecordingTerritory() || observation.TerritoryId != forayService.TerritoryId ||
+                observation.VisitId != forayService.VisitId || observation.MapId != forayService.CurrentMapId)
+                return false;
+        }
+        else if (ForayZones.QuestZones.Contains(observation.TerritoryId) && !ForayZones.IsEureka(observation.TerritoryId) &&
+                 !KuganeRecords.IsAllowed(observation))
+            return false;
         lock (gate)
         {
             if (!enabled)
-                return;
+                return false;
 
             batcher.Enqueue(observation);
+            return true;
         }
     }
 
@@ -157,11 +216,23 @@ internal sealed class ObservationService(
                 return;
 
             var outcome = api.UploadObservations(batch, cancellationToken).GetAwaiter().GetResult();
-            var keep = policy.Record(outcome, Environment.TickCount64);
+            int failures, dropped;
             lock (gate)
+            {
+                failures = policy.ConsecutiveFailures;
+                var keep = policy.Record(outcome, Environment.TickCount64);
                 batcher.Complete(batch, outcome, keep);
+                lastOutcome = outcome;
+                if (outcome == UploadOutcome.Accepted)
+                    lastAcceptedAt = DateTimeOffset.UtcNow;
+                dropped = DroppedTotal();
+                if (outcome is UploadOutcome.Retry or UploadOutcome.Unreachable && failures == 0)
+                    droppedAtFirstFailure = dropped;
+            }
 
-            Report(outcome);
+            if (outcome == UploadOutcome.Accepted && failures > 0)
+                failuresBeforeRecovery = failures;
+            Report(outcome, dropped);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -178,10 +249,14 @@ internal sealed class ObservationService(
     }
 
     // One line per change of state, never the key, URL or body.
-    private void Report(UploadOutcome outcome)
+    private void Report(UploadOutcome outcome, int dropped)
     {
         if (outcome == UploadOutcome.Accepted)
         {
+            if (failuresBeforeRecovery > 0)
+                log.Information($"XivForays: uploads work again after {failuresBeforeRecovery} failed attempts; " +
+                                $"{dropped - droppedAtFirstFailure} records were dropped meanwhile (queue full), the rest are being sent.");
+            failuresBeforeRecovery = 0;
             lastWarned = null;
             return;
         }
@@ -205,7 +280,8 @@ internal sealed class ObservationService(
             UploadOutcome.Unauthorized =>
                 "XivForays: the server refused the API key (401/403). Check the key in /xivforays config. Uploads paused.",
             UploadOutcome.Drop => "XivForays: the server rejected an observation batch (HTTP 4xx); it was dropped.",
-            _ => "XivForays: observation upload failed (server error or timeout); retrying with backoff."
+            _ => "XivForays: observation upload failed (server error or timeout); records are kept in memory and retried " +
+                 "about every minute until the server is back (oldest dropped when the queue is full)."
         });
     }
 

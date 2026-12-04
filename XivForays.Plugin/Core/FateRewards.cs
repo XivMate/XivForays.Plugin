@@ -1,6 +1,10 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+#if XIVFORAYS_DEV
+using System.Runtime.InteropServices;
+#endif
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -42,11 +46,39 @@ internal sealed record RewardWindowRead(
     bool EurekaFate,
     uint MedalRaw,
     uint Experience,
+    uint ElementalExperience,
     byte ExperienceFlags,
     uint Currency,
     RewardItem[] Items,
     RewardItem[] ExtraItems)
 {
+#if XIVFORAYS_DEV
+    public uint[]? RawWords { get; init; }
+
+    // Keep the same value fields and array reference comparisons as the release record.
+    public bool Equals(RewardWindowRead? other) => other is not null &&
+        FateId == other.FateId && Success == other.Success && EurekaFate == other.EurekaFate &&
+        MedalRaw == other.MedalRaw && Experience == other.Experience &&
+        ElementalExperience == other.ElementalExperience && ExperienceFlags == other.ExperienceFlags &&
+        Currency == other.Currency && Items == other.Items && ExtraItems == other.ExtraItems;
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(FateId);
+        hash.Add(Success);
+        hash.Add(EurekaFate);
+        hash.Add(MedalRaw);
+        hash.Add(Experience);
+        hash.Add(ElementalExperience);
+        hash.Add(ExperienceFlags);
+        hash.Add(Currency);
+        hash.Add(Items);
+        hash.Add(ExtraItems);
+        return hash.ToHashCode();
+    }
+#endif
+
     /// <summary>
     /// Participation rank from the medal value: 1 gold, 2 silver, 3 bronze, 4 critical engagement (the game's
     /// FateRewardMedal order 0 to 3, plus one). Null for any other value (it may then be an icon id; the raw value is
@@ -56,7 +88,7 @@ internal sealed record RewardWindowRead(
 
     /// <summary>Equal for two reads of the same window, so a repeated read is not a second reward.</summary>
     public string Signature =>
-        $"{FateId}/{MedalRaw}/{Experience}/{Currency}/{Success}/" +
+        $"{FateId}/{MedalRaw}/{Experience}/{ElementalExperience}/{Currency}/{Success}/" +
         string.Join(",", Items.Select(i => $"{i.ItemId}x{i.Amount}")) + "/" +
         string.Join(",", ExtraItems.Select(i => $"{i.ItemId}x{i.Amount}"));
 
@@ -65,13 +97,43 @@ internal sealed record RewardWindowRead(
     /// slots and three additional slots; the fields are copied as they are.
     /// </summary>
     public static RewardWindowRead FromFields(uint fateId, bool success, byte eurekaFate, uint medal, uint experience,
-        byte experienceFlags, uint currency, IEnumerable<RewardItem> items, IEnumerable<RewardItem> additional) =>
-        new(fateId, success, eurekaFate != 0, medal, experience, experienceFlags, currency,
+        uint elementalExperience, byte experienceFlags, uint currency, IEnumerable<RewardItem> items,
+        IEnumerable<RewardItem> additional) =>
+        new(fateId, success, eurekaFate != 0, medal, experience, elementalExperience, experienceFlags, currency,
             items.Where(i => i.ItemId != 0).ToArray(), additional.Where(i => i.ItemId != 0).ToArray());
 
     /// <summary>Plausibility gate for a read of game memory: a real FATE entry has a FATE id and a short item list.</summary>
     public bool IsPlausible => FateId != 0 && Items.Length <= 5 && ExtraItems.Length <= 3;
 }
+
+internal static class FateRewardEntry
+{
+    private const int ElementalExperienceOffset = 148;
+
+    public static uint ReadElementalExperience(ReadOnlySpan<byte> entry) =>
+        entry.Length >= ElementalExperienceOffset + sizeof(uint)
+            ? BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(ElementalExperienceOffset, sizeof(uint)))
+            : 0;
+}
+
+#if XIVFORAYS_DEV
+internal static class FateRewardRawDump
+{
+    public const int BaseOffset = 112;
+    public const int ByteCount = 360 - BaseOffset;
+    private const int PointerOffset = 280 - BaseOffset;
+    private const int AfterPointerOffset = 288 - BaseOffset;
+
+    public static uint[] CopyWords(ReadOnlySpan<byte> entryTail)
+    {
+        var words = new uint[ByteCount / sizeof(uint)];
+        MemoryMarshal.Cast<byte, uint>(entryTail[..PointerOffset]).CopyTo(words);
+        MemoryMarshal.Cast<byte, uint>(entryTail[AfterPointerOffset..ByteCount])
+            .CopyTo(words.AsSpan(AfterPointerOffset / sizeof(uint)));
+        return words;
+    }
+}
+#endif
 
 /// <summary>
 /// Builds one FATE reward record (kind 24) per completion. Sources, in order of strength:
@@ -114,13 +176,14 @@ internal sealed class FateRewardTracker
         public int InventoryFull { get; set; }
     }
 
-    private sealed class LootNotice(Guid visit, uint itemId, uint quantity, long atMs, uint? fateId)
+    private sealed class LootNotice(Guid visit, uint itemId, uint quantity, long atMs, uint? fateId, bool needsItemEvidence)
     {
         public Guid Visit { get; } = visit;
         public uint ItemId { get; } = itemId;
         public uint Quantity { get; } = quantity;
         public long AtMs { get; } = atMs;
         public uint? FateId { get; } = fateId;
+        public bool NeedsItemEvidence { get; } = needsItemEvidence;
         public bool Claimed { get; set; }
     }
 
@@ -131,6 +194,7 @@ internal sealed class FateRewardTracker
     private readonly List<(Guid Visit, long AtMs)> uniqueNotices = new();
 
     public int PendingCount => pending.Count;
+    public event Action<FateExpCompletion>? ExpCompletion;
 
     /// <summary>
     /// True only while a FATE the player stood inside has just ended and its window has not been read yet (inside the
@@ -141,7 +205,7 @@ internal sealed class FateRewardTracker
 
     /// <summary>A loot record that can be a FATE reward item: it follows no kill. (A drop linked to a kill is a monster drop.)</summary>
     public static bool IsRewardLoot(Observation record) =>
-        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null;
+        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null && record.DefeatBy == null;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the
@@ -160,34 +224,46 @@ internal sealed class FateRewardTracker
         // The end is the context of record (levels at the end); the window context may have been taken a moment later.
         p.Context = end;
         Reanchor(p);
+        ExpCompletion?.Invoke(new FateExpCompletion(end.VisitId, end.TerritoryId, id, end.StartedAt,
+            end.ObservedAtMs, null, end.Outcome == FateOutcome.Success, null));
     }
 
-    /// <summary>The reward window was read. <paramref name="context"/> is the shared context at the read.</summary>
-    public void NoteWindow(Observation context, RewardWindowRead window, byte? fateLevel, byte? job, byte? jobLevel,
+    /// <summary>Notes a reward window and returns whether it is the first accepted read for the pending reward.</summary>
+    public bool NoteWindow(Observation context, RewardWindowRead window, byte? fateLevel, byte? job, byte? jobLevel,
         byte group)
     {
         if (!window.IsPlausible)
-            return;
+            return false;
         var p = Get(context.VisitId, window.FateId, context, context.ObservedAtMs);
+        var firstWindow = p.Window == null;
+        // EXP keeps its own occurrence history, including when another run of the same FATE has an identical award.
+        var completion = new FateExpCompletion(context.VisitId, context.TerritoryId, window.FateId, null,
+            null, context.ObservedAtMs, window.Success, window.ElementalExperience);
         if (p.Window != null && p.Window.Signature == window.Signature)
-            return;
+        {
+            ExpCompletion?.Invoke(completion);
+            return false;
+        }
         p.Window = window;
         p.WindowMs = context.ObservedAtMs;
         p.FateLevel ??= fateLevel;
         Player(p, job, jobLevel, group);
         Reanchor(p);
+        ExpCompletion?.Invoke(completion);
+        return firstWindow;
     }
 
     /// <summary>
     /// A loot notice (kind 9 observation). Loot linked to a kill is not a FATE reward and must not be passed.
-    /// <see cref="Observation.FateRewardId"/> (a FATE in its 5 s window) is used as a strong hint.
+    /// An open receipt requires a matching item in a player reward window.
     /// </summary>
     public void NoteLoot(Observation lootNotice)
     {
         if (lootNotice.GameId is not { } item || item == 0)
             return;
         loot.Add(new LootNotice(lootNotice.VisitId, item, Math.Max(1u, lootNotice.Quantity ?? 1u),
-            lootNotice.ObservedAtMs, lootNotice.FateRewardId));
+            lootNotice.ObservedAtMs, lootNotice.FateRewardId, lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open &&
+            lootNotice.FateRewardId == null));
     }
 
     /// <summary>An "inventory full" notice.</summary>
@@ -202,7 +278,7 @@ internal sealed class FateRewardTracker
     /// <summary>Finishes every record whose reward period is over.</summary>
     public void Tick(long nowMs, Action<Observation> emit)
     {
-        Assign();
+        Assign(p => nowMs >= Due(p));
         var overlaps = Overlaps();
         foreach (var key in pending.Where(kv => nowMs >= Due(kv.Value)).OrderBy(kv => kv.Value.AnchorMs)
                      .Select(kv => kv.Key).ToList())
@@ -216,7 +292,7 @@ internal sealed class FateRewardTracker
     /// <summary>Left the zone or instance: every record of another visit is finished now, with what it has.</summary>
     public void FlushOtherVisits(Guid currentVisit, Action<Observation> emit)
     {
-        Assign();
+        Assign(p => p.Context.VisitId != currentVisit);
         var overlaps = Overlaps();
         foreach (var key in pending.Keys.Where(k => k.Visit != currentVisit).ToList())
             Finish(key, overlaps[key], emit);
@@ -268,16 +344,28 @@ internal sealed class FateRewardTracker
     /// Gives each unclaimed loot notice to one pending completion. Alone in its period: that one. A FATE id hint wins.
     /// Several together: the one whose window lists the item, then the nearest first sign.
     /// </summary>
-    private void Assign()
+    private void Assign(Func<Pending, bool> finishing)
     {
         foreach (var notice in loot.Where(l => !l.Claimed).OrderBy(l => l.AtMs))
         {
-            var candidates = pending.Values.Where(p => p.Context.VisitId == notice.Visit &&
-                                                       notice.AtMs >= p.AnchorMs - PreMs &&
-                                                       notice.AtMs <= p.AnchorMs + PostMs).ToList();
+            var candidates = pending.Values.Where(p => FitsRewardPeriod(notice, p)).ToList();
             if (candidates.Count == 0)
                 continue;
             Pending? owner = null;
+            if (notice.NeedsItemEvidence)
+            {
+                var supported = candidates.Where(p => ListedQuantity(p.Window, notice.ItemId) >= notice.Quantity).ToArray();
+                if (supported.Length != 1 || !finishing(supported[0]))
+                    continue;
+                var reward = supported[0];
+                var credited = reward.Received.Where(r => r.ItemId == notice.ItemId).Sum(r => (long)r.Quantity);
+                var listed = ListedQuantity(reward.Window, notice.ItemId);
+                var competing = loot.Where(l => !l.Claimed && l.NeedsItemEvidence && l.ItemId == notice.ItemId &&
+                    l.Quantity <= listed && FitsRewardPeriod(l, reward)).Sum(l => (long)l.Quantity);
+                if (credited + competing > listed)
+                    continue;
+                owner = reward;
+            }
             if (notice.FateId is { } hinted)
                 owner = candidates.FirstOrDefault(p => p.FateId == hinted);
             if (owner == null)
@@ -293,6 +381,15 @@ internal sealed class FateRewardTracker
             notice.Claimed = true;
         }
     }
+
+    private static bool FitsRewardPeriod(LootNotice notice, Pending reward) =>
+        notice.Visit == reward.Context.VisitId &&
+        notice.AtMs >= reward.AnchorMs - PreMs && notice.AtMs <= reward.AnchorMs + PostMs;
+
+    private static long ListedQuantity(RewardWindowRead? window, uint item) =>
+        window == null ? 0 :
+            window.Items.Where(i => !i.IsCurrency && i.ItemId == item).Sum(i => (long)i.Amount) +
+            window.ExtraItems.Where(i => i.ItemId == item).Sum(i => (long)i.Amount);
 
     /// <summary>For each pending completion, how many others of its visit have a reward period overlapping its own.</summary>
     private Dictionary<(Guid Visit, uint FateId), int> Overlaps() =>
@@ -397,6 +494,7 @@ internal sealed class FateRewardTracker
             RewardRank = window?.Rank,
             RewardMedalRaw = window?.MedalRaw,
             RewardExperience = window?.Experience,
+            RewardElementalExperience = window?.ElementalExperience,
             RewardExperienceFlags = window?.ExperienceFlags,
             RewardCurrency = window?.Currency,
             RewardItems = window?.Items.Select(i => new[] { (int)i.ItemId, (int)i.Amount, (int)i.Flags }).ToArray(),
@@ -431,25 +529,37 @@ internal sealed class FateRewardLog(string? filePath)
 
     public void Add(string line)
     {
+#if XIVFORAYS_DEV
+        // Dev builds only (job 2318S): release builds have no code that writes this file.
         if (filePath == null)
             return;
         lock (gate)
         {
             try
             {
-                System.IO.File.AppendAllText(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
+                LineAppender.Append(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
             }
             catch (Exception)
             {
                 // The local file is a convenience; never let it break recording.
             }
         }
+#else
+        _ = line;
+        _ = filePath;
+        _ = gate;
+#endif
     }
 
     public static string Line(RewardWindowRead w) =>
         $"window fate={w.FateId} success={w.Success} eureka={w.EurekaFate} medalRaw={w.MedalRaw} rank={w.Rank?.ToString() ?? "?"} exp={w.Experience}/{w.ExperienceFlags} " +
-        $"currency={w.Currency} items=[{string.Join(" ", w.Items.Select(i => $"{i.ItemId}x{i.Amount}f{i.Flags}"))}] " +
+        $"elementalExp={w.ElementalExperience} currency={w.Currency} items=[{string.Join(" ", w.Items.Select(i => $"{i.ItemId}x{i.Amount}f{i.Flags}"))}] " +
         $"extra=[{string.Join(" ", w.ExtraItems.Select(i => $"{i.ItemId}x{i.Amount}"))}]";
+
+#if XIVFORAYS_DEV
+    public static string RawLine(uint fateId, uint[] words) =>
+        $"raw fate={fateId} base={FateRewardRawDump.BaseOffset} w={string.Join(" ", words)}";
+#endif
 
     public static string Line(Observation r) =>
         $"record fate={r.GameId} level={r.FateLevel?.ToString() ?? "?"} elemental={r.PlayerElementalLevel?.ToString() ?? "?"}/{r.PlayerEffectiveElementalLevel?.ToString() ?? "?"} " +

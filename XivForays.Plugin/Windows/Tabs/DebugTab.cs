@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Bindings.ImGui;
+using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Gathering.Fate;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 using XivMate.DataGathering.Forays.Dalamud.Services;
@@ -14,8 +16,16 @@ internal class DebugTab(
     EnemyTrackingService enemyTrackingService,
     PoseCaptureService poseCapture,
     PlayerContextSampler playerContext,
-    Core.LightGainLog lightGains) : ITab
+    ForayService forays,
+    LightGainLog lightGains,
+#if XIVFORAYS_DEV
+    Plugin plugin,
+#endif
+    ObservationService observations) : ITab
 {
+    private static readonly Vector4 StatusGood = new(0.52f, 0.90f, 0.55f, 1f);
+    private static readonly Vector4 StatusBad = new(1f, 0.53f, 0.53f, 1f);
+
     private bool Debug;
 
     private Dictionary<ulong, EnemyPosition>? enemies;
@@ -29,6 +39,11 @@ internal class DebugTab(
     /// <inheritdoc />
     public void Draw(Configuration.Configuration configuration)
     {
+        var uploads = observations.Status();
+        var now = DateTimeOffset.UtcNow;
+        RenderStatus(configuration, uploads, now);
+        ImGui.Spacing();
+
         ImGui.TextUnformatted("Show Debug Info");
         ImGui.SameLine();
 
@@ -42,9 +57,20 @@ internal class DebugTab(
             poseCapture.CapturePass = capturePass;
         }
 
+        if (!ImGui.CollapsingHeader("Technical details"))
+            return;
+
+        ImGui.PushTextWrapPos(0);
+        RenderUploads(uploads, now);
+#if XIVFORAYS_DEV
+        ImGui.TextUnformatted(plugin.ObserverStatus);
+#endif
+        ImGui.PopTextWrapPos();
         RenderPoseTable();
 
+        ImGui.PushTextWrapPos(0);
         ImGui.TextUnformatted("Last light gains (newest first): " + lightGains.Source);
+        ImGui.PopTextWrapPos();
         if (ImGui.BeginTable("LightGainTable", 7, ImGuiTableFlags.Borders | ImGuiTableFlags.SizingStretchProp))
         {
             foreach (var head in new[] { "Time", "Chain", "Light", "Amount", "Enemy", "Party", "EXP buffs" })
@@ -76,9 +102,29 @@ internal class DebugTab(
         }
     }
 
+    private void RenderStatus(Configuration.Configuration configuration, UploadStatus uploads, DateTimeOffset now)
+    {
+        var territory = forays.TerritoryId;
+        var recording = new DebugStatus.Recording(territory, !configuration.RecordsNothing,
+            forays.IsContentEnabled(territory),
+            Plugin.ObjectTable.LocalPlayer != null && forays.IsInRecordableTerritory());
+
+        ImGui.TextUnformatted("Status");
+        ImGui.PushTextWrapPos(0);
+        foreach (var line in DebugStatus.Format(
+#if XIVFORAYS_DEV
+                     plugin.RecorderStatus, plugin.UnattachedObserverHooks,
+#endif
+                     configuration.CanCrowdsourceData, recording, uploads, now,
+                     poseCapture.ReadFailures, poseCapture.DroppedNonFinite))
+            ImGui.TextColored(line.Ok ? StatusGood : StatusBad, line.Text);
+        ImGui.PopTextWrapPos();
+    }
+
     // Pose capture v2: what this visit recorded, as the same name-free lines written to dalamud.log.
     private void RenderPoseTable()
     {
+        ImGui.PushTextWrapPos(0);
         ImGui.TextUnformatted(
             $"Poses this visit: spawn {poseCapture.CountOf(ObservationKind.EnemySpawnPose)}, " +
             $"form {poseCapture.CountOf(ObservationKind.EnemyFormChange)}, idle {poseCapture.CountOf(ObservationKind.EnemyIdleTrack)}, " +
@@ -90,9 +136,10 @@ internal class DebugTab(
             $"Tracked {poseCapture.TrackedCount}, dedupe keys {poseCapture.DedupeCount}, pending deaths {poseCapture.PendingDeaths}, " +
             $"full reads last scan {poseCapture.LastScanFullReads}, dropped non-finite {poseCapture.DroppedNonFinite}, " +
             $"read failures {poseCapture.ReadFailures}");
+        ImGui.PopTextWrapPos();
         using var table = ImRaii.Table("##Poses", 1,
                                        ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY,
-                                       new System.Numerics.Vector2(0, 220));
+                                       new Vector2(0, 220));
         if (!table)
             return;
         ImGui.TableSetupColumn("Pose records (newest first)");
@@ -262,5 +309,17 @@ internal class DebugTab(
                 ImGui.TextUnformatted(dateTime.ToString("HH:mm:ss"));
             }
         }
+    }
+
+    // Upload queue (job 2210P): numbers only, read from memory.
+    private static void RenderUploads(UploadStatus s, DateTimeOffset now)
+    {
+        var last = s.LastAcceptedAt is { } at ? $"{(int)(now - at).TotalSeconds} s ago" : "not yet";
+        ImGui.TextUnformatted(
+            $"Uploads: last accepted {last}, last result {s.LastOutcome?.ToString() ?? "-"}, failures in a row {s.ConsecutiveFailures}" +
+            (s.NextAttemptInSeconds > 0 ? $", next try in {s.NextAttemptInSeconds} s" : ""));
+        ImGui.TextUnformatted(
+            $"Queue: {s.Pending} waiting, {s.InFlight} in batches ({s.RetryBatches} waiting to retry), {s.Accepted} accepted; dropped: " +
+            $"{s.DroppedQueueFull} queue full, {s.DroppedBulkFull} enemy samples, {s.DroppedRefused} refused, {s.DroppedTooLarge} too large");
     }
 }

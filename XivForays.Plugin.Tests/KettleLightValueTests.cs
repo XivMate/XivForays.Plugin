@@ -134,6 +134,6 @@ public class KettleLightValueTests
         Assert.Null(KettleLightChain.Delta(new KettleReading(5, 95), new KettleReading(6, 10), null));
         Assert.Null(KettleLightChain.Delta(null, new KettleReading(6, 10), 100));
         Assert.Null(KettleLightChain.Delta(new KettleReading(6, 10), null, 100));
-        Assert.Null(KettleLightChain.BarCap);
+        Assert.Equal(100, KettleLightChain.BarCap);
     }
 }

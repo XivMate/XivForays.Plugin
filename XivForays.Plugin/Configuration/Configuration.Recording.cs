@@ -8,19 +8,55 @@ namespace XivMate.DataGathering.Forays.Dalamud.Configuration;
 /// </summary>
 public partial class Configuration
 {
+    private bool recordEureka = true, recordBozja = true, recordOccultCrescent = true;
+
     /// <summary>Record in Eureka (Anemos, Pagos, Pyros, Hydatos incl. the Baldesion Arsenal). On by default.</summary>
-    public bool RecordEureka { get; set; } = true;
+    public bool RecordEureka { get => recordEureka; set => Set(ref recordEureka, value); }
 
     /// <summary>Record in Bozja (Southern Front, Zadnor, Delubrum Reginae and Savage). On by default.</summary>
-    public bool RecordBozja { get; set; } = true;
+    public bool RecordBozja { get => recordBozja; set => Set(ref recordBozja, value); }
 
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
-    public bool RecordOccultCrescent { get; set; } = true;
+    public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }
+
+    private bool recordLockboxesInKugane;
+
+    /// <summary>
+    /// Record lockbox openings in Kugane (field work P4, job 0056C). OFF by default. When on, kind 26 (container opened)
+    /// records are made in Kugane (TerritoryType 628) with the time, visit, territory and map.
+    /// A saved config without the key loads it off.
+    /// </summary>
+    public bool RecordLockboxesInKugane { get => recordLockboxesInKugane; set => Set(ref recordLockboxesInKugane, value); }
+
+    private bool recordQuestNpcsOutsideEureka;
+
+    /// <summary>Record quest signals in the quest zones outside Eureka. Off on a fresh or older configuration.</summary>
+    public bool RecordQuestNpcsOutsideEureka
+    {
+        get => recordQuestNpcsOutsideEureka;
+        set => Set(ref recordQuestNpcsOutsideEureka, value);
+    }
+
+    /// <summary>
+    /// Counts changes of the recording toggles (in memory only, never saved), so the field
+    /// work capture can drop state that spans an untick even when it is ticked again before the next signal tick (job
+    /// 2356P; the Kugane opt-in since job 0056C).
+    /// </summary>
+    [Newtonsoft.Json.JsonIgnore]
+    public int RecordingVersion { get; private set; }
+
+    private void Set(ref bool field, bool value)
+    {
+        if (field == value)
+            return;
+        field = value;
+        RecordingVersion++;
+    }
 
     /// <summary>True when the content this territory belongs to is ticked. False for non-foray territories.</summary>
     public bool RecordsTerritory(uint territory) =>
         ForayZones.IsContentEnabled(territory, RecordEureka, RecordBozja, RecordOccultCrescent);
 
-    /// <summary>True when all three contents are unticked, so nothing is recorded anywhere.</summary>
+    /// <summary>True when all three foray content toggles are off.</summary>
     public bool RecordsNothing => !RecordEureka && !RecordBozja && !RecordOccultCrescent;
 }

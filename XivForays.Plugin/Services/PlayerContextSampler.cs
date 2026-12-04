@@ -30,6 +30,18 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             .Where(row => ContextRules.IsAllowedStatusName(row.Name.ExtractText()))
             .Select(row => row.RowId).ToHashSet());
 
+    // Kind 28 (field work P5): the Raise and Reraise status ids, by name from the Status sheet (Core.FieldworkRows).
+    private readonly Lazy<(HashSet<uint> Raise, HashSet<uint> Reraise)> raiseStatusIds = new(() =>
+    {
+        var sheet = dataManager.GetExcelSheet<Status>(ClientLanguage.English);
+        HashSet<uint> Named(string[] names) => sheet
+            .Where(row => names.Contains(row.Name.ExtractText(), StringComparer.OrdinalIgnoreCase))
+            .Select(row => row.RowId).ToHashSet();
+        return (Named(FieldworkRows.RaiseStatusNames), Named(FieldworkRows.ReraiseStatusNames));
+    });
+
+    private readonly DeathTracker death = new();
+
     private readonly Lazy<Dictionary<uint, byte>> roles = new(() =>
         dataManager.GetExcelSheet<ClassJob>().ToDictionary(row => row.RowId, row => row.Role));
 
@@ -37,8 +49,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     private Observation? lastTop;
     private long lastMs;
     private Guid visitId;
-    private uint? lastChain;
-    private long? lastChainAtMs;
+    private readonly ChainNow sampledChain = new();
 
     internal int Recorded { get; private set; }
     internal string LastLine { get; private set; } = "";
@@ -50,42 +61,49 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
     {
         last = null;
         lastTop = null;
-        lastChain = null;
-        lastChainAtMs = null;
+        sampledChain.Clear();
         visitId = Guid.Empty;
+        death.Clear();
     }
+
+    /// <summary>Drops an open death without a record (a Record in toggle changed, job 2356P).</summary>
+    internal void ClearDeath() => death.Clear();
 
     /// <summary>From the "EXP chain #n" game notice (system channel only).</summary>
-    internal void NoteChain(uint number, long atMs)
-    {
-        lastChain = number;
-        lastChainAtMs = atMs;
-    }
+    internal void NoteChain(Guid currentVisit, uint number, long atMs) => sampledChain.Note(currentVisit, number, atMs);
+
+    internal void NoteChainEnd(Guid currentVisit, Guid endedVisit) => sampledChain.End(currentVisit, endedVisit);
+
+    internal void ClearChain() => sampledChain.Clear();
 
     /// <summary>
-    /// The player's chain now (kinds 3 and 9): the last chain notice number while the UIState chain timer runs, 0 when
-    /// no chain runs (see <see cref="ChainNow"/>).
+    /// The last chain notice in this visit while the UIState timer runs. A stopped timer or a recorded end gives
+    /// zero until the next chain notice (see <see cref="ChainNow"/>).
     /// </summary>
-    internal unsafe (uint? Number, uint? AgeMs) ChainAt(long nowMs)
+    internal unsafe (uint? Number, uint? AgeMs) ChainAt(Guid currentVisit, long nowMs)
     {
         var ui = UIState.Instance();
-        if (ui == null)
-            return (null, null);
-        var remaining = ui->Chain.RemainingTime;
-        return ChainNow.At(lastChain, lastChainAtMs, float.IsFinite(remaining) && remaining > 0, nowMs);
+        var remaining = ui == null ? (float?)null : ui->Chain.RemainingTime;
+        return sampledChain.At(currentVisit, remaining is { } seconds ? float.IsFinite(seconds) && seconds > 0 : null,
+            nowMs);
     }
 
     internal void Tick(Observation context, Action<Observation> record)
     {
         if (visitId != context.VisitId)
         {
-            Reset();
+            // Kind 28: an open death of the old visit was already closed by CloseDeath (called before every tick).
+            last = null;
+            lastTop = null;
+            death.Clear();
             visitId = context.VisitId;
         }
 
+        sampledChain.Follow(context.VisitId);
         var current = Read(context);
         if (current == null)
             return;
+        ObserveDeath(context, current, record);
         LastGroupLine = ContextLog.GroupLine(current.Group);
         var now = Environment.TickCount64;
         var changed = ContextRules.Diff(last, current, lastTop, context);
@@ -105,6 +123,39 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         Recorded++;
         LastLine = ContextLog.Line(observation);
         log.Information(LastLine);
+    }
+
+    /// <summary>Kind 28 (field work P5), on every signal tick before the recordable-zone gate (Core.DeathTracker.Close).</summary>
+    internal void CloseDeath(Guid currentVisitId, Func<uint, bool> recordsTerritory, Action<Observation> record)
+    {
+        var open = death.Close(currentVisitId, recordsTerritory);
+#if XIVFORAYS_DEV
+        if (open != null)
+            log.Information($"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
+#endif
+        if (open != null)
+            record(open);
+    }
+
+    /// <summary>Kind 28 (field work P5): every read feeds the death tracker, before the kind 19 change check.</summary>
+    private void ObserveDeath(Observation context, PlayerContext current, Action<Observation> record)
+    {
+        var ids = current.Statuses.Select(s => s[0]).ToArray();
+        var raise = DeathTracker.RaiseKind(ids, raiseStatusIds.Value.Raise, raiseStatusIds.Value.Reraise);
+        var sample = new DeathSample(context, current.Dead, current.HpPct, context.PlayerElementalLevel,
+            current.Eureka?.Experience, current.GroupSize, ids, raise);
+        var finished = death.Observe(sample, context.ObservedAtMs);
+#if XIVFORAYS_DEV
+        if (ObserverLog.Recording)
+            ObserverLog.Note((int)ObservationKind.Death, "memory", quantity: sample.Exp,
+                parameters: [sample.Dead ? 1 : 0, BitConverter.SingleToInt32Bits(sample.HpPct), sample.Raise]);
+        if (death.LastEdge != 0 || finished != null)
+            log.Information(death.DevLine(sample, finished));
+        if (finished != null)
+            finished = ObserverLog.NoteObservation(finished);
+#endif
+        if (finished != null)
+            record(finished);
     }
 
     /// <summary>The player's own current job (ClassJob row id) and job level now; null when not readable. Numbers only.</summary>
@@ -241,6 +292,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             DirectorRowId = directorRow,
             PublicInstanceId = publicInstance,
             CurrentWorldId = local.CurrentWorld.RowId == 0 ? null : local.CurrentWorld.RowId,
+            ZoneServerId = ZoneServer.For(context.TerritoryId),
             ClassJobId = state->CurrentClassJobId,
             Level = state->CurrentLevel,
             SyncedLevel = state->SyncedLevel,
@@ -254,8 +306,8 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             Bozja = bozja,
             Occult = occult,
             Chain = chain,
-            LastChainNumber = lastChain,
-            LastChainAtMs = lastChainAtMs,
+            LastChainNumber = sampledChain.LastNumber,
+            LastChainAtMs = sampledChain.LastAtMs,
             GroupSize = Math.Max(1, partyList.Length),
             Alliance = partyList.IsAlliance,
             Group = ContextRules.SortRows(group),

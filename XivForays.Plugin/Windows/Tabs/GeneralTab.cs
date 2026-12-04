@@ -14,6 +14,12 @@ internal class GeneralTab(
     FateModule fateModule,
     CollectorOverlayService collectorOverlay) : ITab
 {
+    /// <summary>Hover help of the Kugane lockbox checkbox.</summary>
+    internal const string KuganeLockboxHelp =
+        "Off by default. When on, the plugin also records in Kugane, but only one thing: when a Eureka lockbox leaves " +
+        "your inventory and items arrive within a few seconds, it records which lockbox it was and which items you " +
+        "received. Lockbox records carry the time, zone and map. Needs Crowdsource data to be on.";
+
     /// <inheritdoc />
     public int Index => 1;
 
@@ -55,12 +61,21 @@ internal class GeneralTab(
             changed = true;
         }
 
+        changed |= Box("Record lockbox openings in Kugane##RecordLockboxesInKugane", configuration.RecordLockboxesInKugane,
+            v => configuration.RecordLockboxesInKugane = v, KuganeLockboxHelp);
+        changed |= Box("Record quest activity outside Eureka##RecordQuestNpcsOutsideEureka",
+            configuration.RecordQuestNpcsOutsideEureka, v => configuration.RecordQuestNpcsOutsideEureka = v,
+            "Off by default. Records NPC interactions, NPC dialogue, quest progress and cutscene timing in Kugane and " +
+            "Rhalgr's Reach, with your position and active quest steps. Needs Crowdsource data to be on.");
+
         // The zone gate reads these live, so no module reload is needed.
         if (changed)
             configuration.Save();
 
         if (configuration.RecordsNothing)
-            ImGui.TextUnformatted("All areas are unticked: nothing will be recorded.");
+            ImGui.TextUnformatted(configuration.RecordLockboxesInKugane || configuration.RecordQuestNpcsOutsideEureka
+                ? "All forays are unticked. The separate options above can still record activity."
+                : "All areas are unticked. Nothing will be recorded.");
 
         ImGui.Spacing();
         DrawCollectorOverlay(configuration);

@@ -94,6 +94,77 @@ internal sealed class GainKills
     }
 }
 
+/// <summary>One FATE completion as the light link needs it. Rank 1 gold, 2 silver, 3 bronze, 4 critical engagement (from the kind 24 reward window).</summary>
+internal readonly record struct GainFate(long AtMs, uint FateId, byte? Rank = null);
+
+/// <summary>
+/// FATE completions, newest last. A FATE's light comes with its completion, not with a kill, and the completion is seen by
+/// polling (the FATE table once a second, the reward window when it opens), so it can be noted a little before or after
+/// the light notice. The window therefore reaches both ways.
+/// </summary>
+internal sealed class GainFates
+{
+    /// <summary>A completion counts when it was noted at most this long before the light notice.</summary>
+    public const long BeforeMs = 3500;
+
+    /// <summary>A completion counts when it was noted at most this long after the light notice (the 1 s FATE poll and the reward window can trail it).</summary>
+    public const long AfterMs = 3000;
+
+    /// <summary>A repeat of the same FATE id this close is the same completion.</summary>
+    private const long SameMs = 120_000;
+
+    private const int Keep = 8;
+    private readonly List<GainFate> fates = [];
+
+    /// <summary>Adds the completion, or merges into the one already noted for the same FATE (earliest time, rank when known).</summary>
+    public void Upsert(GainFate fate)
+    {
+        var i = fates.FindIndex(f => f.FateId == fate.FateId && Math.Abs(f.AtMs - fate.AtMs) <= SameMs);
+        if (i < 0)
+        {
+            fates.Add(fate);
+            if (fates.Count > Keep)
+                fates.RemoveAt(0);
+            return;
+        }
+
+        fates[i] = fates[i] with { AtMs = Math.Min(fates[i].AtMs, fate.AtMs), Rank = fate.Rank ?? fates[i].Rank };
+    }
+
+    public void Clear() => fates.Clear();
+
+    /// <summary>The completion nearest in time to the notice; Gap is notice time minus completion time (negative when it was noted after the notice).</summary>
+    public (GainFate Fate, long GapMs)? Find(long noticeMs)
+    {
+        (GainFate Fate, long GapMs)? best = null;
+        foreach (var f in fates)
+        {
+            var gap = noticeMs - f.AtMs;
+            if (gap < -AfterMs || gap > BeforeMs)
+                continue;
+            if (best == null || Math.Abs(gap) <= Math.Abs(best.Value.GapMs))
+                best = (f, gap);
+        }
+
+        return best;
+    }
+
+    /// <summary>The same completion with the rank filled in, when it is already noted.</summary>
+    public bool HasRank(uint fateId) => fates.Exists(f => f.FateId == fateId && f.Rank != null);
+}
+
+/// <summary>What caused a light gain: <see cref="None"/> 0, a kill 1, a FATE completion 2, or both close together 3 (not guessed).</summary>
+internal static class GainSources
+{
+    public const byte None = 0, Kill = 1, Fate = 2, Both = 3;
+
+    public static byte Of(bool kill, bool fate) => (byte)((kill ? Kill : 0) | (fate ? Fate : 0));
+
+    public static string Name(byte? source) => source switch { Kill => "kill", Fate => "FATE", Both => "kill or FATE", _ => "none" };
+
+    public static string RankName(byte? rank) => rank switch { 1 => "gold", 2 => "silver", 3 => "bronze", 4 => "critical", _ => "" };
+}
+
 /// <summary>The EXP chain notices ("EXP chain #n", row 549), newest last, so a light gain gets the chain number of its own kill.</summary>
 internal sealed class ChainNotices
 {
@@ -152,7 +223,7 @@ internal sealed class GainSamples
 /// <summary>
 /// Kind 23: low-rate net of every other LogMessage row id with its integer parameters, so a wrong light row can be found
 /// afterwards. A repeat of the same row and parameters inside <see cref="DedupeMs"/> is dropped, and at most
-/// <see cref="MaxPerWindow"/> records leave per <see cref="WindowMs"/>. The light rows themselves are kind 22, not kind 23.
+/// <see cref="MaxPerWindow"/> records leave per <see cref="WindowMs"/>. The light rows themselves are kind 22 and the EXP rows kind 25, not kind 23.
 /// </summary>
 internal sealed class NoticeNet
 {
@@ -173,7 +244,7 @@ internal sealed class NoticeNet
 
     public bool Accept(uint row, ReadOnlySpan<int> parameters, long nowMs)
     {
-        if (row == 0 || LightGainRows.Type(row) != null)
+        if (row == 0 || LightGainRows.Type(row) != null || FieldworkRows.ExpRows.Contains(row))
             return false;
         var key = row + ":" + string.Join(",", parameters.ToArray());
         if (seen.TryGetValue(key, out var at) && nowMs - at < DedupeMs)
@@ -205,7 +276,10 @@ internal sealed class LightGainLog(string? filePath = null)
     private readonly List<string> lines = [];
     public const int Keep = 5;
     private readonly List<LightRow> rows = [];
+#if XIVFORAYS_DEV
+    private bool csvChecked;
     private readonly string? csvPath = filePath == null ? null : Path.ChangeExtension(filePath, ".csv");
+#endif
 
     public static readonly string[] TypeNames =
         ["?", "feeble", "gentle", "bright", "brilliant", "blinding", "newborn star", "exploding star", "kettle full", "forge converted"];
@@ -228,16 +302,21 @@ internal sealed class LightGainLog(string? filePath = null)
             rows.Insert(0, row);
             if (rows.Count > 8)
                 rows.RemoveAt(rows.Count - 1);
+#if XIVFORAYS_DEV
+            // Dev builds only (job 2318S): release builds have no code that writes light-gains.csv.
             if (csvPath != null)
                 try
                 {
-                    var header = !File.Exists(csvPath);
-                    File.AppendAllText(csvPath, (header ? LightRow.CsvHeader + Environment.NewLine : "") + row.Csv() + Environment.NewLine);
+                    // Written on a worker thread (job 1350F); the header check is made once, here, for the first row.
+                    var header = !csvChecked && !File.Exists(csvPath);
+                    csvChecked = true;
+                    LineAppender.Append(csvPath, (header ? LightRow.CsvHeader + Environment.NewLine : "") + row.Csv() + Environment.NewLine);
                 }
                 catch (Exception)
                 {
                     // The local file is a convenience; never let it break recording.
                 }
+#endif
         }
 
         Add(line);
@@ -252,16 +331,21 @@ internal sealed class LightGainLog(string? filePath = null)
             lines.Insert(0, line);
             if (lines.Count > Keep)
                 lines.RemoveAt(lines.Count - 1);
+#if !XIVFORAYS_DEV
+            _ = filePath; // release builds keep the table in memory only
+#else
+            // Dev builds only (job 2318S): release builds have no code that writes light-gains.log.
             if (filePath == null)
                 return;
             try
             {
-                File.AppendAllText(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
+                LineAppender.Append(filePath, DateTimeOffset.UtcNow.ToString("o") + " " + line + Environment.NewLine);
             }
             catch (Exception)
             {
                 // The local file is a convenience; never let it break recording.
             }
+#endif
         }
     }
 
@@ -278,17 +362,20 @@ internal sealed class LightGainLog(string? filePath = null)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         static string Num<T>(T? v) where T : struct => v == null ? "-" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "-";
-        var delta = KettleLightChain.Delta(
+        var gain = KettleLightChain.Gain(
             o.GainBarBefore is { } bb ? new KettleReading(o.GainYieldBefore ?? 0, bb) : null,
             o.GainBarAfter is { } ba ? new KettleReading(o.GainYieldAfter ?? 0, ba) : null, KettleLightChain.BarCap);
+        var delta = gain.Amount;
         var buffs = o.Situation is { } s ? string.Join(",", s.Statuses.Select(x => x[0])) : "-";
         long? exp = o.GainExperienceBefore is { } e0 && o.GainExperienceAfter is { } e1 ? (long)e1 - e0 : null;
         return string.Format(inv,
-            "light row {0} type {1} amount {2} (bar {3}>{4} yield {5}>{6}) kill {7} gap {8} ms mut {9} adp {10} chain {11} buffs {12} exp {13} group {14}",
+            "light row {0} type {1} amount {2}{15} (bar {3}>{4} yield {5}>{6}) kill {7} gap {8} ms mut {9} adp {10} chain {11} buffs {12} exp {13} group {14} source {16}{17}",
             o.NoticeRow, Num(o.GainType), Num(delta), Num(o.GainBarBefore), Num(o.GainBarAfter), Num(o.GainYieldBefore),
             Num(o.GainYieldAfter), o.GameId == null ? "none" : o.GameId.ToString(), Num(o.GainKillGapMs),
             o.IsMutated == true ? 1 : 0, o.IsAdapted == true ? 1 : 0, Num(o.ChainNumber), buffs, Num(exp),
-            o.Situation?.GroupSize ?? 0);
+            o.Situation?.GroupSize ?? 0, gain.AtLeast is { } min ? " (at least " + min + ")" : "",
+            o.GainSource is { } src ? GainSources.Name(src) : "-",
+            o.FateRewardId is { } fid ? " fate " + fid + (GainSources.RankName(o.GainFateRank) is { Length: > 0 } rn ? " " + rn : "") : "");
     }
 }
 
@@ -296,14 +383,26 @@ internal sealed class LightGainLog(string? filePath = null)
 internal sealed record LightRow(
     DateTimeOffset At, uint? Chain, long? ChainGapMs, byte Type, int? Amount, bool Wrapped, string Enemy, bool Mutated, bool Adapted,
     uint? BnpcId, byte? EnemyLevel, int Party, string Buffs, string StatusIds, int? BarBefore, int? BarAfter, int? YieldBefore,
-    int? YieldAfter, uint? ExpBefore, uint? ExpAfter, uint? ExpNeeded, uint? ElementalLevel, long? KillGapMs, uint Row)
+    int? YieldAfter, uint? ExpBefore, uint? ExpAfter, uint? ExpNeeded, uint? ElementalLevel, long? KillGapMs, uint Row,
+    byte Source = 0, uint? FateId = null, byte? FateRank = null, string FateName = "", int? AmountMin = null)
 {
     public const string CsvHeader =
-        "time_utc,chain,chain_gap_ms,light,amount,wrapped,enemy,mutated,adapted,bnpc_id,enemy_level,party_size,exp_buffs,bar_before,bar_after,yield_before,yield_after,status_ids,exp_before,exp_after,exp_needed,elemental_level,kill_gap_ms,notice_row";
+        "time_utc,chain,chain_gap_ms,light,amount,wrapped,enemy,mutated,adapted,bnpc_id,enemy_level,party_size,exp_buffs,bar_before,bar_after,yield_before,yield_after,status_ids,exp_before,exp_after,exp_needed,elemental_level,kill_gap_ms,notice_row,source,fate_id,fate_rank,fate_name,amount_min";
 
     public string LightName => Type < LightGainLog.TypeNames.Length ? LightGainLog.TypeNames[Type] : "?";
-    public string AmountText => Amount is { } a ? a.ToString(System.Globalization.CultureInfo.InvariantCulture) : Wrapped ? "wrap?" : "-";
-    public string EnemyText => Enemy == "" ? "none" : Enemy + (Mutated ? " (M)" : "") + (Adapted ? " (A)" : "");
+    public string AmountText => Amount is { } a ? a.ToString(System.Globalization.CultureInfo.InvariantCulture) : AmountMin is { } m ? ">=" + m.ToString(System.Globalization.CultureInfo.InvariantCulture) : Wrapped ? "wrap?" : "-";
+
+    /// <summary>The kill, the FATE (name and gold, silver or bronze), or both; "none" only when nothing was linked.</summary>
+    public string EnemyText
+    {
+        get
+        {
+            var kill = Enemy == "" ? "" : Enemy + (Mutated ? " (M)" : "") + (Adapted ? " (A)" : "");
+            var fate = FateId == null ? "" : "FATE " + (FateName == "" ? "id " + FateId : FateName) +
+                       (GainSources.RankName(FateRank) is { Length: > 0 } rank ? " (" + rank + ")" : "");
+            return kill != "" && fate != "" ? kill + " / " + fate : kill != "" ? kill : fate != "" ? fate : "none";
+        }
+    }
 
     private static string N<T>(T? v) where T : struct => v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
@@ -311,5 +410,72 @@ internal sealed record LightRow(
 
     public string Csv() => string.Join(",", At.ToString("o"), N(Chain), N(ChainGapMs), LightName, N(Amount), Wrapped ? 1 : 0, Q(Enemy),
         Mutated ? 1 : 0, Adapted ? 1 : 0, N(BnpcId), N(EnemyLevel), Party, Q(Buffs), N(BarBefore), N(BarAfter), N(YieldBefore),
-        N(YieldAfter), Q(StatusIds), N(ExpBefore), N(ExpAfter), N(ExpNeeded), N(ElementalLevel), N(KillGapMs), Row);
+        N(YieldAfter), Q(StatusIds), N(ExpBefore), N(ExpAfter), N(ExpNeeded), N(ElementalLevel), N(KillGapMs), Row,
+        Source, N(FateId), N(FateRank), Q(FateName), N(AmountMin));
+}
+
+/// <summary>A light notice waiting for its kettle value and its cause.</summary>
+internal sealed record PendingGain(long NoticeMs, long DueMs, Observation Context, PlayerContext? Snapshot, uint Row, byte Type, int[] Params);
+
+/// <summary>Builds the kind 22 record from a finished notice. Pure, so the order of events seen in game can be replayed in tests.</summary>
+internal static class GainRecords
+{
+    /// <summary>Builds the kind 22 record from a finished notice: the 3 s kill link, the before sample and the after sample.</summary>
+    public static Observation Build(
+        PendingGain pending, GainSample? after, (GainKill Kill, uint GapMs)? kill, GainSample? before,
+        (GainFate Fate, long GapMs)? fate = null)
+    {
+        var chain = pending.Snapshot;
+        var record = pending.Context with
+        {
+            Kind = ObservationKind.LightGain,
+            ObservedAtMs = pending.NoticeMs,
+            NoticeRow = pending.Row,
+            GainType = pending.Type,
+            NoticeParams = pending.Params.Length == 0 ? null : pending.Params,
+            Situation = chain == null ? null : chain with { CurrentWorldId = null },
+            GainYieldBefore = before?.Yield,
+            GainBarBefore = before?.Bar,
+            GainYieldAfter = after?.Yield,
+            GainBarAfter = after?.Bar,
+            GainElementalLevelBefore = before?.ElementalLevel,
+            GainEffectiveLevelBefore = before?.EffectiveLevel,
+            GainSyncedBefore = before?.Synced,
+            GainExperienceBefore = before?.Experience,
+            GainExperienceNeededBefore = before?.ExperienceNeeded,
+            GainElementalLevelAfter = after?.ElementalLevel,
+            GainEffectiveLevelAfter = after?.EffectiveLevel,
+            GainSyncedAfter = after?.Synced,
+            GainExperienceAfter = after?.Experience,
+            GainExperienceNeededAfter = after?.ExperienceNeeded
+        };
+        var amount = KettleLightChain.Gain(
+            before?.Bar is { } bb ? new KettleReading(before.Value.Yield ?? 0, bb) : null,
+            after?.Bar is { } ba ? new KettleReading(after.Value.Yield ?? 0, ba) : null, KettleLightChain.BarCap);
+        record = record with
+        {
+            GainSource = GainSources.Of(kill != null, fate != null),
+            GainAmount = amount.Amount,
+            GainAtLeast = amount.AtLeast
+        };
+        if (fate is { } f)
+            record = record with
+            {
+                FateRewardId = f.Fate.FateId,
+                GainFateRank = f.Fate.Rank,
+                GainFateGapMs = (int)Math.Clamp(f.GapMs, int.MinValue, int.MaxValue)
+            };
+        if (kill is { } k)
+            record = record with
+            {
+                GameId = k.Kill.GameId,
+                IsMutated = k.Kill.IsMutated,
+                IsAdapted = k.Kill.IsAdapted,
+                Form = k.Kill.Form,
+                DefeatBy = k.Kill.DefeatBy,
+                DefeatTrackId = k.Kill.TrackId,
+                GainKillGapMs = k.GapMs
+            };
+        return record;
+    }
 }

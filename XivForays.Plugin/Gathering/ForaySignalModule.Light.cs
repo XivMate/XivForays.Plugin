@@ -24,6 +24,7 @@ internal sealed partial class ForaySignalModule
     private readonly ChainNotices chainNotices = new();
 
     private readonly GainKills gainKills = new();
+    private readonly GainFates gainFates = new();
     private readonly GainSamples gainSamples = new();
     private readonly NoticeNet noticeNet = new();
     private readonly List<PendingGain> pendingGains = [];
@@ -31,7 +32,6 @@ internal sealed partial class ForaySignalModule
     // One light memory reader only: kind 20 and kind 22 share lightSource; LightTick stores the 1 s reading here.
     private KettleReading? lastLightReading;
 
-    private sealed record PendingGain(long NoticeMs, long DueMs, Observation Context, PlayerContext? Snapshot, uint Row, byte Type, int[] Params);
 
     private static int[] NoticeParameters(global::Dalamud.Game.Chat.ILogMessage message)
     {
@@ -50,9 +50,11 @@ internal sealed partial class ForaySignalModule
     {
         pendingGains.Clear();
         gainKills.Clear();
+        gainFates.Clear();
         gainSamples.Clear();
         chainNotices.Clear();
         noticeNet.Clear();
+        ClearExp();
     }
 
     /// <summary>An "EXP chain #n" notice: kept by time so a light gain can take the chain number of its own kill.</summary>
@@ -74,16 +76,25 @@ internal sealed partial class ForaySignalModule
     /// <summary>A defeat notice (own or party): remembered at once, before the enemy is resolved, with the enemy name id.</summary>
     private void NoteDefeatNotice(Observation defeat, uint? nameId)
     {
-        if (!ForayZones.IsEureka(defeat.TerritoryId))
+        // Own and party kills only: a non-party kill (defeatBy 3) never takes a light gain (field work P3).
+        if (!ForayZones.IsEureka(defeat.TerritoryId) || !LogNotices.IsOwnOrParty(defeat.DefeatBy))
             return;
         gainKills.Upsert(GainKill.From(defeat, nameId));
         NoteOrder("defeat by " + defeat.DefeatBy + " nameId " + nameId, defeat.ObservedAtMs);
     }
 
+    /// <summary>A FATE completion (seen finishing in the FATE table, or its reward window opened): remembered for the light link.</summary>
+    private void NoteGainFate(uint fateId, long atMs, byte? rank)
+    {
+        gainFates.Upsert(new GainFate(atMs, fateId, rank));
+        NoteOrder("fate " + fateId + (rank is { } r ? " rank " + r : ""), atMs);
+    }
+
     /// <summary>A kill record that has been resolved and is being recorded: remembered for the 3 s light link.</summary>
     private void NoteGainKill(Observation observation)
     {
-        if (observation.Kind == ObservationKind.SelfDefeat && ForayZones.IsEureka(observation.TerritoryId))
+        if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
+            ForayZones.IsEureka(observation.TerritoryId))
             gainKills.Upsert(GainKill.From(observation));
     }
 
@@ -96,6 +107,9 @@ internal sealed partial class ForaySignalModule
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
             return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
+#endif
         Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
     }
 
@@ -108,6 +122,9 @@ internal sealed partial class ForaySignalModule
         if (pendingGains.Any(p => p.Row == row && p.Params.AsSpan().SequenceEqual(parameters) &&
                                   Math.Abs(context.ObservedAtMs - p.NoticeMs) <= GainDedupeMs))
             return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
+#endif
         NoteOrder("light row " + row, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
         pendingGains.Add(new PendingGain(context.ObservedAtMs, context.ObservedAtMs + GainHoldMs, context, snapshot, row, type, parameters));
@@ -119,6 +136,7 @@ internal sealed partial class ForaySignalModule
         if (!ForayZones.IsEureka(context.TerritoryId))
         {
             FinishGains(null, true);
+            ExpTick(context.VisitId, null);
             return;
         }
 
@@ -128,8 +146,14 @@ internal sealed partial class ForaySignalModule
         var sample = new GainSample(context.ObservedAtMs, value?.Yield, value?.Bar, snapshot?.Eureka?.Experience,
             snapshot?.Eureka?.ExperienceNeeded, context.PlayerElementalLevel, context.PlayerEffectiveElementalLevel,
             context.PlayerElementalSynced);
+        ObserveBurst(context, snapshot);
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience,
+            actualLevel: sample.ElementalLevel, effectiveLevel: sample.EffectiveLevel, synced: sample.Synced);
+#endif
         lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);
+        ExpTick(context.VisitId, sample);
         gainSamples.Add(sample);
     }
 
@@ -150,48 +174,6 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    /// <summary>Builds the kind 22 record from a finished notice: the 3 s kill link, the before sample and the after sample.</summary>
-    private static Observation BuildGain(
-        PendingGain pending, GainSample? after, (GainKill Kill, uint GapMs)? kill, GainSample? before)
-    {
-        var chain = pending.Snapshot;
-        var record = pending.Context with
-        {
-            Kind = ObservationKind.LightGain,
-            ObservedAtMs = pending.NoticeMs,
-            NoticeRow = pending.Row,
-            GainType = pending.Type,
-            NoticeParams = pending.Params.Length == 0 ? null : pending.Params,
-            Situation = chain == null ? null : chain with { CurrentWorldId = null },
-            GainYieldBefore = before?.Yield,
-            GainBarBefore = before?.Bar,
-            GainYieldAfter = after?.Yield,
-            GainBarAfter = after?.Bar,
-            GainElementalLevelBefore = before?.ElementalLevel,
-            GainEffectiveLevelBefore = before?.EffectiveLevel,
-            GainSyncedBefore = before?.Synced,
-            GainExperienceBefore = before?.Experience,
-            GainExperienceNeededBefore = before?.ExperienceNeeded,
-            GainElementalLevelAfter = after?.ElementalLevel,
-            GainEffectiveLevelAfter = after?.EffectiveLevel,
-            GainSyncedAfter = after?.Synced,
-            GainExperienceAfter = after?.Experience,
-            GainExperienceNeededAfter = after?.ExperienceNeeded
-        };
-        if (kill is { } k)
-            record = record with
-            {
-                GameId = k.Kill.GameId,
-                IsMutated = k.Kill.IsMutated,
-                IsAdapted = k.Kill.IsAdapted,
-                Form = k.Kill.Form,
-                DefeatBy = k.Kill.DefeatBy,
-                DefeatTrackId = k.Kill.TrackId,
-                GainKillGapMs = k.GapMs
-            };
-        return record;
-    }
-
     private Observation BuildGain(PendingGain pending, GainSample? after)
     {
         var kill = gainKills.Find(pending.NoticeMs);
@@ -203,9 +185,13 @@ internal sealed partial class ForaySignalModule
         }
 
         var before = gainSamples.Before(kill?.Kill.AtMs ?? pending.NoticeMs);
-        var record = BuildGain(pending, after, kill, before);
+        var fate = gainFates.Find(pending.NoticeMs);
+        var record = GainRecords.Build(pending, after, kill, before, fate);
         var chain = chainNotices.Find(kill?.Kill.AtMs ?? pending.NoticeMs, pending.NoticeMs);
         lastGainExtra = (killGap, chain?.GapMs, kill?.Kill.NameId, kill?.Kill.Level);
+        // A FATE source has no kill to take the chain from: its chain number would be the last kill's, so it is left out.
+        if (kill == null && fate != null)
+            return record with { ChainNumber = null, ChainAgeMs = null };
         return record with
         {
             ChainNumber = chain?.Number,
@@ -214,6 +200,9 @@ internal sealed partial class ForaySignalModule
     }
 
     private (long? KillGap, long? ChainGap, uint? NameId, byte? Level) lastGainExtra;
+
+    private string FateName(uint? id) =>
+        id is { } fate && data.GetExcelSheet<Lumina.Excel.Sheets.Fate>().TryGetRow(fate, out var row) ? row.Name.ExtractText() : "";
 
     private string StatusName(int id) =>
         data.GetExcelSheet<Status>().TryGetRow((uint)id, out var row) ? row.Name.ExtractText() : "";
@@ -227,13 +216,12 @@ internal sealed partial class ForaySignalModule
             enemy = "id " + o.GameId;
         var ids = o.Situation is { } s ? s.Statuses.Select(x => x[0]).ToArray() : [];
         var names = ids.Select(StatusName).Where(x => x is "Elemental EXP Up" or "Elemental Blessing: EXP" or "Elemental Harmony").ToArray();
-        var amount = KettleLightChain.Delta(
-            o.GainBarBefore is { } bb ? new KettleReading(o.GainYieldBefore ?? 0, bb) : null,
-            o.GainBarAfter is { } ba ? new KettleReading(o.GainYieldAfter ?? 0, ba) : null, KettleLightChain.BarCap);
+        var amount = o.GainAmount;
         var wrapped = o.GainYieldBefore != null && o.GainYieldAfter != null && o.GainYieldBefore != o.GainYieldAfter;
         return new LightRow(DateTimeOffset.FromUnixTimeMilliseconds(o.ObservedAtMs), o.ChainNumber, chainGap, o.GainType ?? 0, amount,
             wrapped && amount == null, enemy, o.IsMutated == true, o.IsAdapted == true, o.GameId, level, o.Situation?.GroupSize ?? 0,
             string.Join(" + ", names), string.Join(" ", ids), o.GainBarBefore, o.GainBarAfter, o.GainYieldBefore, o.GainYieldAfter,
-            o.GainExperienceBefore, o.GainExperienceAfter, o.GainExperienceNeededAfter, o.GainElementalLevelAfter, killGap, o.NoticeRow ?? 0);
+            o.GainExperienceBefore, o.GainExperienceAfter, o.GainExperienceNeededAfter, o.GainElementalLevelAfter, killGap, o.NoticeRow ?? 0,
+            o.GainSource ?? 0, o.FateRewardId, o.GainFateRank, FateName(o.FateRewardId), o.GainAtLeast);
     }
 }

@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- Capture revision 17 adds the kill's chain number to loot linked to a kill and marks receipts that arrived in a different chain tier.
+- The Debug tab shows upload and recording status, queued and lost records, and capture problems at a glance. Developer builds also show the local recorder's status. Existing diagnostics are under **Technical details**.
+- Capture revision 16 keeps timing-only EXP links open and preserves competing defeat and challenge candidates. Chain ends preserve defeats near an uncertain restart. A FATE finish supplies a loot candidate, and the player's reward window can confirm the item.
+- Defeat notices keep conflicting death evidence open, and checklist ticks require a positively identified enemy and a confirmed EXP link. Eureka notices with an incomplete burst window keep their receiver totals and are excluded from per-enemy fits.
+- Added `/xivforays checklist` to track Eureka samples at elemental levels 1 to 60, with automatic kill counts and manual field marks.
+- New command `/xivforays quest <note>` records a short quest note (kind 31) with the quest context, your name redacted.
+- Capture revision 12 records Eureka NPC interactions and dialogue, quest step changes and cutscene timing. Kugane and Rhalgr's Reach use a separate setting that starts off.
+- Capture revision 11 records bunny coffer discoveries and matches them to nearby coffers and received loot when the timing fits. It also records carrot hints and related bunny notices as numbers.
+- Treasure records now include the game's object ID. Bunnies are recorded on first sight and again if they leave view and return.
+- Capture revision 10 records elemental EXP separately in FATE rewards. When an elemental EXP gain uniquely matches a successful Eureka FATE's reward amount, the gain is linked to that FATE. Gains near a successful FATE remain ambiguous when every candidate amount is zero or unknown.
+- Developer builds include elemental EXP in the local FATE reward window line and keep a raw numeric snapshot. The snapshot skips name and pointer bytes and is never sent.
+- Added a dev-only local observer for comparing kill, action, inventory, spawn and event order with existing fieldwork records.
+- Dev-only field-work recorder: LogMessage rows, sanitised chat, party snapshots, object appear and disappear edges and target changes in the local observer file, per-load files with gzip of closed files. Never uploaded; release builds unchanged.
+
+## 0.0.0.20
+
+- Uploads survive a server outage: what the plugin has recorded is kept in memory and sent again about once a minute until the server is back, instead of being given up after a few tries. It holds about an hour of play. The frequent monster position updates are kept apart and dropped first, so kills, drops and FATE rewards last longer; if the server stays away even longer, the oldest records are dropped. Nothing is written to your disk for this. The Debug tab shows how many records are waiting and whether any were dropped.
+- The plugin no longer writes its log files (fate-rewards.log, light-gains.log, light-gains.csv) to your PC. Only its settings, and the public coverage files while the collector overlay is on, are kept in its folder.
+- Eurekan light from a FATE: completing a FATE now records the light as coming from that FATE (its id and your gold, silver or bronze tier) instead of from nothing. It used to show no cause because only kills were looked at.
+- Light that carries over into the next kettle yield is now worked out exactly (the bar runs 0 to 100), so those gains no longer show an unknown amount. A gain that fills the kettle shows the least it can have been.
+- The light table in the Debug tab shows the source, FATE id, FATE tier and FATE name, and the least amount when the kettle filled.
+- Lighter on the game: the plugin times its own work every frame and warns in the log if any step takes longer than 2 ms, and shuts down more cleanly when it is unloaded.
+- The collector overlay is hidden while you are in group pose.
+- Each upload now says which version of the capture rules made it (capture revision 7).
+
 ## 0.0.0.19
 
 - FATE rewards: for each FATE you complete, the plugin records the FATE's id and level, your participation rank (gold, silver or bronze), the rewards the game lists, every item you actually received (so rare drops can be counted per player), whether any listed item did not arrive (for example a full inventory), your job and level, your elemental level and your party size. Numbers only: no names, no chat text. Items you received that the reward window does not list are kept and marked as such, and each record notes whether the FATE was in Eureka, Bozja or the Occult Crescent. The reward window is only checked when the game opens it, or for a few seconds after a FATE you stood in has ended, never constantly. A numbers-only copy is also kept in `fate-rewards.log` in the plugin's own folder.

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
     <PropertyGroup>
-        <Version>0.0.0.19</Version>
+        <Version>0.0.0.20</Version>
         <Description>Share opt-in enemy, event and treasure observations from Eureka, Bozja, Zadnor and Occult Crescent. Open /xivforays config for settings.</Description>
         <PackageProjectUrl>https://github.com/XivMate/XivForays</PackageProjectUrl>
         <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -14,6 +14,17 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.3"/>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.3"/>
     </ItemGroup>
+
+    <!-- Dev builds (job 2318S): every local build is a dev build unless -p:XivForaysDev=false; the release workflow
+         (GitHub Actions, GITHUB_ACTIONS=true) and -p:XivForaysDev=false are not. Only dev builds define XIVFORAYS_DEV,
+         which turns on the local log files (fate-rewards.log, light-gains.log, light-gains.csv). A release build has
+         no code that writes them. -->
+    <PropertyGroup Condition="'$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true'">
+        <XivForaysDev>true</XivForaysDev>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true'">
+        <DefineConstants>$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
+    </PropertyGroup>
 
     <!-- DEVELOPER-ONLY value scanner. Compiled only with -p:DevScanner=true. The published Release build never
          sets it, so Dev\ is not even compiled and no scanner type reaches the released dll. -->

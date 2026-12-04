@@ -39,12 +39,15 @@ public class LogNoticeTests
         foreach (var (lang, text) in ChainSamples)
         {
             // The structured path never looks at the text: same row, same parameters, same result.
-            Assert.Equal((12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
+            Assert.Equal(((uint, uint?))(12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
             // The English fallback only understands English.
             Assert.Equal(lang == "EN" ? 12u : null, EnglishNotices.Chain(text));
         }
 
-        Assert.Equal((40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        Assert.Equal(((uint, uint?))(40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
+        // A missing (or negative) seconds parameter is unknown, never "maximum" (job 2356P review).
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12)));
+        Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12, -1)));
         Assert.Null(LogNotices.Chain(550, Params(12, 30)));
         Assert.Null(LogNotices.Chain(LogNotices.ChainRow, Params()));
     }
@@ -67,6 +70,50 @@ public class LogNoticeTests
     }
 
     [Fact]
+    public void ExchangeRowsAreSeparateFromOrdinaryLootRows()
+    {
+        Assert.True(LogNotices.IsExchange(1946));
+        Assert.True(LogNotices.IsExchange(1948));
+        Assert.True(LogNotices.IsExchange(3980));
+        Assert.Equal(3980u, LogNotices.ExchangeDiscardedRow);
+        Assert.All(LogNotices.LootRows, row => Assert.False(LogNotices.IsExchange(row)));
+    }
+
+    [Fact]
+    public void LockboxExchangeUsesTheSourceLinkAndTheLastResultLink()
+    {
+        const string notice = "1 Test box exchanged for 2 Test items.";
+        Assert.Equal((24848u, 502u, 2u, false),
+            EnglishNotices.LockboxExchange(notice, [24848, 502], _ => 0, _ => 0));
+        Assert.Null(EnglishNotices.LockboxExchange(notice, [500, 502], _ => 24848, _ => 0));
+        Assert.Null(EnglishNotices.LockboxExchange(notice, [500, 24848], _ => 24848, _ => 0));
+    }
+
+    [Fact]
+    public void LockboxExchangeFallsBackToNamesAndReadsAnInventoryDiscard()
+    {
+        const string notice = "1 Test box exchanged for 1 Test item.\nThe Test item was discarded due to lack of inventory space.";
+        uint Box(string name) => name == "Test box" ? 24848u : 0;
+        uint Item(string name) => name == "Test item" ? 502u : 0;
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [], Box, Item));
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [502], Box, Item));
+        Assert.Equal((24848u, 502u, 1u, true), EnglishNotices.LockboxExchange(notice, [24848, 502, 502], Box, Item));
+        Assert.Null(EnglishNotices.LockboxExchange("1 Test logogram exchanged for 1 Test item.", [502], Box, Item));
+        Assert.Equal("Test item", EnglishNotices.InventoryDiscardedItem("The Test item was discarded due to lack of inventory space."));
+    }
+
+    [Fact]
+    public void ExchangePairingUsesTheSourceAndDoesNotConsumeOrdinaryLoot()
+    {
+        var visit = Guid.NewGuid();
+        var pairing = new LootPairing();
+        Assert.True(pairing.Records(LootPairing.Route.Structured, visit, 502, 1, 1, sourceItem: 24848));
+        Assert.True(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 2));
+        Assert.True(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 2, sourceItem: 24849));
+        Assert.False(pairing.Records(LootPairing.Route.Fallback, visit, 502, 1, 3, sourceItem: 24848));
+    }
+
+    [Fact]
     public void SelfDefeatNeedsTheLocalPlayerAsSourceAndANonPlayerTarget()
     {
         Assert.True(LogNotices.SelfDefeat(LogNotices.DefeatRow, sourceIsLocalPlayer: true, targetIsPlayer: false));
@@ -75,6 +122,22 @@ public class LogNoticeTests
         Assert.False(LogNotices.SelfDefeat(558, true, false)); // "is defeated by"
         Assert.True(EnglishNotices.IsSelfDefeat("You defeat the Testmob."));
         Assert.False(EnglishNotices.IsSelfDefeat("Du hast den Testmob besiegt."));
+    }
+
+    [Fact]
+    public void PairingTokensArePrunedWhenLeftAndBounded()
+    {
+        var pairing = new NoticePairing();
+        const int loot = (int)ObservationKind.Loot;
+        // No chat line ever follows: expired tokens go when the next one is left, not only when a fallback arrives.
+        for (var i = 0; i < 10; i++)
+            pairing.Structured(loot, i * 1000L);
+        Assert.Equal(4, pairing.Count(loot)); // 6000..9000 are within 3 s of 9000
+        // Many in one burst: at most MaxTokens are kept, the oldest go first.
+        for (var i = 0; i < NoticePairing.MaxTokens + 10; i++)
+            pairing.Structured(loot, 20_000);
+        Assert.Equal(NoticePairing.MaxTokens, pairing.Count(loot));
+        Assert.False(pairing.FallbackRecords(loot, 20_001));
     }
 
     [Fact]
@@ -118,7 +181,6 @@ public class LogNoticeTests
         Assert.Equal(ContextRules.CaptureRevision, pose.RootElement.GetProperty("captureRevision").GetInt32());
         using var aggro = JsonDocument.Parse(JsonSerializer.Serialize(new EnemyAggro(), ObservationJson.Options));
         Assert.Equal(ContextRules.CaptureRevision, aggro.RootElement.GetProperty("captureRevision").GetInt32());
-        Assert.Equal(6, ContextRules.CaptureRevision);
 
         var chain = context with { Kind = ObservationKind.Chain, ChainNumber = 12, ChainSecondsLeft = 30 };
         using var c = JsonDocument.Parse(JsonSerializer.Serialize(chain, ObservationJson.Options));

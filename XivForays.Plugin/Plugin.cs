@@ -1,4 +1,9 @@
 using System;
+using System.Linq;
+#if XIVFORAYS_DEV
+using System.Collections.Generic;
+using Dalamud.Game.ClientState.Conditions;
+#endif
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -58,22 +63,49 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService]
     internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
 
+    [PluginService]
+    internal static ITargetManager TargetManager { get; private set; } = null!;
+
+    [PluginService]
+    internal static IGameInteropProvider GameInterop { get; private set; } = null!;
+
+    [PluginService]
+    internal static IGameInventory GameInventory { get; private set; } = null!;
+
     private const string CommandName = "/xivforays";
 
     public Configuration.Configuration Configuration { get; init; }
 
     public readonly WindowSystem WindowSystem = new("XivMate");
     private ServiceProvider provider;
+    private Core.MemoryReport? memoryReport;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
+    private ChecklistWindow ChecklistWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
 #if DEV_SCANNER
     private Dev.ScannerHost? devScanner;
 #endif
+#if XIVFORAYS_DEV
+    private readonly Services.ZoneServerHook? zoneServerHook;
+    private readonly Core.ObserverLog observerLog;
+    private readonly ObserverHooks observerHooks;
+    private readonly ForayService observerForays;
+    private readonly ObserverSampler observerSampler;
+
+    internal string ObserverStatus => observerHooks.StatusLine;
+    internal IReadOnlyList<string> UnattachedObserverHooks => observerHooks.UnattachedHooks;
+    internal Core.DebugStatus.Recorder RecorderStatus =>
+        new(observerLog.Enabled, observerHooks.InScope, observerLog.FileName != null, observerLog.Records, observerLog.Dropped);
+#endif
 
     public Plugin()
     {
+#if XIVFORAYS_DEV
+        // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
+        zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
+#endif
         Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
                         new Configuration.Configuration();
         if (Configuration.MigrateOverlay())
@@ -83,8 +115,18 @@ public sealed class Plugin : IDalamudPlugin
         InitializeModules();
 
         MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
+        ChecklistWindow = provider.GetRequiredService<ChecklistWindow>();
         CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
         CollectorOverlay.ApplyConfig(Configuration);
+#if XIVFORAYS_DEV
+        observerForays = provider.GetRequiredService<ForayService>();
+        observerSampler = provider.GetRequiredService<ObserverSampler>();
+        observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
+        observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>());
+        ClientState.TerritoryChanged += ClearObserverScope;
+        Condition.ConditionChange += ClearObserverScopeOnTransition;
+        Framework.Update += UpdateObserverScope;
+#endif
         PluginInterface.UiBuilder.Draw += DrawUI;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
@@ -102,6 +144,8 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(ApiKeyWindow);
+        WindowSystem.AddWindow(ChecklistWindow);
+        Framework.Update += ChecklistWindow.RefreshContext;
 
         if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
         {
@@ -111,10 +155,38 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+#if XIVFORAYS_DEV
+    private void ClearObserverScope(uint territory) => observerHooks.InScope = false;
+
+    private void ClearObserverScopeOnTransition(ConditionFlag flag, bool value)
+    {
+        if (value && flag is (ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51))
+            observerHooks.InScope = false;
+    }
+
+    private void UpdateObserverScope(IFramework framework)
+    {
+        try
+        {
+            var inScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
+                          observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
+            observerHooks.InScope = inScope;
+            observerSampler.Update(inScope ? observerForays.VisitId : null);
+        }
+        catch (Exception)
+        {
+            observerSampler.Update(null);
+            observerHooks.InScope = false;
+        }
+    }
+#endif
+
     private void SetupServices()
     {
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
+        memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        memoryReport.Start();
     }
 
     private void InitializeModules()
@@ -126,11 +198,36 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    /// <summary>
+    /// The local log file in the plugin's folder, in dev builds only (XIVFORAYS_DEV, job 2318S). Release builds do not
+    /// compile it: FateRewardLog and LightGainLog get no path, keep their tables in memory and write nothing to disk.
+    /// </summary>
+#if XIVFORAYS_DEV
+    private static string? DevLogPath(string name)
+    {
+        try
+        {
+            return System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), name);
+        }
+        catch (Exception)
+        {
+            return null; // the local file is optional
+        }
+    }
+#endif
+
     private void RegisterCommands()
     {
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open XivForays main window"
+            HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
+                          "/xivforays checklist opens Data capturing 1 to 60. " +
+                          "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
+                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording. " +
+                          "/xivforays quest <note> records a short quest note (no player names) while recording."
+#if XIVFORAYS_DEV
+                          + " /xivforays observer [on|off] reports or sets the local observer state."
+#endif
         });
     }
 
@@ -153,53 +250,42 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(Log);
         services.AddSingleton(GameGui);
         services.AddSingleton(AddonLifecycle);
+        services.AddSingleton(TargetManager);
+        services.AddSingleton(GameInventory);
         services.AddSingleton<Core.FateRewardWindow>();
         services.AddSingleton<Core.FateRewardTracker>();
-        services.AddSingleton(_ =>
-        {
-            string? path = null;
-            try
-            {
-                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "fate-rewards.log");
-            }
-            catch (Exception)
-            {
-                // Local file is optional.
-            }
-
-            return new Core.FateRewardLog(path);
-        });
+#if XIVFORAYS_DEV
+        services.AddSingleton(_ => new Core.FateRewardLog(DevLogPath("fate-rewards.log")));
+        services.AddSingleton<ObserverSampler>();
+#else
+        services.AddSingleton(_ => new Core.FateRewardLog(null)); // release: in memory only, no local file
+#endif
         services.AddSingleton<FateModule>();
         services.AddSingleton<SchedulerService>();
         services.AddSingleton<TerritoryService>();
         services.AddSingleton<ApiService>();
         services.AddSingleton<PoseCaptureService>();
         services.AddSingleton<PlayerContextSampler>();
-        services.AddSingleton(_ =>
-        {
-            string? path = null;
-            try
-            {
-                path = System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "light-gains.log");
-            }
-            catch (Exception)
-            {
-                // Local file is optional.
-            }
-
-            return new Core.LightGainLog(path);
-        });
+#if XIVFORAYS_DEV
+        services.AddSingleton(_ => new Core.LightGainLog(DevLogPath("light-gains.log")));
+#else
+        services.AddSingleton(_ => new Core.LightGainLog(null)); // release: in memory only, no local file
+#endif
         services.AddSingleton<EnemyTrackingService>();
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
+        services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
+            () => Configuration.CanCrowdsourceData, Log));
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();
+        services.AddSingleton<ChecklistService>();
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<ObservationService>());
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<FateModule>());
         services.AddSingleton<IModule>(sp => sp.GetRequiredService<EnemyLocationGatherer>());
         services.AddSingleton<IModule, ForaySignalModule>();
         services.AddSingleton<MainWindow>();
+        services.AddSingleton<ChecklistWindow>();
         return services;
     }
 
@@ -208,20 +294,71 @@ public sealed class Plugin : IDalamudPlugin
 #if DEV_SCANNER
         devScanner?.Dispose();
 #endif
+#if XIVFORAYS_DEV
+        Framework.Update -= UpdateObserverScope;
+        Condition.ConditionChange -= ClearObserverScopeOnTransition;
+        ClientState.TerritoryChanged -= ClearObserverScope;
+        observerHooks.Dispose();
+        observerLog.Dispose();
+        zoneServerHook?.Dispose();
+#endif
+        // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
+        PluginInterface.UiBuilder.Draw -= DrawUI;
+        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
+        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        CommandManager.RemoveHandler(CommandName);
+        Framework.Update -= ChecklistWindow.RefreshContext;
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow.Dispose();
         MainWindow.Dispose();
 
-        CommandManager.RemoveHandler(CommandName);
+        memoryReport?.Dispose();
         provider.Dispose();
-        PluginInterface.UiBuilder.Draw -= DrawUI;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
+        // Local log lines still queued for the worker are written before the plugin goes (no task left behind).
+        Core.LineAppender.Flush(1000);
     }
 
     private void OnCommand(string command, string args)
     {
+#if XIVFORAYS_DEV
+        var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length > 0 && parts[0].Equals("observer", StringComparison.OrdinalIgnoreCase))
+        {
+            if (parts.Length == 2 && parts[1].Equals("on", StringComparison.OrdinalIgnoreCase))
+                observerLog.Enabled = true;
+            else if (parts.Length == 2 && parts[1].Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                observerLog.Enabled = false;
+                observerHooks.InScope = false;
+            }
+            else if (parts.Length != 1)
+            {
+                ChatGui.Print("Usage: /xivforays observer [on|off]");
+                return;
+            }
+            ChatGui.Print(observerLog.Enabled ? "Observer: on" : "Observer: off");
+            return;
+        }
+#endif
+        if (Core.QuestNote.Parse(args) is { } note)
+        {
+            RecordQuestNote(note);
+            return;
+        }
+
+        if (Core.FieldMark.Parse(args) is { } mark)
+        {
+            RecordMark(mark);
+            return;
+        }
+
+        if (string.Equals(args.Trim(), "checklist", StringComparison.OrdinalIgnoreCase))
+        {
+            ChecklistWindow.Toggle();
+            return;
+        }
+
         // in response to the slash command, just toggle the display status of our main ui
         if (args == "config")
             ToggleConfigUI();
@@ -229,10 +366,63 @@ public sealed class Plugin : IDalamudPlugin
             ToggleMainUI();
     }
 
+    /// <summary>
+    /// Kind 27 (field work P6): "/xivforays mark E S" records the two numbers with the shared context, only while
+    /// recording (sharing on and in a recorded zone). One local chat line says whether it was recorded; it is never sent.
+    /// </summary>
+    private void RecordMark(Core.FieldMarkArgs mark)
+    {
+        var recorded = mark.Experiment is { } experiment && mark.Step is { } step && TryRecordMark(experiment, step);
+        ChatGui.Print(Core.FieldMark.Reply(mark, recorded));
+    }
+
+    internal bool CanRecordMark() =>
+        Configuration.CanCrowdsourceData && provider.GetRequiredService<ObservationService>().Enabled &&
+        ObjectTable.LocalPlayer != null && provider.GetRequiredService<ForayService>().IsInRecordableTerritory();
+
+    internal bool TryRecordMark(int experiment, int step)
+    {
+        try
+        {
+            if (!CanRecordMark())
+                return false;
+            var observations = provider.GetRequiredService<ObservationService>();
+            return observations.TryRecord(Core.FieldMark.Record(observations.GetContext(), experiment, step));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Field mark failed ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    /// <summary>Kind 31: "/xivforays quest note". One local chat line says whether it was recorded; it is never sent.</summary>
+    private void RecordQuestNote(string note)
+    {
+        var outcome = Core.QuestNoteOutcome.Failed;
+        try
+        {
+            var module = provider.GetServices<Gathering.IModule>().OfType<Gathering.ForaySignalModule>().FirstOrDefault();
+            if (module != null)
+                outcome = module.RecordQuestNote(note);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Quest note failed ({ex.GetType().Name}).");
+        }
+
+        ChatGui.Print(Core.QuestNote.Reply(outcome));
+    }
+
+    // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.
+    private System.Action? drawWindows, drawOverlay; // cached: no delegate allocation per frame
+    private Core.HandlerTimer? drawTimerField;
+    private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message));
+
     private void DrawUI()
     {
-        WindowSystem.Draw();
-        CollectorOverlay.Draw();
+        drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
+        drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
     }
 
     public void ToggleConfigUI() => ConfigWindow.Toggle();
@@ -240,6 +430,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void ReloadModules()
     {
+#if XIVFORAYS_DEV
+        observerHooks.InScope = false;
+#endif
         foreach (var module in provider.GetServices<IModule>())
             module.LoadConfig(Configuration);
         CollectorOverlay.ApplyConfig(Configuration);

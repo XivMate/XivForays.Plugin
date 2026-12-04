@@ -1,8 +1,14 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Models;
 
-internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations);
+/// <summary>
+/// One upload. <see cref="CaptureRevision"/> (job 2210P) is the capture logic version (Core.ContextRules.CaptureRevision)
+/// of every record in the batch, so the server can tell old and new capture rules apart for every kind, not only kind 19.
+/// The server keeps unknown envelope members in RawIngest (Envelope, on the batch's first document).
+/// </summary>
+internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations, int? CaptureRevision = null);
 
 internal enum ObservationKind
 {
@@ -51,7 +57,26 @@ internal enum ObservationKind
     Notice = 23,
 
     /// <summary>One FATE reward for the local player (0.0.0.19): rank and listed rewards from the game's reward window, every item received from the "You obtain" notices, the FATE level, the player's level and job, and the party size. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
-    FateReward = 24
+    FateReward = 24,
+
+    /// <summary>Field work P1 (job 2356P): one Eureka elemental EXP notice (gain, loss, level up or down, far below level) with its kill link, chain, party and EXP before and after. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
+    ElementalExp = 25,
+
+    /// <summary>Field work P4 (job 0056C): a Eureka lockbox opened (its inventory count dropped by one) with the loot notices around it. Numbers and game ids only. See docs/CAPTURE_SPEC.md.</summary>
+    ContainerOpened = 26,
+
+    /// <summary>Field work P6 (job 2356P): a marker from /xivforays mark &lt;experiment&gt; &lt;step&gt; (two integers, no text) with the shared context.</summary>
+    FieldMark = 27,
+
+    /// <summary>Field work P5 (job 2356P): one death of the local player, from the KO to the revive, with raise seen and the EXP and level before and after.</summary>
+    Death = 28,
+    BunnyCoffer = 29,
+    CarrotHint = 30,
+    QuestNote = 31,
+    NpcInteraction = 32,
+    Dialogue = 33,
+    QuestState = 34,
+    Cutscene = 35
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -64,6 +89,17 @@ internal enum FateOutcome : byte
 
 internal sealed record Observation
 {
+#if XIVFORAYS_DEV
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal long? CaptureSeq { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal uint? ObserverNameId { get; init; }
+    internal uint? ObserverBaseId { get; init; }
+    internal byte? ObserverClaim { get; init; }
+    internal int? ObserverResolveAttempts { get; init; }
+    internal long? ObserverResolveMs { get; init; }
+#endif
+    internal long NoticeMonoMs { get; init; }
     public ObservationKind Kind { get; init; }
     public long ObservedAtMs { get; init; }
     public Guid VisitId { get; init; }
@@ -79,6 +115,25 @@ internal sealed record Observation
     public uint? PlayerKnowledgeLevel { get; init; }
     public uint? PlayerEffectiveKnowledgeLevel { get; init; }
     public uint? GameId { get; init; }
+    /// <summary>Kind 11 and paired kind 29: treasure ID. Kinds 32 and 33: a confirmed NPC or event object ID.</summary>
+    public ulong? ObjectId { get; init; }
+    public byte? TargetKind { get; init; }
+    /// <summary>Kind 31: the note as received, local player name replaced by a placeholder.</summary>
+    public string? NoteText { get; init; }
+    /// <summary>Kind 31: true when the received text still held the literal target token (the game did not expand it).</summary>
+    public bool? NoteHadTargetToken { get; init; }
+    public uint? EventId { get; init; }
+    public short? EventScene { get; init; }
+    public byte? InteractionTrigger { get; init; }
+    public string? DialogueSpeaker { get; init; }
+    public string? DialogueText { get; init; }
+    public byte? DialogueChannel { get; init; }
+    public uint[][]? ActiveQuests { get; init; }
+    public uint? QuestId { get; init; }
+    public byte? QuestSequence { get; init; }
+    public byte? QuestChange { get; init; }
+    public byte? CutsceneState { get; init; }
+    public long? CutsceneDurationMs { get; init; }
     public Guid? EnemyTrackId { get; init; }
     public float? X { get; init; }
     public float? Y { get; init; }
@@ -106,8 +161,12 @@ internal sealed record Observation
     /// <summary>Enemy object scale (GameObject.Scale).</summary>
     public float? ModelScale { get; init; }
 
-    /// <summary>FateEnded only: the FATE result (see <see cref="FateOutcome"/>).</summary>
-    public FateOutcome? Outcome { get; init; }
+    internal FateOutcome? Outcome { get; init; }
+    internal Core.BunnyCofferOutcome? CofferOutcome { get; init; }
+
+    /// <summary>The result code, interpreted according to the record kind.</summary>
+    [JsonPropertyName("outcome")]
+    public byte? OutcomeCode => Kind == ObservationKind.BunnyCoffer ? (byte?)CofferOutcome : (byte?)Outcome;
 
     /// <summary>FateEnded only: true when no Ended/Failed state was seen and the outcome comes from the last progress.</summary>
     public bool? OutcomeInferred { get; init; }
@@ -177,7 +236,7 @@ internal sealed record Observation
 
     // Drop linking (capture revision 4). Categories and game ids only: never a name or another player's id.
 
-    /// <summary>Kind 13: who made the kill, as a category: 1 = you, 2 = a party member. Kinds 9, 10: of the linked defeat.</summary>
+    /// <summary>Kind 13: kill category, 1 own, 2 party, 3 other player. Kinds 9, 10 and 25: of the linked defeat.</summary>
     public byte? DefeatBy { get; init; }
 
     /// <summary>Kind 13: the enemy's form bits (1 mutated, 2 adapted; 0 normal), as Core.PoseMath.Form.</summary>
@@ -189,23 +248,67 @@ internal sealed record Observation
     /// <summary>Kind 13: how many enemies the match chose from.</summary>
     public byte? EnemyCandidates { get; init; }
 
-    /// <summary>Kind 9: the LogMessage row of the notice (657 / 3538 / 3599); absent on the chat fallback.</summary>
+    /// <summary>Structured LogMessage row. Absent on a chat fallback.</summary>
     public uint? NoticeRow { get; init; }
 
-    /// <summary>Kinds 9, 10: the enemyTrackId of the latest defeat notice (own or party) this record follows.</summary>
+    /// <summary>Arrival order of a defeat, EXP, chain or loot notice within this plugin load.</summary>
+    public long? NoticeOrdinal { get; init; }
+
+    /// <summary>Kind 13: the original notice's killer category before matching ActorControl evidence.</summary>
+    public byte? NoticeDefeatBy { get; init; }
+
+    /// <summary>Kind 13: the category reported by a single compatible death packet, even if it conflicts with the notice.</summary>
+    public byte? DeathPacketDefeatBy { get; init; }
+
+    /// <summary>The enemyTrackId of the linked defeat, when the enemy was found.</summary>
     public Guid? DefeatTrackId { get; init; }
 
-    /// <summary>Kinds 9, 10: ms from that defeat notice to this notice.</summary>
+    /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice.</summary>
     public uint? DefeatAgeMs { get; init; }
+
+    /// <summary>Kinds 9, 10 and 25: 1 sole candidate, 3 other-player fallback, 5 open. Values 2 and 4 are historical.</summary>
+    public byte? ExpLinkMethod { get; init; }
+
+    /// <summary>Kinds 9, 10 and 25: observed candidate count at pairing.</summary>
+    public int? ExpLinkCandidates { get; init; }
+
+    public long[]? ExpLinkCandidateOrdinals { get; init; }
+    public long? ExpLinkProposedOrdinal { get; init; }
+    public bool? BurstLevelChanged { get; init; }
+    public bool? BurstUnsynced { get; init; }
+    public bool? BurstOwnKo { get; init; }
+    public bool? BurstIncompleteRoster { get; init; }
+    public bool? BurstIncompleteWindow { get; init; }
+
+    [JsonIgnore]
+    public bool HasCleanDefeatLink => BurstIncompleteWindow != true && DefeatTrackId.HasValue && Core.LogNotices.IsOwnOrParty(DefeatBy) &&
+        (Kind == ObservationKind.Chain || Kind == ObservationKind.ElementalExp && ExpSource == Core.ExpSource.Kill) &&
+        (ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder ||
+         Kind == ObservationKind.Chain && ExpLinkMethod == (byte)Core.ExpLinkMethod.LatestOwnOrParty);
 
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: the FATE whose reward window is open. When set, the record is never linked to a kill.</summary>
+    /// <summary>Kind 9: chain number from the linked defeat's paired chain notice or the chain sampled at defeat.</summary>
+    public uint? LootKillChainNumber { get; init; }
+
+    /// <summary>Kind 9: true when the linked kill and the receipt have known chain numbers in different tiers.</summary>
+    public bool? LootChainTierCrossed { get; init; }
+
+    /// <summary>
+    /// Earlier kind 9 records: the FATE whose reward window was open. Kinds 20 and 22: the FATE
+    /// completion linked to the light. Kind 25: the uniquely matched EXP reward.
+    /// </summary>
     public uint? FateRewardId { get; init; }
+
+    /// <summary>Kind 9: a nearby-in-time completion that could explain the receipt.</summary>
+    public uint? FateRewardCandidateId { get; init; }
 
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }
+
+    /// <summary>Kind 14, dev builds only (job 2318S): the zone server id from the last zone-in packet for this territory.</summary>
+    public ushort? ZoneServerId { get; init; }
 
     // Kettle light (kind 20). Row ids and numbers only: the notice text is never read. Also uses gameId (bnpc id),
     // enemyCombatLevel, enemyElementalLevel, form, isMutated, isAdapted, defeatBy, defeatTrackId, chainNumber and
@@ -275,8 +378,23 @@ internal sealed record Observation
     /// <summary>Kind 22: 1 feeble, 2 gentle, 3 bright, 4 brilliant, 5 blinding, 6 newborn star, 7 exploding star, 8 kettle full, 9 forge converted.</summary>
     public byte? GainType { get; init; }
 
-    /// <summary>Kinds 22, 23: the LogMessage integer parameters (at most 6), numbers only.</summary>
+    /// <summary>Kinds 22 and 23: at most 6 LogMessage integer parameters. Kind 30: at most 4.</summary>
     public int[]? NoticeParams { get; init; }
+
+    /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
+    public byte? GainSource { get; init; }
+
+    /// <summary>Kind 22, FATE source: the reward tier from the kind 24 reward window: 1 gold, 2 silver, 3 bronze, 4 critical engagement. The FATE id is in <see cref="FateRewardId"/>.</summary>
+    public byte? GainFateRank { get; init; }
+
+    /// <summary>Kind 22, FATE source: ms from the FATE completion being noted to the light notice (negative when it was noted after the notice).</summary>
+    public int? GainFateGapMs { get; init; }
+
+    /// <summary>Kind 22: the light this gain added, from the kettle value before and after with 100 bar points per yield; absent when the value could not be read or the kettle filled.</summary>
+    public int? GainAmount { get; init; }
+
+    /// <summary>Kind 22: set instead of <see cref="GainAmount"/> when the kettle filled during the gain, so the true amount is at least this (the rest was lost at the cap).</summary>
+    public int? GainAtLeast { get; init; }
 
     /// <summary>Kind 22: ms from the linked kill to the notice (0 to 3000); absent when no kill came in the 3 s before.</summary>
     public uint? GainKillGapMs { get; init; }
@@ -357,6 +475,9 @@ internal sealed record Observation
     /// <summary>Kind 24: experience shown in the window.</summary>
     public uint? RewardExperience { get; init; }
 
+    /// <summary>Kind 24: elemental experience from the reward window. Absent when the window was not read.</summary>
+    public uint? RewardElementalExperience { get; init; }
+
     /// <summary>Kind 24: the window's flag byte for the experience line, raw.</summary>
     public byte? RewardExperienceFlags { get; init; }
 
@@ -369,7 +490,11 @@ internal sealed record Observation
     /// <summary>Kind 24: the window's additional (bonus) item rows: [[itemId, amount]].</summary>
     public int[][]? RewardExtraItems { get; init; }
 
-    /// <summary>Kind 24: every item the "You obtain" notices gave in the reward period: [[itemId, total quantity, notices]].</summary>
+    /// <summary>
+    /// Kind 24: every item the "You obtain" notices gave in the reward period: [[itemId, total quantity, notices]].
+    /// Kinds 26 and 29: one entry per received notice in time order, [[itemId, quantity]].
+    /// Times line up with <see cref="ContainerNoticeMs"/> or <see cref="LootFromPairedMs"/>, respectively.
+    /// </summary>
     public int[][]? ReceivedItems { get; init; }
 
     /// <summary>
@@ -393,4 +518,121 @@ internal sealed record Observation
 
     /// <summary>Kind 24: how many other FATE completions were in their reward period at the same time (0 = none).</summary>
     public byte? OverlapCount { get; init; }
+
+    // Field work capture (job 2356P). Numbers and game ids only; "who" is a category. Kinds 25, 27, 28 and the kind 10
+    // and kind 13 additions below. Row ids and parameter positions: Core/FieldworkRows.cs.
+
+    /// <summary>Kind 25: EXP points from the notice (row 9051 gain, 9052 loss); absent for level and far-below rows.</summary>
+    public int? ExpAmount { get; init; }
+
+    /// <summary>Kind 25: the bonus percent printed with a gain (row 9051, parameter index 2 = the third parameter, FieldworkRows.ExpBonusParam), raw.</summary>
+    public int? ExpBonusPercent { get; init; }
+
+    /// <summary>Kind 25: level rows 9053 and 9054: the level before and the level after, from the notice.</summary>
+    public int? ExpLevelFrom { get; init; }
+
+    public int? ExpLevelTo { get; init; }
+
+    /// <summary>Kind 25: Eureka EXP and EXP needed from the last sample before the notice.</summary>
+    public uint? ExpBefore { get; init; }
+
+    public uint? ExpNeededBefore { get; init; }
+
+    /// <summary>Kind 25: Eureka EXP and EXP needed read about 1 s after the notice.</summary>
+    public uint? ExpAfter { get; init; }
+
+    public uint? ExpNeededAfter { get; init; }
+
+    /// <summary>Kind 25: elemental level before (last sample) and about 1 s after the notice.</summary>
+    public uint? ExpLevelBefore { get; init; }
+
+    public uint? ExpLevelAfter { get; init; }
+
+    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
+    public int? ExpFlags { get; init; }
+
+    /// <summary>Kind 25: source of the elemental EXP gain, and the evidence or interruption behind that decision.</summary>
+    public Core.ExpSource? ExpSource { get; init; }
+    public Core.ExpSourceReason? ExpSourceReason { get; init; }
+
+    /// <summary>Kind 25 matched FATE reward: signed notice time minus end or first reward read time.</summary>
+    public long? ExpFateGapMs { get; init; }
+    public long? ExpFateWindowGapMs { get; init; }
+
+    /// <summary>Kind 25: the pinned defeat as context for source classification.</summary>
+    public Guid? ExpKillCandidateTrackId { get; init; }
+    public uint? ExpKillCandidateAgeMs { get; init; }
+    public byte? ExpKillCandidateBy { get; init; }
+
+    /// <summary>Kind 25: retained completion count and numeric game IDs, with a flag when candidate evidence was lost.</summary>
+    public int? ExpFateCandidateCount { get; init; }
+    public uint[]? ExpFateCandidateIds { get; init; }
+    public byte? ExpFateCandidatesTruncated { get; init; }
+
+    /// <summary>Kind 10: 1 chain notice (as before), 2 chain end (field work P2). Absent on records before job 2356P.</summary>
+    public byte? ChainEvent { get; init; }
+
+    /// <summary>Kind 10 chain end: 1 timed out, 2 maximum chain reached then expired, 3 zone change.</summary>
+    public byte? ChainEndCause { get; init; }
+
+    /// <summary>Kind 28: Unix ms of the KO and of the revive (absent while still dead at a zone change).</summary>
+    public long? KoAtMs { get; init; }
+
+    public long? ReviveAtMs { get; init; }
+
+    /// <summary>Kind 28: 0 none, 1 Raise, 2 Reraise or Spirit of the Remembered, seen while dead or on the revive read.</summary>
+    public byte? RaiseSeen { get; init; }
+
+    /// <summary>Kind 28: EXP lost, from memory (EXP and level before the KO vs after the revive), when it can be worked out.</summary>
+    public int? ExpLost { get; init; }
+
+    /// <summary>Kind 28: elemental level and EXP before the KO and after the revive.</summary>
+    public uint? DeathLevelBefore { get; init; }
+
+    public uint? DeathLevelAfter { get; init; }
+
+    public uint? DeathExpBefore { get; init; }
+
+    public uint? DeathExpAfter { get; init; }
+
+    /// <summary>Kind 27: the two integers typed after /xivforays mark.</summary>
+    public int? MarkExperiment { get; init; }
+
+    public int? MarkStep { get; init; }
+
+    // Container opened (kind 26, field work P4, job 0056C). Numbers and game ids only. Also uses receivedItems (the
+    // matched loot) and observedAtMs (the inventory change). Never a position. In Kugane only the fields of
+    // Core.KuganeRecords are set. Rules and windows: Core/FieldworkRows.cs.
+
+    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one).</summary>
+    public byte? ContainerKind { get; init; }
+
+    /// <summary>Kind 26, lockbox: the Item row id of the lockbox whose count dropped.</summary>
+    public uint? ContainerItemId { get; init; }
+
+    /// <summary>Kind 26: where it was opened: 1 a Eureka zone, 2 Kugane (only with the Kugane opt-in).</summary>
+    public byte? Place { get; init; }
+
+    /// <summary>Kind 26: ms from the opening to each received item's exchange notice, negative when the notice came first.</summary>
+    public int[]? ContainerNoticeMs { get; init; }
+
+    /// <summary>Kind 26: bits 1 exchange inside two matching openings' windows, 2 defeat in the window, 4 exchange near a defeat, 8 exchange result discarded for full inventory.</summary>
+    public byte? ContainerFlags { get; init; }
+
+    // Kind 29: the notice and coffer sighting use Unix milliseconds; offsets use the monotonic clock.
+    public long? NoticeAtMs { get; init; }
+    public long? PairedAtMs { get; init; }
+    public long? PairedFromNoticeMs { get; init; }
+    public float? PlayerX { get; init; }
+    public float? PlayerY { get; init; }
+    public float? PlayerZ { get; init; }
+    public float? PairDistance { get; init; }
+    public long? OpenedAtMs { get; init; }
+    public long? GoneAtMs { get; init; }
+    public int[]? LootFromPairedMs { get; init; }
+    public byte? Flags { get; init; }
+
+    // Kind 30: level 0 is another bunny notice. Direction is English text evidence only.
+    public byte? HintLevel { get; init; }
+    public byte? Direction { get; init; }
 }

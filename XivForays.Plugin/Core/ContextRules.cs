@@ -15,9 +15,10 @@ internal static class ContextRules
     /// (70 y tilt trust, closer re-takes, language-independent notices, legacy snapshots off); 3 = release 0.0.0.14
     /// (group rows carry each member's foray level, effective level and sync flag); 4 = release 0.0.0.15 (drop
     /// linking: defeat notices name the enemy, party defeats, loot and chain carry the defeat link, kind 3 the chain,
-    /// FATE reward guard, heartbeat lootListening); 5 = release 0.0.0.18 (kettle light kind 20, portals kind 21, light gain kind 22, notice net kind 23, calculated weather); 6 = release 0.0.0.19 (FATE rewards, kind 24). Bump on any capture change.
+    /// FATE reward guard, heartbeat lootListening); 5 = release 0.0.0.18 (kettle light kind 20, portals kind 21, light gain kind 22, notice net kind 23, calculated weather); 6 = release 0.0.0.19 (FATE rewards, kind 24); 7 = release 0.0.0.20 (kind 22 light source: FATE completions, exact carry-over; every batch carries captureRevision); 8 = kind 25 elemental EXP source classification.
+    /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// </summary>
-    public const int CaptureRevision = 6;
+    public const int CaptureRevision = 17;
 
     /// <summary>A change is recorded at most this often.</summary>
     public const long MinChangeMs = 5000;
@@ -57,7 +58,7 @@ internal static class ContextRules
         if (a.Dead != b.Dead)
             bits |= DeadBit;
         if (a.InstanceStartTs != b.InstanceStartTs || a.PublicInstanceId != b.PublicInstanceId || a.DirectorRowId != b.DirectorRowId ||
-            a.CurrentWorldId != b.CurrentWorldId)
+            a.CurrentWorldId != b.CurrentWorldId || a.ZoneServerId != b.ZoneServerId)
             bits |= InstanceBit;
         if (a.Occult?.SupportJob != b.Occult?.SupportJob || !Same(a.Occult?.SupportJobLevels, b.Occult?.SupportJobLevels) ||
             a.Occult?.KnowledgeLevelSync != b.Occult?.KnowledgeLevelSync)
@@ -103,7 +104,7 @@ internal static class ContextRules
     private static readonly string[] AllowedNames =
     [
         "Sprint", "Sneak", "Stealth", "Hide", "Hidden", "Invisible", "Weakness", "Brink of Death", "Transcendent",
-        "Raise", "Reraise", "Reraiser", "Well Fed", "Elemental Attunement", "Magia Aether",
+        "Raise", "Reraise", "Reraiser", FieldworkRows.SpiritOfTheRemembered, "Well Fed", "Elemental Attunement", "Magia Aether",
         // Eureka EXP buffs (status ids 1732, 1461, 1587): they change the printed EXP bonus.
         "Elemental EXP Up", "Elemental Blessing: EXP", "Elemental Harmony"
     ];
