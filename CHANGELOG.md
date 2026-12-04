@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Capture revision 18 fixes three live finds: a bunny coffer first seen up to 40 yalms away (was 20) and bunny coffers served as event objects now pair with the found notice; gil received from a coffer ("You obtain N gil.") is recorded as item 1 in kind 9 and kind 29; and a capped currency notice without an item link (poetics) now moves that currency from paid to not received with reason 1 in FATE rewards.
 - Capture revision 17 adds the kill's chain number to loot linked to a kill and marks receipts that arrived in a different chain tier.
 - The Debug tab shows upload and recording status, queued and lost records, and capture problems at a glance. Developer builds also show the local recorder's status. Existing diagnostics are under **Technical details**.
 - Capture revision 16 keeps timing-only EXP links open and preserves competing defeat and challenge candidates. Chain ends preserve defeats near an uncertain restart. A FATE finish supplies a loot candidate, and the player's reward window can confirm the item.

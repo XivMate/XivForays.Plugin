@@ -203,9 +203,10 @@ internal sealed class FateRewardTracker
     public bool WantsWindowRead(long nowMs) =>
         pending.Values.Any(p => p.End != null && p.InsideRadius == true && p.Window == null && nowMs < Due(p));
 
-    /// <summary>A loot record that can be a FATE reward item: it follows no kill. (A drop linked to a kill is a monster drop.)</summary>
+    /// <summary>A loot record that can be a FATE reward item excludes gil and loot linked to a kill.</summary>
     public static bool IsRewardLoot(Observation record) =>
-        record.Kind == ObservationKind.Loot && record.DefeatTrackId == null && record.DefeatBy == null;
+        record.Kind == ObservationKind.Loot && record.GameId != FieldworkRows.GilItemId &&
+        record.DefeatTrackId == null && record.DefeatBy == null;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the

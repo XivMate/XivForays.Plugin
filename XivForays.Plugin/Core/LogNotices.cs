@@ -24,6 +24,9 @@ internal static class LogNotices
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
 
+    /// <summary>"You obtain [amount] gil.": lnum1 = amount (loot notice, kind 62).</summary>
+    public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { 1258, 1605 };
+
     public static readonly IReadOnlySet<uint> CofferFoundRows = new HashSet<uint>
     {
         FieldworkRows.EurekaCofferFoundRow, FieldworkRows.OccultCofferFoundRow
@@ -58,7 +61,11 @@ internal static class LogNotices
 
     public static (uint ItemId, uint Quantity)? Loot(uint rowId, Func<int, int?> intParameter)
     {
-        if (!LootRows.Contains(rowId) || intParameter(1) is not { } item || item <= 0)
+        var gil = GilRows.Contains(rowId);
+        if (!gil && !LootRows.Contains(rowId))
+            return null;
+        var itemId = gil ? (int)FieldworkRows.GilItemId : intParameter(1);
+        if (itemId is not { } item || item <= 0)
             return null;
         var quantity = intParameter(0) is { } q && q > 0 ? q : 1;
         return ((uint)item, (uint)quantity);
@@ -116,6 +123,14 @@ internal static class LogNotices
 /// </summary>
 internal static partial class EnglishNotices
 {
+    private const string CannotCarryPrefix = "You cannot carry any more ";
+
+    private static readonly Dictionary<string, uint> NamedCurrencyIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Allagan tomestones of poetics"] = 28,
+        ["Allagan tomestone of poetics"] = 28
+    };
+
     public static uint? Chain(string text)
     {
         var match = ChainNotice().Match(text);
@@ -160,8 +175,19 @@ internal static partial class EnglishNotices
     /// 5236 and 5254; which one the FATE window uses is not sourced, so only the English text is matched.
     /// </summary>
     public static bool IsCannotCarry(string text) =>
-        text.StartsWith("You cannot carry any more ", StringComparison.Ordinal) &&
+        text.StartsWith(CannotCarryPrefix, StringComparison.Ordinal) &&
         !text.Contains("Attempt abandoned", StringComparison.Ordinal);
+
+    public static string? CannotCarryName(string text)
+    {
+        text = text.TrimEnd();
+        if (!IsCannotCarry(text) || !text.EndsWith('.'))
+            return null;
+        var name = text[CannotCarryPrefix.Length..^1].Trim();
+        return name.Length == 0 ? null : name;
+    }
+
+    public static uint NamedCurrencyId(string name) => NamedCurrencyIds.GetValueOrDefault(name);
 
     /// <summary>
     /// Unique item already owned. English text from the game sheet (rows 461, 1235, 1241, 1268, 1269); no live sample
@@ -212,6 +238,13 @@ internal static partial class EnglishNotices
             CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
     }
 
+    public static uint? GilAmount(string text)
+    {
+        var match = GilNotice().Match(text);
+        return match.Success && uint.TryParse(match.Groups[1].ValueSpan, NumberStyles.AllowThousands,
+            CultureInfo.InvariantCulture, out var amount) ? amount : null;
+    }
+
     [GeneratedRegex(@"^EXP chain #([0-9]+)!", RegexOptions.CultureInvariant)]
     private static partial Regex ChainNotice();
 
@@ -221,6 +254,9 @@ internal static partial class EnglishNotices
 
     [GeneratedRegex(@"^You obtain ([0-9,]+) ", RegexOptions.CultureInvariant)]
     private static partial Regex Quantity();
+
+    [GeneratedRegex(@"^You obtain ([0-9,]+) gil\.\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex GilNotice();
 
     [GeneratedRegex(@"^1 (.+?) exchanged for ([0-9,]+) ([^\r\n]+?)\.(?=\s*(?:[^\r\n]+ was discarded due to lack of inventory space\.)?$)",
         RegexOptions.CultureInvariant)]

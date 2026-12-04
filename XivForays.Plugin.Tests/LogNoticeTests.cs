@@ -70,6 +70,37 @@ public class LogNoticeTests
     }
 
     [Fact]
+    public void StructuredGilUsesTheFirstParameterAndExcludesTheBonusRow()
+    {
+        Assert.Equal((1u, 25000u), LogNotices.Loot(1258, Params(25000)));
+        Assert.Equal((1u, 25000u), LogNotices.Loot(1605, Params(25000)));
+        Assert.Equal((1u, 1u), LogNotices.Loot(1258, Params()));
+        Assert.Equal((1u, 1u), LogNotices.Loot(1258, Params(0)));
+        Assert.Equal((1u, 1u), LogNotices.Loot(1605, Params(-1)));
+        Assert.Null(LogNotices.Loot(1417, Params(25000)));
+    }
+
+    [Theory]
+    [InlineData("You obtain 25,000 gil.", 25000u)]
+    [InlineData("You obtain 1 gil.", 1u)]
+    [InlineData("You obtain 3 Pagos lockboxes.", null)]
+    [InlineData("You obtain 25,000 gil. (Preferred World bonus)", null)]
+    public void EnglishGilRequiresTheExactReceipt(string text, uint? amount) =>
+        Assert.Equal(amount, EnglishNotices.GilAmount(text));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GilRoutesPairInEitherOrder(bool structuredFirst)
+    {
+        var pairing = new LootPairing();
+        var first = structuredFirst ? LootPairing.Route.Structured : LootPairing.Route.Fallback;
+        var second = structuredFirst ? LootPairing.Route.Fallback : LootPairing.Route.Structured;
+        Assert.True(pairing.Records(first, Guid.Empty, 1, 25000, 1000));
+        Assert.False(pairing.Records(second, Guid.Empty, 1, 25000, 1001));
+    }
+
+    [Fact]
     public void ExchangeRowsAreSeparateFromOrdinaryLootRows()
     {
         Assert.True(LogNotices.IsExchange(1946));

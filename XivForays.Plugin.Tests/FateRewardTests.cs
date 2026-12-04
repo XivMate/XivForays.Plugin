@@ -340,6 +340,9 @@ public class FateRewardTests
     }
 
     [Fact]
+    public void GilLootIsNotARewardItem() => Assert.False(FateRewardTracker.IsRewardLoot(Loot(1, 25000, T0)));
+
+    [Fact]
     public void LeavingTheZoneBeforeTheWindowStillRecordsWhatWasSeen()
     {
         var tracker = new FateRewardTracker();
@@ -521,6 +524,22 @@ public class FateRewardTests
     public void CannotCarryChatLine(string line, bool expected) => Assert.Equal(expected, EnglishNotices.IsCannotCarry(line));
 
     [Theory]
+    [InlineData("You cannot carry any more Allagan tomestones of poetics.", "Allagan tomestones of poetics")]
+    [InlineData("You cannot carry any more  Allagan tomestone of poetics .  ", "Allagan tomestone of poetics")]
+    [InlineData("You cannot carry any more .", null)]
+    [InlineData("You cannot carry any more . Attempt abandoned.", null)]
+    [InlineData("You cannot carry any more Allagan tomestones of poetics", null)]
+    public void CannotCarryNameRequiresANonemptyNameAndPeriod(string line, string? name) =>
+        Assert.Equal(name, EnglishNotices.CannotCarryName(line));
+
+    [Theory]
+    [InlineData("Allagan tomestones of poetics", 28u)]
+    [InlineData("Allagan tomestone of poetics", 28u)]
+    [InlineData("Unknown currency", 0u)]
+    public void NamedCurrenciesResolveWithoutAnItemLink(string name, uint itemId) =>
+        Assert.Equal(itemId, EnglishNotices.NamedCurrencyId(name));
+
+    [Theory]
     [InlineData("Unable to obtain. You already possess one of that unique item.", true)]
     [InlineData("You cannot carry any more Allagan tomestones of poetics.", false)]
     public void UniqueOwnedChatLine(string line, bool expected) => Assert.Equal(expected, EnglishNotices.IsUniqueOwned(line));
@@ -551,6 +570,27 @@ public class FateRewardTests
         }));
         Assert.Equal([[(int)Poetics, 111, NotReceivedReason.Capped]], r.NotReceived);
         Assert.Empty(r.CurrencyPaid!);
+    }
+
+    [Fact]
+    public void UnlinkedPoeticsCapLeavesOnlyTheExtraItemReceived()
+    {
+        const uint fateId = 1408;
+        const uint extraItem = 24141;
+        var record = Assert.Single(Run(t =>
+        {
+            t.NoteEnd(End(fateId, T0), 35, true, 37, 80, 1);
+            var window = RewardWindowRead.FromFields(fateId, true, 1, 0, 0, 0, 2, 0,
+                [new RewardItem(Poetics, 30, 64)], [new RewardItem(extraItem, 3, 0)]);
+            t.NoteWindow(Context(T0 + 400), window, 35, 37, 80, 1);
+            t.NoteLoot(Loot(extraItem, 3, T0 + 800) with { ExpLinkMethod = (byte)ExpLinkMethod.Open });
+            var name = Assert.IsType<string>(EnglishNotices.CannotCarryName(
+                "You cannot carry any more Allagan tomestones of poetics."));
+            t.NoteCapped(Visit, EnglishNotices.NamedCurrencyId(name), T0 + 1000);
+        }));
+        Assert.Equal([[28, 30, NotReceivedReason.Capped]], record.NotReceived);
+        Assert.Empty(record.CurrencyPaid!);
+        Assert.Equal([[24141, 3, 1]], record.ReceivedItems);
     }
 
     [Fact]

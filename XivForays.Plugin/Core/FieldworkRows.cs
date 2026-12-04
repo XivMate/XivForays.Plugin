@@ -28,7 +28,7 @@ internal static class FieldworkRows
     // Seen live: the coffer appeared 2 s after row 9002, and matched-by-time loot followed 4 to 7 s after sighting.
     // ASSUMPTIONS, verify in game: the sighting, distance, loot and disappearance grace limits.
     public const long CofferPairBeforeMs = 2000, CofferPairAfterMs = 10000;
-    public const float CofferPairMaxDistance = 20f;
+    public const float CofferPairMaxDistance = 40f;
     public const long CofferLootAfterMs = 30000, CofferGoneGraceMs = 3000;
     public const long CofferDefeatNearMs = ContainerDefeatNoticeMs;
 
@@ -49,6 +49,8 @@ internal static class FieldworkRows
         BunnyGoldCoffer => 3,
         _ => null
     };
+
+    public const uint GilItemId = 1;
 
     /// <summary>"You gain N elemental experience points." Game data (LogMessage) plus server shape [0, amount, bonus%].</summary>
     public const uint ExpGainRow = 9051;

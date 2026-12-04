@@ -12,6 +12,28 @@ public sealed class ObserverTests
     private static readonly ObserverEvent Entry = new(7, 11, 1000, 3);
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(20)]
+    [InlineData(22)]
+    public void UnverifiedKettleDiagnosticsAppendAfterExistingFields(int kind)
+    {
+        var prefix = ObserverLine.Record(Entry, kind, "logmessage", 9020, parameters: [1, 2]);
+        var line = ObserverLine.Record(Entry, kind, "logmessage", 9020, parameters: [1, 2],
+            unverified: true, kettle: new KettleReadTrace(65536, 131072, 3, 42));
+        Assert.Equal(prefix + " director=65536 block=131072 yield=3 bar=42 unverified=1", line);
+        Assert.DoesNotContain("unverified", prefix);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(22)]
+    public void UnreadableKettleFieldsRemainAbsentRatherThanZero(int kind)
+    {
+        var line = ObserverLine.Record(Entry, kind, "memory", unverified: true,
+            kettle: new KettleReadTrace(65536, null, null, null));
+        Assert.EndsWith(" director=65536 block=- yield=- bar=- unverified=1", line);
+    }
+
     [Fact]
     public void SequenceIncreasesAcrossEightThreads()
     {

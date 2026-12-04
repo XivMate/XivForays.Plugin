@@ -32,6 +32,26 @@ internal sealed partial class ForaySignalModule
     // One light memory reader only: kind 20 and kind 22 share lightSource; LightTick stores the 1 s reading here.
     private KettleReading? lastLightReading;
 
+    private KettleReading? ReadLight(Observation context, string source, uint? row = null, int[]? parameters = null)
+    {
+        var value = lightSource.Read(context.VisitId);
+#if XIVFORAYS_DEV
+        if (lightSource.IsUnverified)
+        {
+            var trace = lightSource.LastRead;
+            // Append diagnostics to the normal record prefix; existing observer fields retain their order.
+            ObserverLog.Note((int)ObservationKind.KettleLight, source, row, parameters: parameters,
+                unverified: true, kettle: trace);
+            ObserverLog.Note((int)ObservationKind.LightGain, source, row, parameters: parameters,
+                unverified: true, kettle: trace);
+            var line = FormattableString.Invariant($"kettle {source} row={row} director={trace?.Director} block={trace?.Block} yield={trace?.Yield} bar={trace?.Bar} unverified=1");
+            lightLog.Add(line);
+            log.Information(line);
+        }
+#endif
+        return value;
+    }
+
 
     private static int[] NoticeParameters(global::Dalamud.Game.Chat.ILogMessage message)
     {
@@ -119,11 +139,17 @@ internal sealed partial class ForaySignalModule
         var context = observations.GetContext();
         if (!LightGainRows.InKettleZone(context.TerritoryId))
             return;
+#if XIVFORAYS_DEV
+        // Read on every notice as well as every tick, even when notice deduplication suppresses the finished gain.
+        if (lightSource.IsUnverified)
+            ReadLight(context, "logmessage", row, parameters);
+#endif
         if (pendingGains.Any(p => p.Row == row && p.Params.AsSpan().SequenceEqual(parameters) &&
                                   Math.Abs(context.ObservedAtMs - p.NoticeMs) <= GainDedupeMs))
             return;
 #if XIVFORAYS_DEV
-        ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
+        if (!lightSource.IsUnverified)
+            ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
 #endif
         NoteOrder("light row " + row, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
@@ -151,7 +177,11 @@ internal sealed partial class ForaySignalModule
         ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience,
             actualLevel: sample.ElementalLevel, effectiveLevel: sample.EffectiveLevel, synced: sample.Synced);
 #endif
-        lightLog.Source = !kettle ? "not in Pagos or Pyros" : lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
+        lightLog.Source = !kettle ? "not in Pagos or Pyros" :
+#if XIVFORAYS_DEV
+            lightSource.IsUnverified && lightSource.IsOn ? "kettle value read: unverified" :
+#endif
+            lightSource.IsOn ? "kettle value read: on" : "kettle value read: off (notices only)";
         FinishGains(sample, flushAll);
         ExpTick(context.VisitId, sample);
         gainSamples.Add(sample);
@@ -169,6 +199,10 @@ internal sealed partial class ForaySignalModule
             var observation = BuildGain(pending, after);
             Emit(observation);
             var line = LightGainLog.Line(observation);
+#if XIVFORAYS_DEV
+            if (lightSource.IsUnverified)
+                line += " unverified=1";
+#endif
             lightLog.Add(line, MakeRow(observation));
             log.Information(line);
         }

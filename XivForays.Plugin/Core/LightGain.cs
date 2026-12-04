@@ -390,7 +390,7 @@ internal sealed record LightRow(
         "time_utc,chain,chain_gap_ms,light,amount,wrapped,enemy,mutated,adapted,bnpc_id,enemy_level,party_size,exp_buffs,bar_before,bar_after,yield_before,yield_after,status_ids,exp_before,exp_after,exp_needed,elemental_level,kill_gap_ms,notice_row,source,fate_id,fate_rank,fate_name,amount_min";
 
     public string LightName => Type < LightGainLog.TypeNames.Length ? LightGainLog.TypeNames[Type] : "?";
-    public string AmountText => Amount is { } a ? a.ToString(System.Globalization.CultureInfo.InvariantCulture) : AmountMin is { } m ? ">=" + m.ToString(System.Globalization.CultureInfo.InvariantCulture) : Wrapped ? "wrap?" : "-";
+    public string AmountText => Amount is { } a ? a.ToString(System.Globalization.CultureInfo.InvariantCulture) : AmountMin is { } m ? ">=" + m.ToString(System.Globalization.CultureInfo.InvariantCulture) : Type == 9 && YieldBefore is { } yb && YieldAfter is { } ya && ya < yb ? "emptied " + yb + ">" + ya : Wrapped ? "wrap?" : "-";
 
     /// <summary>The kill, the FATE (name and gold, silver or bronze), or both; "none" only when nothing was linked.</summary>
     public string EnemyText

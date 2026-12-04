@@ -14,16 +14,21 @@ public class KettleLightValueTests
         public readonly Dictionary<ulong, ulong> Pointers = new();
         public readonly Dictionary<ulong, int> Ints = new();
         public int Reads;
+        public bool ThrowOnRead;
 
         public bool TryReadPointer(ulong address, out ulong value)
         {
             Reads++;
+            if (ThrowOnRead)
+                throw new InvalidOperationException();
             return Pointers.TryGetValue(address, out value);
         }
 
         public bool TryReadInt32(ulong address, out int value)
         {
             Reads++;
+            if (ThrowOnRead)
+                throw new InvalidOperationException();
             return Ints.TryGetValue(address, out value);
         }
     }
@@ -112,9 +117,78 @@ public class KettleLightValueTests
     {
         Assert.Equal(["2026.11.03.0000.0000"], KettleLightGuard.AllowedVersions);
         Assert.Null(KettleLightGuard.Reason("2026.11.03.0000.0000"));
+        Assert.False(KettleLightGuard.IsUnverified("2026.11.03.0000.0000"));
         Assert.Contains("not one the kettle offsets", KettleLightGuard.Reason("2099.01.01.0000.0000"));
         Assert.Contains("unknown", KettleLightGuard.Reason(null));
+        Assert.False(KettleLightGuard.IsUnverified(null));
+        Assert.False(KettleLightGuard.IsUnverified("2099.01.01.0000.0000"));
     }
+
+    [Fact]
+    public void November25IsUnverifiedOnlyInDevelopmentBuilds()
+    {
+#if XIVFORAYS_DEV
+        Assert.True(KettleLightGuard.IsUnverified("2026.11.25.0000.0000"));
+        Assert.Null(KettleLightGuard.Reason("2026.11.25.0000.0000"));
+#else
+        Assert.False(KettleLightGuard.IsUnverified("2026.11.25.0000.0000"));
+        Assert.NotNull(KettleLightGuard.Reason("2026.11.25.0000.0000"));
+#endif
+        Assert.DoesNotContain("2026.11.25.0000.0000", KettleLightGuard.AllowedVersions);
+    }
+
+    [Fact]
+    public void DirectorReadRangeMustFitBeforeAnyRead()
+    {
+        var memory = Chain(1, 1);
+        Assert.Equal(KettleReadStatus.Unreadable,
+            KettleLightChain.Try(memory, 0x0000_8000_0000_0000UL - KettleLightChain.BlockPointerOffset - 4, out _));
+        Assert.Equal(0, memory.Reads);
+    }
+
+    [Theory]
+    [InlineData(0x0000_8000_0000_0000UL - 0x78 - 2, 1)]
+    [InlineData(0x0000_8000_0000_0000UL - 0x1D8 - 2, 2)]
+    public void EachIntegerReadRangeMustFit(ulong block, int expectedReads)
+    {
+        var memory = Chain(1, 1);
+        memory.Pointers[Director + 0x440] = block;
+        memory.Ints[block + 0x78] = 1;
+        Assert.Equal(KettleReadStatus.Unreadable, KettleLightChain.Try(memory, Director, out _));
+        Assert.Equal(expectedReads, memory.Reads);
+    }
+
+    [Fact]
+    public void ReaderExceptionsReturnNoValue()
+    {
+        var memory = Chain(1, 1);
+        memory.ThrowOnRead = true;
+        Assert.Equal(KettleReadStatus.Unreadable, KettleLightChain.Try(memory, Director, out var reading));
+        Assert.Equal(default, reading);
+    }
+
+    [Fact]
+    public void DiagnosticsKeepRawValuesEvenWhenTheyAreRejected()
+    {
+        Assert.Equal(KettleReadStatus.OutOfRange,
+            KettleLightChain.Try(Chain(1000, -1), Director, out var reading, out var trace));
+        Assert.Equal(default, reading);
+        Assert.Equal(new KettleReadTrace(Director, Block, 1000, -1), trace);
+        var memory = Chain(2, 3);
+        memory.Ints.Remove(Block + 0x1D8);
+        Assert.Equal(KettleReadStatus.Unreadable, KettleLightChain.Try(memory, Director, out _, out trace));
+        Assert.Equal(new KettleReadTrace(Director, Block, 2, null), trace);
+    }
+
+    [Theory]
+    [InlineData(0UL, 4, false)]
+    [InlineData(0x10000UL, 4, true)]
+    [InlineData(0x0000_7FFF_FFFF_FFFCUL, 4, true)]
+    [InlineData(0x0000_7FFF_FFFF_FFFDUL, 4, false)]
+    [InlineData(ulong.MaxValue, 8, false)]
+    [InlineData(0x10000UL, 0, false)]
+    public void FullReadRangeIsChecked(ulong address, int size, bool expected) =>
+        Assert.Equal(expected, KettleLightChain.CanRead(address, size));
 
     [Fact]
     public void DeltaWithTheSameYieldNeedsNoCap()

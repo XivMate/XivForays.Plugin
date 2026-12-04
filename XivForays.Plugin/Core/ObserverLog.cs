@@ -70,7 +70,8 @@ internal sealed class ObserverLog : IDisposable
     public static long? Note(int kind, string? source = null, uint? row = null, uint? gameId = null,
         long? quantity = null, Guid? enemyTrack = null, ReadOnlySpan<int> parameters = default, uint? chain = null,
         byte? expLinkMethod = null, int? expLinkCandidates = null, long? ordinal = null, uint? nameId = null,
-        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null)
+        uint? actualLevel = null, uint? effectiveLevel = null, bool? synced = null,
+        bool unverified = false, KettleReadTrace? kettle = null)
     {
         if (Volatile.Read(ref current) is not { Enabled: true } observer)
             return null;
@@ -82,7 +83,8 @@ internal sealed class ObserverLog : IDisposable
             if (observer.queue != null)
                 observer.Enqueue(ObserverLine.Record(ObserverEvent.Now(sequence), kind, source, row, gameId,
                     quantity, enemyTrack, parameters, chain, expLinkMethod, expLinkCandidates, nameId: nameId,
-                    ordinal: ordinal, actualLevel: actualLevel, effectiveLevel: effectiveLevel, synced: synced));
+                    ordinal: ordinal, actualLevel: actualLevel, effectiveLevel: effectiveLevel, synced: synced,
+                    unverified: unverified, kettle: kettle));
             return sequence;
         }
         catch (Exception)
