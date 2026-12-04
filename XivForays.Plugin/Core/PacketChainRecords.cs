@@ -35,6 +35,8 @@ internal static class PacketChainRecords
     {
         record = Restore(record);
         if (ledger.PathState != PacketPath.On) return record;
+        // A FATE source has no kill: it never takes a chain number (same rule as the display copy).
+        if (record.Kind == ObservationKind.LightGain && record.GainSource == GainSources.Fate) return record;
         long? deathSeq = null;
         switch (record.Kind)
         {
@@ -65,7 +67,8 @@ internal static class PacketChainRecords
         {
             // Chain zero has no notice or link. The display rule requires a unique, non-FATE owner.
             chain = ledger.ChainForDisplay(death);
-            if (chain == null) return record;
+            // Only an unlinked chain 0 packet: a numbered or grouped packet that has a link belongs to the link's verdict.
+            if (chain == null || chain.Number != 0 || ledger.LinkOf(chain.PacketSeq) != null) return record;
         }
         var result = record with { ChainFromPacket = true,
             ChainBeforePacket = record.Kind == ObservationKind.Loot ? record.LootKillChainNumber : record.ChainNumber,

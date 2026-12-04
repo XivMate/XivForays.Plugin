@@ -170,9 +170,14 @@ public class PacketChainRecordsTests
         var firstResult = PacketChainRecords.Apply(first, ledger, map);
         var secondResult = PacketChainRecords.Apply(second, ledger, map);
         Assert.Equal(0u, kind == 9 ? firstResult.LootKillChainNumber : firstResult.ChainNumber);
-        Assert.Equal((uint)secondNumber, kind == 9 ? secondResult.LootKillChainNumber : secondResult.ChainNumber);
         Assert.True(firstResult.ChainFromPacket);
-        Assert.True(secondResult.ChainFromPacket);
+        // A numbered chain packet that is not linked (grouped across the burst) is never taken by the fallback.
+        if (secondNumber > 0) Assert.Equal(second, secondResult);
+        else
+        {
+            Assert.Equal(0u, kind == 9 ? secondResult.LootKillChainNumber : secondResult.ChainNumber);
+            Assert.True(secondResult.ChainFromPacket);
+        }
     }
 
     [Theory]
@@ -197,6 +202,16 @@ public class PacketChainRecordsTests
             Assert.Equal(1, record.PktOwnerSeq);
         }
         Assert.Null(ledger.ChainForDisplay(1));
+        Assert.Equal(record, PacketChainRecords.Apply(record, ledger, Defeats));
+    }
+
+    [Fact]
+    public void FateSourceLightKeepsItsChainEvenWithAnUnlinkedChainZeroPacketNearby()
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        var record = Reward(ledger, ObservationKind.LightGain) with { ChainNumber = null, GainSource = GainSources.Fate };
         Assert.Equal(record, PacketChainRecords.Apply(record, ledger, Defeats));
     }
 
