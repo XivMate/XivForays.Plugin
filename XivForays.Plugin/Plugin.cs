@@ -93,6 +93,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ObserverHooks observerHooks;
     private readonly ForayService observerForays;
     private readonly ObserverSampler observerSampler;
+    private long lastObserverDrops;
 
     internal string ObserverStatus => observerHooks.StatusLine;
     internal IReadOnlyList<string> UnattachedObserverHooks => observerHooks.UnattachedHooks;
@@ -171,6 +172,12 @@ public sealed class Plugin : IDalamudPlugin
             var inScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
                           observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
             observerHooks.InScope = inScope;
+            var drops = observerLog.Dropped;
+            if (drops != lastObserverDrops)
+            {
+                provider.GetRequiredService<Core.PacketLedger>().MarkGap("observer");
+                lastObserverDrops = drops;
+            }
             observerSampler.Update(inScope ? observerForays.VisitId : null);
         }
         catch (Exception)
@@ -274,8 +281,10 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<EnemyTrackingService>();
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
+        services.AddSingleton(_ => new Core.PacketLedger(() => Log.Warning("Packet capture disabled.")));
         services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
-            () => Configuration.CanCrowdsourceData, Log));
+            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>())
+        { SnapshotProvider = sp.GetRequiredService<EnemyTrackingService>().SnapshotEnemyState });
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();

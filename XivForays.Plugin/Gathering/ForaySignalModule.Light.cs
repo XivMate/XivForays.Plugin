@@ -10,9 +10,8 @@ using XivMate.DataGathering.Forays.Dalamud.Services;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
-// Kind 22 light gain and kind 23 notice net. The light amount is not in the chat message, so the kettle value is
-// read from game memory (read only, same path and guard as docs/KETTLE_LIGHT.md) at every 1 s sample and about 1 s after
-// each light notice. Everything the record carries is a number; no names, ids or text.
+// Kind 22 takes its amount from the paired kettle packet at the notice. Memory sampling keeps the fallback and
+// local cross-check running. Linked packet owners supply kill identity without guessing grouped rewards.
 internal sealed partial class ForaySignalModule
 {
     /// <summary>A light notice waits this long so the kettle value and EXP have updated and the kill is resolved.</summary>
@@ -134,7 +133,7 @@ internal sealed partial class ForaySignalModule
     }
 
     /// <summary>A light LogMessage row: remembered now, finished about 1 s later (<see cref="GainTick"/>).</summary>
-    private void RecordGainNotice(uint row, byte type, int[] parameters)
+    private void RecordGainNotice(uint row, byte type, int[] parameters, LightPairing? packet)
     {
         var context = observations.GetContext();
         if (!LightGainRows.InKettleZone(context.TerritoryId))
@@ -144,9 +143,9 @@ internal sealed partial class ForaySignalModule
         if (lightSource.IsUnverified)
             ReadLight(context, "logmessage", row, parameters);
 #endif
-        if (pendingGains.Any(p => p.Row == row && p.Params.AsSpan().SequenceEqual(parameters) &&
-                                  Math.Abs(context.ObservedAtMs - p.NoticeMs) <= GainDedupeMs))
+        if (PacketLightRecords.Dedupe(pendingGains, row, parameters, context.ObservedAtMs, packet != null, GainDedupeMs))
             return;
+        context = StampLightNotice(context, packet);
 #if XIVFORAYS_DEV
         if (!lightSource.IsUnverified)
             ObserverLog.Note((int)ObservationKind.LightGain, "logmessage", row, parameters: parameters);
@@ -200,6 +199,7 @@ internal sealed partial class ForaySignalModule
             Emit(observation);
             var line = LightGainLog.Line(observation);
 #if XIVFORAYS_DEV
+            line += lastPacketComparison;
             if (lightSource.IsUnverified)
                 line += " unverified=1";
 #endif
@@ -220,7 +220,16 @@ internal sealed partial class ForaySignalModule
 
         var before = gainSamples.Before(kill?.Kill.AtMs ?? pending.NoticeMs);
         var fate = gainFates.Find(pending.NoticeMs);
-        var record = GainRecords.Build(pending, after, kill, before, fate);
+        var effective = ledger.PathState == PacketPath.Off
+            ? pending with { Context = PacketLightRecords.WithoutPacket(pending.Context, ledger.Why) } : pending;
+        var record = GainRecords.Build(effective, after, kill, before, fate);
+#if XIVFORAYS_DEV
+        lastPacketComparison = $" old={kill?.Kill.TrackId?.ToString() ?? "none"} pkt={record.PktVerdict.GetValueOrDefault()}";
+#endif
+        record = StampLightIdentity(record);
+        if (ledger.PathState == PacketPath.Off)
+            record = GainRecords.Build(pending with { Context = PacketLightRecords.WithoutPacket(pending.Context, ledger.Why) },
+                after, kill, before, fate);
         var chain = chainNotices.Find(kill?.Kill.AtMs ?? pending.NoticeMs, pending.NoticeMs);
         lastGainExtra = (killGap, chain?.GapMs, kill?.Kill.NameId, kill?.Kill.Level);
         // A FATE source has no kill to take the chain from: its chain number would be the last kill's, so it is left out.
@@ -234,6 +243,9 @@ internal sealed partial class ForaySignalModule
     }
 
     private (long? KillGap, long? ChainGap, uint? NameId, byte? Level) lastGainExtra;
+
+    private void PrepareLedgerScope() =>
+        ledger.EnsureScope(forayService.VisitId, forayService.TerritoryId, forayService.RecordingVersion);
 
     private string FateName(uint? id) =>
         id is { } fate && data.GetExcelSheet<Lumina.Excel.Sheets.Fate>().TryGetRow(fate, out var row) ? row.Name.ExtractText() : "";

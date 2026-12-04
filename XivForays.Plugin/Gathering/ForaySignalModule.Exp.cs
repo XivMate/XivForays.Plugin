@@ -11,7 +11,11 @@ internal sealed partial class ForaySignalModule
     private readonly ExpQueue expQueue = new();
     private Guid? expVisit;
 
-    private void ClearExp() => expQueue.Clear();
+    private void ClearExp()
+    {
+        expQueue.Clear();
+        defeatPacketSeqs.Clear();
+    }
 
     private void PrepareExpScope()
     {
@@ -26,7 +30,10 @@ internal sealed partial class ForaySignalModule
         }
         var visit = forayService.VisitId;
         if (expVisit is { } previousVisit && previousVisit != visit)
+        {
             FlushDepartedExp(visit);
+            defeatPacketSeqs.Clear();
+        }
         expVisit = visit;
     }
 
@@ -50,7 +57,7 @@ internal sealed partial class ForaySignalModule
     private void NoteExpDefeatDone(long key, Observation defeat) => expQueue.DefeatFinished(key, defeat);
 
     /// <summary>An EXP LogMessage row (gain, loss, level up or down, far below): remembered now, finished by <see cref="ExpTick"/>.</summary>
-    private void RecordExpNotice(uint row, int[] parameters)
+    private void RecordExpNotice(uint row, int[] parameters, long packetTick)
     {
         var mono = Environment.TickCount64;
         var context = observations.GetContext();
@@ -58,6 +65,8 @@ internal sealed partial class ForaySignalModule
             return;
         PrepareExpScope();
         context = BeginNotice(context, mono);
+        context = StampNotice(context, row == 9051 && parameters.Length > 1
+            ? () => ledger.PairExp(parameters[1], packetTick) : null);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters, ordinal: context.NoticeOrdinal);
 #endif

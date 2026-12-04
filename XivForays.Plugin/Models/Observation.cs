@@ -89,9 +89,13 @@ internal enum FateOutcome : byte
 
 internal sealed record Observation
 {
+    /// <summary>Random positive numeric session ID, shared by captures from this plugin load.</summary>
+    public long? CaptureSession { get; init; }
+    /// <summary>Sequence in the session's shared record and hook event stream, starting at 1.</summary>
+    public long? CaptureSeq { get; init; }
+    /// <summary>Monotonic microseconds at capture, retained when a context produces a record.</summary>
+    public long? CaptureTickUs { get; init; }
 #if XIVFORAYS_DEV
-    [System.Text.Json.Serialization.JsonIgnore]
-    internal long? CaptureSeq { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     internal uint? ObserverNameId { get; init; }
     internal uint? ObserverBaseId { get; init; }
@@ -141,6 +145,10 @@ internal sealed record Observation
     public byte? EnemyElementalLevel { get; init; }
     public byte? EnemyKnowledgeLevel { get; init; }
     public byte? EnemyCombatLevel { get; init; }
+    /// <summary>Kind 13: 1 death-callback snapshot, 2 tracker cache, 3 state read at resolve. Independent of EnemyMatch identity confidence.</summary>
+    public byte? StateConfidence { get; init; }
+    /// <summary>Kind 13: 0 for a death snapshot; cache age for confidence 2; ms since the death packet for confidence 3 (absent without packet timing).</summary>
+    public uint? StateAgeMs { get; init; }
     public byte? ElementId { get; init; }
     public bool? IsAdapted { get; init; }
     public bool? IsMutated { get; init; }
@@ -289,8 +297,14 @@ internal sealed record Observation
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
-    /// <summary>Kind 9: chain number from the linked defeat's paired chain notice or the chain sampled at defeat.</summary>
+    /// <summary>Kind 9: the sole candidate or linked defeat's linked chain packet; otherwise the existing defeat-chain value.</summary>
     public uint? LootKillChainNumber { get; init; }
+
+    // Runtime fallback survives a delayed resolve if the packet path goes off before upload. Never serialized.
+    [JsonIgnore] internal bool ChainFromPacket { get; init; }
+    [JsonIgnore] internal uint? ChainBeforePacket { get; init; }
+    [JsonIgnore] internal bool? LootTierBeforePacket { get; init; }
+    [JsonIgnore] internal Core.PacketFallback? PacketFallback { get; init; }
 
     /// <summary>Kind 9: true when the linked kill and the receipt have known chain numbers in different tiers.</summary>
     public bool? LootChainTierCrossed { get; init; }
@@ -317,7 +331,91 @@ internal sealed record Observation
     /// <summary>Kind 20: the kettle yield counter (whole kettles) before the change; absent when it cannot be read.</summary>
     public int? LightYieldBefore { get; init; }
 
-    /// <summary>Kind 20: the kettle light bar before the change (last 1 s sample before the notice).</summary>
+    /// <summary>Kinds 10, 13, 20, 22 and 25: sequence of the packet paired at the notice; kind 13 uses its death packet.</summary>
+    public long? PktSeq { get; init; }
+
+    /// <summary>The paired packet's monotonic hook-entry tick in microseconds, not the notice context tick.</summary>
+    public long? PktTickUs { get; init; }
+
+    /// <summary>Packet ownership verdict: 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE, 5 open.</summary>
+    public byte? PktVerdict { get; init; }
+
+    /// <summary>The owner death's capture sequence, only for a linked reward; never a runtime entity.</summary>
+    public long? PktOwnerSeq { get; init; }
+
+    /// <summary>Candidate death capture sequences, oldest first, at most 8; never runtime entities.</summary>
+    public long[]? PktCandidates { get; init; }
+
+    /// <summary>Death hook-entry ticks in microseconds, in exactly the same order as PktCandidates.</summary>
+    public long[]? PktCandidateTicksUs { get; init; }
+
+    /// <summary>FATE packet capture sequences in the ownership window; never runtime entities or FATE names.</summary>
+    public long[]? PktFateSeqs { get; init; }
+
+    /// <summary>FATE hook-entry ticks in microseconds, in exactly the same order as PktFateSeqs.</summary>
+    public long[]? PktFateTicksUs { get; init; }
+
+    /// <summary>Raw FATE packet categories (2353 or 2357), in exactly the same order as PktFateSeqs.</summary>
+    public ushort[]? PktFateCategories { get; init; }
+
+    /// <summary>Game-defined FATE IDs from packet a1, in exactly the same order as PktFateSeqs; never runtime entities.</summary>
+    public uint[]? PktFateIds { get; init; }
+
+    /// <summary>Raw, undecoded FATE states from packet a2, in exactly the same order as PktFateSeqs.</summary>
+    public uint[]? PktFateStates { get; init; }
+
+    /// <summary>Settled group balance known at emit: 1 balanced, 2 imbalanced, 3 not checkable.</summary>
+    public byte? PktBalance { get; init; }
+
+    /// <summary>Kind 10: paired chain number. Kinds 9, 13, 20, 22 and 25: chain packet linked to the same death.</summary>
+    public uint? PktChainNumber { get; init; }
+
+    /// <summary>Chain packet duration in hundredths of a second, paired on kind 10 or from the same death on kinds 9, 13, 20, 22 and 25.</summary>
+    public uint? PktChainSecondsX100 { get; init; }
+
+    /// <summary>Kind 25: raw elemental EXP total after the packet.</summary>
+    public uint? PktExpTotalAfter { get; init; }
+
+    /// <summary>Kind 25: raw EXP required for the next level.</summary>
+    public uint? PktExpToNext { get; init; }
+
+    /// <summary>Kind 25: raw EXP gained in the paired packet.</summary>
+    public uint? PktExpAmount { get; init; }
+
+    /// <summary>Kind 25: raw EXP bonus percent in the paired packet.</summary>
+    public uint? PktExpBonus { get; init; }
+
+    /// <summary>More than one eligible packet existed when the notice paired.</summary>
+    public bool? PktAmbiguous { get; init; }
+
+    /// <summary>Packet path, 0 off, 1 on, 2 degraded or unpaired.</summary>
+    public byte? PacketPath { get; init; }
+
+    /// <summary>Packet path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
+    public byte? PacketPathWhy { get; init; }
+
+    /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>
+    public int? PktKettleYield { get; init; }
+
+    /// <summary>Kinds 20 and 22: kettle packet bar after the update.</summary>
+    public int? PktKettleBar { get; init; }
+
+    /// <summary>Kinds 20 and 22: raw kettle packet a5, including unclassified values; 255 denotes a forge.</summary>
+    public uint? PktKettleA5 { get; init; }
+
+    /// <summary>Kinds 20 and 22: baseline yield from the prior packet or an eligible earlier memory reading.</summary>
+    public int? PktKettleBaseYield { get; init; }
+
+    /// <summary>Kinds 20 and 22: baseline bar from the prior packet or an eligible earlier memory reading.</summary>
+    public int? PktKettleBaseBar { get; init; }
+
+    /// <summary>Kinds 20 and 22: amount kind, 1 exact, 2 at least, 3 unknown, 4 forge; absent for fallback values.</summary>
+    public byte? PktAmountKind { get; init; }
+
+    /// <summary>Kinds 20 and 22: amount reason, 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full, 5 path off, 6 unclassified a5.</summary>
+    public byte? PktAmountWhy { get; init; }
+
+    /// <summary>Kind 20: packet baseline bar, or the last 1 s sample before the notice on fallback.</summary>
     public int? LightBarBefore { get; init; }
 
     /// <summary>Kind 20: the yield counter after the change.</summary>
@@ -533,22 +631,27 @@ internal sealed record Observation
 
     public int? ExpLevelTo { get; init; }
 
-    /// <summary>Kind 25: Eureka EXP and EXP needed from the last sample before the notice.</summary>
+    /// <summary>Kind 25: packet total minus amount without an event level change; otherwise the last sample on fallback.</summary>
     public uint? ExpBefore { get; init; }
 
+    /// <summary>Kind 25: why packet EXP before is absent: 1 event level change, 2 amount exceeds total, 3 no usable packet (sample fallback).</summary>
+    public byte? PktExpBeforeWhy { get; init; }
+
+    /// <summary>Kind 25: last sampled requirement on fallback; absent on the packet path.</summary>
     public uint? ExpNeededBefore { get; init; }
 
-    /// <summary>Kind 25: Eureka EXP and EXP needed read about 1 s after the notice.</summary>
+    /// <summary>Kind 25: paired packet total after; fallback is the read 1 s after the notice.</summary>
     public uint? ExpAfter { get; init; }
 
+    /// <summary>Kind 25: paired packet requirement after; sampled requirement on fallback.</summary>
     public uint? ExpNeededAfter { get; init; }
 
-    /// <summary>Kind 25: elemental level before (last sample) and about 1 s after the notice.</summary>
+    /// <summary>Kind 25: event level notices supply before/after; without a level notice the prior level is retained. Fallback uses both samples.</summary>
     public uint? ExpLevelBefore { get; init; }
 
     public uint? ExpLevelAfter { get; init; }
 
-    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 FATE synced, 32 level changed in the window, 64 a memory read missing, 128 another notice shared the same sample window (then 2 and 32 are not set).</summary>
+    /// <summary>Kind 25: bits (Core.FieldworkRows.ExpFlag*): 1 zone top level, 2 gain but EXP did not move, 4 chain maximum, 8 party spread over 8, 16 FATE synced, 32 level changed at event (or fallback window), 64 EXP or level read missing. Bit 128 means a shared sample window only on fallback (then 2 and 32 are suppressed); packet values never set 128.</summary>
     public int? ExpFlags { get; init; }
 
     /// <summary>Kind 25: source of the elemental EXP gain, and the evidence or interruption behind that decision.</summary>

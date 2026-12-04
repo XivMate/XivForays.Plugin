@@ -8,6 +8,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
   mutation/adaptation, when it appears, dies and respawns, and when it starts fighting.
+  Defeat records use levels, form and position captured in the death callback when available, with numeric
+  state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
 - **Treasure sightings:** the positions, game IDs and runtime object IDs of coffers, Happy Bunnies, pots and carrots.
   Bunnies are recorded once while visible. Other treasure is recorded when first seen and when it moves at least
@@ -28,7 +30,11 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   never read. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
   time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
   chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
-  tiers, the record includes `lootChainTierCrossed`. Drops without a kill link omit both fields. A recent FATE finish
+  tiers, the record includes `lootChainTierCrossed`. A drop with exactly one candidate defeat can also carry these
+  fields when that defeat has a linked chain packet; its loot link stays open. Multiple candidates keep the existing
+  value. The chain packet of the same kill also supplies the chain on Pagos/Pyros defeat and light records and on
+  EXP records when both reward packets link to that kill. Missing or grouped packet evidence keeps the previous
+  chain value. Raw chain number and timer values accompany packet-supported corrections. A recent FATE finish
   is a possible source for an item. The player's reward window can confirm the item.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
@@ -36,7 +42,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   happened and which monster it was, as "someone else's kill", and nothing about who made it.
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
-  elemental EXP and level just before and about a second after, your chain, your party size and levels, and the
+  elemental EXP before and after the gain from its paired packet, level changes from the event's level notices,
+  your chain, your party size and levels, and the
   recent defeat candidates. From capture revision 16, gains and chain notices keep separate histories of nearby
   own, party and outside-party defeats. A timing-only EXP match stays open and can retain a proposed defeat. FATE
   and ambiguous gains leave defeats available for later gains and may carry nearby defeat context.
@@ -45,6 +52,8 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   recorded in a successful FATE's reward window identifies that FATE as the source. Reason 14 marks an ambiguous gain
   near a successful Eureka FATE when the only candidate FATE amounts are zero or unknown. The record keeps the
   candidate FATE game IDs.
+  When no usable packet is paired, EXP and levels keep the existing timer reads with a numeric reason.
+  A level change or a gain larger than the packet total leaves packet EXP before empty with a reason.
   No names or text are sent.
 - **Your deaths (field work build):** when your character is knocked out in a foray zone, one record with when you went
   down and when you got back up, whether a Raise, Reraise or Spirit of the Remembered status was seen, and your elemental level and EXP just before
@@ -111,11 +120,21 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
   Elemental Blessing, Elemental Harmony).
 - **Eureka light gains (Pagos, Pyros):** each time the kettle gets light, the kind of light message, the kettle's
-  value before and after (read from game memory, read only), the kill that caused it, your chain, your party as
-  numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
+  value before and after (from paired packets, with read-only memory readings as fallback), the kill that caused it,
+  your chain, your party as numbers, your EXP buffs and your EXP before and after. From 0.0.0.20 a gain from completing a FATE is
   recorded as coming from that FATE (its id and your reward tier, gold, silver or bronze) instead of from a kill, and a gain
   that rolls over into the next kettle yield is worked out exactly (one that fills the kettle records the least it can have been). Plus, in Eureka zones, a small throttled list of other game
   message numbers (ids and numbers only, never text).
+  While sharing is on in a recorded zone, the existing packet hook now keeps a bounded in-memory journal of
+  death, chain, elemental EXP, kettle, FATE packets and the listed numeric notices. Kettle notices pair with the
+  preceding kettle update so separate gains in a burst retain separate amounts. Light records additionally send
+  the paired packet sequence, raw kettle yield/bar/a5, the baseline, an amount kind/reason and packet-path status.
+  Unknown amounts have no number. Full-kettle steps are bounds. A forge retains its residual bar as the next
+  baseline. If the hook is unavailable, continuity is lost or a packet is missing, sampled fallback values continue
+  with an explicit path status. No runtime actor or killer identifier is uploaded. Paired light packets supply linked
+  enemy identity or keep several possible deaths grouped. Other assignment fields keep their existing rules.
+  The development light log compares packet and sampled amounts and old kill choices; release builds write neither log.
+  See [packet ledger and kettle amounts](CAPTURE_SPEC.md#packet-ledger-and-kettle-amounts) for exact fields and limits.
 - **Your group, as numbers only:** how many are in your party, and each member's job, level and role, plus their
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
   they are synced; in Bozja and Zadnor their resistance rank; in the Occult Crescent their knowledge level and the
@@ -166,10 +185,40 @@ The dev observer correlates ActorControl, action effects, inventory item and upd
 
 Field-work recorder (dev builds only, local, never uploaded): also records every LogMessage row with its integer parameters, system, loot, progress and NPC chat with the local player replaced by `<player>`, other players by `<other>` and party members by an index, party snapshots (job, level, position, distance, HP percent, target id), enemy, treasure and event object appear and disappear edges, and local target changes. Unknown free text is withheld. Files rotate per plugin load and closed files are gzip compressed. Release builds do none of this.
 
-Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor IDs. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The files are never uploaded and native capture still requires in-game verification.
+Local files start with `# observer v1 build=<version> utc=<iso>`. Each event line begins `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id>`, followed by key=value fields. Read events in sequence order. Event fields contain numbers and IDs only, including runtime actor, killer and target IDs. The local development observer file is the only place the packet
+path writes these raw runtime identity values; they are never uploaded. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The files are never uploaded and native capture still requires in-game verification.
 
 The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered segment at 20 MB or on a same-day plugin restart. It removes the oldest observer files to keep the total at 100 MB. The background queue drops new lines past 50,000 pending entries.
 
 ## Turning it off
 
 Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and anything not yet sent is dropped.
+
+## Packet link evidence
+
+Chain, elemental EXP, defeat and light records can include numeric packet capture sequences, ownership verdicts,
+candidate death capture sequences with their hook-entry ticks in microseconds, the paired packet's hook-entry
+tick, FATE packet capture sequences in the ownership window with their hook-entry ticks, numeric packet
+categories (2353 or 2357), game-defined FATE IDs and raw, undecoded states, and a balance flag when settlement has completed
+before the record leaves.
+Chain records can include the packet chain number and duration; EXP records can include the packet total after,
+next-level requirement, amount and bonus. Linked light records can include the anonymous enemy track and the
+existing monster identity, form and level fields. Grouped rewards never choose one enemy; kind 20 can list the
+anonymous candidate tracks. Runtime death, killer and inventory object identifiers are never uploaded.
+
+The journal holds at most 2048 entries and removes settled history older than 30 seconds. Links and notice
+pairings are derived again when earlier evidence arrives late; already uploaded records are not rewritten.
+Unclassified kettle a5 values stay raw with no gain amount or death ownership. Supported single-level EXP
+crossings use the requirement and level notices for balance checks. Per-item windows retain evidence across
+settles. Defeat records and loot with candidate death keys can carry the known group balance.
+A reward or death packet without its notice has no upload record; the journal counts it as unmatched. The
+parallel FATE arrays describe evidence associated with an uploaded reward, in capture-sequence order. FATE
+packets without an associated uploaded reward remain in the local journal only.
+
+Immediately before enqueue, an off packet path restores the retained fallback light, kettle, identity, chain
+and EXP values and removes packet metadata. The path decision and enqueue share the ledger lock.
+
+Item award packets and development inventory changes are kept in the bounded, in-memory ledger for unmatched
+and quantity checks only. They add no death links, upload queue, release inventory hook or release diagnostic file.
+The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
+for field codes, fallback behavior and validation limits.

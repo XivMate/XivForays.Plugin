@@ -63,11 +63,11 @@ failure handling and remaining in-game checks are described in [kettle light](KE
 | 10 chain | The EXP chain notice (LogMessage row 549 or the matching English fallback) contributes the chain number and current context. From 0.0.0.15 it carries `defeatTrackId` / `defeatAgeMs` / `defeatBy` when linked. Capture revision 15 uses an independent newest-first queue and keeps uncertain matches open. See [EXP and chain defeat pairing](#defeat-exp-chain-and-loot-notice-linking). From job 2356P: `chainEvent` 1 = an "EXP chain #n" notice (absent before), 2 = chain end. A chain end has `chainNumber` = the last notice number this visit (absent if none was seen), no `chainSecondsLeft`, no defeat link, and `chainEndCause`: 1 timed out, 2 the maximum chain (a notice with 0 seconds left; never the number alone) was reached and then expired, 3 the visit changed while the chain could still run (a chain whose timer had already run out when the change was seen ends as 1 or 2 at its estimated expiry). A notice whose seconds parameter is missing has no `chainSecondsLeft`. Its time is the latest evidence (a running timer sample, UIState.Chain on the 1 s signal tick, or a chain notice) plus its remaining seconds, capped at the sample or notice that saw the end; for cause 3 the last running sample, with the old visit's context. A notice that starts a new chain between two samples ends the old chain first; a chain seen only on the timer that ran out before a new chain's notice ends at its estimated expiry with no `chainNumber`. Unticking the zone's content clears a followed chain without a record. An end clears the sampled chain number and age for its current visit. Until the next notice, chain readings (including kinds 9, 13 and 25) are 0 with no age even if the timer is running. An end from a departed visit does not clear the current visit's chain. An end clears eligible defeats through the supported expiry. With an uncertain boundary, nearby defeats stay eligible as open proposals. Earlier chain notices awaiting enemy resolution keep their saved evidence. |
 | 11 treasure | Poll every second. Reports recognized coffers, Happy Bunnies, pots and carrots by base ID and world XYZ. From capture revision 11, every record includes `objectId` (unsigned 64-bit runtime treasure object ID). Bunnies report only their first sighting while present in the object table and report again if they leave and return. Coffers, pots and carrots report on first visibility or movement of at least two world units from the last record. `treasureKind` 1/2/3/4 means coffer/bunny/pot/carrot. `treasureGrade` 1/2/3 means bronze/silver/gold where the model or static name identifies it. Missing grade means unknown or inapplicable. |
 | 12 Critical Encounter | Poll native dynamic events every second in the Horns and, from 0.0.0.12, in Bozjan Southern Front and Zadnor (the Bozja director's `DynamicEventContainer`; verify in game). Emits first visibility, changed state/start/progress/geometry and an inactive edge if an entry disappears. Includes dynamic event ID, native start timestamp, seconds left when present, progress, state and marker centre/radius when populated. State values 0/1/2/3 mean inactive/register/warmup/battle. |
-| 13 self defeat | A LogMessage row 557 or matching English self-defeat notice, with player levels and weather. `defeatBy` is 1 for own, 2 for party and 3 for another player. `noticeDefeatBy` preserves the notice category. A unique compatible ActorControl death event supplies the enemy entity and, when recognised, `deathPacketDefeatBy`. A category conflict or unresolved overlap keeps the original notice category and omits the enemy track. The resolved fields are `enemyTrackId`, `gameId`, `layoutId`, `form` (bits 1 mutated, 2 adapted), `isMutated`, `isAdapted`, levels, XYZ and `fateId`. `enemyMatch` is 0 none, 1 historical single-name match, 2 nearest name match, 3 unique fresh corpse without a name match, 4 nearest fresh corpse without a name match, 5 weak single-name corpse, 6 ActorControl death, or 7 open ActorControl evidence. `enemyCandidates` counts eligible enemies. The visible-corpse fallback samples for up to 1.5 s when the hook is installed and preserves any ambiguity found during retries. Named notices require a name match. Nearest and unnamed fallback matches keep the match evidence without claiming an enemy track. In Pagos and Pyros, the defeat carries the receiver's chain number and age at the notice. |
+| 13 self defeat | A LogMessage row 557 or matching English self-defeat notice, with player levels and weather. `defeatBy` is 1 for own, 2 for party and 3 for another player. `noticeDefeatBy` preserves the notice category. A unique compatible ActorControl death event supplies the enemy entity and, when recognised, `deathPacketDefeatBy`. A category conflict or unresolved overlap keeps the original notice category and omits the enemy track. The resolved fields are `enemyTrackId`, `gameId`, `layoutId`, `form` (bits 1 mutated, 2 adapted), `isMutated`, `isAdapted`, levels, XYZ and `fateId`. `enemyMatch` is 0 none, 1 historical single-name match, 2 nearest name match, 3 unique fresh corpse without a name match, 4 nearest fresh corpse without a name match, 5 weak single-name corpse, 6 ActorControl death, or 7 open ActorControl evidence. `enemyCandidates` counts eligible enemies. The visible-corpse fallback samples for up to 1.5 s when the hook is installed and preserves any ambiguity found during retries. Named notices require a name match. Nearest and unnamed fallback matches keep the match evidence without claiming an enemy track. In Pagos and Pyros, the defeat uses its death's linked chain packet when available, with the receiver chain as fallback and the notice-based age unchanged. |
 | 14 recording active (0.0.0.12) | Every 30 seconds while recording: the local player's own XYZ plus the shared context (zone, map, weather, EL/KL, visit ID). No name, content ID, job or world. Absence of a spawn while heartbeats exist means someone was watching. From 0.0.0.15: `lootListening` (the loot and defeat notice hook is attached), so a kill with no loot record can count as "no drop". |
-| 20 kettle light (0.0.0.18, Pagos and Pyros only) | LogMessage rows 9020 to 9027 (grade of light, 9027 = kettle full), 3743 (forge converted the light) and, when the value source can be read, a change or a drop (forge) of the kettle yield or bar. `noticeRow`, `lightTier` (1 feeble to 7 exploding star), `lightFull`, `forgeEmptied`, `lightYieldBefore`, `lightBarBefore`, `lightYieldAfter`, `lightBarAfter` (the game's kettle yield counter and light bar, raw), `lightDelta` (light gained: (yieldAfter - yieldBefore) * cap + barAfter - barBefore; absent when the cap is unknown or the yield dropped), `lightCap` (bar points per yield: 100, from 0.0.0.20; a forge drop gives no `lightDelta`), `lightSource` (1 notice, 2 value, 3 both). Link, 3.5 s window (a FATE completion noted up to 2 s after the change still counts, from 0.0.0.20): `lightLink` 0 none, 1 one kill, 2 one FATE completion, 3 ambiguous, with `lightCandidates` (and `lightCandidateTracks` when ambiguous), `lightLinkAgeMs`. Kill link: `gameId` (bnpc), `enemyCombatLevel`, `enemyElementalLevel`, `form`, `isMutated`, `isAdapted`, `defeatBy`, `defeatTrackId`, `chainNumber` and `chainAgeMs` (chain at the kill). FATE link: `fateRewardId`, `lightFateCredit` (1 inside the FATE radius at completion). `groupSize` (1 = solo). Ambiguous and unlinked records carry the chain at the light message. Kind 13 records in Pagos and Pyros also carry `chainNumber` and `chainAgeMs` at the kill. The record is finished 1.6 s after the notice so late-resolved kills can link; its `observedAtMs` is the notice time. |
+| 20 kettle light (0.0.0.18, Pagos and Pyros only) | LogMessage rows 9020 to 9027 (grade of light, 9027 = kettle full), 3743 (forge converted the light) and, when the value source can be read, a change or a drop (forge) of the kettle yield or bar. `noticeRow`, `lightTier` (1 feeble to 7 exploding star), `lightFull`, `forgeEmptied`, `lightYieldBefore`, `lightBarBefore`, `lightYieldAfter`, `lightBarAfter` (the game's kettle yield counter and light bar, raw), `lightDelta` (light gained: (yieldAfter - yieldBefore) * cap + barAfter - barBefore; absent when the cap is unknown or the yield dropped), `lightCap` (bar points per yield: 100, from 0.0.0.20; a forge drop gives no `lightDelta`), `lightSource` (1 notice, 2 value, 3 both). Link, 3.5 s window (a FATE completion noted up to 2 s after the change still counts, from 0.0.0.20): `lightLink` 0 none, 1 one kill, 2 one FATE completion, 3 ambiguous, with `lightCandidates` (and `lightCandidateTracks` when ambiguous), `lightLinkAgeMs`. Kill link: `gameId` (bnpc), `enemyCombatLevel`, `enemyElementalLevel`, `form`, `isMutated`, `isAdapted`, `defeatBy`, `defeatTrackId`, `chainNumber` and `chainAgeMs` (chain at the kill). FATE link: `fateRewardId`, `lightFateCredit` (1 inside the FATE radius at completion). `groupSize` (1 = solo). Ambiguous and unlinked records carry the chain at the light message. Kind 13 records in Pagos and Pyros use the same-kill packet chain when available and retain the notice-based `chainAgeMs`. The record is finished 1.6 s after the notice so late-resolved kills can link; its `observedAtMs` is the notice time. |
 | 21 Baldesion Arsenal portal | Scanned every 5 seconds (0.0.0.19; was every second), so the appear time can be up to 5 seconds late. Only on the Hydatos field map (territory 827, map 515), only while Eureka recording is ticked. An event object with base ID 2009726 ("Unstable Aetherial Node", blue) or 2009727 ("Stable Aetherial Node", red) entering the object table records `state` 1 once per object per visit, with `gameId` (the base ID), `portalColour` (1 blue, 2 red), world XYZ, `objectTrackId` (a random id for that object in this visit, never the game's object id) and the shared context (`weatherId`, `visitId`, `observedAtMs`). An object that is out of the table for 7.5 seconds (more than one scan; was 5 seconds) records `state` 0 with its last position, `observedAtMs` set to the last time it was seen, and `visibleMs` (first to last sighting). The same object back at the same spot (within 1 yalm) is the same appearance and is not recorded again, so a draw-range flicker adds nothing; the same object id at another spot is a new appearance. Leaving the field map closes any open portal. Out of draw range also removes an object from the table, so a gone record means "no longer visible", not "closed". |
-| 22 light gain (0.0.0.18) | Eureka light, Pagos and Pyros. On each light LogMessage row (9020 to 9026 feeble to exploding star = `gainType` 1 to 7, 9027 kettle full = 8, 3743 forge converted = 9; row ids only, no text) the record is finished about 1 s later. Carries `noticeRow`, `noticeParams` (integer parameters), the linked kill when one came 0 to 3000 ms before (`gameId`, `isMutated`, `isAdapted`, `form`, `defeatBy`, `defeatTrackId`, `gainKillGapMs`), `chainNumber` / `chainAgeMs`, `gainYieldBefore` / `gainBarBefore` / `gainYieldAfter` / `gainBarAfter` (the kettle value read from game memory, read only, verified game build 2026.11.03.0000.0000, plus the development-only unverified allowance above; absent when off), elemental level, effective level, synced flag, EXP and EXP needed before (`gain*Before`) and after (`gain*After`), and `situation` (the kind 19 context at the notice: chain timer, last chain number, party rows as numbers, level, allow-listed statuses including the EXP buffs). No world, name or id. From 0.0.0.20 (job 2336L) it also carries the source of the light: `gainSource` 0 nothing linked, 1 a kill, 2 a FATE completion, 3 a kill and a FATE close together (not guessed); for a FATE, `fateRewardId` (the FATE id), `gainFateRank` (the kind 24 reward window tier: 1 gold, 2 silver, 3 bronze, 4 critical engagement; absent until the window has opened) and `gainFateGapMs` (ms from the FATE completion being noted to the light notice, negative when it was noted after; the window is 3.5 s before to 3 s after). A FATE-only gain has no `gameId` and no `chainNumber`. `gainAmount` is the light the gain added: (yieldAfter - yieldBefore) * 100 + barAfter - barBefore, exact when the value was read and the kettle did not fill (the bar runs 0 to 100 and carries into the next yield, so a gain that crosses the max is computed exactly); when the gain filled the kettle (yield 9, the bar is then set to 100) `gainAmount` is absent and `gainAtLeast` is the least it can have been. Two gains inside one 1 s sample window share one total. |
+| 22 light gain (0.0.0.18) | Eureka light, Pagos and Pyros. On each light LogMessage row (9020 to 9026 feeble to exploding star = `gainType` 1 to 7, 9027 kettle full = 8, 3743 forge converted = 9; row ids only, no text) the amount is captured at the notice; the existing 1800 ms hold still finishes the other context fields. Carries `noticeRow`, `noticeParams` (integer parameters), the linked kill when one came 0 to 3000 ms before (`gameId`, `isMutated`, `isAdapted`, `form`, `defeatBy`, `defeatTrackId`, `gainKillGapMs`), `chainNumber` / `chainAgeMs`, `gainYieldBefore` / `gainBarBefore` / `gainYieldAfter` / `gainBarAfter` (the kettle value read from game memory, read only, verified game build 2026.11.03.0000.0000, plus the development-only unverified allowance above; absent when off), elemental level, effective level, synced flag, EXP and EXP needed before (`gain*Before`) and after (`gain*After`), and `situation` (the kind 19 context at the notice: chain timer, last chain number, party rows as numbers, level, allow-listed statuses including the EXP buffs). No world, name or id. From 0.0.0.20 (job 2336L) it also carries the source of the light: `gainSource` 0 nothing linked, 1 a kill, 2 a FATE completion, 3 a kill and a FATE close together (not guessed); for a FATE, `fateRewardId` (the FATE id), `gainFateRank` (the kind 24 reward window tier: 1 gold, 2 silver, 3 bronze, 4 critical engagement; absent until the window has opened) and `gainFateGapMs` (ms from the FATE completion being noted to the light notice, negative when it was noted after; the window is 3.5 s before to 3 s after). A FATE-only gain has no `gameId` and no `chainNumber`. `gainAmount` is the light the gain added: (yieldAfter - yieldBefore) * 100 + barAfter - barBefore, exact when the value was read and the kettle did not fill (the bar runs 0 to 100 and carries into the next yield, so a gain that crosses the max is computed exactly); when the gain filled the kettle (yield 9, the bar is then set to 100) `gainAmount` is absent and `gainAtLeast` is the least it can have been. These sample-based values are the fallback only. With a paired kettle packet, the amount is fixed at the notice as described below. |
 | 23 notice net (0.0.0.18) | Eureka zones only. Every other LogMessage row id with its integer parameters (`noticeRow`, `noticeParams`), numbers only, no text. The same row and parameters are sent once per 60 s and at most 12 records leave per minute. Exists so a wrong light row can be found afterwards. |
 
 | 24 FATE reward (0.0.0.19, captureRevision 6) | One record per FATE completion of the local player, finished 10.5 s after the first sign of the FATE finishing (the FATE table end or the reward window, whichever is first) or at once when the visit changes. Sources: (1) the FATE reward window: the front entry of the game's reward queue (FFXIVClientStructs `AgentFateReward.Rewards[0]`, read only, no hook, no call), read when the `FateReward` addon sets up or refreshes, and by polling at most once a second only while a FATE the player stood inside has ended and its window has not been read yet (inside the reward period); there is no constant polling; only entries of reward type FATE with a nonzero FATE id and at most 5 item rows are used; (2) the FATE table (`FateEnded`, kind 7, same time): FATE level, outcome, centre, radius, start; (3) the loot notices (LogMessage rows 657, 3538, 3599 and the English chat fallback, as kind 9): every item received. Loot records linked to a kill are never used. Fields: `gameId` (FATE id), `fateLevel`, `outcome` (from the window when seen, else the end), `outcomeInferred`, `startedAt`, `x` `y` `z` `radius` (FATE centre and radius, only when the end was seen), `rewardEndSeen`, `rewardWindowSeen`, `windowAfterEndMs` (negative when the window came first), `insideFateRadius`, `rewardRank` (1 gold, 2 silver, 3 bronze, 4 critical engagement, from the window medal value 0 to 3; absent for any other value), `rewardMedalRaw` (the window's medal field as held, to re-derive the rank), `rewardExperience`, `rewardElementalExperience` (from capture revision 10, the window's elemental EXP, absent when the window was missed), `rewardExperienceFlags`, `rewardCurrency`, `rewardItems` (`[[itemId, amount, flags]]`), `rewardExtraItems` (`[[itemId, amount]]`), `receivedItems` (`[[itemId, total quantity, notices]]`, empty when none), `notReceived` (`[[itemId, missing quantity, reason]]`, only when the window was seen: listed item rows minus received; reason 1 capped, 2 inventory full, 3 unique already owned, 4 unknown. Capped = a "You cannot carry any more [item]." chat notice naming that item in the reward period (real sample: "You cannot carry any more Allagan tomestones of poetics.", chat code 083C; the sheet rows with that text are 1958, 2173, 2175, 3539, 4512, 4575, 4577, 5236, 5254 and which one the FATE window uses is NOT sourced, so the English text is matched; from capture revision 18 the item is the link when present, else the currency name in the text (poetics, item 28), else the English item name). Inventory full = any inventory-full row in the period. Unique = English text "Unable to obtain ... You already possess one of that unique item." (sheet rows 461, 1235, 1241, 1268, 1269; wording from the sheet, no live sample). Reasons are chosen per item in that order: capped for that item, then inventory full, then unique, else unknown), `currencyPaid` (`[[itemId, amount]]`: the window's left-hand currency rows, identified by flag bit 64 in `rewardItems` (item 28 tomestones had flags 64 in two live windows); the game pays them straight into the currency with no "You obtain" line, so they are counted as received unless a capped notice names that currency, in which case they appear in `notReceived` with reason 1 instead. All other rows (`rewardItems` without the flag, and `rewardExtraItems`) are items and need a notice), `receivedNotInWindow` (`[[itemId, quantity]]`: items the notices gave that the window does not list; only when the window was read), `rewardZone` (1 Eureka, 2 Bozja or Zadnor, 3 Occult Crescent, 0 other), `inventoryFullNotices` (LogMessage rows 460, 1288, 1289, 1872, 4406, 4658, 7970, 10823, 11596 in the reward period, row ids only), `overlapCount` (other FATE completions with an overlapping reward period), `playerClassJobId` and `playerJobLevel` (own job at the end), `groupSize` (party size, 1 = solo) and the shared context (`playerElementalLevel`, `playerEffectiveElementalLevel`, `playerElementalSynced`, zone, map, weather, visit). Loot notices are considered from 3 s before to 10 s after the first sign. An open receipt is credited only when one overlapping player reward window lists the item and supports its quantity. A finishing FATE by itself supplies no item credit. A record is sent when the window shows a success or any item, or any item was received, or the FATE ended successfully with the player inside the radius; a failed FATE with an empty window, or a FATE watched from outside the circle with nothing received, produces nothing. The window must be read in the zone: leaving before the window arrives loses the window and keeps the end and the notices. Numbers only; the FATE name in the window entry is never read. In dev builds only (from 0.0.0.20), a local copy of each window read and each record (numbers only) goes to `fate-rewards.log` in the plugin config folder; This diagnostic file is development-only. |
@@ -243,12 +243,18 @@ In dev builds, the local `fate-rewards.log` window line includes the amount as `
 - EXP and chain have independent defeat queues. Each looks back 0 to 3000 ms in the same visit at notice arrival. The newest eligible defeat no more than 1000 ms earlier is the proposal, with callback order breaking a timestamp tie. The resolved category supplies priority for own and party defeats. An open choice keeps every competing candidate as evidence until expiry. A proposed or skipped candidate cannot be proposed again. Each queue holds up to 32 defeats across all categories. Overflow leaves affected links open. Changing a recording toggle discards the pending link state.
 - `expLinkMethod` is 1 for a sole own or party candidate, 3 for a sole other-player candidate, or 5 for an open link. Historical values are 2 for FIFO and 4 for newest of several. `expLinkCandidates` counts observed candidates and `expLinkCandidateOrdinals` lists their notice ordinals. `expLinkProposedOrdinal` records the newest eligible proposal when available. Timing-only EXP, multiple candidates, skipped candidates, overflow, older candidates without current credit evidence and chain gaps (including a first number above 1) leave the link open. Open records retain their receiver fields and omit the assigned enemy link. An enemy track is usable for per-enemy analysis only with the corresponding kind 13 match evidence.
 - A verified chain end clears the queue for that visit through the supported expiry. A timer sampled after expiry preserves defeats after that expiry. An uncertain restart preserves defeats near the boundary as open candidates. The structured and fallback notices pair before restart detection, in either arrival order. Held notices keep their original evidence.
-- When a loot record has a `defeatTrackId`, `lootKillChainNumber` uses the chain notice paired to the same defeat when that pairing has settled by the time the loot is finalized. Otherwise it uses the receiver's chain sampled at the defeat notice, if known. The receipt's `chainNumber` and `chainAgeMs` still describe the receipt time. `lootChainTierCrossed` is present only as `true` when both numbers are known and in different tiers: 0 to 9, 10 to 19, 20 to 29, and 30 or above. Both fields are omitted on loot without a defeat track.
+- With the packet path on, `lootKillChainNumber` uses the linked chain packet of a loot record's sole candidate defeat, or its linked defeat. The module retains at most 128 defeat-ordinal to death-packet-sequence mappings, cleared on visit or recording changes and sharing off. The death must still exist in the ledger and the chain packet must be Linked to it. Lookup happens when the existing hold finishes, so a chain notice or packet after the loot callback can supply the number. Eureka loot stays open and gains no assigned defeat or enemy track. Without that packet evidence, loot with a `defeatTrackId` keeps the paired chain notice or receiver chain sampled at defeat. The receipt's `chainNumber` and `chainAgeMs` still describe receipt time. `lootChainTierCrossed` is present only as `true` when both numbers are known and in different tiers: 0 to 9, 10 to 19, 20 to 29, and 30 or above. Packet-supported sole-candidate loot can carry these two fields without a defeat track.
 - Eureka notice records can carry `burstLevelChanged`, `burstUnsynced`, `burstOwnKo`, `burstIncompleteRoster` and `burstIncompleteWindow`. A flag is present only when true. A complete window covers evidence from the same visit within 1 s before or after the notice. The roster flag covers incomplete group counts or missing elemental or effective member levels. The incomplete window flag covers an early send or lost markers, including overflow of the 256 held records or 128 history markers. Keep flagged records in receiver totals. Exclude them from per-enemy fits, along with EXP records whose memory samples are shared (`expFlags` bit 128).
 
 ### ActorControl defeat evidence
 
 The release and development builds share one read-only ActorControl hook. While sharing is enabled in a recorded foray, category 6 supplies the defeated entity and the killer from argument 1. The capture code retains the first time for a packet and waits at least 72 ms for overlapping notices and packets before confirming a compatible tracked enemy. Overlap, a conflicting killer category or an already claimed track leaves the match open. The notice ordinal and original category identify the notice whose packet evidence was evaluated. Packet and visible matches share a track claim. Runtime actor identifiers remain in memory. An unavailable address or failed installation logs once and leaves visible-enemy matching active. The local recorder and its files remain development-only. The generated binding, callback order and category mapping still require an in-game check on the supported client.
+
+Kind 13 uses the matched death's numeric state snapshot when available. `stateConfidence` is 1 for
+that callback snapshot, 2 for tracker cache, or 3 for a read at resolution. `stateAgeMs` is 0 for a
+snapshot, cache age for 2, or time since the death packet for 3 (absent without packet timing).
+These fields describe state separately from `enemyMatch`. See [enemy state capture](DEATH_STATE_CAPTURE.md)
+for provider guards, failure isolation, coherent fallback state and validation boundaries.
 
 ### Elemental EXP source (kind 25)
 
@@ -315,3 +321,243 @@ Status allow-list (0.0.0.18): `Elemental EXP Up` (id 1732), `Elemental Blessing:
 Rates (0.0.0.19): the kind 19 player context is read every 2 seconds (was every second); it is still recorded on a change at most every 5 seconds and every 60 seconds otherwise, so a change can be recorded up to 2 seconds later than before. What is recorded does not change.
 
 Weather fields (0.0.0.18): every record that carries the shared context has `weatherId`, the weather calculated from the UTC time and the zone's weather rate table (the game's TerritoryType and WeatherRate sheets), and `shownWeatherId`, the weather the client is showing (the native `GetCurrentWeather`). Each is a numeric game weather id, omitted when unknown (0). They differ when the game overrides the displayed weather, for example while a Hydatos notorious monster is up. No world, name or other player data is attached.
+
+
+## Packet ledger and kettle amounts
+
+The packet path runs in all builds behind the existing sharing, recordable-territory and framework-thread gates.
+`PacketLedger` is an append-only in-memory journal, capped at 2048 entries. Settled history older than 30 seconds
+of event time is removed; unsettled entries are reconciled before capacity eviction.
+It retains raw ActorControl categories 6, 12, 109 (director subs 1, 6 and 0x80000010), 517, 2353 and 2357, and numeric
+LogMessage rows 557, 549, 9051, 9053, 9054, 9020 to 9027 and 3743. Runtime entity values remain internal and
+are never uploaded. The pure ledger computes ownership links, notice pairings and reconciliation results.
+Chain (kind 10), EXP (kind 25), defeat (kind 13) and light (kinds 20 and 22) records carry their paired packet
+sequence. Chain and EXP also carry the packet's raw numbers. The existing chain, EXP and loot link fields retain
+their previous rules, including open links. Packet ownership is additional evidence, not a replacement for those fields.
+The Debug tab shows current journal size, numeric path/reason, unmatched notices, alarm packets and quiet packets, imbalance and grouped
+counts, late entries, last and maximum settle lag in ms, forced settles, overflow, unmatched light notices and kettle packets,
+and `chainDiffs` (numeric chain corrections that differed from the prior value, counted across the session).
+Those existing light counters describe the retained window. The additional ledger statistics count settled session
+results, late arrivals, overflow and forced settles. Pairing metadata is separate from immutable entries.
+
+For kinds 20 and 22, a light notice takes the oldest unpaired kettle packet at or before it within 500 ms,
+with the same forge flag. Multiple candidates mark the local pairing as ambiguous. The ledger also exposes
+the packet's ownership link, which both light record kinds serialize.
+One pairing is shared by both kinds. A paired kind 22 bypasses the 400 ms duplicate-notice filter. The filter
+continues for an unpaired notice. The packet amount is fixed at the notice, before the existing hold finishes.
+Kind 22 keeps sample-based `gainYieldBefore`, `gainBarBefore`, `gainYieldAfter`, `gainBarAfter` and EXP context,
+but sample-derived amounts go only to the development local log as `old=` when a packet amount is available.
+`pkt=<amountKind>:<amount>` in that log permits comparison. A separate trailing `old=<track or none> pkt=<verdict>`
+compares the old time-window kill choice with the packet verdict. The release build writes no diagnostic files.
+Kind 20 uses the packet and its baseline for `lightYieldBefore`, `lightBarBefore`, `lightYieldAfter`,
+`lightBarAfter` and `lightDelta`; a forge still sets `forgeEmptied` and has no delta.
+
+New nullable fields, omitted when absent:
+
+| Fields | Meaning |
+| --- | --- |
+| `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
+| `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
+| `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
+| `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
+| `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |
+| `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the chain packet Linked to the same death |
+| `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
+| `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard |
+| `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 1, 2 and 3 are classified gain updates, 255 is forge; other a5 values remain raw unclassified evidence |
+| `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, or eligible earlier memory baseline |
+| `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge. Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off, 6 unclassified a5 |
+
+Only a5 1, 2 and 3 supply gain amounts and death ownership. Other non-forge a5 updates stay in the journal
+with Unknown/UnclassifiedA5, no gain amount and no reward ownership; their value becomes the next baseline.
+For each visit/director, amount = (yield - baseline yield) * 100 + bar - baseline bar. A forge becomes the new
+baseline including its residual bar. A negative step is unknown (continuity lost), then resets the baseline to
+that packet. A first packet without an eligible earlier memory reading is unknown (no baseline). The 1 s valid
+memory reading may supply this first baseline only if its tick precedes the packet and follows the last kettle
+packet from another director. Memory samples never replace an existing packet baseline. At yield 9 and bar 100,
+the raw computed step is recorded as a bound, including a zero bound while already full; it is never exact.
+Kind 22 sets only `gainAmount` for exact, only `gainAtLeast` for a bound, neither for unknown or forge.
+Kind 20's `lightDelta` carries the step for exact or at least; consult `pktAmountKind` before interpreting it.
+
+When the packet path is on and a light packet is paired, a linked owner supplies `gameId`, `defeatTrackId`, form,
+mutation/adaptation flags and existing enemy level fields in kinds 20 and 22. The framework-thread lookup validates
+the current object generation and can use a retained tracked enemy after despawn. An unavailable identity is empty.
+Grouped light packets leave kill identity empty; kind 20 lists describable anonymous candidate tracks. No grouped
+packet chooses a death. Existing light source/link classifications, killer categories and chain fields retain their
+meaning. The old time-window kill choice runs for local comparison only when a packet is present. Development
+observer and light-gains diagnostics report disagreements between that choice and the packet owner. The dormant
+`NoteGainKill` path remains unused.
+
+### EXP values at the event
+
+Kind 25 row 9051 uses the paired EXP packet's total and requirement for `expAfter` and `expNeededAfter`.
+Without an event level notice, `expBefore` is total minus packet amount when total is at least amount.
+`pktExpBeforeWhy` is absent on success, 1 for a level change at this event, 2 when amount exceeds total,
+and 3 when no usable packet exists and the sampled fallback is retained. The packet does not provide
+`expNeededBefore`, so that field is absent on this path.
+
+The ledger associates following 9053/9054 notices in notice order within its 500 ms pairing window,
+stopping at the next defeat or EXP notice. Their parameters supply `expLevelFrom`/`expLevelTo` and
+`expLevelBefore`/`expLevelAfter`; multiple level notices retain the first from and last to. A level change
+leaves `expBefore` absent. Without a level notice, the notice context level (or prior sampled level)
+supplies both levels; a later timer read cannot assign another kill's level change to this gain.
+Bit 32 describes the event level change, bit 64 a missing EXP or level value, and bit 128 is never set
+for packet-derived values. On the sampled fallback, bits 32, 64 and 128 keep their existing meanings.
+The unchanged sampled record still goes to the development EXP log for comparison. No extra hold is added.
+Synthetic tests cover independent burst totals, level up/down ordering, underflow prevention and fallback.
+The callback ordering and level notice association still need the documented live EXP crossing check.
+
+### Chain number from the same kill
+
+In Pagos and Pyros, kind 13 takes `chainNumber` from the chain packet Linked to its paired death packet.
+The lookup runs at the defeat notice and again by death sequence during defeat resolution and before emission.
+This captures a chain packet arriving after the defeat notice without pairing that notice again.
+Kinds 20, 22 and 25 take the packet chain number only when their reward packet and the chain packet are both
+Linked to the same death. Grouped, FATE-associated, open and unpaired rewards keep their previous chain value.
+Loot follows the sole-candidate or linked-defeat rule above without changing loot linking. All lookups use the
+current visit and the existing ledger ownership rules. `chainAgeMs` keeps its existing notice-based meaning;
+`pktChainSecondsX100` is the duration supplied by the selected chain packet.
+
+Absent chain packets and an off packet path retain the existing chain value. If the path fails after a correction
+but before upload, an in-memory, non-serialized fallback restores that value. No extra upload delay is added and
+records already sent are not rewritten. Each differing numeric replacement writes `chain old=<n> pkt=<n>` to the
+development light-gains log and increments `chainDiffs`; an unknown old number is not a numeric disagreement.
+The release build writes no diagnostic files. Pure helper tests cover late loot/defeat ordering, same-owner and
+grouped rewards, missing packets, path failure and loot tier boundaries. Native hook timing and multi-client
+ownership still require the documented in-game validation.
+
+A visit, territory or recording-version change resets the journal and its baselines. Hook-entry scope checks run
+before appending, so the next signal tick cannot clear a first packet already received in the new visit.
+Off-thread packet loss or an observer queue drop marks a gap, clears baselines and turns the packet path off
+until the next scope reset. An exception guard or unavailable hook turns it off until plugin reload, logs one
+warning without values, and cannot escape into the game handler. Every later observation carries path 0.
+When off or unpaired, existing sampled fallback values continue with path 0 or 2 and no `pktAmountKind`.
+Fallback values survive packet replacement in an internal, non-serialized per-record carrier until enqueue.
+Under the ledger lock, the final enqueue boundary decides once: On retains packet values; any other state
+restores light amount and bound, kettle before/after/delta/source/forge fields, replaced kill identity and
+candidate tracks, chain and loot tier, and EXP totals, requirements, levels and flags. It strips every packet
+evidence field, including ticks, FATE keys, balance and amount kind, while retaining path and reason.
+This decision and queue insertion share the lock, so an off-thread gap cannot occur between them.
+The local development observer file keeps raw runtime IDs from packet capture as before, including death,
+killer and target identifiers. For this packet path it is the only place they are written: local, development
+builds only, never uploaded. Release builds exclude the observer writer. These runtime identity values are
+never added to the observation wire fields; existing treasure/object capture is described separately above.
+
+Validation boundary: pure synthetic tests cover values, pairing, fallback, bounds, resets and guard behavior.
+The opt-in replay test reads `session-NN.log` files only when `XIVFORAYS_REPLAY_DIR` is set and writes the numeric
+light TSV only when `XIVFORAYS_REPLAY_OUT` is set. It settles every second of replay tick time and forces a final
+settle. `XIVFORAYS_REPLAY_OUTDIR` independently selects a directory for `links.tsv` and `stats.tsv`. The first
+contains every chain, EXP and non-forge kettle reward and every supported notice, including level up/down
+(`n_level_up`, `n_level_down`). The second contains final per-session numeric statistics. Runtime entities are
+excluded from both. Native hook behavior and the documented two-client zone-hook check still require in-game evidence.
+
+### Ledger ownership and settlement (pure logic)
+
+Ownership and notice pairing are derived from retained entries ordered by hook-entry tick, then capture sequence.
+The in-order append path derives immediately; an entry delivered later that sorts before retained evidence
+(earlier tick, or equal tick with lower sequence) rederives links, per-kind
+consumption, pairings and kettle baselines. Already emitted records remain snapshots and are not rewritten.
+Eligible deaths precede the reward by at most 150 ms and have not already been linked to that reward kind. Exactly one death without FATE evidence links; several
+deaths stay grouped and consume none. A death plus FATE evidence stays grouped; only FATE evidence gives
+FATE-associated; neither gives open. Both FATE categories 2353 and 2357 use the same 150 ms window. Candidate
+death capture sequences are oldest first and capped at 8. No group chooses a runtime entity as owner.
+
+Chain notices match positive chain numbers and EXP notices match parameter 1 against the packet amount.
+Defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
+both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. An earlier-tick packet, or an
+equal-tick packet with a lower sequence, delivered
+after its notice can repair that notice in the retained journal; a packet whose tick is after the notice cannot
+pair backwards. Standalone pair methods append a numeric notice when the caller has not already supplied one. `PacketLedger.NoticePairing` is nested because the
+existing loot notice matcher already uses the top-level name `NoticePairing`. `LightPairing` retains its
+existing amount interface and derives from the ledger pairing result.
+
+`Settle` reconciles entries older than 750 ms once, or all entries when forced, preserving the force reason.
+The existing 1 s framework signal tick drives it before finishing due records. Visit, territory and recording-version
+resets, recording off, disposal and capacity overflow force settlement before clearing or trimming. Every alarm-bearing
+report writes one development observer line with counts and packet sequences. The Dalamud warning has counts only
+and is throttled to one per 60 s. These diagnostics introduce no new release file writes or hooks.
+Unmatched reward and forge packets are alarms; deaths without notices have their own count and never enter the
+alarm or quiet packet counters. Quiet packets do not trigger or change the packet alarm line.
+Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
+counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
+cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
+ticks, categories, game-defined IDs and raw states distinguish the retained FATE inputs without decoding them.
+FATE packets without an associated uploaded reward remain local to the journal.
+Associated FATE sequence, tick, category, ID and state are retained with the reward link so history eviction cannot remove its stamping ingredients or misalign the parallel arrays.
+Connected death candidate lists define books over retained history, so a settle cutoff inside a burst does not discard the earlier totals.
+Exact kettle amounts are compared with the first baseline and last value. Forge, a continuity gap, unknown
+amounts, saturation or different directors make that light book not checkable.
+A zero EXP requirement in the book or a preceding packet used for crossing arithmetic makes the EXP book NotCheckable. EXP amounts are compared with
+the total change. With a changed requirement and exactly one intervening level-up notice whose parameter 0
+(level after) minus parameter 1 (level before) is exactly 1, the step is
+previous requirement minus previous total plus next total. A single level-down requires before minus after
+to be exactly 1 and uses next total minus next requirement minus previous total. Missing parameters,
+multi-level jumps, wrong-direction or ambiguous crossing evidence, or an unexplained first total below
+its gain, makes the EXP book not checkable. These book checks do not fill the record's missing `expBefore` at a
+level change. Inventory deltas and loot use retained per-item windows joined by gaps of at most 500 ms,
+independent of settle cutoffs. A window is checked only after every retained member settles, and is associated
+with nearby reward groups without assigning item ownership. Truncated evidence makes a book not checkable.
+Complete internal candidate sets connect books even when the uploaded candidate list is capped at 8.
+Item award packets (director sub 1 and category 517) remain raw entries with no death links. `RecordLoot` supplies
+numeric item/quantity notices to the ledger. A raw award or development inventory packet with a same-item loot
+notice within 500 ms in either direction is matched and enters neither packet counter. Otherwise it is an alarm,
+except for these quiet classes:
+
+- Category 517 packets are quiet only for a1 rows 1946, 1948 and 3980 (exchange), 1258 and 1605 (gil),
+  2173 (system error text), or 3743 with its own consumed 3743 notice. Loot rows 657, 3538 and 3599, item-gain
+  rows 1232 and 1233, row 3783 and all other rows remain alarms without a matching same-item loot notice.
+- Each 3743 carrier, ordered by tick and then sequence, consumes the nearest unused notice of row 3743 within
+  500 ms in either direction, with notice sequence breaking equal-distance ties. A notice explains one carrier.
+  New assignments use retained entries; counted reservations take precedence over later arrivals.
+- Raw inventory updates in bags 0 to 3 are quiet only when their item equals a category 517 packet's a2,
+  that packet has a1 3743 and its own consumed notice, and the update is within 500 ms of the packet in either
+  direction. Updates ordered by tick and sequence consume the nearest unused explained carrier, with carrier
+  sequence breaking equal-distance ties. One carrier explains one bag update.
+- Raw inventory updates in container 1000 (equipped gear) or 3200 to 3599 (armory) are quiet only when metadata-only:
+  the same container slot already has the same item and quantity before observing the update (context ignored).
+  Unknown baselines, item changes and quantity changes remain alarms.
+- Container 2000 (currency) updates are quiet when metadata-only, or when the item is gil and explained by a category
+  517 gil carrier (a1 1258 or 1605) within 500 ms in either direction. Non-metadata gil updates, ordered by tick and sequence,
+  consume the nearest unused gil carrier, with carrier sequence breaking equal-distance ties. One gil carrier
+  explains one gil update. Other currency items with a changed or unknown stack remain alarms.
+
+Bag updates without an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
+item awards, and reward or forge packets without a notice remain alarms. `UnmatchedPackets` counts only alarms;
+`QuietPackets` counts quiet entries once per settled entry in session statistics and per settlement report.
+The metadata-only test compares the stack with the last seen item and quantity of the same container slot, ignoring the update context (recordings show the context changes between updates of one stack). An observed login dump seeds that slot's baseline, so an identical update is metadata-only and quiet in the eligible containers above. An update to a slot never observed has no baseline and stays an alarm unless explained by a carrier under the rules above.
+Raw inventory entries retain the nullable container number and a metadata-only flag, which defaults to false;
+older four-argument callers mean unknown container.
+Stored settled classifications are corrected when retained evidence arrives, including in-order appends after
+settlement and reordered entries. Alarm, quiet and matched transitions update counts and remove obsolete audit
+rows without double counting on repeated settlement. Quiet explanations reserve specific notice and carrier entries
+using stable capture sequence and tick keys, including across rederivation that replaces entry objects. Recipient
+reservations outlive their evidence and are removed only when the recipient is evicted or the scope resets. They are
+capped at the journal capacity of 2048; if full, the oldest recipient by tick and sequence loses its reservation and
+must re-evaluate conservatively. A bag reservation also reserves its carrier's notice before the carrier settles.
+Consumed evidence is tracked separately until that evidence itself is evicted, even if its recipient or reservation
+has already gone. This set is bounded by retained history and prevents reuse by another recipient. Scope resets
+clear both structures. Losing evidence or receiving an unrelated reordered entry cannot turn a reserved quiet entry
+into an alarm. New evidence may change an unreserved recipient's classification; a matching loot notice still removes
+an entry from both counters. No new quiet classification uses evidence already evicted. Expired history totals remain counted.
+
+The replay preserves missing or non-numeric containers as unknown. Missing or invalid context or slot prevents
+baseline and delta feeds for that line. Inventory dumps only seed baselines; updates check metadata before observing
+the stack and also append the raw packet. Replay loot comes only from initial kind 9 receipts with source chat or
+logmessage; the later observation copy without a source does not feed loot again.
+Recordings have no visit or territory fields, so replay baselines are conservative only within one recording scope.
+Every `hook=gap` line and every backward tick clears inventory baselines; the next update needs fresh evidence.
+
+The existing development inventory probes snapshot packet numbers before
+the handler and keep bounded per-slot baselines, cleared on scope changes and observation gaps. Only a known
+preceding stack supplies a delta; unseen stacks stay raw. Release builds install no inventory probe for this work,
+so their loot-versus-inventory book stays not checkable. Eureka loot links remain open under their existing rule.
+Any imbalance flags the book without changing ownership or amounts. A present but uncheckable book makes the
+combined result not checkable unless another book is imbalanced. An absent book contributes no verdict.
+
+Reordered entries and entries behind a settled time boundary count as late. Changed settled ownership,
+pairings or kettle amounts flag affected groups imbalanced immediately. A late quantitative reward added to
+an already checked group also flags that group imbalanced. Statistics retain session totals across visit
+resets; raw history, links and baselines reset. Overflow forces settlement before dropping the oldest entry and increments Overflow.
+Alarm, quiet and unmatched-notice audit lists are independently capped at 2048 and survive visit resets with
+their session counters. Replay feeds raw recorded inventory updates, without synthesizing deltas or loot notices,
+and appends `quiet_packets` as the last statistics TSV column. No disk queue, game operation or record delay is added.

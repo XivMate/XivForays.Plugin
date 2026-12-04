@@ -247,6 +247,11 @@ internal sealed class LightTracker
         }
 
         open.Row = row;
+        if (context?.PktAmountKind != null)
+        {
+            open.Context = context;
+            open.AtMs = nowMs;
+        }
         open.Full = row == KettleRows.Full;
         open.Forge = row == KettleRows.ForgeConverted;
         // The notice time wins: it is what the kill link is measured against.

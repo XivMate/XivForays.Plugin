@@ -36,6 +36,7 @@ internal sealed partial class ForaySignalModule(
     PlayerContextSampler playerContext,
     EnemyTrackingService enemies,
     ActorDeathHook actorDeath,
+    PacketLedger ledger,
     FateRewardWindow fateRewards,
     SchedulerService scheduler,
     ICommandManager commands,
@@ -93,6 +94,7 @@ internal sealed partial class ForaySignalModule(
         Enabled = configuration.CanCrowdsourceData;
         if (Enabled)
         {
+            ledger.Settled += LedgerSettled;
             ClearExp();
             chatGui.ChatMessage += OnGameNotice;
             chatGui.LogMessage += OnLogMessage;
@@ -120,6 +122,8 @@ internal sealed partial class ForaySignalModule(
             lootPairing.Clear();
             linker.Clear();
             actorDeath.Evidence.Clear();
+            ledger.Reset(disposing ? "disposal" : "recording");
+            ledger.Settled -= LedgerSettled;
             ClearBurst();
             light.Clear();
             chainEnd.Clear();
@@ -143,6 +147,7 @@ internal sealed partial class ForaySignalModule(
     /// </summary>
     private void OnLogMessage(ILogMessage message)
     {
+        var tick = CaptureKey.TickUs();
         if (!Enabled || !framework.IsInFrameworkUpdateThread)
             return;
         var player = objects.LocalPlayer;
@@ -181,6 +186,10 @@ internal sealed partial class ForaySignalModule(
             if (!recordable)
                 return;
 
+            PrepareLedgerScope();
+            if (PacketLedger.AcceptsNotice(row))
+                ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
+
             if (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null)
                 NoteBunnyRow(message, player.Position, now);
 
@@ -202,15 +211,17 @@ internal sealed partial class ForaySignalModule(
             }
             if (ElementalExpRows.IsExpRow(row))
             {
-                RecordExpNotice(row, NoticeParameters(message));
+                RecordExpNotice(row, NoticeParameters(message), tick);
                 return;
             }
 
             if (LightGainRows.Type(row) is { } gainType)
             {
-                RecordGainNotice(row, gainType, NoticeParameters(message));
+                LightPairing? packet = null;
+                ledger.Guard(() => packet = ledger.PairLight(row == 3743, tick));
+                RecordGainNotice(row, gainType, NoticeParameters(message), packet);
                 if (KettleRows.IsKettleRow(row))
-                    RecordKettleNotice(row, player.Position);
+                    RecordKettleNotice(row, player.Position, packet);
                 return;
             }
 
@@ -218,7 +229,7 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 if (chainPairing.Records(forayService.VisitId, chain.Number, structured: true, now))
-                    RecordChain(chain.Number, chain.SecondsLeft, row);
+                    RecordChain(chain.Number, chain.SecondsLeft, row, tick);
                 return;
             }
 
@@ -246,7 +257,7 @@ internal sealed partial class ForaySignalModule(
                     return;
                 if (by == (byte)ObjectCategory.Self)
                     pairing.Structured((int)ObservationKind.SelfDefeat, now);
-                RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId), now, row);
+                RecordDefeat(by.Value, target == null ? null : LogNotices.EnemyNameId(target.ObjStrId), now, row, tick);
                 return;
             }
 
@@ -259,7 +270,7 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
-    private void RecordChain(uint number, uint? secondsLeft, uint? row = null)
+    private void RecordChain(uint number, uint? secondsLeft, uint? row = null, long? packetTick = null)
     {
         PrepareExpScope();
         var chainRecord = BeginNotice(observations.GetContext()) with
@@ -267,6 +278,7 @@ internal sealed partial class ForaySignalModule(
             Kind = ObservationKind.Chain, NoticeRow = row, ChainNumber = number, ChainSecondsLeft = secondsLeft,
             ChainEvent = ChainEvents.Notice
         };
+        chainRecord = StampNotice(chainRecord, packetTick == null ? null : () => ledger.PairChain(checked((int)number), packetTick.Value));
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Chain, row != null ? "logmessage" : "chat", row,
             quantity: secondsLeft, chain: number, ordinal: chainRecord.NoticeOrdinal);
@@ -309,7 +321,7 @@ internal sealed partial class ForaySignalModule(
     }
 
     /// <summary>A defeat notice (kind 13): the enemy is looked up now and, if not found yet, by <see cref="ResolveTick"/>.</summary>
-    private void RecordDefeat(byte by, uint? enemyNameId, long mono, uint? row = null)
+    private void RecordDefeat(byte by, uint? enemyNameId, long mono, uint? row = null, long? packetTick = null)
     {
 #if XIVFORAYS_DEV
         if (LogNotices.IsOwnOrParty(by))
@@ -345,6 +357,9 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = kettleChain.Number,
             ChainAgeMs = kettleChain.AgeMs
         };
+        defeat = StampNotice(defeat, packetTick == null ? null : () => ledger.PairDefeat(packetTick.Value));
+        RememberDefeatPacket(defeat);
+        defeat = StampPacketChain(defeat);
         if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
             actorDeath.Evidence.Note(defeat.VisitId, forayService.RecordingVersion, ordinal, enemyNameId, mono, mono);
         // Kind 25 (P1): every Eureka defeat, any category, gets a key that the linker hands back with the finished record.
@@ -359,6 +374,8 @@ internal sealed partial class ForaySignalModule(
 
     private Observation? ResolveDefeat(Observation defeat, uint? nameId, bool final, long now)
     {
+        // The chain packet can follow the defeat notice. Re-query its death sequence on every resolve attempt.
+        defeat = StampPacketChain(defeat);
         if (!actorDeath.Installed)
             return enemies.IdentifyDefeat(defeat, nameId, final, now);
         enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
@@ -373,6 +390,7 @@ internal sealed partial class ForaySignalModule(
     private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono)
     {
         PrepareExpScope();
+        ledger.Guard(() => ledger.NoteLoot(checked((int)itemId), checked((int)(quantity ?? 1)), CaptureKey.TickUs()));
         var context = BeginNotice(observations.GetContext(), mono);
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         fateRewards.Observe(context.VisitId, CurrentFates(context.TerritoryId), context.ObservedAtMs);
@@ -441,6 +459,7 @@ internal sealed partial class ForaySignalModule(
 
     private void SendSignal(Observation observation)
     {
+        observation = PacketBeforeEmit(observation);
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
@@ -463,11 +482,12 @@ internal sealed partial class ForaySignalModule(
     }
 
     /// <summary>A kettle LogMessage row (grade, full, forge). Row id only: the message text is never read.</summary>
-    private void RecordKettleNotice(uint row, Vector3 playerPosition)
+    private void RecordKettleNotice(uint row, Vector3 playerPosition, LightPairing? packet)
     {
         var context = observations.GetContext();
         if (!KettleRows.InKettleZone(context.TerritoryId))
             return;
+        context = StampLightNotice(context, packet);
         light.Notice(context.ObservedAtMs, context.VisitId, context.TerritoryId, row,
             LightNow(context.VisitId, context.ObservedAtMs), context);
     }
@@ -491,6 +511,8 @@ internal sealed partial class ForaySignalModule(
         }
 
         lastLightReading = ReadLight(context, "memory");
+        if (lastLightReading is { } reading)
+            ledger.NoteMemoryBaseline(context.VisitId, reading.Yield, reading.Bar, CaptureKey.TickUs());
         light.Value(now, context.VisitId, context.TerritoryId, lastLightReading, LightNow(context.VisitId, now), context);
         EmitLight(light.Tick(now), context);
     }
@@ -508,7 +530,13 @@ internal sealed partial class ForaySignalModule(
             kettleDev?.Record(evt);
 #endif
             if ((evt.Context ?? fallback) is { } basis)
-                Emit(evt.ToObservation(basis));
+            {
+                var sampled = evt.ToObservation(basis);
+                var record = StampLightIdentity(PacketLightRecords.Kettle(sampled, ledger.PathState, ledger.Why));
+                if (ledger.PathState == PacketPath.Off)
+                    record = PacketLightRecords.Kettle(sampled, ledger.PathState, ledger.Why);
+                Emit(record);
+            }
         }
     }
 
@@ -750,6 +778,8 @@ internal sealed partial class ForaySignalModule(
 
     private void SignalTick()
     {
+        PrepareLedgerScope();
+        ledger.Guard(() => ledger.Settle(CaptureKey.TickUs()));
         if (Enabled)
         {
             try
@@ -1060,6 +1090,8 @@ internal sealed partial class ForaySignalModule(
 
     public void Dispose()
     {
+        disposing = true;
+        if (!Enabled) ledger.Guard(() => ledger.Settle(CaptureKey.TickUs(), true, "disposal"));
         LoadConfig(new Configuration.Configuration());
 #if DEV_SCANNER
         kettleDev?.Dispose();

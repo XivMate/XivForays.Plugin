@@ -14,29 +14,55 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly IFramework framework;
     private readonly Func<bool> sharing;
     private readonly IPluginLog log;
+    private readonly PacketLedger ledger;
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
     private bool warned;
+    private bool captureWarned;
+    private readonly EnemyStateCapture snapshots = new();
 
     public ActorDeathEvidence Evidence { get; } = new();
+    internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
 #if XIVFORAYS_DEV
     private long offThreadDrops;
     private int observerWarning;
     public long OffThreadDrops => System.Threading.Interlocked.Read(ref offThreadDrops);
-    public delegate void ActorControlObserver(long seq, uint entity, uint category, uint a1, uint a2, uint a3,
+    public delegate void ActorControlObserver(long seq, long tick, uint entity, uint category, uint a1, uint a2, uint a3,
         uint a4, uint a5, uint a6, uint a7, uint a8, GameObjectId target, bool recorded);
     public event ActorControlObserver? Observed;
+    private readonly InventoryPacketState inventory = new();
+    private (Guid Visit, uint Territory, int Version)? inventoryScope;
+
+    internal void ClearInventoryPackets() => ledger.Guard(() => { inventory.Clear(); inventoryScope = null; });
+    internal void DisablePacketPath() => ledger.Disable("guard");
+
+    /// <summary>Called only by the existing development inventory probes, with the normal packet gates.</summary>
+    internal void NoteInventory(long seq, long tick, uint context, ushort container, ushort slot, uint item, uint quantity, bool update) =>
+        ledger.Guard(() =>
+    {
+            if (!framework.IsInFrameworkUpdateThread) { ledger.MarkGap("thread"); return; }
+            if (!sharing() || !forays.IsInRecordableTerritory()) { ClearInventoryPackets(); return; }
+            var scope = (forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+            if (inventoryScope != scope) { inventory.Clear(); inventoryScope = scope; }
+            ledger.EnsureScope(scope.VisitId, scope.TerritoryId, scope.RecordingVersion);
+            if (ledger.PathState != PacketPath.On) { inventory.Clear(); return; }
+            var metadataOnly = inventory.IsMetadataOnly(context, container, slot, item, quantity);
+            if (update) ledger.NoteInventoryPacket(seq, tick, item, quantity, container, metadataOnly);
+            foreach (var delta in inventory.Observe(context, container, slot, item, quantity, update))
+                ledger.NoteInventoryDelta(delta.Item, delta.Delta, tick);
+    });
 #endif
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
-        Func<bool> sharing, IPluginLog log)
+        Func<bool> sharing, IPluginLog log, PacketLedger ledger)
     {
         this.framework = framework;
         this.forays = forays;
         this.sharing = sharing;
         this.log = log;
+        this.ledger = ledger;
         guard.Install(() => PacketDispatcher.Addresses.HandleActorControlPacket.Value, address =>
         {
             hook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleActorControlPacket>(address, Detour);
@@ -47,6 +73,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             try { hook?.Dispose(); }
             catch (Exception) { }
             hook = null;
+            ledger.Disable("hook");
             Warn("ActorControl death hook unavailable. Defeat notices use visible-enemy matching.");
         });
     }
@@ -54,9 +81,36 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private void Detour(uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
-#if XIVFORAYS_DEV
-        var seq = ObserverSeq.Next();
-#endif
+        long seq = 0, tick = 0;
+        try
+        {
+            seq = CaptureKey.Next();
+            tick = CaptureKey.TickUs();
+        }
+        catch (Exception)
+        {
+            ledger.Disable("hook");
+            if (!captureWarned)
+            {
+                captureWarned = true;
+                Warn("ActorControl capture key unavailable.");
+            }
+        }
+        // Feed packets before the handler, which can raise a notice synchronously.
+        try
+        {
+            if (PacketLedger.AcceptsPacket(category, a1, a2))
+            {
+                if (!framework.IsInFrameworkUpdateThread)
+                    ledger.MarkGap("thread");
+                else if (sharing() && forays.IsInRecordableTerritory())
+                {
+                    ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                }
+            }
+        }
+        catch (Exception) { ledger.Disable("hook"); }
         // The original handler can trigger a notice synchronously. Make its death evidence available first.
         if (ActorDeath.Parse(category, entity, a1) is { } death)
         {
@@ -69,7 +123,12 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 #endif
                 }
                 else if (sharing() && forays.IsInRecordableTerritory())
-                    Evidence.Add(forays.VisitId, forays.RecordingVersion, Environment.TickCount64, death);
+                {
+                    var deathMonoMs = Environment.TickCount64;
+                    var snapshot = snapshots.Capture(death.Entity, seq, tick, SnapshotProvider,
+                        () => Warn("Enemy death snapshot disabled."));
+                    Evidence.Add(forays.VisitId, forays.RecordingVersion, deathMonoMs, death, snapshot, tick);
+                }
             }
             catch (Exception)
             {
@@ -85,7 +144,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         if (Observed is { } observers)
             foreach (ActorControlObserver observer in observers.GetInvocationList())
             {
-                try { observer(seq, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded); }
+                try { observer(seq, tick, entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded); }
                 catch (Exception)
                 {
                     if (System.Threading.Interlocked.Exchange(ref observerWarning, 1) == 0)

@@ -54,6 +54,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
         set
         {
             inScope = value;
+            if (!value) actorDeath.ClearInventoryPackets();
             if (!value || reportedGaps)
                 return;
             reportedGaps = true;
@@ -98,7 +99,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private bool ShouldObserve => output.Enabled && inScope;
 
-    private void ActorControl(long seq, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
+    private void ActorControl(long seq, long tick, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
         if (!ShouldObserve)
@@ -107,7 +108,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
         {
             Interlocked.Increment(ref actorControlCalls);
             // Death is category 6. Every category keeps the same raw arguments and makes no killer assignment.
-            output.Enqueue(ObserverLine.ActorControl(ObserverEvent.Now(seq), entity, category, a1, a2, a3, a4, a5,
+            var entry = new ObserverEvent(seq, tick, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Environment.CurrentManagedThreadId);
+            output.Enqueue(ObserverLine.ActorControl(entry, entity, category, a1, a2, a3, a4, a5,
                 a6, a7, a8, target.Id, recorded));
         }
         catch (Exception)
@@ -160,13 +163,14 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private void InventoryItem(uint target, InventoryItemPacket* packet)
     {
         var seq = ObserverSeq.Next();
+        var snapshot = InventorySnapshot(packet);
         inv.Original(target, packet);
         if (!ShouldObserve)
             return;
         try
         {
             inv.Count();
-            NoteInventory(seq, packet, false);
+            NoteInventory(seq, packet, false, snapshot);
         }
         catch (Exception)
         {
@@ -177,13 +181,14 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private void InventoryUpdate(uint target, InventoryItemPacket* packet)
     {
         var seq = ObserverSeq.Next();
+        var snapshot = InventorySnapshot(packet);
         invu.Original(target, packet);
         if (!ShouldObserve)
             return;
         try
         {
             invu.Count();
-            NoteInventory(seq, packet, true);
+            NoteInventory(seq, packet, true, snapshot);
         }
         catch (Exception)
         {
@@ -191,7 +196,19 @@ internal sealed unsafe class ObserverHooks : IDisposable
         }
     }
 
-    private void NoteInventory(long seq, InventoryItemPacket* packet, bool update)
+    private (long Tick, ObserverInventory Item)? InventorySnapshot(InventoryItemPacket* packet)
+    {
+        try
+        {
+            var tick = CaptureKey.TickUs();
+            if (!ShouldObserve || packet == null) return null;
+            return (tick, new ObserverInventory(packet->ContextId, packet->InventoryType, packet->Slot, packet->ItemId,
+                packet->Quantity, packet->ItemFlags, packet->Condition, packet->SpiritbondOrCollectability, packet->GlamourId));
+        }
+        catch (Exception) { actorDeath.DisablePacketPath(); return null; }
+    }
+
+    private void NoteInventory(long seq, InventoryItemPacket* packet, bool update, (long Tick, ObserverInventory Item)? snapshot)
     {
         var entry = ObserverEvent.Now(seq);
         if (packet == null)
@@ -202,6 +219,8 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
         var item = new ObserverInventory(packet->ContextId, packet->InventoryType, packet->Slot, packet->ItemId,
             packet->Quantity, packet->ItemFlags, packet->Condition, packet->SpiritbondOrCollectability, packet->GlamourId);
+        if (snapshot is { } raw)
+            actorDeath.NoteInventory(seq, raw.Tick, raw.Item.Context, raw.Item.Container, raw.Item.Slot, raw.Item.Item, raw.Item.Quantity, update);
         output.Enqueue(ObserverLine.Inventory(entry, update, item, packet->Materia, packet->MateriaGrades, packet->Stains));
     }
 

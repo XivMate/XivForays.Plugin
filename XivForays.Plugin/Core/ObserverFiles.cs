@@ -17,7 +17,7 @@ internal sealed class ObserverFiles(string directory, string version,
         @"\Aobserver-(?<day>[0-9]{8})(?:\.(?<part>[1-9][0-9]*))?\.log(?:\.gz)?\z",
         RegexOptions.CultureInvariant);
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
-    internal long SessionId { get; } = Random.Shared.NextInt64(1, long.MaxValue);
+    internal long SessionId { get; } = CaptureKey.SessionId;
 
     private StreamWriter? writer;
     private string? openPath;

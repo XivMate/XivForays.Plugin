@@ -43,16 +43,17 @@ internal sealed class ActorDeathEvidence
     private const int Capacity = 64;
     private const long BeforeNoticeMs = 60, AfterNoticeMs = 12;
     public const long SettleMs = BeforeNoticeMs + AfterNoticeMs;
-    private readonly List<(ActorDeath Death, long At)> entries = [];
+    private readonly List<(ActorDeath Death, long At, EnemyStateSnapshot? Snapshot, long? TickUs)> entries = [];
     private readonly List<Notice> notices = [];
     private long discardedAt = long.MinValue;
     private long discardedNoticeAt = long.MinValue;
     private (Guid Visit, int RecordingVersion)? scope;
 
     private readonly record struct Notice(long Ordinal, uint? NameRow, long At);
-    internal readonly record struct Match(ActorDeath? Death, byte Candidates, bool Open, ObjectCategory Killer);
+    internal readonly record struct Match(ActorDeath? Death, byte Candidates, bool Open, ObjectCategory Killer,
+        EnemyStateSnapshot? Snapshot = null, long? DeathTickUs = null);
 
-    public void Add(Guid visit, int version, long now, ActorDeath death)
+    public void Add(Guid visit, int version, long now, ActorDeath death, EnemyStateSnapshot? snapshot = null, long? deathTickUs = null)
     {
         Follow(visit, version, now);
         if (entries.Exists(e => e.Death.Entity == death.Entity))
@@ -62,7 +63,7 @@ internal sealed class ActorDeathEvidence
             discardedAt = now;
             entries.RemoveAt(0);
         }
-        entries.Add((death, now));
+        entries.Add((death, now, snapshot, deathTickUs));
     }
 
     public void Note(Guid visit, int version, long ordinal, uint? nameRow, long noticed, long now)
@@ -83,10 +84,12 @@ internal sealed class ActorDeathEvidence
             return default;
         Follow(visit, version, now);
         ActorDeath? single = null;
+        EnemyStateSnapshot? snapshot = null;
+        long? deathTickUs = null;
         var killer = ObjectCategory.None;
         var count = 0;
         var overlap = discardedAt >= noticed - BeforeNoticeMs || discardedNoticeAt >= noticed - SettleMs;
-        foreach (var (death, at) in entries)
+        foreach (var (death, at, state, tick) in entries)
         {
             if (!InWindow(at, noticed))
                 continue;
@@ -95,14 +98,18 @@ internal sealed class ActorDeathEvidence
                 continue;
             count++;
             single = death;
+            snapshot = state;
+            deathTickUs = tick;
             killer = track.Killer;
             overlap |= notices.Exists(other => other.Ordinal != ordinal && InWindow(at, other.At) &&
                 (other.NameRow == null || other.NameRow == track.NameRow));
         }
         var conflict = count == 1 && killer != ObjectCategory.None &&
                        noticeCategory is { } category && category != (byte)killer;
-        return new(count == 1 && !overlap && !conflict ? single : null, (byte)count,
-            overlap || conflict || count > 1, count == 1 ? killer : ObjectCategory.None);
+        var matched = count == 1 && !overlap && !conflict;
+        return new(matched ? single : null, (byte)count,
+            overlap || conflict || count > 1, count == 1 ? killer : ObjectCategory.None,
+            matched ? snapshot : null, matched ? deathTickUs : null);
     }
 
     private static bool InWindow(long packet, long notice) => packet - notice is >= -BeforeNoticeMs and <= AfterNoticeMs;

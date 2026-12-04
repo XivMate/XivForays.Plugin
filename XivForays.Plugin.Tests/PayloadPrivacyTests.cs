@@ -9,6 +9,70 @@ namespace XivForays.Plugin.Tests;
 
 public class PayloadPrivacyTests
 {
+    [Fact]
+    public void PacketWindowIngredientsSerializeOnlyNumericTicksAndCaptureKeys()
+    {
+        var record = new Observation { PktTickUs = 150, PktCandidateTicksUs = [100, 120], PktFateSeqs = [3, 4],
+            PktFateTicksUs = [130, 140], PktFateCategories = [2353, 2357], PktFateIds = [71, 72], PktFateStates = [5, 7],
+            PacketFallback = new PacketFallback(Gain: new Observation { GainAmount = 99 }) };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(150, wire.RootElement.GetProperty("pktTickUs").GetInt64());
+        Assert.Equal(new long[] { 100, 120 }, wire.RootElement.GetProperty("pktCandidateTicksUs").EnumerateArray()
+            .Select(v => { Assert.Equal(JsonValueKind.Number, v.ValueKind); return v.GetInt64(); }));
+        Assert.Equal(new long[] { 3, 4 }, wire.RootElement.GetProperty("pktFateSeqs").EnumerateArray()
+            .Select(v => { Assert.Equal(JsonValueKind.Number, v.ValueKind); return v.GetInt64(); }));
+        foreach (var (name, values) in new (string, long[])[]
+                 { ("pktFateTicksUs", [130, 140]), ("pktFateCategories", [2353, 2357]),
+                     ("pktFateIds", [71, 72]), ("pktFateStates", [5, 7]) })
+            Assert.Equal(values, wire.RootElement.GetProperty(name).EnumerateArray()
+                .Select(v => { Assert.Equal(JsonValueKind.Number, v.ValueKind); return v.GetInt64(); }));
+        Assert.False(wire.RootElement.TryGetProperty("packetFallback", out _));
+        using var empty = JsonDocument.Parse(JsonSerializer.Serialize(new Observation(), ObservationJson.Options));
+        Assert.False(empty.RootElement.TryGetProperty("pktTickUs", out _));
+        Assert.False(empty.RootElement.TryGetProperty("pktCandidateTicksUs", out _));
+        Assert.False(empty.RootElement.TryGetProperty("pktFateSeqs", out _));
+        foreach (var name in new[] { "pktFateTicksUs", "pktFateCategories", "pktFateIds", "pktFateStates" })
+            Assert.False(empty.RootElement.TryGetProperty(name, out _));
+    }
+
+    [Fact]
+    public void StampedFateIngredientsExcludeRuntimeIdentities()
+    {
+        var ledger = new PacketLedger();
+        ledger.Add(1, 100, 123456789, 6, 987654321, 0, 0, 0, 0, 0);
+        ledger.Add(2, 120, 876543219, 2353, 71, 5, 0, 0, 0, 0);
+        ledger.Add(3, 130, 0, 109, 0x80040001, 0x80000010, 10, 100, 10, 0);
+        var record = PacketStamp.ForNotice(new Observation(), ledger.PairExp(10, 140), ledger.PathState,
+            ledger.Why, ledger, ledger.Entries.Single(e => e.Seq == 3));
+        var json = JsonSerializer.Serialize(record, ObservationJson.Options);
+        Assert.DoesNotContain("123456789", json);
+        Assert.DoesNotContain("987654321", json);
+        Assert.DoesNotContain("876543219", json);
+        Assert.Equal(new long[] { 120 }, record.PktFateTicksUs);
+        Assert.Equal(new ushort[] { 2353 }, record.PktFateCategories);
+        Assert.Equal(new uint[] { 71 }, record.PktFateIds);
+        Assert.Equal(new uint[] { 5 }, record.PktFateStates);
+        Assert.Equal(typeof(long[]), typeof(Observation).GetProperty(nameof(Observation.PktFateTicksUs))!.PropertyType);
+        Assert.Equal(typeof(ushort[]), typeof(Observation).GetProperty(nameof(Observation.PktFateCategories))!.PropertyType);
+        Assert.Equal(typeof(uint[]), typeof(Observation).GetProperty(nameof(Observation.PktFateIds))!.PropertyType);
+        Assert.Equal(typeof(uint[]), typeof(Observation).GetProperty(nameof(Observation.PktFateStates))!.PropertyType);
+    }
+
+    [Fact]
+    public void PacketFieldsCannotExposeRuntimeIdentitiesAndContainOnlyNumbersOrFlags()
+    {
+        var properties = typeof(Observation).GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        Assert.DoesNotContain(properties, p => p.Name.Contains("Entity", StringComparison.OrdinalIgnoreCase) ||
+            p.Name.Contains("ActorId", StringComparison.OrdinalIgnoreCase) ||
+            p.Name.Contains("ObjectId", StringComparison.OrdinalIgnoreCase) && p.Name != nameof(Observation.ObjectId));
+        foreach (var property in properties.Where(p => p.Name.StartsWith("Pkt") || p.Name.StartsWith("PacketPath")))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (type.IsArray) type = type.GetElementType()!;
+            Assert.Contains(type, new[] { typeof(long), typeof(uint), typeof(int), typeof(ushort), typeof(byte), typeof(bool) });
+        }
+    }
+
     private static readonly string[] PersonalFragments =
         ["name", "sender", "chat", "message", "text", "content", "account", "character", "world", "party", "retainer", "key", "ip"];
 
@@ -43,6 +107,22 @@ public class PayloadPrivacyTests
     [InlineData(typeof(EurekaContext))]
     [InlineData(typeof(OccultContext))]
     public void UploadTypesHaveOnlyApprovedFields(Type type) => AssertOnlyApprovedFields(type, new HashSet<Type>());
+
+    [Theory]
+    [InlineData(nameof(Observation.CaptureSession), "captureSession", 71L)]
+    [InlineData(nameof(Observation.CaptureSeq), "captureSeq", 81L)]
+    [InlineData(nameof(Observation.CaptureTickUs), "captureTickUs", 91L)]
+    public void CaptureKeysAreNullableLongsAndSerializeOnlyAsNumbers(string property, string wireName, long value)
+    {
+        Assert.Equal(typeof(long?), typeof(Observation).GetProperty(property)!.PropertyType);
+        var record = Context with { CaptureSession = 71, CaptureSeq = 81, CaptureTickUs = 91 };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(JsonValueKind.Number, wire.RootElement.GetProperty(wireName).ValueKind);
+        Assert.Equal(value, wire.RootElement.GetProperty(wireName).GetInt64());
+        using var original = JsonDocument.Parse(JsonSerializer.Serialize(Context, ObservationJson.Options));
+        Assert.Equal(new[] { "captureSeq", "captureSession", "captureTickUs" }, wire.RootElement.EnumerateObject()
+            .Select(p => p.Name).Except(original.RootElement.EnumerateObject().Select(p => p.Name)).Order());
+    }
 
     // Walks the upload type and every nested record: only numbers, bools, enums, Guids (random track/visit ids) and
     // arrays of those or of nested upload records. Kind 33 alone has two allow-listed string fields.

@@ -288,6 +288,8 @@ internal static class ObserverLine
             Number(line, "bar", kettle?.Bar);
             line.Append(" unverified=1");
         }
+        if (details?.CaptureSeq is { } captureSeq)
+            line.Append(Format, $" capSeq={captureSeq}");
         return line.ToString();
     }
 

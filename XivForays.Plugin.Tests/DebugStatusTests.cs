@@ -7,6 +7,15 @@ namespace XivForays.Plugin.Tests;
 
 public class DebugStatusTests
 {
+    [Fact]
+    public void LedgerIncludesAllSettleCountersWithNumericPathAndReason()
+    {
+        var stats = new LedgerStats(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+            PacketPath.Degraded, PacketPathWhy.Unpaired, 14, 15, 17) { ChainDiffs = 16 };
+        Assert.Equal("Ledger: 10, path 2, why 3, unmatched notices 1, unmatched packets 2, quiet packets 17, imbalances 3, grouped 4, late entries 7, settle lag ms 8/9, forced settles 11, overflow 12, unmatched light notices 14, unmatched kettle packets 15, chainDiffs 16",
+            DebugStatus.Ledger(stats));
+    }
+
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
     private static readonly UploadStatus EmptyUploads = new(Pending: 0, InFlight: 0, RetryBatches: 0, Accepted: 0,
         DroppedQueueFull: 0, DroppedBulkFull: 0, DroppedRefused: 0, DroppedTooLarge: 0, ConsecutiveFailures: 0,

@@ -7,6 +7,7 @@ using Xunit;
 
 namespace XivForays.Plugin.Tests;
 
+[Collection("Capture key")]
 public sealed class ObserverTests
 {
     private static readonly ObserverEvent Entry = new(7, 11, 1000, 3);
@@ -159,7 +160,7 @@ public sealed class ObserverTests
         Assert.Equal(expected, ObserverFiles.IsObserverFile(name));
 
     [Fact]
-    public void SessionKeepsItsUtcDayAndStartsNewSegmentOnRestart()
+    public void WriterRestartKeepsCaptureSessionAndStartsNewSegment()
     {
         using var folder = new TestFolder();
         long session;
@@ -178,7 +179,8 @@ public sealed class ObserverTests
             restarted = files.SessionId;
         }
 
-        Assert.NotEqual(session, restarted);
+        Assert.Equal(CaptureKey.SessionId, session);
+        Assert.Equal(session, restarted);
         Assert.Equal(new[] { ObserverLine.Header("1", Day.AddMinutes(5), session), "first", "second" },
             ReadArchive(folder.File("observer-20260301.log.gz")));
         Assert.Equal(new[] { ObserverLine.Header("1", Day.AddMinutes(7), restarted), "third" },
@@ -271,12 +273,40 @@ public sealed class ObserverTests
     }
 
     [Fact]
-    public void ObservationSerializationIsByteIdenticalWithCaptureSequence()
+    public void CaptureSequenceIsOnWireAndObserverNameRemainsIgnored()
     {
         var record = new Observation { Kind = ObservationKind.Loot, GameId = 42, Quantity = 2 };
-        var original = JsonSerializer.SerializeToUtf8Bytes(record, ObservationJson.Options);
-        var stamped = JsonSerializer.SerializeToUtf8Bytes(record with { CaptureSeq = 71, ObserverNameId = 24 }, ObservationJson.Options);
-        Assert.Equal(original, stamped);
+        var stamped = record with { CaptureSeq = 71, ObserverNameId = 24 };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(stamped, ObservationJson.Options));
+        Assert.Equal(71, wire.RootElement.GetProperty("captureSeq").GetInt64());
+        Assert.False(wire.RootElement.TryGetProperty("observerNameId", out _));
+        Assert.Equal(JsonSerializer.Serialize(record with { CaptureSeq = 71 }, ObservationJson.Options),
+            JsonSerializer.Serialize(stamped, ObservationJson.Options));
+    }
+
+    [Fact]
+    public void RecordLineAppendsCaptureSequenceAndObserverPreservesKey()
+    {
+        var record = CaptureKey.Stamp(new Observation { Kind = ObservationKind.Loot, GameId = 42 });
+        var prefix = ObserverLine.Record(Entry, 9, gameId: 42);
+        Assert.Equal(prefix + $" capSeq={record.CaptureSeq}",
+            ObserverLine.Record(Entry, 9, gameId: 42, details: record));
+        using var observer = new ObserverLog(null, "1");
+        Assert.Same(record, ObserverLog.NoteObservation(record));
+    }
+
+    [Fact]
+    public void ObserverAndCaptureUseOneSequenceAndClock()
+    {
+        CaptureKey.Reset(71);
+        Assert.Equal(1, CaptureKey.Next());
+        Assert.Equal(2, ObserverSeq.Next());
+        var before = CaptureKey.TickUs();
+        var entry = ObserverSeq.Event();
+        Assert.Equal(3, entry.Sequence);
+        Assert.InRange(entry.TickUs, before, CaptureKey.TickUs());
+        Assert.InRange(ObserverSeq.TickUs(), before, CaptureKey.TickUs());
+        Assert.Equal(4, CaptureKey.Next());
     }
 
     [Fact]
@@ -402,8 +432,9 @@ public sealed class ObserverReleaseTests
         Assert.DoesNotContain(core.GetTypes(), type =>
             type.Namespace == "XivMate.DataGathering.Forays.Dalamud.Core" &&
             type.Name.StartsWith("Observer", StringComparison.Ordinal));
-        Assert.Null(typeof(Observation).GetProperty("CaptureSeq",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
+        foreach (var name in new[] { "CaptureSession", "CaptureSeq", "CaptureTickUs" })
+            Assert.Equal(typeof(long?), typeof(Observation).GetProperty(name,
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)!.PropertyType);
         Assert.Null(typeof(Observation).GetProperty("ObserverNameId",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
     }
