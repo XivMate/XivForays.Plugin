@@ -326,4 +326,26 @@ public class ItemUseTests
         Assert.Equal(0, result.Stats.QuietPackets);
         Assert.Equal(1, result.Stats.UnmatchedPackets);
     }
+
+    [Fact]
+    public void OneUseExcusesOnlyTheNearestUnseenPacket()
+    {
+        var f = new Fixture();
+        f.Use(Tick);
+        f.Update(1, 1, slot: 5, tick: Tick + 400_000);
+        f.Update(2, 1, slot: 6, tick: Tick + 100_000);
+        f.Verify(alarms: [1], quiet: [2]);
+    }
+
+    [Fact]
+    public void TwoUsesExcuseTwoUnseenPackets()
+    {
+        var f = new Fixture();
+        f.Use(Tick);
+        f.Use(Tick + 50_000);
+        f.Update(1, 1, slot: 5, tick: Tick + 100_000);
+        f.Update(2, 1, slot: 6, tick: Tick + 150_000);
+        f.Update(3, 1, slot: 7, tick: Tick + 200_000);
+        f.Verify(alarms: [3], quiet: [1, 2]);
+    }
 }

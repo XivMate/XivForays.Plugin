@@ -210,14 +210,31 @@ internal sealed partial class PacketLedger
         return new QuietEvidence(assignments);
     }
 
+    private static bool UnseenBagPacket(LedgerEntry e) => e.InventoryPacket && e.Container is >= 0 and <= 3 &&
+        e.Slot != null && e.PreviousItem == null && e.A1 > 0;
+
+    // One own item use excuses at most one unseen bag packet: the nearest unclaimed one of the same item within one second.
+    private bool ItemUseExcuses(LedgerEntry entry)
+    {
+        if (!UnseenBagPacket(entry) || !itemUses.Any(u => u.Item == entry.A1)) return false;
+        var claimed = new HashSet<LedgerEntry>(ReferenceEqualityComparer.Instance);
+        foreach (var use in itemUses.Where(u => u.Item == entry.A1).OrderBy(u => u.TickUs))
+        {
+            var nearest = entries.Where(e => UnseenBagPacket(e) && e.A1 == use.Item && !claimed.Contains(e) &&
+                    Math.Abs((decimal)use.TickUs - e.TickUs) <= 1_000_000)
+                .OrderBy(e => Math.Abs((decimal)use.TickUs - e.TickUs)).ThenBy(e => e.Seq).FirstOrDefault();
+            if (nearest == null) continue;
+            if (ReferenceEquals(nearest, entry)) return true;
+            claimed.Add(nearest);
+        }
+        return false;
+    }
+
     private PacketClassification ClassifyPacket(LedgerEntry entry, QuietEvidence evidence)
     {
         if (BagDecrease(entry) != null) return PacketClassification.Quiet;
         if (!IsUnmatchedPacket(entry)) return PacketClassification.None;
-        if (entry.InventoryPacket && entry.Container is >= 0 and <= 3 && entry.Slot != null &&
-            entry.PreviousItem == null && entry.A1 > 0 && itemUses.Any(use => use.Item == entry.A1 &&
-                Math.Abs((decimal)use.TickUs - entry.TickUs) <= 1_000_000))
-            return PacketClassification.Quiet;
+        if (ItemUseExcuses(entry)) return PacketClassification.Quiet;
         if (evidence.Assignments.ContainsKey(Key(entry))) return PacketClassification.Quiet;
         if (entry.InventoryPacket && entry.MetadataOnly &&
             (entry.Container is 1000 or 2000 or >= 3200 and <= 3599))

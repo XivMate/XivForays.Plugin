@@ -137,7 +137,8 @@ internal sealed unsafe class ObserverHooks : IDisposable
                 return;
             }
 
-            if (Plugin.ObjectTable.LocalPlayer is { } player && source == player.EntityId && header->ActionId != 0)
+            if (Plugin.ObjectTable.LocalPlayer is { } player && source == player.EntityId && header->ActionId != 0 &&
+                header->ActionType == (byte)FFXIVClientStructs.FFXIV.Client.Game.ActionType.Item)
                 actorDeath.NoteItemUse(seq, entry.TickUs, header->ActionId);
 
             var count = (int)header->NumTargets;
