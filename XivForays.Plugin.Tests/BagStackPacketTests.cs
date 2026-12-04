@@ -291,4 +291,16 @@ public class BagStackPacketTests
         Assert.Equal(1, result.Stats.UnmatchedPackets);
         Assert.Equal(1, result.Stats.QuietPackets);
     }
+    [Fact]
+    public void StaleSlotBaselineIsNotTrusted()
+    {
+        var ledger = new PacketLedger();
+        ledger.NoteInventoryPacket(1, 0, 71, 19, 0, slot: 0);
+        ledger.NoteInventoryPacket(2, PacketLedger.KeepUs + 1, 71, 1, 0, slot: 0);
+        var entry = Assert.Single(ledger.Entries, e => e.Seq == 2);
+        Assert.Null(entry.PreviousQuantity);
+        ledger.Settle(PacketLedger.KeepUs + 2_000_000);
+        Assert.Contains(2L, ledger.UnmatchedPackets);
+    }
+
 }

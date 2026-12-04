@@ -43,7 +43,7 @@ internal sealed partial class PacketLedger
     // Stable keys preserve both through rederivation without retaining expired entry objects.
     private readonly Dictionary<EntryKey, QuietExplanation> explanations = [];
     private readonly HashSet<EntryKey> consumedEvidence = [];
-    private readonly Dictionary<(ushort Container, ushort Slot), (uint Item, uint Quantity)> bagSlots = [];
+    private readonly Dictionary<(ushort Container, ushort Slot), (uint Item, uint Quantity, long TickUs)> bagSlots = [];
     private static EntryKey Key(LedgerEntry entry) => new(entry.Seq, entry.TickUs);
     private long? settledBoundary;
     private long unmatchedPacketCount, deathsWithoutNotice, imbalanced, grouped, fateAssociated, open;
@@ -83,11 +83,12 @@ internal sealed partial class PacketLedger
         if (container is >= 0 and <= 3 && slot is { } s)
         {
             var key = (container.Value, s);
-            if (bagSlots.TryGetValue(key, out var before))
+            // A baseline older than the retention window may be stale (an unseen empty or swap), so it is not trusted.
+            if (bagSlots.TryGetValue(key, out var before) && tickUs - before.TickUs <= KeepUs)
             { previousItem = before.Item; previousQuantity = before.Quantity; }
             if (bagSlots.Count >= Capacity && !bagSlots.ContainsKey(key)) bagSlots.Clear();
             // Capture arrival order once. Settlement and rederivation must not rebuild slot baselines.
-            bagSlots[key] = (item, quantity);
+            bagSlots[key] = (item, quantity, tickUs);
         }
         Append(new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, item, quantity, 0, 0, 0, 0)
         { InventoryPacket = true, Container = container, Slot = slot, MetadataOnly = metadataOnly,
