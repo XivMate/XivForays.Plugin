@@ -1,12 +1,12 @@
-# Friends release checklist (0.0.0.20)
+# Friends release checklist (0.0.0.21)
 
 Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 1. Before tagging
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
-2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.20</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 7` (0.0.0.20). Bump both whenever capture logic changes.
+2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.21</Version>`; `Core/ContextRules.cs` has
+   `CaptureRevision = 18` (0.0.0.21). Bump both whenever capture logic changes.
    The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
    is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
    build unless `-p:XivForaysDev=false` is given.
@@ -28,21 +28,21 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    Check first that no file or commit holds a key or private data.
 2. Tag and push:
    ```
-   git tag friends-v0.0.0.20
-   git push origin master friends-v0.0.0.20
+   git tag friends-v0.0.0.21
+   git push origin master friends-v0.0.0.21
    ```
 3. The "Publish Friends Release" workflow (`.github/workflows/release.yml`) builds, tests, writes `repo.json` with
-   `releases/download/friends-v0.0.0.20/XivForays.Plugin.zip` and publishes the release as Latest.
+   `releases/download/friends-v0.0.0.21/XivForays.Plugin.zip` and publishes the release as Latest.
 4. Check without signing in (private browser window or curl):
    `curl -sL https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json`
-   must return the JSON with `"AssemblyVersion": "0.0.0.20"`.
+   must return the JSON with `"AssemblyVersion": "0.0.0.21"`.
 
 ## 3. Publish: option B, host on web.xivforays.com (repo stays private)
 
 1. Build the package locally with `-p:XivForaysDev=false` (step 1.4, never a dev build); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
 2. Make the listing:
    ```
-   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.20 -Repository XivMate/XivForays.Plugin `
+   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.21 -Repository XivMate/XivForays.Plugin `
      -Package XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip -OutputDirectory out/friends
    ```
    Then edit `out/friends/repo.json`: set `DownloadLinkInstall` and `DownloadLinkUpdate` to

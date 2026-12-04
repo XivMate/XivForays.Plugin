@@ -115,7 +115,8 @@ public class KettleLightValueTests
     [Fact]
     public void GuardAllowsOnlyTheCheckedBuild()
     {
-        Assert.Equal(["2026.11.03.0000.0000"], KettleLightGuard.AllowedVersions);
+        Assert.Equal(["2026.11.03.0000.0000", "2026.11.25.0000.0000"], KettleLightGuard.AllowedVersions);
+        Assert.Null(KettleLightGuard.Reason("2026.11.25.0000.0000"));
         Assert.Null(KettleLightGuard.Reason("2026.11.03.0000.0000"));
         Assert.False(KettleLightGuard.IsUnverified("2026.11.03.0000.0000"));
         Assert.Contains("not one the kettle offsets", KettleLightGuard.Reason("2099.01.01.0000.0000"));
@@ -125,16 +126,11 @@ public class KettleLightValueTests
     }
 
     [Fact]
-    public void November25IsUnverifiedOnlyInDevelopmentBuilds()
+    public void November25IsAllowedAndNotUnverified()
     {
-#if XIVFORAYS_DEV
-        Assert.True(KettleLightGuard.IsUnverified("2026.11.25.0000.0000"));
-        Assert.Null(KettleLightGuard.Reason("2026.11.25.0000.0000"));
-#else
         Assert.False(KettleLightGuard.IsUnverified("2026.11.25.0000.0000"));
-        Assert.NotNull(KettleLightGuard.Reason("2026.11.25.0000.0000"));
-#endif
-        Assert.DoesNotContain("2026.11.25.0000.0000", KettleLightGuard.AllowedVersions);
+        Assert.Null(KettleLightGuard.Reason("2026.11.25.0000.0000"));
+        Assert.Contains("2026.11.25.0000.0000", KettleLightGuard.AllowedVersions);
     }
 
     [Fact]

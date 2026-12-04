@@ -138,12 +138,12 @@ internal readonly record struct GainAmount(int? Amount, int? AtLeast);
 internal static class KettleLightGuard
 {
     /// <summary>Game versions the offsets are allowed on. Add a version only after step 11 of docs/KETTLE_LIGHT.md passes on it.</summary>
-    public static readonly string[] AllowedVersions = ["2026.11.03.0000.0000"];
+    public static readonly string[] AllowedVersions = ["2026.11.03.0000.0000", "2026.11.25.0000.0000"];
 
     public static bool IsUnverified(string? gameVersion)
     {
 #if XIVFORAYS_DEV
-        return gameVersion == "2026.11.25.0000.0000";
+        return gameVersion == "2026.11.25.0000.0000" && Array.IndexOf(AllowedVersions, gameVersion) < 0;
 #else
         return false;
 #endif

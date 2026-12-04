@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.0.21
 
+- Eurekan kettle light: the kettle value reading is now switched on for game version 2026.11.25, which was checked against the screen (bar, yield, rollover and feeble amounts).
 - Every record now carries a session key, sequence and monotonic tick. Paired light uses packet amounts, ownership follows packet order with conservative grouping, and a settle step reports unmatched evidence and balance alarms. EXP uses packet values and defeats retain the enemy state snapshot at death. Packet ticks and candidate/FATE keys accompany verdicts; an off path restores fallback values at enqueue.
 
 - Capture revision 18 fixes three live finds: a bunny coffer first seen up to 40 yalms away (was 20) and bunny coffers served as event objects now pair with the found notice; gil received from a coffer ("You obtain N gil.") is recorded as item 1 in kind 9 and kind 29; and a capped currency notice without an item link (poetics) now moves that currency from paid to not received with reason 1 in FATE rewards.
