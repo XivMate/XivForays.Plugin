@@ -276,6 +276,26 @@ public sealed class ChecklistTests
         Assert.Empty(new ChecklistState(null).PersistedCounts());
     }
 
+    [Fact]
+    public void CountedKillMemoryIsBoundedAndDropsTheOldestFirst()
+    {
+        var tracker = new ChecklistTracker();
+        for (var i = 0; i < ChecklistTracker.CountedLimit + 5; i++)
+        {
+            var at = At + i * 1000L;
+            var track = NumberedTrack(i + 100);
+            Assert.Null(tracker.Note(Defeat() with { ObservedAtMs = at, EnemyTrackId = track }));
+            Assert.NotNull(tracker.Note(Gain() with { ObservedAtMs = at + 100, DefeatTrackId = track }));
+        }
+        var latest = At + (ChecklistTracker.CountedLimit + 4) * 1000L;
+        var newest = NumberedTrack(ChecklistTracker.CountedLimit + 104);
+        Assert.Null(tracker.Note(Defeat() with { ObservedAtMs = latest + 200, EnemyTrackId = newest }));
+        Assert.Null(tracker.Note(Gain() with { ObservedAtMs = latest + 300, DefeatTrackId = newest }));
+        var oldest = NumberedTrack(100);
+        Assert.Null(tracker.Note(Defeat() with { ObservedAtMs = latest + 400, EnemyTrackId = oldest }));
+        Assert.NotNull(tracker.Note(Gain() with { ObservedAtMs = latest + 500, DefeatTrackId = oldest }));
+    }
+
     private static Guid NumberedTrack(int number) => new(number, 0, 1, new byte[8]);
 
     private static Observation Defeat(byte enemyLevel = Level) => new()

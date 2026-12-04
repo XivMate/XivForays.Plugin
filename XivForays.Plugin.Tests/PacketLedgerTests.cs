@@ -61,7 +61,7 @@ public class PacketLedgerTests
         Packet(ledger, 1, 100, 9, 100);
         var full = Pair(ledger, 110).Amount;
         Assert.Equal(AmountKind.AtLeast, full.Kind);
-        Assert.Equal(107, full.Amount);
+        Assert.Equal(7, full.Amount);
         Packet(ledger, 2, 200, 9, 100);
         var again = Pair(ledger, 210).Amount;
         Assert.Equal(AmountKind.AtLeast, again.Kind);

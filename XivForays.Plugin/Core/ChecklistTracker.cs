@@ -9,10 +9,11 @@ internal sealed class ChecklistTracker
 {
     public const int PendingLimit = 32;
     public const long PendingAgeMs = 120_000;
+    public const int CountedLimit = 256;
 
     private readonly Dictionary<(Guid Visit, Guid Track), (long At, int Level)> defeats = new();
     private readonly Dictionary<(Guid Visit, Guid Track), (long At, ExpEvidence Evidence)> exp = new();
-    private readonly HashSet<Guid> countedTracks = new();
+    private readonly Dictionary<Guid, long> countedTracks = new();
     private long latestAt = long.MinValue;
 
     private readonly record struct ExpEvidence(int Level, int GroupSize);
@@ -36,7 +37,7 @@ internal sealed class ChecklistTracker
         if (observation.Kind == ObservationKind.SelfDefeat &&
             observation.EnemyMatch is (byte)EnemyMatch.NameUnique or (byte)EnemyMatch.ActorDeath &&
             observation.EnemyTrackId is { } defeatTrack &&
-            observation.EnemyElementalLevel is { } enemyLevel && !countedTracks.Contains(defeatTrack))
+            observation.EnemyElementalLevel is { } enemyLevel && !countedTracks.ContainsKey(defeatTrack))
         {
             var key = (observation.VisitId, defeatTrack);
             if (exp.Remove(key, out var gain))
@@ -45,7 +46,7 @@ internal sealed class ChecklistTracker
             Remember(defeats, key, (at, enemyLevel));
         }
         else if (observation.Kind == ObservationKind.ElementalExp && observation.HasCleanDefeatLink &&
-                 observation.DefeatTrackId is { } expTrack && !countedTracks.Contains(expTrack) &&
+                 observation.DefeatTrackId is { } expTrack && !countedTracks.ContainsKey(expTrack) &&
                  observation.GroupSize is { } groupSize &&
                  (observation.ExpLevelBefore ?? observation.PlayerElementalLevel) is { } level &&
                  level is >= ChecklistTasks.MinLevel and <= ChecklistTasks.MaxLevel)
@@ -67,7 +68,9 @@ internal sealed class ChecklistTracker
         if (ChecklistTasks.KillTask(gain.GroupSize, gap) is not { } taskId)
             return null;
 
-        countedTracks.Add(track);
+        if (countedTracks.Count >= CountedLimit && !countedTracks.ContainsKey(track))
+            countedTracks.Remove(countedTracks.MinBy(pair => pair.Value).Key);
+        countedTracks[track] = latestAt;
         return (gain.Level, taskId);
     }
 

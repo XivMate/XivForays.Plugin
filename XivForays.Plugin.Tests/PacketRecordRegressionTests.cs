@@ -113,7 +113,7 @@ public class PacketRecordRegressionTests
         var fallback = GainRecords.Build(pending with { Context = new Observation() }, after, null, before);
         var stamped = GainRecords.Build(pending, after, null, before);
         Assert.Equal(full ? null : 10, stamped.GainAmount);
-        Assert.Equal(full ? 107 : null, stamped.GainAtLeast);
+        Assert.Equal(full ? 7 : null, stamped.GainAtLeast);
         stamped = PacketStamp.LightIdentity(stamped, new Observation { GameId = 71, EnemyTrackId = Track, Form = 3 });
         stamped = PacketStamp.AtEmit(stamped, PacketPath.On, PacketPathWhy.None, Balance.Balanced);
         ledger.MarkGap("1");

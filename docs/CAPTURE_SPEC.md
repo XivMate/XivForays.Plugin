@@ -46,8 +46,8 @@ The original two POST routes retain their JSON shape and collection layout. Live
 
 ### Versioned observations
 
-Development-only kettle validation: `XIVFORAYS_DEV` builds allow game build `2026.11.25.0000.0000` as unverified in
-Pagos and Pyros; release builds still read only `2026.11.03.0000.0000`. On each light notice and 1 s tick, local
+Kettle validation: release and development builds allow game builds `2026.11.03.0000.0000` and
+`2026.11.25.0000.0000` in Pagos and Pyros. On each light notice and 1 s tick, local
 development logs record the raw director and block addresses plus yield and bar. Observer record kinds 20 and 22
 append `director`, `block`, `yield`, `bar`, `unverified=1`, preserving existing fields and their order. Missing values
 are `-`. These raw addresses are not uploaded. Debug shows `kettle value read: unverified` while enabled. The gate,

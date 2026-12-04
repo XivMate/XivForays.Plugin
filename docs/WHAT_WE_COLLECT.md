@@ -95,9 +95,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   completion just before it most likely caused it (monster id, level, whether it was mutated or adapted, your chain at
   the kill, kill by you or a party member as a category), and how many people are in your party. If several kills could
   have caused it, the record says so instead of guessing. Numbers only.
-  Development builds can read game build `2026.11.25.0000.0000` for validation, marked unverified in Debug and local
-  diagnostics. On each notice and 1 s tick, those diagnostics include the director and kettle block addresses and raw
-  yield/bar values. Addresses stay local and are not uploaded. Release builds keep that new-build read disabled.
+  Release builds read game builds `2026.11.03.0000.0000` and `2026.11.25.0000.0000`; any other build reads nothing.
+  Development builds also write local diagnostics with the director and kettle block addresses and raw yield/bar
+  values on each notice and 1 s tick. Addresses stay local and are not uploaded.
 - **Your FATE rewards (kind 24):** each time a FATE finishes and you were in it, the FATE's game id and
   level, your participation rank (gold, silver or bronze) and the rewards the game's own reward window lists (item ids,
   amounts, experience, and elemental experience from capture revision 10), every item you actually received after it

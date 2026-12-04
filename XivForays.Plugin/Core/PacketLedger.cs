@@ -227,6 +227,10 @@ internal sealed partial class PacketLedger
             {
                 amount = delta;
                 kind = y == 9 && b == 100 ? AmountKind.AtLeast : AmountKind.Exact;
+                // Reaching yield 9 sets the bar to 100 whatever was left over, so a newly filled kettle only proves the
+                // gain was at least what it took to roll into the last yield. An already full kettle stays at 0.
+                if (kind == AmountKind.AtLeast && !(first.Yield == 9 && first.Bar == 100))
+                    amount = (y - first.Yield) * 100 - first.Bar;
                 reason = kind == AmountKind.AtLeast ? KettleWhy.FullKettle : KettleWhy.None;
             }
         }

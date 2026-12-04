@@ -56,8 +56,8 @@ Pagos and new-build screen matching still need the in-game checks below.
 
 These guards apply to memory readings independently of packet capture:
 
-1. `KettleLightGuard.AllowedVersions` accepts verified build `2026.11.03.0000.0000`. Development builds also allow
-   `2026.11.25.0000.0000` as unverified. Other builds return no memory value with one status log line. Paired
+1. `KettleLightGuard.AllowedVersions` accepts builds `2026.11.03.0000.0000` and
+   `2026.11.25.0000.0000`. Other builds return no memory value with one status log line. Paired
    packet records can still carry values; unpaired records are notice-only when memory is unavailable.
 2. Sanity limits are bar 0 to 120 and yield 0 to 999. One impossible reading disables this source for the
    session. These defensive read limits are separate from the packet amount scale of 100 per yield and full
@@ -128,4 +128,4 @@ Needs a build installed by the maintainer; nothing here is done by the plugin fo
 8. Fill the kettle and kill again: a 9027 record with `lightFull` true.
 9. Convert at the Crystal Forge: a record with `forgeEmptied` true (row 3743). The paired packet supplies its after value and keeps any residual bar as the next baseline. Check memory separately when enabled.
 10. Leave for Anemos or Hydatos: no kind 20 records. Untick Eureka: none either.
-11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)" for the verified build. Development builds on 2026.11.25.0000.0000 instead show `UNVERIFIED` and the Debug status above; all other builds say the memory source is off and why. Packet capture can remain on independently. For an exact packet step, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount. Unit tests check gating and safe reads only; new-build screen matching remains an in-game check.
+11. Check the Dalamud log first: expect "Kettle light value is on (game version 2026.11.03.0000.0000)" for the verified build. 2026.11.25.0000.0000 shows the same line with its own version; all other builds say the memory source is off and why. Packet capture can remain on independently. For an exact packet step, `lightBarBefore + lightDelta == lightBarAfter` when the yield did not change, and the delta matches the grade across kills. Relog and change zone once and confirm the numbers still match the screen. The cap is 100; confirm one rollover still gives a sensible amount. Unit tests check gating and safe reads only; new-build screen matching remains an in-game check.
