@@ -3,7 +3,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
-/// <summary>Uses only a chain reward linked to the same death; notice order never supplies ownership.</summary>
+/// <summary>Uses same-death packet ownership, including the display rule for unlinked chains.</summary>
 internal static class PacketChainRecords
 {
     /// <summary>A display copy only. The observation supplied to enqueue keeps its original fields.</summary>
@@ -54,10 +54,19 @@ internal static class PacketChainRecords
                 if (ordinal is { } key && defeatPackets.TryGetValue(key, out var seq)) deathSeq = seq;
                 break;
         }
-        if (deathSeq is not { } death || ledger.DeathOf(death) == null || ledger.RewardsOf(death).Chain is not { } chain)
-            return record;
-        var link = ledger.LinkOf(chain.PacketSeq);
-        if (link?.Verdict != LinkVerdict.Linked || link.OwnerDeathSeq != death) return record;
+        if (deathSeq is not { } death || ledger.DeathOf(death) == null) return record;
+        var chain = ledger.RewardsOf(death).Chain;
+        if (chain != null)
+        {
+            var link = ledger.LinkOf(chain.PacketSeq);
+            if (link?.Verdict != LinkVerdict.Linked || link.OwnerDeathSeq != death) return record;
+        }
+        else
+        {
+            // Chain zero has no notice or link. The display rule requires a unique, non-FATE owner.
+            chain = ledger.ChainForDisplay(death);
+            if (chain == null) return record;
+        }
         var result = record with { ChainFromPacket = true,
             ChainBeforePacket = record.Kind == ObservationKind.Loot ? record.LootKillChainNumber : record.ChainNumber,
             LootTierBeforePacket = record.Kind == ObservationKind.Loot ? record.LootChainTierCrossed : null,

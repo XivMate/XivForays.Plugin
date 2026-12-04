@@ -31,7 +31,7 @@ public class PacketChainRecordsTests
         Assert.False(record.ChainFromPacket);
         Assert.Equal(stats, ledger.Stats);
         Assert.Equal(entries, ledger.Entries);
-        // Chain zero remains display-only and must not create an upload chain reward or notice pairing.
+        // The shared ownership lookup must not create a ledger link or notice pairing for chain zero.
         if (number == 0) Assert.Null(ledger.RewardsOf(1).Chain);
     }
 
@@ -84,7 +84,7 @@ public class PacketChainRecordsTests
         Chain(ledger, 4, 120, 1);
         Assert.Equal(0u, ledger.ChainForDisplay(1)?.Number);
         Assert.Equal(1u, ledger.ChainForDisplay(3)?.Number);
-        // The ordinary positive-chain link stays grouped, preserving upload behavior.
+        // The ordinary positive-chain link stays grouped; the display lookup does not mutate it.
         Assert.Equal(LinkVerdict.GroupedSeveralDeaths, ledger.LinkOf(4)?.Verdict);
     }
 
@@ -99,12 +99,105 @@ public class PacketChainRecordsTests
         Kind = ObservationKind.SelfDefeat, TerritoryId = ForayZones.EurekaPyros,
         ChainNumber = 9, NoticeOrdinal = 71
     }, ledger.PairDefeat(120), ledger.PathState, ledger.Why, ledger);
-    private static Observation Reward(PacketLedger ledger, ObservationKind kind, long tick = 120)
+    private static Observation Reward(PacketLedger ledger, ObservationKind kind, long tick = 120, long seq = 4)
     {
-        ledger.Add(4, tick, 0, 109, Director, kind == ObservationKind.ElementalExp ? 0x80000010u : 6u,
+        ledger.Add(seq, tick, 0, 109, Director, kind == ObservationKind.ElementalExp ? 0x80000010u : 6u,
             0, 10, 1, 0);
         var pair = kind == ObservationKind.ElementalExp ? ledger.PairExp(1, tick + 10) : ledger.PairLight(false, tick + 10);
         return PacketStamp.ForNotice(new Observation { Kind = kind, ChainNumber = 9 }, pair, ledger.PathState, ledger.Why, ledger);
+    }
+
+    [Theory]
+    [InlineData(9)] [InlineData(13)] [InlineData(20)] [InlineData(22)] [InlineData(25)]
+    public void UnlinkedChainZeroCorrectsOwnKillAndRestoresAtEnqueueWhenOff(int kind)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        var record = kind == 9 ? new Observation { Kind = ObservationKind.Loot, ChainNumber = 10,
+            LootKillChainNumber = 1, LootChainTierCrossed = true, ExpLinkCandidateOrdinals = [71] } :
+            (kind == 13 ? Defeat(ledger) : Reward(ledger, (ObservationKind)kind)) with { ChainNumber = 1 };
+        Assert.Null(ledger.LinkOf(2));
+        Assert.Null(ledger.RewardsOf(1).Chain);
+
+        var result = PacketChainRecords.Apply(record, ledger, Defeats);
+
+        Assert.Equal(0u, kind == 9 ? result.LootKillChainNumber : result.ChainNumber);
+        Assert.True(result.ChainFromPacket);
+        Assert.Equal(1u, result.ChainBeforePacket);
+        Assert.Equal(0u, result.PktChainNumber);
+        Assert.Equal(3000u, result.PktChainSecondsX100);
+        Assert.Equal(result, PacketChainRecords.Apply(result, ledger, Defeats));
+        Assert.Equal(record, PacketChainRecords.Restore(result));
+        ledger.Disable("hook");
+        Assert.Equal(record, PacketChainRecords.Apply(result, ledger, Defeats));
+        var enqueued = PacketStamp.AtEnqueue(result, ledger.PathState, ledger.Why);
+        Assert.Equal(kind == 9 ? record.LootKillChainNumber : record.ChainNumber,
+            kind == 9 ? enqueued.LootKillChainNumber : enqueued.ChainNumber);
+        Assert.Equal(record.LootChainTierCrossed, enqueued.LootChainTierCrossed);
+        Assert.False(enqueued.ChainFromPacket);
+        Assert.Null(enqueued.PktChainNumber);
+        Assert.Null(enqueued.PktChainSecondsX100);
+        Assert.Equal((byte)PacketPath.Off, enqueued.PacketPath);
+    }
+
+    [Theory]
+    [InlineData(9, 0)] [InlineData(9, 1)]
+    [InlineData(13, 0)] [InlineData(13, 1)]
+    [InlineData(20, 0)] [InlineData(20, 1)]
+    [InlineData(22, 0)] [InlineData(22, 1)]
+    [InlineData(25, 0)] [InlineData(25, 1)]
+    public void BurstRecordsUseEachDeathsOwnChainIncludingConsecutiveZeros(int kind, int secondNumber)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        Chain(ledger, number: 0);
+        var first = kind == 9 ? new Observation { Kind = ObservationKind.Loot, LootKillChainNumber = 9,
+            ExpLinkCandidateOrdinals = [71] } : kind == 13 ? Defeat(ledger) :
+            Reward(ledger, (ObservationKind)kind, 120, 3);
+        Death(ledger, 5, 140);
+        Chain(ledger, 6, 150, (uint)secondNumber);
+        var second = kind == 9 ? first with { ExpLinkCandidateOrdinals = [72] } : kind == 13 ?
+            PacketStamp.ForNotice(new Observation { Kind = ObservationKind.SelfDefeat,
+                TerritoryId = ForayZones.EurekaPyros, ChainNumber = 9 }, ledger.PairDefeat(160),
+                ledger.PathState, ledger.Why, ledger) : Reward(ledger, (ObservationKind)kind, 160, 7);
+        var map = new Dictionary<long, long> { [71] = 1, [72] = 5 };
+        if (kind is 20 or 22 or 25)
+        {
+            Assert.Equal((byte)LinkVerdict.Linked, second.PktVerdict);
+            Assert.Equal(5, second.PktOwnerSeq);
+        }
+        var firstResult = PacketChainRecords.Apply(first, ledger, map);
+        var secondResult = PacketChainRecords.Apply(second, ledger, map);
+        Assert.Equal(0u, kind == 9 ? firstResult.LootKillChainNumber : firstResult.ChainNumber);
+        Assert.Equal((uint)secondNumber, kind == 9 ? secondResult.LootKillChainNumber : secondResult.ChainNumber);
+        Assert.True(firstResult.ChainFromPacket);
+        Assert.True(secondResult.ChainFromPacket);
+    }
+
+    [Theory]
+    [InlineData(9, 0)] [InlineData(9, 2353)] [InlineData(9, 2357)]
+    [InlineData(13, 0)] [InlineData(13, 2353)] [InlineData(13, 2357)]
+    [InlineData(20, 0)] [InlineData(20, 2353)] [InlineData(20, 2357)]
+    [InlineData(22, 0)] [InlineData(22, 2353)] [InlineData(22, 2357)]
+    [InlineData(25, 0)] [InlineData(25, 2353)] [InlineData(25, 2357)]
+    public void ChainZeroFallbackRejectsAmbiguousDeathsAndFatesEvenForLinkedRewards(int kind, int fateCategory)
+    {
+        var ledger = new PacketLedger();
+        Death(ledger);
+        var record = kind == 9 ? new Observation { Kind = ObservationKind.Loot, LootKillChainNumber = 1,
+            ExpLinkCandidateOrdinals = [71] } : kind == 13 ? Defeat(ledger) :
+            Reward(ledger, (ObservationKind)kind, 101);
+        if (fateCategory == 0) Death(ledger, 5, 125);
+        else ledger.Add(5, 125, 0, (uint)fateCategory, 71, 1, 0, 0, 0, 0);
+        Chain(ledger, 6, 130, 0);
+        if (kind is 20 or 22 or 25)
+        {
+            Assert.Equal((byte)LinkVerdict.Linked, record.PktVerdict);
+            Assert.Equal(1, record.PktOwnerSeq);
+        }
+        Assert.Null(ledger.ChainForDisplay(1));
+        Assert.Equal(record, PacketChainRecords.Apply(record, ledger, Defeats));
     }
 
     [Fact]
@@ -119,9 +212,11 @@ public class PacketChainRecordsTests
         Assert.Equal(loot, PacketChainRecords.Apply(loot, ledger, map));
         Chain(ledger, tick: 130);
         ledger.PairChain(10, 140);
+        Assert.Equal(LinkVerdict.Linked, ledger.LinkOf(2)?.Verdict);
         var result = PacketChainRecords.Apply(loot, ledger, map);
         Assert.Equal(10u, result.LootKillChainNumber);
         Assert.Equal(9u, result.ChainNumber);
+        Assert.Equal(10u, result.PktChainNumber);
         Assert.True(result.LootChainTierCrossed);
         Assert.Equal(loot.ExpLinkMethod, result.ExpLinkMethod);
         Assert.Equal(loot.ExpLinkCandidateOrdinals, result.ExpLinkCandidateOrdinals);
@@ -137,6 +232,8 @@ public class PacketChainRecordsTests
         var record = kind == 13 ? Defeat(ledger) : Reward(ledger, (ObservationKind)kind);
         var result = PacketChainRecords.Apply(record, ledger, Defeats);
         Assert.Equal(10u, result.ChainNumber);
+        Assert.True(result.ChainFromPacket);
+        Assert.Equal(9u, result.ChainBeforePacket);
         Assert.Equal(10u, result.PktChainNumber);
         Assert.Equal(3000u, result.PktChainSecondsX100);
         Assert.Equal(result, PacketChainRecords.Apply(result, ledger, Defeats));
