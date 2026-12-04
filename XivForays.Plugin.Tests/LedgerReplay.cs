@@ -34,8 +34,11 @@ internal static class LedgerReplay
 
     internal static List<Row> Replay(string session, IEnumerable<string> lines) => ReplaySession(session, lines).Light;
 
-    internal static SessionResult ReplaySession(string session, IEnumerable<string> lines)
+    internal static SessionResult ReplaySession(string session, IEnumerable<string> lines, long? player = null)
     {
+        if (player == null && long.TryParse(Environment.GetEnvironmentVariable("XIVFORAYS_REPLAY_PLAYER"),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var replayPlayer))
+            player = replayPlayer;
         var events = lines.Select(line => Regex.Matches(line, @"(?:^|\s)([a-zA-Z0-9_]+)=([^\s]+)")
             .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value))
             .Where(e => e.ContainsKey("seq") && e.ContainsKey("tick"))
@@ -95,6 +98,9 @@ internal static class LedgerReplay
                     linkRows.Add(new LinkRow(session, seq, tick, kind, seq, link, false, null));
                 }
             }
+            else if (e.GetValueOrDefault("hook") == "fx" && player != null &&
+                     OptionalNumber(e, "src") == player && OptionalNumber(e, "action") is >= 0 and <= uint.MaxValue)
+                ledger.NoteItemUse(seq, tick, (uint)Number(e, "action"));
             else if (e.GetValueOrDefault("hook") is "invu" or "inv")
             {
                 var update = e.GetValueOrDefault("hook") == "invu";

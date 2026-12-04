@@ -51,6 +51,7 @@ internal sealed partial class PacketLedger
     internal const long KeepUs = 30_000_000, PairUs = 500_000;
     private readonly object gate = new();
     private readonly List<LedgerEntry> entries = [];
+    private readonly List<(long TickUs, uint Item)> itemUses = [];
     private readonly HashSet<long> pairedPackets = [];
     private readonly HashSet<long> pairedNotices = [];
     private readonly Dictionary<uint, (int Yield, int Bar)> baselines = [];
@@ -194,8 +195,24 @@ internal sealed partial class PacketLedger
     private void Trim(long tickUs)
     {
         newestTick = Math.Max(newestTick, tickUs);
+        itemUses.RemoveAll(use => OlderThan(newestTick, use.TickUs, KeepUs));
         Drop(entries.Where(e => settled.Contains(e) && OlderThan(newestTick, e.TickUs, KeepUs)).ToArray());
     }
+
+    /// <summary>Own item-use evidence stays outside the packet journal and never establishes a loot gain.</summary>
+    public void NoteItemUse(long seq, long tickUs, uint item) => Guard(() =>
+    {
+        if (path != PacketPath.On) return;
+        item = item >= 1_000_000 ? item - 1_000_000 : item;
+        if (item == 0) return;
+        Trim(tickUs);
+        if (OlderThan(newestTick, tickUs, KeepUs)) return;
+        var index = itemUses.FindIndex(use => use.TickUs > tickUs);
+        if (index < 0) itemUses.Add((tickUs, item));
+        else itemUses.Insert(index, (tickUs, item));
+        if (itemUses.Count > 256) itemUses.RemoveAt(0);
+        RefreshCountedPackets();
+    });
 
     public void NoteMemoryBaseline(Guid currentVisit, int yield, int bar, long tickUs) => Guard(() =>
     {

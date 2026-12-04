@@ -481,7 +481,7 @@ and is throttled to one per 60 s. These diagnostics introduce no new release fil
 Unmatched reward and forge packets are alarms; deaths without notices have their own count and never enter the
 alarm or quiet packet counters. Quiet packets do not trigger or change the packet alarm line.
 
-Bag containers 0 to 3 keep the last received item and quantity per slot in a map bounded to 2048 slots and cleared on scope reset. A same-item decrease, or item 0 or quantity 0 emptying an observed stack, is quiet even near a loot notice. Entries save the previous stack at arrival, independent of settlement order, and every update advances the baseline. Increases retain loot pairing and alarm behavior, except that an exact same-item decrease from another slot within 500 ms can explain one increase from a known stack or empty slot. Each decrease explains at most one increase; unknown slots and different nonempty items cannot establish a move.
+Bag containers 0 to 3 keep the last received item and quantity per slot in a map bounded to 2048 slots and cleared on scope reset. A baseline older than 30 s is not trusted. A same-item decrease, or item 0 or quantity 0 emptying an observed stack, is quiet even near a loot notice. Entries save the previous stack at arrival, independent of settlement order, and every update advances the baseline. An unmatched update with a slot, a nonzero item and no trusted earlier value is also quiet when an own item-use action matches that item within 1 s in either order, regardless of quantity. The action id equals the item id; HQ adds 1000000, which the ledger removes before matching. Own uses stay outside the journal in a separate list capped at 256, expire after 30 s relative to the newest use or ledger tick, and clear on scope reset. Only the local player's actions feed this development-only hook route, under the normal framework-thread, sharing, territory, scope and packet-path gates. A known baseline, including an empty slot or a different item, cannot use this route to hide a gain. The move rule was removed: an increase is never quiet because of a matching decrease in another slot. A real move keeps its decrease quiet and raises the alarm once for its unmatched increase.
 
 Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
 counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
@@ -526,10 +526,10 @@ except for these quiet classes:
   consume the nearest unused gil carrier, with carrier sequence breaking equal-distance ties. One gil carrier
   explains one gil update. Other currency items with a changed or unknown stack remain alarms.
 
-Bag updates without a decrease, an exact move or an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
+Bag updates without a decrease, qualifying own item-use evidence or an explaining consumed 3743 carrier, unknown or missing containers, other containers, director sub 1
 item awards, and reward or forge packets without a notice remain alarms. `UnmatchedPackets` counts only alarms;
 `QuietPackets` counts quiet entries once per settled entry in session statistics and per settlement report.
-The metadata-only test compares the stack with the last seen item and quantity of the same container slot, ignoring the update context (recordings show the context changes between updates of one stack). An observed login dump seeds that slot's baseline, so an identical update is metadata-only and quiet in the eligible containers above. An update to a slot never observed has no baseline and stays an alarm unless explained by a carrier under the rules above.
+The metadata-only test compares the stack with the last seen item and quantity of the same container slot, ignoring the update context (recordings show the context changes between updates of one stack). An observed login dump seeds that slot's baseline, so an identical update is metadata-only and quiet in the eligible containers above. An update to a slot never observed has no baseline and stays an alarm unless explained by qualifying own item-use evidence or a carrier under the rules above.
 Raw inventory entries retain nullable container and slot numbers, the previous bag stack when known, and a metadata-only flag, which defaults to false;
 older four-argument callers mean unknown container.
 Stored settled classifications are corrected when retained evidence arrives, including in-order appends after
@@ -549,6 +549,10 @@ The replay preserves missing or non-numeric containers as unknown. Missing or in
 metadata baseline and delta feeds for that line; the ledger's bag comparison needs a valid container and slot but ignores context. Inventory dumps only seed metadata and delta baselines; updates check metadata before observing
 the stack and also append the raw packet. Replay loot comes only from initial kind 9 receipts with source chat or
 logmessage; the later observation copy without a source does not feed loot again.
+Replay accepts own `hook=fx` evidence only when `XIVFORAYS_REPLAY_PLAYER` supplies a decimal entity id matching
+the line's `src`, or the helper receives an explicit player id for a synthetic test. An action must be present;
+the ledger normalizes HQ action ids. With the environment variable unset and no explicit player, action lines do
+not change replay results. The player id is used only inside the replay helper and is never added to ledger entries.
 Recordings have no visit or territory fields, so replay baselines are conservative only within one recording scope.
 Every `hook=gap` line and every backward tick clears inventory baselines; the next update needs fresh evidence.
 

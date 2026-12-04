@@ -23,6 +23,7 @@ internal sealed partial class PacketLedger
     private void Rederive()
     {
         var derived = new PacketLedger();
+        derived.itemUses.AddRange(itemUses);
         foreach (var p in explanations) derived.explanations[p.Key] = p.Value;
         derived.consumedEvidence.UnionWith(consumedEvidence);
         var ordered = entries.OrderBy(e => e.TickUs).ThenBy(e => e.Seq).ToArray();

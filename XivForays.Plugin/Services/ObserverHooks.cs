@@ -137,6 +137,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
                 return;
             }
 
+            if (Plugin.ObjectTable.LocalPlayer is { } player && source == player.EntityId && header->ActionId != 0)
+                actorDeath.NoteItemUse(seq, entry.TickUs, header->ActionId);
+
             var count = (int)header->NumTargets;
             var loggedCount = targets == null ? 0 : Math.Min(count, ObserverLine.TargetCap);
             var effectsPerTarget = effects == null ? 0 : ObserverLine.EffectCap;

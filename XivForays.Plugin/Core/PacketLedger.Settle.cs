@@ -178,31 +178,6 @@ internal sealed partial class PacketLedger
             ? (entry.A1, entry.PreviousQuantity.Value - entry.A2) : null;
     }
 
-    private static uint BagIncrease(LedgerEntry entry)
-    {
-        if (!entry.InventoryPacket || entry.Container is not (>= 0 and <= 3) || entry.Slot == null ||
-            entry.A1 == 0 || entry.A2 == 0 || entry.PreviousItem == null || entry.PreviousQuantity == null) return 0;
-        if (entry.PreviousItem == 0 || entry.PreviousQuantity == 0) return entry.A2;
-        return entry.A1 == entry.PreviousItem && entry.A2 > entry.PreviousQuantity
-            ? entry.A2 - entry.PreviousQuantity.Value : 0;
-    }
-
-    private void ExplainBagMoves(Dictionary<EntryKey, QuietExplanation> assignments)
-    {
-        var decreases = entries.Where(e => BagDecrease(e) != null && !consumedEvidence.Contains(Key(e))).ToList();
-        foreach (var up in entries.Where(e => BagIncrease(e) > 0 && IsUnmatchedItem(e))
-                     .OrderBy(e => e.TickUs).ThenBy(e => e.Seq))
-        {
-            if (assignments.ContainsKey(Key(up))) continue;
-            var down = decreases.Where(e => Nearby(up, e) && (e.Container != up.Container || e.Slot != up.Slot) &&
-                    BagDecrease(e) is { } change && change.Item == up.A1 && change.Amount == BagIncrease(up))
-                .OrderBy(e => Math.Abs((decimal)e.TickUs - up.TickUs)).ThenBy(e => e.Seq).FirstOrDefault();
-            if (down == null) continue;
-            assignments[Key(up)] = new QuietExplanation(Key(down));
-            decreases.Remove(down);
-        }
-    }
-
     // Uncounted assignments use retained evidence; counted reservations survive evidence eviction.
     private void ConsumeNearby(IEnumerable<LedgerEntry> recipients, IEnumerable<LedgerEntry> evidence,
         Dictionary<EntryKey, QuietExplanation> assignments, bool bag = false)
@@ -232,7 +207,6 @@ internal sealed partial class PacketLedger
         ConsumeNearby(entries.Where(e => e.InventoryPacket && e.Container is >= 0 and <= 3 && BagDecrease(e) == null),
             carriers.Where(e => assignments.TryGetValue(Key(e), out var explanation) &&
                 retainedNotices.Contains(explanation.Evidence)), assignments, bag: true);
-        ExplainBagMoves(assignments);
         return new QuietEvidence(assignments);
     }
 
@@ -240,6 +214,10 @@ internal sealed partial class PacketLedger
     {
         if (BagDecrease(entry) != null) return PacketClassification.Quiet;
         if (!IsUnmatchedPacket(entry)) return PacketClassification.None;
+        if (entry.InventoryPacket && entry.Container is >= 0 and <= 3 && entry.Slot != null &&
+            entry.PreviousItem == null && entry.A1 > 0 && itemUses.Any(use => use.Item == entry.A1 &&
+                Math.Abs((decimal)use.TickUs - entry.TickUs) <= 1_000_000))
+            return PacketClassification.Quiet;
         if (evidence.Assignments.ContainsKey(Key(entry))) return PacketClassification.Quiet;
         if (entry.InventoryPacket && entry.MetadataOnly &&
             (entry.Container is 1000 or 2000 or >= 3200 and <= 3599))
@@ -533,6 +511,7 @@ internal sealed partial class PacketLedger
         countedPackets.Clear();
         explanations.Clear(); consumedEvidence.Clear();
         bagSlots.Clear();
+        itemUses.Clear();
         // Session counters and the bounded alarm and quiet audit lists survive visit resets.
     }
 }

@@ -38,6 +38,17 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal void ClearInventoryPackets() => ledger.Guard(() => { inventory.Clear(); inventoryScope = null; });
     internal void DisablePacketPath() => ledger.Disable("guard");
 
+    internal void NoteItemUse(long seq, long tick, uint action) => ledger.Guard(() =>
+    {
+        if (!framework.IsInFrameworkUpdateThread) { ledger.MarkGap("thread"); return; }
+        if (!sharing() || !forays.IsInRecordableTerritory()) { ClearInventoryPackets(); return; }
+        var scope = (forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+        if (inventoryScope != scope) { inventory.Clear(); inventoryScope = scope; }
+        ledger.EnsureScope(scope.VisitId, scope.TerritoryId, scope.RecordingVersion);
+        if (ledger.PathState != PacketPath.On) { inventory.Clear(); return; }
+        ledger.NoteItemUse(seq, tick, action);
+    });
+
     /// <summary>Called only by the existing development inventory probes, with the normal packet gates.</summary>
     internal void NoteInventory(long seq, long tick, uint context, ushort container, ushort slot, uint item, uint quantity, bool update) =>
         ledger.Guard(() =>

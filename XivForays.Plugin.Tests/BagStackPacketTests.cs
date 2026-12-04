@@ -98,7 +98,7 @@ public class BagStackPacketTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ExactMoveUsesOneDecreaseOnce(bool upArrivesFirst)
+    public void ExactMoveAlarmsOnIncreaseInEitherArrivalOrder(bool upArrivesFirst)
     {
         var f = new Fixture();
         f.Seed(19);
@@ -106,18 +106,18 @@ public class BagStackPacketTests
         if (upArrivesFirst) f.Update(2, 11, slot: 1);
         f.Update(1, 18);
         if (!upArrivesFirst) f.Update(2, 11, slot: 1);
-        f.Verify([], [1, 2]);
+        f.Verify([2], [1]);
     }
 
     [Fact]
-    public void ExactMoveCanFillAKnownEmptySlotInAnotherBag()
+    public void ExactMoveIntoKnownEmptySlotInAnotherBagAlarms()
     {
         var f = new Fixture();
         f.Seed(19);
         f.Seed(0, item: 0, container: 3);
         f.Update(1, 0);
         f.Update(2, 19, container: 3);
-        f.Verify([], [1, 2]);
+        f.Verify([2], [1]);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class BagStackPacketTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void OneDecreaseCannotExplainTwoIncreases(bool settleBetween)
+    public void OneDecreaseDoesNotExplainEitherIncrease(bool settleBetween)
     {
         var f = new Fixture();
         f.Seed(19);
@@ -144,11 +144,11 @@ public class BagStackPacketTests
         f.Update(2, 11, slot: 1);
         if (settleBetween) f.Ledger.Settle(Tick + PacketLedger.SettleAgeUs + 1);
         f.Update(3, 11, slot: 2);
-        f.Verify([3], [1, 2]);
+        f.Verify([2, 3], [1]);
     }
 
     [Fact]
-    public void LateDecreaseCorrectsAnAlreadySettledMoveIncrease()
+    public void LateDecreaseLeavesAlreadySettledMoveIncreaseAlarm()
     {
         var f = new Fixture();
         f.Seed(19);
@@ -157,12 +157,12 @@ public class BagStackPacketTests
         f.Ledger.Settle(Tick + PacketLedger.SettleAgeUs + 1);
         Assert.Contains(1L, f.Ledger.UnmatchedPackets);
         f.Update(2, 18, tick: Tick + 1);
-        Assert.DoesNotContain(1L, f.Ledger.UnmatchedPackets);
-        f.Verify([], [1, 2]);
+        Assert.Contains(1L, f.Ledger.UnmatchedPackets);
+        f.Verify([1], [2]);
     }
 
     [Fact]
-    public void MoveReservationSurvivesEvidenceExpiryAndCannotBeReused()
+    public void MoveIncreasesStayAlarmsAfterDecreaseExpires()
     {
         var ledger = new PacketLedger();
         ledger.NoteInventoryPacket(-1, 0, 71, 19, 0, slot: 0);
@@ -177,23 +177,23 @@ public class BagStackPacketTests
         ledger.NoteInventoryPacket(3, Tick + 20, 71, 11, 0, slot: 2);
         ledger.Settle(Tick + PacketLedger.KeepUs + 2);
         Assert.False(ledger.Disabled);
-        Assert.Equal(2, ledger.Stats.QuietPackets);
-        Assert.Equal(4, ledger.Stats.UnmatchedPackets);
-        Assert.Equal(new long[] { 1, 2 }, ledger.QuietPackets);
+        Assert.Equal(1, ledger.Stats.QuietPackets);
+        Assert.Equal(5, ledger.Stats.UnmatchedPackets);
+        Assert.Equal(new long[] { 1 }, ledger.QuietPackets);
         Assert.Contains(3L, ledger.UnmatchedPackets);
     }
 
     [Theory]
-    [InlineData(500_000, true)]
-    [InlineData(500_001, false)]
-    public void MoveMustBeWithinPairingWindow(long gap, bool quiet)
+    [InlineData(500_000)]
+    [InlineData(500_001)]
+    public void MoveIncreaseAlarmsRegardlessOfPairingWindow(long gap)
     {
         var f = new Fixture();
         f.Seed(19);
         f.Seed(10, slot: 1);
         f.Update(1, 18);
         f.Update(2, 11, slot: 1, tick: Tick + gap);
-        f.Verify(quiet ? [] : [2], quiet ? [1, 2] : [1]);
+        f.Verify([2], [1]);
     }
 
     [Fact]
