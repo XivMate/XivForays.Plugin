@@ -260,8 +260,8 @@ for provider guards, failure isolation, coherent fallback state and validation b
 
 Release and development builds share one read-only `ActionEffectHandler.Receive` installation in
 `Services/ActionDamageHook.cs`. The development `fx` observer subscribes to that service instead of installing
-a second hook. Damage is read before the original handler, so the first hit can retain the enemy's pre-handler
-maximum HP. The original handler is always called. No game memory is written. Capture requires sharing, a
+a second hook. The original handler is called first, before capture work or development callbacks. HP is read
+after it returns, so a full-HP reading does not establish the pre-handler HP. No game memory is written. Capture requires sharing, a
 loaded recorded foray and the framework thread. Three read or thread faults disable damage capture until reload;
 the shared trampoline remains available to development diagnostics. An unresolved address leaves capture off.
 
@@ -274,44 +274,67 @@ uncounted, rather than guessed. Coverage can expose missing damage but cannot id
 
 | Side | Meaning |
 | --- | --- |
-| `dmgOwn` | Local player and a pet, chocobo or summon whose direct owner is the local player |
-| `dmgParty` | Current party members and their directly owned pets |
+| `dmgOwn` | Local player and a pet, chocobo or summon whose ownership chain reaches the local player |
+| `dmgParty` | Current party members and pets whose ownership chain reaches a party member |
 | `dmgOther` | Other resolved sources, including non-party players, their pets, NPCs and alliance members outside the local party |
-| `dmgUnknown` | Source cannot be resolved, or a non-local/non-party owner is missing or itself owned |
+| `dmgUnknown` | Missing or mismatched caster pointer, unresolved source or owner, or ownership traversal exceeding eight edges |
 
 Party entity IDs are copied into a fixed eight-entry snapshot at most once per second on the framework update.
 The snapshot affects future hits only. Earlier damage is never reclassified on a party join or leave. Direct
-ownership can identify own or party pets even if their owner is temporarily unloaded. Nested ownership is not
-followed. Runtime enemy, source and owner IDs are used only in memory by release capture, never uploaded or logged.
+ownership can identify own or party pets even if their owner is temporarily unloaded. Nested ownership is followed
+for at most eight edges; missing intermediate owners and cycles remain unknown. An unloaded source stays unknown
+even if its ID occurs in the party snapshot. Local player loss or replacement clears capture on the next framework
+update; the local player's death alone does not clear enemy totals. Runtime enemy, source and owner IDs are used only in memory by release capture, never uploaded or logged.
 The existing development observer retains its separately documented numeric runtime evidence.
 
 Kinds 13, 10, 25, 20 and 22 carry totals when the existing ledger identifies their single death. Kind 13 uses its
-paired death sequence; rewards use a Linked owner death, and chain ends do not acquire damage. Kind 9 uses the
+paired death sequence; rewards use a Linked owner death. Chain ends and FATE-source light are explicitly excluded,
+even if they retain an earlier notice's packet fields. Kind 9 uses the
 same defeat ordinal mapping as kill-chain propagation, including a sole candidate. Multiple candidates do not
 choose an enemy. No defeat, loot, reward or chain link is changed by damage capture.
 
 | Field | Meaning |
 | --- | --- |
 | `dmgOwn`, `dmgParty`, `dmgOther`, `dmgUnknown` | Nonnegative integer damage, each clamped to the signed int maximum |
-| `dmgMaxHp` | Maximum HP read at the first observed hit, clamped to the signed int maximum; absent if unknown |
+| `dmgMaxHp` | Latest nonzero maximum HP read on a hit, clamped to the signed int maximum; absent if unknown. A changed maximum clears first-hit confidence |
 | `outsiderTouched` | Other damage is positive, the death's resolved killer is other, or the defeat/notice category is 3 |
-| `dmgCoverage` | Sum of all four unclamped totals divided by the original maximum HP, rounded to three decimals; absent if maximum HP is unknown |
-| `dmgPath` | 1 when tracked from a first observed hit at full HP, otherwise 0 |
+| `dmgCoverage` | Sum of all four unclamped totals divided by the latest known maximum HP, rounded to three decimals; absent if maximum HP is unknown |
+| `dmgPath` | 1 when tracked from a first observed hit with full HP read after the handler and no known maximum-HP change, otherwise 0 |
 | `dmgPathWhy` | 0 OK, 1 hook not installed, 2 damage capture auto-off, 3 missing first-hit tracking or no matching accumulator, 4 sharing/content off |
 
-If the hook is off or no accumulator matches, totals, maximum HP, outsider flag and coverage are absent and the
-path explains why. A first observed hit below full HP retains partial totals with path 0 and reason 3. Full HP
+If the hook is off or no accumulator matches, totals, maximum HP and coverage are absent and the
+path explains why. The outsider flag can still be true from defeat/notice category 3; without damage or that
+positive evidence it is absent. A first observed hit below full HP retains partial totals with path 0 and reason 3. Full HP
 at first observation is evidence of coverage, not proof that no earlier damage was healed. Coverage is not capped
 at 1: overkill, healing or other missing evidence can change it. Unknown damage, missing DoT and late visibility
 prevent a zero outsider total alone from establishing that only the party harmed an enemy. Existing fields and
 serialization of observations without new fields are unchanged; newly captured eligible records add path flags
-even when the hook is off. These explicit off flags are the only new fields in that case.
+even when the hook is off, with a positive outsider flag when the defeat category supplies it. Thus stamping
+an eligible record with capture off is not byte-identical to its unstamped serialization. The requirement to
+send reason 1 for an unavailable hook conflicts with omitting all new fields in that case; the current wire
+contract retains explicit path flags. Observations whose new fields remain unset still serialize unchanged.
 
-Storage is in memory only: a preallocated 256-entry struct array, oldest-first eviction, current native object-table
-lookups without managed wrappers on hits, no LINQ, strings, boxing or per-hit allocation. Active accumulators are
-dropped on despawn at the next framework update and at death. Up to 256 death snapshots, keyed by capture sequence,
+Storage is in memory only: a preallocated 256-entry struct array and entity index, oldest-first eviction, current native object-table
+binary searches without managed wrappers on hits, no LINQ, strings, boxing or per-hit allocation. Accumulator lookup
+and removal use the preallocated hash index; admitting a new enemy scans at most 256 entries. Each callback reads
+at most 32 targets and eight effects per target. Larger target groups are truncated without throwing or disabling
+capture. Repeated nonzero global-sequence/target pairs are ignored within a fixed 8192-pair window; different
+targets of one action remain distinct. Sequence zero is not deduplicated. The window survives enemy eviction
+and clears on scope reset. Active accumulators are dropped on despawn at the next framework update and at death.
+Changed object address or base ID, or an observed dead-to-alive transition, clears old totals before reuse. Stored
+addresses are comparison tokens only and are never dereferenced later. Identical reuse wholly between observations
+cannot be distinguished without native lifecycle evidence. Up to 256 death snapshots, keyed by capture sequence,
 remain for delayed reward/loot links. Visit, recording-version and sharing changes, Reset and disposal clear the
-storage. No disk queue or per-hit timestamp, position or identity is added to uploads.
+storage. No disk queue or per-hit timestamp, position or identity is added to uploads. Loot must still refer to a
+death present in the ledger; an expired death mapping cannot revive old totals.
+
+Source review confirms that the damage payload contains four side totals and numeric status only, with no
+per-source breakdown. The privacy test pins all nine new wire fields and their scalar types and checks that
+synthetic runtime identities do not enter the stamped record. The development observer is a separate privacy
+boundary: its existing `fx` line includes runtime source/target IDs and hit timing, and expanded damage values
+are exact per effect. That local development evidence is not an anonymous side-total payload and is absent from
+release builds. The hook's original-first order, post-handler pointer validity, synchronous death ordering, pet
+ownership and native lifecycle still need in-game validation. Pure-logic tests cannot establish those properties.
 
 Replay adds `damage.tsv` in `XIVFORAYS_REPLAY_OUTDIR` without feeding anything new to the ledger. Columns are
 `session`, `seq`, `tickUs`, `nameId`, `own`, `dmgPcOther`, `dmgNpcSource`, `maxHp`, `coverage`, `expAmount`,

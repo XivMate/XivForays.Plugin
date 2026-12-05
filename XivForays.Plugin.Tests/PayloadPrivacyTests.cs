@@ -10,6 +10,30 @@ namespace XivForays.Plugin.Tests;
 public class PayloadPrivacyTests
 {
     [Fact]
+    public void DamageUploadsContainOnlySideTotalsAndNumericStatusWithoutRuntimeIdentity()
+    {
+        var accumulator = new DamageAccumulator();
+        var side = DamageAccumulator.Classify(987654321, 0, true, 1, new uint[] { 987654321 });
+        accumulator.Hit(123456789, side, 73, 100, true, 876543219, 765432198, 654321987);
+        var original = new Observation { Kind = ObservationKind.SelfDefeat };
+        var stamped = DamageRecords.Apply(original, accumulator.Find(123456789), 0);
+        var json = JsonSerializer.Serialize(stamped, ObservationJson.Options);
+        using var wire = JsonDocument.Parse(json);
+        using var baseline = JsonDocument.Parse(JsonSerializer.Serialize(original, ObservationJson.Options));
+        var added = wire.RootElement.EnumerateObject().Select(p => p.Name)
+            .Except(baseline.RootElement.EnumerateObject().Select(p => p.Name)).Order().ToArray();
+        Assert.Equal(new[] { "dmgCoverage", "dmgMaxHp", "dmgOther", "dmgOwn", "dmgParty", "dmgPath", "dmgPathWhy",
+            "dmgUnknown", "outsiderTouched" }.Order(), added);
+        foreach (var name in added)
+            Assert.Equal(name == "outsiderTouched" ? JsonValueKind.False : JsonValueKind.Number,
+                wire.RootElement.GetProperty(name).ValueKind);
+        foreach (var identity in new[] { "987654321", "123456789", "876543219", "765432198", "654321987" })
+            Assert.DoesNotContain(identity, json);
+        Assert.Equal(typeof(int?), typeof(Observation).GetProperty(nameof(Observation.DmgParty))!.PropertyType);
+        Assert.Equal(73, wire.RootElement.GetProperty("dmgParty").GetInt32());
+    }
+
+    [Fact]
     public void PacketWindowIngredientsSerializeOnlyNumericTicksAndCaptureKeys()
     {
         var record = new Observation { PktTickUs = 150, PktCandidateTicksUs = [100, 120], PktFateSeqs = [3, 4],
@@ -91,7 +115,7 @@ public class PayloadPrivacyTests
 
     // Game data ids whose names contain a personal fragment but are not personal: a BNpcName row and a nameplate icon.
     // currentworldid: the local player's OWN current world (kind 19, instance matching); no other player's world is sent.
-    private static readonly string[] AllowedNames = ["chainnumber", "nameid", "nameplateiconid", "currentworldid", "dmgparty"];
+    private static readonly string[] AllowedNames = ["chainnumber", "nameid", "nameplateiconid", "currentworldid"];
 
     [Theory]
     [InlineData(typeof(Observation))]
@@ -151,6 +175,11 @@ public class PayloadPrivacyTests
                 AssertOnlyApprovedFields(t, seen);
 
             var name = property.Name.ToLowerInvariant();
+            if (type == typeof(Observation) && property.Name == nameof(Observation.DmgParty))
+            {
+                Assert.Equal(typeof(int?), property.PropertyType); // One party-side total, never member identities or arrays.
+                continue;
+            }
             if (type == typeof(Observation) && name == "objectid")
             {
                 Assert.Equal(typeof(ulong), t);

@@ -27,6 +27,9 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private int version;
     private volatile bool active, autoOff;
     private int resetPending;
+#if XIVFORAYS_DEV
+    private int observerWarned;
+#endif
     private Hook<ActionEffectHandler.Delegates.Receive>? hook;
     private ActionEffectHandler.Delegates.Receive original = null!;
     public bool Installed { get; private set; }
@@ -75,7 +78,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private bool Scope()
     {
         var enabled = sharing() && forays.IsInRecordableTerritory();
-        if (!enabled || visit != forays.VisitId || version != forays.RecordingVersion)
+        if ((!enabled && active) || visit != forays.VisitId || version != forays.RecordingVersion)
         {
             Reset();
             visit = forays.VisitId;
@@ -98,24 +101,30 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         try
         {
             if (!Scope()) return;
+            var currentPlayer = objects.LocalPlayer?.EntityId ?? 0;
+            if (currentPlayer != player) { Reset(); player = currentPlayer; }
+            if (player == 0) { active = false; return; }
             var now = Environment.TickCount64;
             if (now >= nextParty)
             {
                 nextParty = now + 1000;
-                player = objects.LocalPlayer?.EntityId ?? 0;
                 partyCount = Math.Min(party.Length, partyIds.Length);
                 for (var i = 0; i < partyCount; i++) partyIds[i] = party[i]?.EntityId ?? 0;
             }
             for (var i = 0; i < damage.Capacity; i++)
             {
                 var entity = damage.EntityAt(i);
-                if (entity != 0 && Find(entity) == null) damage.Drop(entity);
+                if (entity == 0) continue;
+                var obj = Find(entity);
+                if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
+                    obj->OwnerId is not (0 or 0xE0000000)) damage.Drop(entity);
+                else damage.Observe(entity, (ulong)obj, obj->BaseId, ((BattleChara*)obj)->Health);
             }
         }
         catch (Exception) { Fault(); }
     }
 
-    // Walk the current native table, retaining no pointers between callbacks and creating no wrappers.
+    // Binary search the current native table, creating no managed wrappers or retained dereferenceable pointers.
     private static GameObject* Find(uint entity)
     {
         if (entity is 0 or 0xE0000000) return null;
@@ -137,23 +146,23 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         return null;
     }
 
-    private DamageSide Side(uint source)
+    private readonly struct NativeOwners : IDamageOwners
     {
-        var obj = Find(source);
-        var owner = obj == null ? 0 : obj->OwnerId;
-        var resolved = obj != null;
-        if (owner is not (0 or 0xE0000000))
+        public bool TryOwner(uint entity, out uint owner)
         {
-            // Resolve one ownership edge. Nested or unloaded owners remain unknown.
-            var parent = Find(owner);
-            resolved = parent != null && parent->OwnerId is 0 or 0xE0000000;
+            var obj = Find(entity);
+            owner = obj == null ? 0 : obj->OwnerId;
+            return obj != null;
         }
-        return DamageAccumulator.Classify(source, owner, resolved, player, partyIds.AsSpan(0, partyCount));
     }
+
+    private DamageSide Side(uint source) =>
+        DamageAccumulator.ResolveSide(source, player, partyIds.AsSpan(0, partyCount), new NativeOwners());
 
     private void Detour(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
+        original(source, caster, position, header, effects, targets);
 #if XIVFORAYS_DEV
         long seq = 0, tick = 0;
         try { seq = ObserverSeq.Next(); tick = CaptureKey.TickUs(); }
@@ -163,33 +172,39 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         {
             if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
             {
-                if (header->NumTargets > 32) throw new InvalidOperationException();
-                var side = Side(source);
-                for (var i = 0; i < header->NumTargets; i++)
+                var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
+                var count = Math.Min((int)header->NumTargets, 32);
+                for (var i = 0; i < count; i++)
                 {
                     if (targets[i].Type != 0) continue;
                     var obj = Find(targets[i].ObjectId);
                     if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
                         obj->OwnerId is not (0 or 0xE0000000)) continue;
                     var enemy = (BattleChara*)obj;
+                    damage.Observe(obj->EntityId, (ulong)obj, obj->BaseId, enemy->Health);
                     var first = enemy->MaxHealth > 0 && enemy->Health == enemy->MaxHealth;
                     var group = effects[i].Effects;
+                    uint amount = 0;
                     foreach (ref var effect in group)
                     {
                         // Effects applied to the source (retaliation) are not damage to this target.
                         if ((effect.Param4 & 0x80) != 0) continue;
-                        var amount = DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
-                        damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first);
+                        amount += DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
                     }
+                    damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first, header->GlobalSequence,
+                        (ulong)obj, obj->BaseId);
                 }
             }
             else if (!framework.IsInFrameworkUpdateThread && active) Fault();
         }
         catch (Exception) { Fault(); }
-        original(source, caster, position, header, effects, targets);
 #if XIVFORAYS_DEV
         try { Observed?.Invoke(seq, tick, source, caster, position, header, effects, targets); }
-        catch (Exception) { Warn("Action effect observer callback failed."); }
+        catch (Exception)
+        {
+            if (System.Threading.Interlocked.Exchange(ref observerWarned, 1) == 0)
+                Warn("Action effect observer callback failed.");
+        }
 #endif
     }
 
@@ -198,6 +213,8 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         try
         {
             if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || seq == 0) return;
+            var obj = Find(entity);
+            if (obj != null && !damage.Matches(entity, (ulong)obj, obj->BaseId)) damage.Drop(entity);
             var totals = damage.Find(entity);
             if (totals is { } t) totals = t with { OutsiderKill = Side(killer) == DamageSide.Other };
             deaths[nextDeath] = (seq, totals);

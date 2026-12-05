@@ -31,7 +31,8 @@ public class DamageTests
         damage.Hit(100, DamageSide.Own, 10, 100, true);
         damage.Hit(101, DamageSide.Party, 20, 200, false);
         damage.Hit(100, DamageSide.Own, 10, 999, false);
-        Assert.Equal(100u, damage.Find(100)!.Value.MaxHp);
+        Assert.Equal(999u, damage.Find(100)!.Value.MaxHp);
+        Assert.False(damage.Find(100)!.Value.FirstHit);
         damage.Hit(102, DamageSide.Other, 30, 300, true);
         Assert.Null(damage.Find(100));
         Assert.NotNull(damage.Find(101));
@@ -52,7 +53,7 @@ public class DamageTests
         Assert.Equal(0u, DamageAccumulator.Decode(6, 0xFFFF, 0x12, 0x40));
         var d = new DamageAccumulator();
         d.Hit(100, DamageSide.Own, uint.MaxValue, uint.MaxValue, true);
-        d.Hit(100, DamageSide.Own, uint.MaxValue, 1, false);
+        d.Hit(100, DamageSide.Own, uint.MaxValue, uint.MaxValue, false);
         var record = DamageRecords.Apply(new Observation { Kind = ObservationKind.SelfDefeat }, d.Find(100), 0);
         Assert.Equal(int.MaxValue, record.DmgOwn);
         Assert.Equal(int.MaxValue, record.DmgMaxHp);
@@ -69,7 +70,7 @@ public class DamageTests
             for (uint i = 0; i < 10_000; i++)
             {
                 var side = DamageAccumulator.Classify(i % 4 + 1, 0, true, 1, party);
-                damage.Hit(i % 300 + 100, side, DamageAccumulator.Decode(3, 10), 100, true);
+                damage.Hit(i % 300 + 100, side, DamageAccumulator.Decode(3, 10), 100, true, i + 1);
                 _ = damage.Find(i % 300 + 100);
                 if (i % 50 == 0) damage.Drop(i % 300 + 100);
             }
@@ -98,7 +99,7 @@ public class DamageTests
             Assert.Equal(why, off.DmgPathWhy);
             Assert.Equal((byte)0, off.DmgPath);
             Assert.DoesNotContain("dmgOwn", JsonSerializer.Serialize(off, ObservationJson.Options));
-            Assert.Null(off.OutsiderTouched);
+            Assert.True(off.OutsiderTouched);
         }
         Assert.DoesNotContain("dmg", JsonSerializer.Serialize(record, ObservationJson.Options));
     }
@@ -132,6 +133,133 @@ public class DamageTests
         Assert.Equal((byte)3, record.DmgPathWhy);
         Assert.Equal(0.333, record.DmgCoverage);
         Assert.False(record.OutsiderTouched);
+    }
+
+    [Theory]
+    [InlineData(1, 0)] [InlineData(2, 0)] [InlineData(11, 1)] [InlineData(12, 2)]
+    public void UnresolvedSourcesNeverUseCachedMembership(int source, int owner) =>
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.Classify((uint)source, (uint)owner, false, 1, new uint[] { 2 }));
+
+    [Fact]
+    public void AllianceOutsidePartyIsOtherAndMissingPetOwnerIsUnknown()
+    {
+        Assert.Equal(DamageSide.Other, DamageAccumulator.Classify(3, 0, true, 1, new uint[] { 2 }));
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.Classify(13, 3, false, 1, new uint[] { 2 }));
+        Assert.Equal(DamageSide.Own, DamageAccumulator.Classify(11, 1, true, 1, new uint[] { 2 }));
+        Assert.Equal(DamageSide.Party, DamageAccumulator.Classify(12, 2, true, 1, new uint[] { 2 }));
+    }
+
+    private readonly struct TestOwners(Dictionary<uint, uint> owners) : IDamageOwners
+    {
+        public bool TryOwner(uint entity, out uint owner) => owners.TryGetValue(entity, out owner);
+    }
+
+    [Fact]
+    public void NestedPetsResolveKnownOwnersWhileMissingSourcesAndCyclesStayUnknown()
+    {
+        var owners = new TestOwners(new Dictionary<uint, uint>
+        {
+            [11] = 1, [12] = 2, [13] = 3, [21] = 11, [22] = 12, [23] = 13,
+            [31] = 32, [32] = 31, [3] = 0, [41] = 99
+        });
+        uint[] party = [2];
+        Assert.Equal(DamageSide.Own, DamageAccumulator.ResolveSide(21, 1, party, owners));
+        Assert.Equal(DamageSide.Party, DamageAccumulator.ResolveSide(22, 1, party, owners));
+        Assert.Equal(DamageSide.Other, DamageAccumulator.ResolveSide(23, 1, party, owners));
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.ResolveSide(1, 1, party, owners));
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.ResolveSide(2, 1, party, owners));
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.ResolveSide(41, 1, party, owners));
+        Assert.Equal(DamageSide.Unknown, DamageAccumulator.ResolveSide(31, 1, party, owners));
+        for (uint i = 100; i < 10_000; i++)
+        {
+            // Also exercise the ownership path in the allocation check below.
+            _ = DamageAccumulator.ResolveSide(i % 3 + 21, 1, party, owners);
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10_000; i++) _ = DamageAccumulator.ResolveSide(21, 1, party, owners);
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void SequencesDeduplicatePerTargetAcrossInterleavedActionsAndReset()
+    {
+        var damage = new DamageAccumulator();
+        damage.Hit(100, DamageSide.Own, 10, 100, true, 7);
+        damage.Hit(101, DamageSide.Party, 20, 100, true, 7);
+        damage.Hit(100, DamageSide.Other, 30, 100, false, 8);
+        damage.Hit(100, DamageSide.Own, 10, 100, true, 7);
+        Assert.Equal(new DamageTotals(10, 0, 30, 0, 100, true), damage.Find(100));
+        Assert.Equal(20, damage.Find(101)!.Value.Party);
+        damage.Drop(100);
+        damage.Hit(100, DamageSide.Own, 10, 100, true, 7);
+        Assert.Null(damage.Find(100));
+        damage.Reset();
+        damage.Hit(100, DamageSide.Own, 10, 100, true, 7);
+        Assert.Equal(10, damage.Find(100)!.Value.Own);
+    }
+
+    [Fact]
+    public void ReusedEntityAndDeadToAliveTransitionCannotInheritTotals()
+    {
+        var damage = new DamageAccumulator();
+        damage.Hit(100, DamageSide.Own, 10, 100, true, address: 1000, baseId: 50);
+        damage.Hit(100, DamageSide.Other, 20, 200, true, address: 1001, baseId: 50);
+        Assert.Equal(new DamageTotals(0, 0, 20, 0, 200, true), damage.Find(100));
+        damage.Observe(100, 1001, 51, 200);
+        Assert.Null(damage.Find(100));
+        damage.Hit(100, DamageSide.Own, 10, 100, true, address: 1001, baseId: 51);
+        damage.Observe(100, 1001, 51, 0);
+        Assert.NotNull(damage.Find(100));
+        damage.Observe(100, 1001, 51, 100);
+        Assert.Null(damage.Find(100));
+    }
+
+    [Fact]
+    public void MaxHpCanBecomeKnownWithoutClaimingFirstHit()
+    {
+        var damage = new DamageAccumulator();
+        damage.Hit(100, DamageSide.Unknown, 10, 0, false);
+        damage.Hit(100, DamageSide.Own, 10, 100, true);
+        Assert.Equal(0.2, damage.Find(100)!.Value.Coverage);
+        Assert.False(damage.Find(100)!.Value.FirstHit);
+        damage.Hit(100, DamageSide.Own, 10, 0, false);
+        Assert.Equal(100u, damage.Find(100)!.Value.MaxHp);
+    }
+
+    [Theory]
+    [InlineData(3, 0)] [InlineData(0, 3)] [InlineData(3, 3)]
+    public void KnownOutsiderDefeatSurvivesMissingDamage(int defeat, int notice)
+    {
+        var record = new Observation { Kind = ObservationKind.SelfDefeat, DefeatBy = (byte)defeat, NoticeDefeatBy = (byte)notice };
+        Assert.True(DamageRecords.Apply(record, null, 0).OutsiderTouched);
+        Assert.Null(DamageRecords.Apply(record with { DefeatBy = null, NoticeDefeatBy = null }, null, 0).OutsiderTouched);
+    }
+
+    [Fact]
+    public void LootCannotUseAnExpiredLedgerDeath()
+    {
+        var record = new Observation { Kind = ObservationKind.Loot, ExpLinkCandidateOrdinals = [9] };
+        Assert.Null(DamageRecords.DeathSequence(record, new PacketLedger(), new Dictionary<long, long> { [9] = 1 }));
+    }
+
+    [Fact]
+    public void ChainEndsAndFateLightCannotInheritKillDamage()
+    {
+        var ledger = new PacketLedger();
+        ledger.Add(1, 100, 100, 6, 1, 0, 0, 0, 0, 0);
+        ledger.Add(2, 101, 0, 12, 7, 3000, 0, 0, 0, 0);
+        var context = new Observation { Kind = ObservationKind.Chain, PacketPath = 1, PktOwnerSeq = 1, PktSeq = 2,
+            ChainEvent = ChainEvents.Notice, ChainNumber = 7, ObservedAtMs = 1000, VisitId = Guid.NewGuid() };
+        var detector = new ChainEndDetector();
+        detector.Notice(context, 7, null);
+        var ended = Assert.IsType<Observation>(detector.Follow(Guid.NewGuid(), 2000));
+        Assert.Equal(context.PktSeq, ended.PktSeq); // The chain-end copy retains packet evidence from its notice.
+        foreach (var record in new[] { ended, context with { Kind = ObservationKind.LightGain, GainSource = GainSources.Fate } })
+        {
+            Assert.Null(DamageRecords.DeathSequence(record, ledger, new Dictionary<long, long>()));
+            Assert.Same(record, DamageRecords.Apply(record, new DamageTotals(73, 0, 0, 0, 100, true), 0));
+            Assert.DoesNotContain("dmg", JsonSerializer.Serialize(record, ObservationJson.Options));
+        }
     }
 
     [Fact]

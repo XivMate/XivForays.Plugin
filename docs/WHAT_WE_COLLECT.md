@@ -16,6 +16,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
   an outsider hit or defeated it, and a numeric capture-status code. Numbers only, never who dealt the damage.
   Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
+  A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
+  first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
+  remain unidentified; pet ownership is followed for at most eight links, including owners in your party who
+  are temporarily out of view. Runtime identity changes and observed respawns clear old enemy totals.
 - **Treasure sightings:** the positions, game IDs and runtime object IDs of coffers, Happy Bunnies, pots and carrots.
   Bunnies are recorded once while visible. Other treasure is recorded when first seen and when it moves at least
   two yalms from its last record.
