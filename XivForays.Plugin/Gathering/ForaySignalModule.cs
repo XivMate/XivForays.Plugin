@@ -36,6 +36,7 @@ internal sealed partial class ForaySignalModule(
     PlayerContextSampler playerContext,
     EnemyTrackingService enemies,
     ActorDeathHook actorDeath,
+    ActionDamageHook damage,
     PacketLedger ledger,
     FateRewardWindow fateRewards,
     SchedulerService scheduler,
@@ -122,6 +123,7 @@ internal sealed partial class ForaySignalModule(
             lootPairing.Clear();
             linker.Clear();
             actorDeath.Evidence.Clear();
+            damage.Reset();
             ledger.Reset(disposing ? "disposal" : "recording");
             ledger.Settled -= LedgerSettled;
             ClearBurst();

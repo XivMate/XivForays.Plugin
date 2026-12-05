@@ -11,6 +11,11 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   Defeat records use levels, form and position captured in the death callback when available, with numeric
   state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
+- **Damage to each defeated enemy:** how much damage came from you and your pets, your party and their pets,
+  anyone else, and sources the plugin could not identify. Alliance members outside your party count as anyone
+  else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
+  an outsider hit or defeated it, and a numeric capture-status code. Numbers only, never who dealt the damage.
+  Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
 - **Treasure sightings:** the positions, game IDs and runtime object IDs of coffers, Happy Bunnies, pots and carrots.
   Bunnies are recorded once while visible. Other treasure is recorded when first seen and when it moves at least
   two yalms from its last record.

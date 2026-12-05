@@ -394,6 +394,16 @@ internal sealed record Observation
     /// <summary>Packet path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
     public byte? PacketPathWhy { get; init; }
 
+    public int? DmgOwn { get; init; }
+    public int? DmgParty { get; init; }
+    public int? DmgOther { get; init; }
+    public int? DmgUnknown { get; init; }
+    public int? DmgMaxHp { get; init; }
+    public bool? OutsiderTouched { get; init; }
+    public double? DmgCoverage { get; init; }
+    public byte? DmgPath { get; init; }
+    public byte? DmgPathWhy { get; init; }
+
     /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>
     public int? PktKettleYield { get; init; }
 

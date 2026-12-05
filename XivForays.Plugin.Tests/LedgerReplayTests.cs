@@ -22,6 +22,8 @@ public class LedgerReplayTests
         if (!string.IsNullOrEmpty(outputDirectory))
         {
             Directory.CreateDirectory(outputDirectory);
+            File.WriteAllLines(Path.Combine(outputDirectory, "damage.tsv"), new[] { LedgerReplay.DamageHeader }
+                .Concat(sessions.SelectMany(s => s.Result.Damage).Select(r => r.Tsv())));
             File.WriteAllLines(Path.Combine(outputDirectory, "links.tsv"), new[] { LedgerReplay.LinksHeader }
                 .Concat(sessions.SelectMany(s => s.Result.Links).Select(r => r.Tsv())));
             File.WriteAllLines(Path.Combine(outputDirectory, "stats.tsv"), new[] { LedgerReplay.StatsHeader }

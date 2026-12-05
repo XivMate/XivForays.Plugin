@@ -25,7 +25,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private readonly ActorDeathHook actorDeath;
     private long actorControlCalls;
     private int actorControlWarned;
-    private readonly Probe<ActionEffectHandler.Delegates.Receive> fx = new("fx");
+    private readonly ActionDamageHook fx;
+    private long fxCalls;
+    private int fxWarned;
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemPacket> inv = new("inv");
     private readonly Probe<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket> invu = new("invu");
     private readonly Probe<PacketDispatcher.Delegates.HandleSpawnNpcPacket> npc = new("npc");
@@ -34,14 +36,15 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private volatile bool inScope;
     private bool reportedGaps;
 
-    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath)
+    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath, ActionDamageHook damage)
     {
         this.log = log;
         this.output = output;
         this.actorDeath = actorDeath;
         actorDeath.Observed += ActorControl;
         // Generated addresses resolve the relative call patterns to the callee.
-        fx.Install(interop, log, () => ActionEffectHandler.Addresses.Receive.Value, ActionEffect);
+        fx = damage;
+        fx.Observed += ActionEffect;
         inv.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemPacket.Value, InventoryItem);
         invu.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemUpdatePacket.Value, InventoryUpdate);
         npc.Install(interop, log, () => PacketDispatcher.Addresses.HandleSpawnNpcPacket.Value, SpawnNpc);
@@ -72,7 +75,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
     public string StatusLine =>
         $"Observer: {(output.Enabled ? "on" : "off")}, " +
         $"{(actorDeath.Installed ? $"ac {Interlocked.Read(ref actorControlCalls)}, death callbacks off thread {actorDeath.OffThreadDrops}" : "ac not available (hook unavailable)")}, " +
-        $"{fx.Status}, {inv.Status}, {invu.Status}, " +
+        $"fx {(fx.Installed ? Interlocked.Read(ref fxCalls).ToString() : "not available")}, {inv.Status}, {invu.Status}, " +
         $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
         $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";
 
@@ -120,17 +123,15 @@ internal sealed unsafe class ObserverHooks : IDisposable
         }
     }
 
-    private void ActionEffect(uint source, Character* caster, Vector3* targetPosition, ActionEffectHandler.Header* header,
+    private void ActionEffect(long seq, long tick, uint source, Character* caster, Vector3* targetPosition, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
-        var seq = ObserverSeq.Next();
-        fx.Original(source, caster, targetPosition, header, effects, targets);
         if (!ShouldObserve)
             return;
         try
         {
-            fx.Count();
-            var entry = ObserverEvent.Now(seq);
+            Interlocked.Increment(ref fxCalls);
+            var entry = new ObserverEvent(seq, tick, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Environment.CurrentManagedThreadId);
             if (header == null)
             {
                 output.Enqueue(ObserverLine.Action(entry, source, null, null, null, null, default, default, 0));
@@ -153,14 +154,20 @@ internal sealed unsafe class ObserverHooks : IDisposable
                     continue;
                 var group = effects[i].Effects;
                 for (var j = 0; j < effectsPerTarget; j++)
-                    values[i * effectsPerTarget + j] = new ObserverEffect(group[j].Type, group[j].Value);
+                {
+                    var effect = group[j];
+                    var amount = effect.Type is 3 or 4 or 5
+                        ? DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4) : effect.Value;
+                    values[i * effectsPerTarget + j] = (effect.Param4 & 0x80) != 0 && effect.Type is 3 or 4 or 5
+                        ? new ObserverEffect(0, 0) : new ObserverEffect(effect.Type, amount);
+                }
             }
             output.Enqueue(ObserverLine.Action(entry, source, header->ActionId, count, header->GlobalSequence,
                 header->SourceSequence, ids, values, effectsPerTarget));
         }
         catch (Exception)
         {
-            fx.WarnRead(log);
+            if (Interlocked.Exchange(ref fxWarned, 1) == 0) Warn(log, "[dev observer] fx read failed");
         }
     }
 
@@ -279,7 +286,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
         npc.Dispose(log);
         invu.Dispose(log);
         inv.Dispose(log);
-        fx.Dispose(log);
+        fx.Observed -= ActionEffect;
         actorDeath.Observed -= ActorControl;
     }
 

@@ -123,7 +123,7 @@ public sealed class Plugin : IDalamudPlugin
         observerForays = provider.GetRequiredService<ForayService>();
         observerSampler = provider.GetRequiredService<ObserverSampler>();
         observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
-        observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>());
+        observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>());
         ClientState.TerritoryChanged += ClearObserverScope;
         Condition.ConditionChange += ClearObserverScopeOnTransition;
         Framework.Update += UpdateObserverScope;
@@ -282,8 +282,10 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<EnemyLocationGatherer>();
         services.AddSingleton<ForayService>();
         services.AddSingleton(_ => new Core.PacketLedger(() => Log.Warning("Packet capture disabled.")));
+        services.AddSingleton(sp => new ActionDamageHook(GameInterop, Framework, PartyList, ObjectTable,
+            sp.GetRequiredService<ForayService>(), () => Configuration.CanCrowdsourceData, Log));
         services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
-            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>())
+            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), sp.GetRequiredService<ActionDamageHook>())
         { SnapshotProvider = sp.GetRequiredService<EnemyTrackingService>().SnapshotEnemyState });
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();

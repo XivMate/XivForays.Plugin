@@ -20,6 +20,7 @@ internal sealed partial class ForaySignalModule
     {
         if (record.NoticeOrdinal is not { } ordinal || record.PktSeq is not { } seq || ledger.DeathOf(seq) == null) return;
         defeatPacketSeqs[ordinal] = seq;
+        if (record.DefeatBy == 3 || record.NoticeDefeatBy == 3) damage.MarkOutsider(seq);
         if (defeatPacketSeqs.Count > DropLinker.MaxPending * 2)
             defeatPacketSeqs.Remove(defeatPacketSeqs.Keys.First());
     });
@@ -92,6 +93,10 @@ internal sealed partial class ForaySignalModule
                 result = PacketExpRecords.Apply(result, ledger);
             else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)
                 result = result with { PktExpBeforeWhy = 3 };
+            var damageDeath = record.VisitId == forayService.VisitId
+                ? DamageRecords.DeathSequence(result, ledger, defeatPacketSeqs) : null;
+            result = DamageRecords.Apply(result, damageDeath is { } death ? damage.AtDeath(death) : null,
+                record.VisitId == forayService.VisitId ? damage.Why : (byte)3);
             // Count once per emitted correction, not on each unresolved defeat retry.
             var number = result.Kind == ObservationKind.Loot ? result.LootKillChainNumber : result.ChainNumber;
             if (result.ChainFromPacket && result.ChainBeforePacket is { } old && number is { } packet && old != packet)

@@ -4,7 +4,7 @@ using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivForays.Plugin.Tests;
 
-internal static class LedgerReplay
+internal static partial class LedgerReplay
 {
     internal const string Header = "session\tseq\ttick_us\tkind\tpkt_seq\tamount_kind\tamount\twhy\tbase_yield\tbase_bar\tyield\tbar\ta5";
     internal const string LinksHeader = "session\tseq\ttick_us\tkind\tpkt_seq\tverdict\towner_death_seq\tcandidates\tfate_seqs\tambiguous\tbalance";
@@ -19,6 +19,7 @@ internal static class LedgerReplay
     }
     internal sealed record SessionResult(List<Row> Light, List<LinkRow> Links, LedgerStats Stats)
     {
+        public List<DamageRow> Damage { get; init; } = [];
         public string StatsTsv(string session) => Fields(session, Stats.UnmatchedNotices, Stats.UnmatchedPackets,
             Stats.Imbalanced, Stats.Grouped, Stats.FateAssociated, Stats.Open, Stats.LateEntries,
             Stats.SettleLagMsLast, Stats.SettleLagMsMax, Stats.LedgerSize, Stats.ForcedSettles, Stats.Overflow,
@@ -169,7 +170,7 @@ internal static class LedgerReplay
             Ambiguous = r.Kind.StartsWith("pkt_", StringComparison.Ordinal) && r.PacketSeq is { } p
                 ? ambiguities.GetValueOrDefault(p) : r.Ambiguous
         }).ToList();
-        return new SessionResult(result, linkRows, ledger.Stats);
+        return new SessionResult(result, linkRows, ledger.Stats) { Damage = ReplayDamage(session, events, linkRows, player) };
     }
 
     private static long? OptionalNumber(Dictionary<string, string> e, string key)

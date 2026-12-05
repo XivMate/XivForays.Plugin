@@ -12,7 +12,7 @@ internal readonly record struct ObserverEvent(long Sequence, long TickUs, long W
             Environment.CurrentManagedThreadId);
 }
 
-internal readonly record struct ObserverEffect(byte Type, ushort Value);
+internal readonly record struct ObserverEffect(byte Type, uint Value);
 
 internal readonly record struct ObserverInventory(uint Context, ushort Container, ushort Slot, uint Item, uint Quantity,
     byte Flags, ushort Condition, ushort SpiritbondOrCollectability, uint Glamour);

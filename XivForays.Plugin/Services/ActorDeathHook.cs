@@ -15,6 +15,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly Func<bool> sharing;
     private readonly IPluginLog log;
     private readonly PacketLedger ledger;
+    private readonly ActionDamageHook damage;
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
@@ -67,13 +68,14 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 #endif
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
-        Func<bool> sharing, IPluginLog log, PacketLedger ledger)
+        Func<bool> sharing, IPluginLog log, PacketLedger ledger, ActionDamageHook damage)
     {
         this.framework = framework;
         this.forays = forays;
         this.sharing = sharing;
         this.log = log;
         this.ledger = ledger;
+        this.damage = damage;
         guard.Install(() => PacketDispatcher.Addresses.HandleActorControlPacket.Value, address =>
         {
             hook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleActorControlPacket>(address, Detour);
@@ -127,6 +129,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             try
             {
+                damage.Death(seq, entity, a1);
                 if (!framework.IsInFrameworkUpdateThread)
                 {
 #if XIVFORAYS_DEV

@@ -256,6 +256,75 @@ snapshot, cache age for 2, or time since the death packet for 3 (absent without 
 These fields describe state separately from `enemyMatch`. See [enemy state capture](DEATH_STATE_CAPTURE.md)
 for provider guards, failure isolation, coherent fallback state and validation boundaries.
 
+### Per-kill damage by side
+
+Release and development builds share one read-only `ActionEffectHandler.Receive` installation in
+`Services/ActionDamageHook.cs`. The development `fx` observer subscribes to that service instead of installing
+a second hook. Damage is read before the original handler, so the first hit can retain the enemy's pre-handler
+maximum HP. The original handler is always called. No game memory is written. Capture requires sharing, a
+loaded recorded foray and the framework thread. Three read or thread faults disable damage capture until reload;
+the shared trampoline remains available to development diagnostics. An unresolved address leaves capture off.
+
+`Core/DamageAccumulator.cs` sums positive action-effect damage types 3 (damage), 4 (blocked) and 5 (parried).
+The amount is `Value + (Param3 << 16)` when `Param4 & 0x40` is set, otherwise `Value`. Source-applied effects
+(`Param4 & 0x80`) do not count as damage to the listed target. Targets must be runtime entities that currently
+resolve to unowned combatant battle NPCs. The installed binding exposes the effect bytes but does not document
+a reliable DoT/HoT discriminator and amount layout for ActorControl category 23. DoT ticks are therefore
+uncounted, rather than guessed. Coverage can expose missing damage but cannot identify its cause.
+
+| Side | Meaning |
+| --- | --- |
+| `dmgOwn` | Local player and a pet, chocobo or summon whose direct owner is the local player |
+| `dmgParty` | Current party members and their directly owned pets |
+| `dmgOther` | Other resolved sources, including non-party players, their pets, NPCs and alliance members outside the local party |
+| `dmgUnknown` | Source cannot be resolved, or a non-local/non-party owner is missing or itself owned |
+
+Party entity IDs are copied into a fixed eight-entry snapshot at most once per second on the framework update.
+The snapshot affects future hits only. Earlier damage is never reclassified on a party join or leave. Direct
+ownership can identify own or party pets even if their owner is temporarily unloaded. Nested ownership is not
+followed. Runtime enemy, source and owner IDs are used only in memory by release capture, never uploaded or logged.
+The existing development observer retains its separately documented numeric runtime evidence.
+
+Kinds 13, 10, 25, 20 and 22 carry totals when the existing ledger identifies their single death. Kind 13 uses its
+paired death sequence; rewards use a Linked owner death, and chain ends do not acquire damage. Kind 9 uses the
+same defeat ordinal mapping as kill-chain propagation, including a sole candidate. Multiple candidates do not
+choose an enemy. No defeat, loot, reward or chain link is changed by damage capture.
+
+| Field | Meaning |
+| --- | --- |
+| `dmgOwn`, `dmgParty`, `dmgOther`, `dmgUnknown` | Nonnegative integer damage, each clamped to the signed int maximum |
+| `dmgMaxHp` | Maximum HP read at the first observed hit, clamped to the signed int maximum; absent if unknown |
+| `outsiderTouched` | Other damage is positive, the death's resolved killer is other, or the defeat/notice category is 3 |
+| `dmgCoverage` | Sum of all four unclamped totals divided by the original maximum HP, rounded to three decimals; absent if maximum HP is unknown |
+| `dmgPath` | 1 when tracked from a first observed hit at full HP, otherwise 0 |
+| `dmgPathWhy` | 0 OK, 1 hook not installed, 2 damage capture auto-off, 3 missing first-hit tracking or no matching accumulator, 4 sharing/content off |
+
+If the hook is off or no accumulator matches, totals, maximum HP, outsider flag and coverage are absent and the
+path explains why. A first observed hit below full HP retains partial totals with path 0 and reason 3. Full HP
+at first observation is evidence of coverage, not proof that no earlier damage was healed. Coverage is not capped
+at 1: overkill, healing or other missing evidence can change it. Unknown damage, missing DoT and late visibility
+prevent a zero outsider total alone from establishing that only the party harmed an enemy. Existing fields and
+serialization of observations without new fields are unchanged; newly captured eligible records add path flags
+even when the hook is off. These explicit off flags are the only new fields in that case.
+
+Storage is in memory only: a preallocated 256-entry struct array, oldest-first eviction, current native object-table
+lookups without managed wrappers on hits, no LINQ, strings, boxing or per-hit allocation. Active accumulators are
+dropped on despawn at the next framework update and at death. Up to 256 death snapshots, keyed by capture sequence,
+remain for delayed reward/loot links. Visit, recording-version and sharing changes, Reset and disposal clear the
+storage. No disk queue or per-hit timestamp, position or identity is added to uploads.
+
+Replay adds `damage.tsv` in `XIVFORAYS_REPLAY_OUTDIR` without feeding anything new to the ledger. Columns are
+`session`, `seq`, `tickUs`, `nameId`, `own`, `dmgPcOther`, `dmgNpcSource`, `maxHp`, `coverage`, `expAmount`,
+`chain`, `levelGap`. The configured replay player supplies own damage; other 0x1-range sources are undecided
+players (`dmgPcOther`), and 0x4-range sources are NPC/pet sources (`dmgNpcSource`). No party membership is inferred.
+Other source ranges remain unknown and contribute to coverage. `hook=obj` HP is used as the maximum-HP proxy
+requested by replay; an object first observed injured makes that denominator incomplete. Kind 13 HP-to-zero
+records and paired defeat rows identify kills, with duplicate death evidence collapsed. Linked packet EXP and
+chain values are copied when present; other columns stay empty when unavailable. Scope gaps/backward ticks clear
+damage and object baselines too. Old `fx` lines retain only the low 16-bit effect value, so their large hits cannot
+be reconstructed. New lines expand damage values before logging. Native capture, pet ownership, first-hit HP,
+threading and both build flavours still require separate validation; pure-logic tests do not validate hooks.
+
 ### Elemental EXP source (kind 25)
 
 - `expSource` is numeric. 0 unknown, 1 kill, 2 FATE reward, 3 ambiguous, 4 challenge reward. Only positive 9051 gains are classified. A challenge completion (row 3780) makes gains within 1500 ms on either side candidates. A single eligible gain with no competing defeat can be classified as the challenge award. Competing gains around a completion, or gains that share a possible defeat even when completion was missed, stay ambiguous. A challenge, FATE, ambiguous or unknown gain takes no defeat slot. Rows 9052, 9053, 9054 and 9061, and 9051 with absent or non-positive amounts, use source 0 and omit classification details.
@@ -299,7 +368,7 @@ The treasure spawn hook was removed: it recorded zero calls on 25 Nov and no cof
 Each line is `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id> key=value ...`. Sort by `seq` to recover entry order, including nested callbacks that publish after the original returns. `tick` is monotonic and `wall` is UTC. Neither is packet time.
 
 - `ac` retains the category, eight raw arguments and target from the shared hook for local diagnostics.
-- `fx` logs the action, action sequences and up to 32 targets with up to 8 raw effect type and value pairs per target. Raw values can have effect-specific meanings.
+- `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage types 3, 4 and 5 expand the high amount byte; source-applied damage is represented as `0:0` so replay does not charge it to the listed target. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
 - `inv` and `invu` log mapped inventory item fields and context, omitting the routing target and crafter account identifier. Quantity is the reported slot quantity.
 - `npc` and `trs` log numeric spawn fields and up to 16 advertised treasure items. `evp` logs event and scene fields with up to 32 numeric scene parameters. Capped lists report `trunc=1`.
 - `pkt` stays off while the installed packet binding lacks a verified header exposing opcode, size and sequence.
@@ -559,10 +628,10 @@ The replay preserves missing or non-numeric containers as unknown. Missing or in
 metadata baseline and delta feeds for that line; the ledger's bag comparison needs a valid container and slot but ignores context. Inventory dumps only seed metadata and delta baselines; updates check metadata before observing
 the stack and also append the raw packet. Replay loot comes only from initial kind 9 receipts with source chat or
 logmessage; the later observation copy without a source does not feed loot again.
-Replay accepts own `hook=fx` evidence only when `XIVFORAYS_REPLAY_PLAYER` supplies a decimal entity id matching
+Replay accepts own `hook=fx` item-use evidence only when `XIVFORAYS_REPLAY_PLAYER` supplies a decimal entity id matching
 the line's `src`, or the helper receives an explicit player id for a synthetic test. An action must be present;
 the ledger normalizes HQ action ids. With the environment variable unset and no explicit player, action lines do
-not change replay results. The player id is used only inside the replay helper and is never added to ledger entries.
+not change ledger results. Damage replay separately accepts all action lines as described above. The player id is used only inside the replay helper and is never added to ledger entries.
 Recordings have no visit or territory fields, so replay baselines are conservative only within one recording scope.
 Every `hook=gap` line and every backward tick clears inventory baselines; the next update needs fresh evidence.
 

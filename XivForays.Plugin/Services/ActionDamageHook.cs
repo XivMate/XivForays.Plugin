@@ -1,0 +1,238 @@
+using System;
+using System.Numerics;
+using Dalamud.Hooking;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Services;
+
+/// <summary>One read-only action-effect hook shared by release capture and the development observer.</summary>
+internal sealed unsafe class ActionDamageHook : IDisposable
+{
+    private readonly IFramework framework;
+    private readonly IPartyList party;
+    private readonly IObjectTable objects;
+    private readonly ForayService forays;
+    private readonly Func<bool> sharing;
+    private readonly IPluginLog log;
+    private readonly DamageAccumulator damage = new();
+    private readonly uint[] partyIds = new uint[8];
+    private readonly (long Seq, DamageTotals? Totals)[] deaths = new (long, DamageTotals?)[256];
+    private int nextDeath, partyCount, failures;
+    private uint player;
+    private long nextParty;
+    private Guid visit;
+    private int version;
+    private volatile bool active, autoOff;
+    private int resetPending;
+    private Hook<ActionEffectHandler.Delegates.Receive>? hook;
+    private ActionEffectHandler.Delegates.Receive original = null!;
+    public bool Installed { get; private set; }
+    public byte Why => autoOff ? (byte)2 : !Installed ? (byte)1 : !active ? (byte)4 : (byte)0;
+#if XIVFORAYS_DEV
+    public delegate void ActionEffectObserver(long seq, long tick, uint source, Character* caster, Vector3* position,
+        ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets);
+    public event ActionEffectObserver? Observed;
+#endif
+
+    public ActionDamageHook(IGameInteropProvider interop, IFramework framework, IPartyList party, IObjectTable objects,
+        ForayService forays, Func<bool> sharing, IPluginLog log)
+    {
+        this.framework = framework;
+        this.party = party;
+        this.objects = objects;
+        this.forays = forays;
+        this.sharing = sharing;
+        this.log = log;
+        new ActorDeathHookGuard().Install(() => ActionEffectHandler.Addresses.Receive.Value, address =>
+        {
+            hook = interop.HookFromAddress<ActionEffectHandler.Delegates.Receive>(address, Detour);
+            original = hook.Original;
+            hook.Enable();
+            Installed = true;
+        }, () =>
+        {
+            try { hook?.Dispose(); } catch (Exception) { }
+            hook = null;
+            Installed = false;
+            Warn("Action damage hook unavailable.");
+        });
+        framework.Update += Update;
+    }
+
+    public void Reset()
+    {
+        damage.Reset();
+        Array.Clear(deaths);
+        Array.Clear(partyIds);
+        nextDeath = partyCount = 0;
+        player = 0;
+        nextParty = 0;
+    }
+
+    private bool Scope()
+    {
+        var enabled = sharing() && forays.IsInRecordableTerritory();
+        if (!enabled || visit != forays.VisitId || version != forays.RecordingVersion)
+        {
+            Reset();
+            visit = forays.VisitId;
+            version = forays.RecordingVersion;
+        }
+        active = enabled;
+        return enabled;
+    }
+
+    private void Update(IFramework _)
+    {
+        if (System.Threading.Interlocked.Exchange(ref resetPending, 0) != 0)
+        {
+            Reset();
+#if !XIVFORAYS_DEV
+            try { hook?.Disable(); } catch (Exception) { Warn("Action damage hook disable failed."); }
+#endif
+        }
+        if (!Installed || autoOff) return;
+        try
+        {
+            if (!Scope()) return;
+            var now = Environment.TickCount64;
+            if (now >= nextParty)
+            {
+                nextParty = now + 1000;
+                player = objects.LocalPlayer?.EntityId ?? 0;
+                partyCount = Math.Min(party.Length, partyIds.Length);
+                for (var i = 0; i < partyCount; i++) partyIds[i] = party[i]?.EntityId ?? 0;
+            }
+            for (var i = 0; i < damage.Capacity; i++)
+            {
+                var entity = damage.EntityAt(i);
+                if (entity != 0 && Find(entity) == null) damage.Drop(entity);
+            }
+        }
+        catch (Exception) { Fault(); }
+    }
+
+    // Walk the current native table, retaining no pointers between callbacks and creating no wrappers.
+    private static GameObject* Find(uint entity)
+    {
+        if (entity is 0 or 0xE0000000) return null;
+        var manager = GameObjectManager.Instance();
+        if (manager == null) return null;
+        var table = manager->Objects.EntityIdSorted;
+        var count = Math.Clamp(manager->Objects.EntityIdSortedCount, 0, table.Length);
+        var lo = 0;
+        var hi = count - 1;
+        while (lo <= hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            var obj = table[mid].Value;
+            if (obj == null) return null;
+            if (obj->EntityId == entity) return obj;
+            if (obj->EntityId < entity) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return null;
+    }
+
+    private DamageSide Side(uint source)
+    {
+        var obj = Find(source);
+        var owner = obj == null ? 0 : obj->OwnerId;
+        var resolved = obj != null;
+        if (owner is not (0 or 0xE0000000))
+        {
+            // Resolve one ownership edge. Nested or unloaded owners remain unknown.
+            var parent = Find(owner);
+            resolved = parent != null && parent->OwnerId is 0 or 0xE0000000;
+        }
+        return DamageAccumulator.Classify(source, owner, resolved, player, partyIds.AsSpan(0, partyCount));
+    }
+
+    private void Detour(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
+        ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
+    {
+#if XIVFORAYS_DEV
+        long seq = 0, tick = 0;
+        try { seq = ObserverSeq.Next(); tick = CaptureKey.TickUs(); }
+        catch (Exception) { }
+#endif
+        try
+        {
+            if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
+            {
+                if (header->NumTargets > 32) throw new InvalidOperationException();
+                var side = Side(source);
+                for (var i = 0; i < header->NumTargets; i++)
+                {
+                    if (targets[i].Type != 0) continue;
+                    var obj = Find(targets[i].ObjectId);
+                    if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
+                        obj->OwnerId is not (0 or 0xE0000000)) continue;
+                    var enemy = (BattleChara*)obj;
+                    var first = enemy->MaxHealth > 0 && enemy->Health == enemy->MaxHealth;
+                    var group = effects[i].Effects;
+                    foreach (ref var effect in group)
+                    {
+                        // Effects applied to the source (retaliation) are not damage to this target.
+                        if ((effect.Param4 & 0x80) != 0) continue;
+                        var amount = DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
+                        damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first);
+                    }
+                }
+            }
+            else if (!framework.IsInFrameworkUpdateThread && active) Fault();
+        }
+        catch (Exception) { Fault(); }
+        original(source, caster, position, header, effects, targets);
+#if XIVFORAYS_DEV
+        try { Observed?.Invoke(seq, tick, source, caster, position, header, effects, targets); }
+        catch (Exception) { Warn("Action effect observer callback failed."); }
+#endif
+    }
+
+    internal void Death(long seq, uint entity, uint killer)
+    {
+        try
+        {
+            if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || seq == 0) return;
+            var totals = damage.Find(entity);
+            if (totals is { } t) totals = t with { OutsiderKill = Side(killer) == DamageSide.Other };
+            deaths[nextDeath] = (seq, totals);
+            nextDeath = (nextDeath + 1) % deaths.Length;
+            damage.Drop(entity);
+        }
+        catch (Exception) { Fault(); }
+    }
+
+    internal DamageTotals? AtDeath(long seq)
+    {
+        foreach (var death in deaths) if (death.Seq == seq) return death.Totals;
+        return null;
+    }
+
+    internal void MarkOutsider(long seq)
+    {
+        for (var i = 0; i < deaths.Length; i++)
+            if (deaths[i].Seq == seq && deaths[i].Totals is { } t)
+                deaths[i].Totals = t with { OutsiderKill = true };
+    }
+
+    private void Fault()
+    {
+        if (System.Threading.Interlocked.Increment(ref failures) < 3 || autoOff) return;
+        autoOff = true;
+        System.Threading.Interlocked.Exchange(ref resetPending, 1);
+        // Keep the shared trampoline available to development diagnostics; damage capture stays off until reload.
+        Warn("Action damage capture disabled after repeated read failures.");
+    }
+    private void Warn(string message) { try { log.Warning(message); } catch (Exception) { } }
+    public void Dispose()
+    {
+        framework.Update -= Update;
+        try { hook?.Dispose(); } catch (Exception) { Warn("Action damage hook disposal failed."); }
+        Reset();
+    }
+}

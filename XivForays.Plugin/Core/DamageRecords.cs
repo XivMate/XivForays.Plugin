@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+internal static class DamageRecords
+{
+    public static long? DeathSequence(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeats)
+    {
+        if (record.Kind == ObservationKind.SelfDefeat && record.PacketPath == 1 && record.PktSeq is { } death &&
+            ledger.DeathOf(death) != null) return death;
+        if (record.Kind is ObservationKind.Chain or ObservationKind.ElementalExp or ObservationKind.KettleLight or ObservationKind.LightGain &&
+            record.PacketPath == 1 && record.PktSeq is { } reward && ledger.LinkOf(reward) is
+            { Verdict: LinkVerdict.Linked, OwnerDeathSeq: { } owner } && record.PktOwnerSeq == owner) return owner;
+        if (record.Kind == ObservationKind.Loot)
+        {
+            var ordinal = record.ExpLinkCandidateOrdinals is { Length: 1 } candidates ? candidates[0] :
+                record.DefeatTrackId.HasValue && record.ExpLinkMethod != (byte)ExpLinkMethod.Open ? record.ExpLinkProposedOrdinal : null;
+            if (ordinal is { } key && defeats.TryGetValue(key, out var seq)) return seq;
+        }
+        return null;
+    }
+
+    public static Observation Apply(Observation record, DamageTotals? totals, byte why)
+    {
+        if (record.Kind is not (ObservationKind.SelfDefeat or ObservationKind.Chain or ObservationKind.ElementalExp or
+            ObservationKind.KettleLight or ObservationKind.LightGain or ObservationKind.Loot)) return record;
+        if (totals is not { } t || why != 0)
+            return record with { DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,
+                OutsiderTouched = null, DmgCoverage = null, DmgPath = 0, DmgPathWhy = why == 0 ? (byte)3 : why };
+        return record with { DmgOwn = DamageTotals.Clamp(t.Own), DmgParty = DamageTotals.Clamp(t.Party),
+            DmgOther = DamageTotals.Clamp(t.Other), DmgUnknown = DamageTotals.Clamp(t.Unknown),
+            DmgMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), DmgCoverage = t.Coverage,
+            OutsiderTouched = t.Other > 0 || t.OutsiderKill || record.DefeatBy == 3 || record.NoticeDefeatBy == 3,
+            DmgPath = t.FirstHit ? (byte)1 : (byte)0, DmgPathWhy = t.FirstHit ? (byte)0 : (byte)3 };
+    }
+}
