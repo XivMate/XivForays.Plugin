@@ -33,12 +33,17 @@ public class MemoryReportTests
         var lines = new List<string>();
         var report = new MemoryReport("XivForays", m => { lock (lines) lines.Add(m); }, read: () => Sample(1L << 30));
         report.Start(50);
-        Thread.Sleep(400);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (lines) if (lines.Count >= 3) break;
+            Thread.Sleep(10);
+        }
         report.Dispose();
         int n;
         lock (lines) n = lines.Count;
         Assert.True(n >= 3, "lines: " + n);
-        Thread.Sleep(150);
+        Thread.Sleep(250);
         lock (lines) Assert.Equal(n, lines.Count);
     }
 
