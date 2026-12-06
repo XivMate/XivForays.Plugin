@@ -169,6 +169,49 @@ public class TouchTests
         var csv = Environment.GetEnvironmentVariable("XIVFORAYS_TOUCH_CSV");
         var outPath = Environment.GetEnvironmentVariable("XIVFORAYS_TOUCH_OUT");
         if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(csv) || string.IsNullOrEmpty(outPath)) return;
+        File.WriteAllLines(outPath, Replay(dir, csv));
+    }
+
+    [Fact]
+    public void SyntheticFixtureKillThreeIsTouchedAndKillsOneAndTwoAreNot()
+    {
+        // Synthetic and trimmed: invented ids only, no names. Self is 16, solo. Kill 3 opens with an outsider (id 500) zero-damage action.
+        var dir = Path.Combine(Path.GetTempPath(), "touch-fixture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllLines(Path.Combine(dir, "observer-fixture.log"),
+            [
+                "hook=fx wall=1000 src=16 n=1 t0=1001 action=a e0=3:1000",
+                "hook=ac wall=1100 cat=6 ent=1001",
+                "cat=109 a2=2147483664 ent=16 wall=1200",
+                "hook=fx wall=2000 src=16 n=1 t0=1002 action=a e0=3:1000",
+                "hook=ac wall=2100 cat=6 ent=1002",
+                "cat=109 a2=2147483664 ent=16 wall=2200",
+                "hook=fx wall=3000 src=500 n=1 t0=1003 action=p e0=0:0",
+                "hook=fx wall=3010 src=16 n=1 t0=1003 action=a e0=3:1000",
+                "hook=ac wall=3100 cat=6 ent=1003",
+                "cat=109 a2=2147483664 ent=16 wall=3200",
+            ]);
+            var csv = Path.Combine(dir, "kills.csv");
+            File.WriteAllLines(csv,
+            [
+                "file,obj,wall,party_size,cls",
+                "observer-fixture.log,1001,1200,1,x",
+                "observer-fixture.log,1002,2200,1,x",
+                "observer-fixture.log,1003,3200,1,x",
+            ]);
+            var rows = Replay(dir, csv).Skip(1).Select(l => l.Split('	')).ToDictionary(c => c[2]);
+            Assert.Equal("False", rows["1001"][5]);
+            Assert.Equal("False", rows["1002"][5]);
+            Assert.Equal("True", rows["1003"][5]);
+            Assert.Equal("3", rows["1003"][6]);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    private static List<string> Replay(string dir, string csv)
+    {
         var lines = File.ReadAllLines(csv);
         var head = SplitCsv(lines[0]);
         int Col(string n) => Array.IndexOf(head, n);
@@ -249,6 +292,6 @@ public class TouchTests
                     record.OutsiderActions, record.DmgOwn, record.DmgParty, record.DmgOther, zeroOutsider));
             }
         }
-        File.WriteAllLines(outPath, output);
+        return output;
     }
 }

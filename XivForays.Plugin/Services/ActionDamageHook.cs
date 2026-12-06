@@ -238,8 +238,10 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 var claimOutsider = false;
                 if (obj != null)
                 {
-                    var tagger = (uint)(ulong)((Character*)obj)->CombatTaggerId;
-                    claimOutsider = tagger is not (0 or 0xE0000000) && Side(tagger) == DamageSide.Other && PlayerRooted(tagger);
+                    var raw = (ulong)((Character*)obj)->CombatTaggerId;
+                    var tagger = (uint)raw;
+                    // Only a normal object id (type byte 0, bits 32 to 39) has the entity id in its low 32 bits.
+                    claimOutsider = ((raw >> 32) & 0xFF) == 0 && tagger is not (0 or 0xE0000000) && Side(tagger) == DamageSide.Other && PlayerRooted(tagger);
                 }
                 totals = t with { OutsiderKill = Side(killer) == DamageSide.Other, ClaimOutsider = claimOutsider };
             }

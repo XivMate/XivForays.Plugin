@@ -5,6 +5,9 @@
 - Any action by a player outside your party on an enemy (including a taunt or other action that does no damage, and their pets or chocobos) now marks the kill as touched by an outsider. New numeric fields: first touch (you, party, someone else) and the count of outsider actions.
 - An outsider holding the enemy's combat claim at death also marks the kill.
 - Kill and EXP records carry a level sync window flag (synced, or within 60 s of the level sync prompt in a party). A flag only.
+- Quest variables: every quest change carries the quest's six variable bytes, and a change of those bytes inside one sequence is recorded (quest change 4).
+- The challenge log notice (LogMessage row 3781) is recorded as a quest change (quest change 5).
+- The checklist now ticks at the kill notice and the defeat resolve instead of after the FATE and burst holds, so counts update faster.
 
 ## 0.0.0.21
 
