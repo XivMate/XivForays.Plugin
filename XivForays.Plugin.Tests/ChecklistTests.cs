@@ -298,6 +298,43 @@ public sealed class ChecklistTests
 
     private static Guid NumberedTrack(int number) => new(number, 0, 1, new byte[8]);
 
+    // Job 1908Q: the 6 Dec run. Uploaded EXP records keep expLinkMethod 5 (open); the packet verdict carries the link.
+    private static Observation PacketGain(Guid track, long at, byte verdict = (byte)LinkVerdict.Linked, byte path = 1) => Gain() with
+    {
+        ObservedAtMs = at, DefeatBy = null, DefeatTrackId = null, ExpLinkMethod = (byte)ExpLinkMethod.Open,
+        PacketPath = path, PktVerdict = verdict, PktOwnerSeq = 7, PacketOwnerTrackId = track
+    };
+
+    [Fact]
+    public void PacketLinkedExpTicksTheChecklistWhileTheOpenLinkMethodDoesNot()
+    {
+        var second = new Guid(4, 0, 0, new byte[8]);
+        var tracker = new ChecklistTracker();
+        // Kill of game 8176 (EXP 457), then kill of game 8174 (EXP 160), each paired with its own defeat record.
+        Assert.Null(tracker.Note(Defeat()));
+        Assert.Equal((Level, 11), tracker.Note(PacketGain(Track, At + 100)));
+        Assert.Null(tracker.Note(Defeat() with { ObservedAtMs = At + 26_000, EnemyTrackId = second }));
+        Assert.Equal((Level, 11), tracker.Note(PacketGain(second, At + 26_100)));
+        // The same record on the old rule (packet path off) never ticks because its link method is open.
+        var old = PacketGain(new Guid(5, 0, 0, new byte[8]), At + 50_000, path: 0) with { DefeatBy = 1, DefeatTrackId = Track };
+        var fresh = new ChecklistTracker();
+        Assert.Null(fresh.Note(Defeat()));
+        Assert.Null(fresh.Note(old));
+    }
+
+    [Theory]
+    [InlineData((byte)LinkVerdict.Open)]
+    [InlineData((byte)LinkVerdict.GroupedSeveralDeaths)]
+    [InlineData((byte)LinkVerdict.GroupedDeathAndFate)]
+    [InlineData((byte)LinkVerdict.FateAssociated)]
+    public void OnlyALinkedPacketVerdictTicksTheChecklist(byte verdict)
+    {
+        var tracker = new ChecklistTracker();
+        Assert.Null(tracker.Note(Defeat()));
+        Assert.Null(tracker.Note(PacketGain(Track, At + 100, verdict)));
+        Assert.Null(tracker.Note(PacketGain(Track, At + 200) with { ExpSource = ExpSource.FateReward }));
+    }
+
     private static Observation Defeat(byte enemyLevel = Level) => new()
     {
         Kind = ObservationKind.SelfDefeat,

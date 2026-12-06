@@ -144,7 +144,7 @@ internal sealed partial class ForaySignalModule
                     observations.Record(context with
                     {
                         Kind = ObservationKind.QuestState, QuestId = step.Id,
-                        QuestSequence = step.Sequence, QuestChange = (byte)change
+                        QuestSequence = step.Sequence, QuestChange = (byte)change, QuestVariables = step.VariableBytes()
                     });
                 });
             }
@@ -153,6 +153,24 @@ internal sealed partial class ForaySignalModule
         {
             log.Warning($"Quest sampling failed ({ex.GetType().Name}).");
         }
+    }
+
+    /// <summary>
+    /// Kind 34, change 5: a progress system line (challenge log unlock) by LogMessage row id and its integer parameters.
+    /// The chat text is never read. Called on the framework thread from the LogMessage handler.
+    /// </summary>
+    private void RecordQuestNotice(ILogMessage message)
+    {
+        if (!FieldworkRows.QuestProgressNoticeRows.Contains(message.LogMessageId) || QuestPlayer() is not { } player)
+            return;
+        var parameters = new int[message.ParameterCount];
+        for (var i = 0; i < parameters.Length; i++)
+            parameters[i] = message.TryGetIntParameter(i, out var value) ? value : 0;
+        observations.Record(QuestContext(player) with
+        {
+            Kind = ObservationKind.QuestState, QuestChange = (byte)QuestChange.Notice,
+            NoticeRow = message.LogMessageId, NoticeParams = parameters
+        });
     }
 
     /// <summary>Kind 31: records a quest note with the shared quest context and the current target (a player only as a category).</summary>
@@ -202,12 +220,15 @@ internal sealed partial class ForaySignalModule
             return null;
 
         var steps = new List<QuestStep>(includeCompletion ? manager->NormalQuests.Length : FieldworkRows.ActiveQuestLimit);
-        foreach (var work in manager->NormalQuests)
+        for (var i = 0; i < manager->NormalQuests.Length; i++)
         {
+            var work = manager->NormalQuests[i];
             if (work.QuestId == 0)
                 continue;
             var id = 0x10000u | work.QuestId; // Quest sheet row, from the normal quest entry ID.
-            steps.Add(new QuestStep(id, work.Sequence, includeCompletion && QuestManager.IsQuestComplete(id)));
+            // Eureka story steps can advance the six variable bytes while the sequence stays put (job 1908Q).
+            var variables = QuestStep.Pack(work.Variables);
+            steps.Add(new QuestStep(id, work.Sequence, includeCompletion && QuestManager.IsQuestComplete(id), variables));
             if (!includeCompletion && steps.Count == FieldworkRows.ActiveQuestLimit)
                 break;
         }

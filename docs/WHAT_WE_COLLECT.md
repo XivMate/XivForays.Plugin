@@ -84,7 +84,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
   numbers for an opening.
 - **Eureka quest activity:** the plugin records NPC and event object interactions, short NPC dialogue lines,
-  changes in your active normal quests, and cutscene starts and ends. These records include your location and up to
+  changes in your active normal quests (including the quest's six progress numbers and the "challenge log category unlocked" notice, recorded as a game message number only), and cutscene starts and ends. These records include your location and up to
   eight active quest steps. NPC speech comes from the game's dialogue window, battle talk banners and NPC chat channels.
   The plugin substitutes `<player>` for your name and `<other player>` for detected names of other visible players.
   It drops lines containing player links and skips player speakers. If the interaction target is a player,

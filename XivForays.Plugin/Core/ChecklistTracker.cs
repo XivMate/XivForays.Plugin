@@ -31,7 +31,10 @@ internal sealed class ChecklistTracker
             Expire(exp);
         }
 
-        if (TooOld(at) || observation.DefeatBy != 1)
+        // While the packet path is on, an EXP record is tied to its kill by the packet verdict (the uploaded expLinkMethod
+        // stays open by design). The own-kill check then comes from the paired self defeat record.
+        var packetExp = observation.Kind == ObservationKind.ElementalExp && observation.PacketPath == 1;
+        if (TooOld(at) || !packetExp && observation.DefeatBy != 1)
             return null;
 
         if (observation.Kind == ObservationKind.SelfDefeat &&
@@ -45,8 +48,9 @@ internal sealed class ChecklistTracker
 
             Remember(defeats, key, (at, enemyLevel));
         }
-        else if (observation.Kind == ObservationKind.ElementalExp && observation.HasCleanDefeatLink &&
-                 observation.DefeatTrackId is { } expTrack && !countedTracks.ContainsKey(expTrack) &&
+        else if (observation.Kind == ObservationKind.ElementalExp &&
+                 (packetExp ? observation.HasPacketDefeatLink : observation.HasCleanDefeatLink) &&
+                 (packetExp ? observation.PacketOwnerTrackId : observation.DefeatTrackId) is { } expTrack && !countedTracks.ContainsKey(expTrack) &&
                  observation.GroupSize is { } groupSize &&
                  (observation.ExpLevelBefore ?? observation.PlayerElementalLevel) is { } level &&
                  level is >= ChecklistTasks.MinLevel and <= ChecklistTasks.MaxLevel)

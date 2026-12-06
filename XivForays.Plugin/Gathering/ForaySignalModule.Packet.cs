@@ -93,6 +93,9 @@ internal sealed partial class ForaySignalModule
                 result = PacketExpRecords.Apply(result, ledger);
             else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)
                 result = result with { PktExpBeforeWhy = 3 };
+            if (record.VisitId == forayService.VisitId && result is
+                { Kind: ObservationKind.ElementalExp, PacketPath: 1, PktVerdict: (byte)LinkVerdict.Linked })
+                result = result with { PacketOwnerTrackId = PacketOwner(result)?.EnemyTrackId };
             var damageDeath = record.VisitId == forayService.VisitId
                 ? DamageRecords.DeathSequence(result, ledger, defeatPacketSeqs) : null;
             result = DamageRecords.Apply(result, damageDeath is { } death ? damage.AtDeath(death) : null,

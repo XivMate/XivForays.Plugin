@@ -638,5 +638,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesCofferGilAndCurrencyCapFixes() => Assert.Equal(18, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesQuestVariablesAndProgressNotices() => Assert.Equal(19, ContextRules.CaptureRevision);
 }
