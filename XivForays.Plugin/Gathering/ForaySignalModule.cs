@@ -140,6 +140,7 @@ internal sealed partial class ForaySignalModule(
             encounters.Clear();
             lastHeartbeat = 0;
             playerContext.Reset();
+            syncWindow.Reset();
         }
     }
 
@@ -188,6 +189,8 @@ internal sealed partial class ForaySignalModule(
             if (!recordable)
                 return;
 
+            if (SyncWindow.IsSyncRow(row))
+                syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
             PrepareLedgerScope();
             if (PacketLedger.AcceptsNotice(row))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
@@ -470,6 +473,8 @@ internal sealed partial class ForaySignalModule(
     private void SendSignal(Observation observation)
     {
         observation = PacketBeforeEmit(observation);
+        if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
+            observation = observation with { SyncWindow = syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced) };
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif

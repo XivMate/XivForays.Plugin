@@ -413,6 +413,15 @@ internal sealed record Observation
     public int? DmgUnknown { get; init; }
     public int? DmgMaxHp { get; init; }
     public bool? OutsiderTouched { get; init; }
+
+    /// <summary>Kill records: side of the first action seen on the enemy, 1 own, 2 party, 3 outsider, 0 unknown.</summary>
+    public byte? FirstTouch { get; init; }
+
+    /// <summary>Kill records: count of actions by a player outside the party (or their pet or chocobo) that targeted the enemy, zero-damage ones included.</summary>
+    public int? OutsiderActions { get; init; }
+
+    /// <summary>Kill and EXP records: 1 when the kill fell while level synced or within 60 s of a level sync prompt in a party, else 0.</summary>
+    public byte? SyncWindow { get; init; }
     public double? DmgCoverage { get; init; }
     public byte? DmgPath { get; init; }
     public byte? DmgPathWhy { get; init; }

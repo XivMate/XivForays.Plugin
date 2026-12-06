@@ -1,0 +1,49 @@
+using System.Collections.Generic;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+/// <summary>
+/// Level sync windows for EXP data (job 1930T). A kill is in a sync window when the player was level synced at that moment
+/// (LogMessage row 618 starts it and row 619 ends it, or the live level-sync state reads synced) or when it fell within 60 s of
+/// the FATE prompt "use the level sync function" (row 2070) shown while in a party. Row ids only, no text. A flag only:
+/// nothing is excluded in the plugin. Bounded: at most 64 events.
+/// </summary>
+internal sealed class SyncWindow
+{
+    public const uint PromptRow = 2070, SyncedRow = 618, UnsyncedRow = 619;
+    public const long PromptWindowMs = 60_000;
+    private const int Capacity = 64;
+    private enum Event : byte { Prompt, Synced, Unsynced }
+    private readonly List<(long At, Event Kind)> events = [];
+
+    public static bool IsSyncRow(uint row) => row is PromptRow or SyncedRow or UnsyncedRow;
+
+    public void Reset() => events.Clear();
+
+    /// <summary>A LogMessage row at a wall-clock time. The prompt only counts while in a party.</summary>
+    public void Note(uint row, long atMs, bool inParty)
+    {
+        Event kind;
+        if (row == PromptRow) { if (!inParty) return; kind = Event.Prompt; }
+        else if (row == SyncedRow) kind = Event.Synced;
+        else if (row == UnsyncedRow) kind = Event.Unsynced;
+        else return;
+        events.Add((atMs, kind));
+        if (events.Count > Capacity) events.RemoveAt(0);
+    }
+
+    /// <summary>1 when the kill at <paramref name="atMs"/> is inside a sync window. <paramref name="liveSynced"/> is the sampled level sync state.</summary>
+    public byte At(long atMs, bool? liveSynced)
+    {
+        if (liveSynced == true) return 1;
+        var synced = false;
+        foreach (var (at, kind) in events)
+        {
+            if (at > atMs) continue;
+            if (kind == Event.Prompt && atMs - at <= PromptWindowMs) return 1;
+            if (kind == Event.Synced) synced = true;
+            else if (kind == Event.Unsynced) synced = false;
+        }
+        return synced ? (byte)1 : (byte)0;
+    }
+}

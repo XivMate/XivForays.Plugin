@@ -10,9 +10,15 @@ internal interface IDamageOwners
     bool TryOwner(uint entity, out uint owner);
 }
 
+/// <summary>
+/// OutsiderActions counts actions by a player (or a player's pet or chocobo) outside the party that targeted the enemy,
+/// including zero-damage ones. FirstTouch is the side of the first action seen: 1 own, 2 party, 3 outsider, 0 unknown.
+/// ClaimOutsider is set at death when an outsider holds the combat claim. Numbers only.
+/// </summary>
 internal readonly record struct DamageTotals(long Own, long Party, long Other, long Unknown, uint MaxHp, bool FirstHit,
-    bool OutsiderKill = false)
+    bool OutsiderKill = false, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0)
 {
+    public bool OutsiderTouched => Other > 0 || OutsiderKill || OutsiderActions > 0 || ClaimOutsider;
     public double? Coverage => MaxHp == 0 ? null : Math.Round(((double)Own + Party + Other + Unknown) / MaxHp, 3);
     public static int Clamp(long value) => (int)Math.Clamp(value, 0, int.MaxValue);
 }
@@ -34,6 +40,10 @@ internal sealed class DamageAccumulator(int capacity = 256)
     // Retain target-level keys, since one action can arrive in separate target groups.
     private readonly (uint Sequence, uint Entity)[] recent = new (uint, uint)[8192];
     private readonly HashSet<(uint Sequence, uint Entity)> sequences = new(8192);
+    // Separate retention for touch counting: a zero-damage group of an action must not hide a later group with damage.
+    private readonly (uint Sequence, uint Entity)[] recentTouch = new (uint, uint)[8192];
+    private readonly HashSet<(uint Sequence, uint Entity)> touchSequences = new(8192);
+    private int nextTouch;
     private int nextSequence;
     private long order;
 
@@ -65,19 +75,59 @@ internal sealed class DamageAccumulator(int capacity = 256)
     public static uint Decode(byte type, ushort value, byte param3 = 0, byte param4 = 0) =>
         type is 3 or 4 or 5 ? (uint)value + ((param4 & 0x40) != 0 ? (uint)param3 << 16 : 0) : 0;
 
+    /// <summary>
+    /// One action effect group on an enemy. Damage adds to the side totals; every action (zero damage too) also counts once
+    /// as a touch. <paramref name="touch"/> is the side for touch counting when it differs from the damage side (an NPC
+    /// source is damage "other" but never an outsider touch).
+    /// </summary>
     public void Hit(uint entity, DamageSide side, uint amount, uint maxHp, bool firstHit,
-        uint sequence = 0, ulong address = 0, uint baseId = 0)
+        uint sequence = 0, ulong address = 0, uint baseId = 0, DamageSide? touch = null)
     {
-        if (entity is 0 or 0xE0000000 || amount == 0) return;
-        if (sequence != 0)
+        if (entity is 0 or 0xE0000000) return;
+        if (amount != 0 && !Seen(sequences, recent, ref nextSequence, sequence, entity))
         {
-            var key = (sequence, entity);
-            if (sequences.Contains(key)) return;
-            sequences.Remove(recent[nextSequence]);
-            sequences.Add(key);
-            recent[nextSequence] = key;
-            nextSequence = (nextSequence + 1) % recent.Length;
+            var index = Slot(entity, maxHp, firstHit, address, baseId);
+            ref var entry = ref entries[index];
+            var t = entry.Totals;
+            // Saturate storage too, so an arbitrarily long replay cannot wrap totals negative.
+            static long Add(long before, uint value) => before > long.MaxValue - value ? long.MaxValue : before + value;
+            entry.Totals = side switch
+            {
+                DamageSide.Own => t with { Own = Add(t.Own, amount) },
+                DamageSide.Party => t with { Party = Add(t.Party, amount) },
+                DamageSide.Other => t with { Other = Add(t.Other, amount) },
+                _ => t with { Unknown = Add(t.Unknown, amount) }
+            };
         }
+        if (Seen(touchSequences, recentTouch, ref nextTouch, sequence, entity)) return;
+        var slot = Slot(entity, maxHp, firstHit, address, baseId);
+        ref var touched = ref entries[slot];
+        var counted = touch ?? side;
+        var totals = touched.Totals;
+        if (totals.Touches == 0)
+            totals = totals with { FirstTouch = counted switch { DamageSide.Own => (byte)1, DamageSide.Party => (byte)2,
+                DamageSide.Other => (byte)3, _ => (byte)0 } };
+        touched.Totals = totals with { Touches = totals.Touches == int.MaxValue ? int.MaxValue : totals.Touches + 1,
+            OutsiderActions = counted == DamageSide.Other && totals.OutsiderActions < int.MaxValue
+                ? totals.OutsiderActions + 1 : totals.OutsiderActions };
+    }
+
+    // True when this (sequence, entity) was already counted in this ring; otherwise remembers it. Sequence 0 is never deduplicated.
+    private static bool Seen(HashSet<(uint Sequence, uint Entity)> set, (uint Sequence, uint Entity)[] ring, ref int next,
+        uint sequence, uint entity)
+    {
+        if (sequence == 0) return false;
+        var key = (sequence, entity);
+        if (set.Contains(key)) return true;
+        set.Remove(ring[next]);
+        set.Add(key);
+        ring[next] = key;
+        next = (next + 1) % ring.Length;
+        return false;
+    }
+
+    private int Slot(uint entity, uint maxHp, bool firstHit, ulong address, uint baseId)
+    {
         if (!indices.TryGetValue(entity, out var index))
         {
             index = -1;
@@ -94,17 +144,9 @@ internal sealed class DamageAccumulator(int capacity = 256)
         if (entry.Entity != entity || entry.Address != address || entry.BaseId != baseId)
             entry = new Entry { Entity = entity, Address = address, BaseId = baseId, Order = ++order,
                 Totals = new DamageTotals(0, 0, 0, 0, maxHp, firstHit) };
-        var t = entry.Totals;
-        if (maxHp != 0 && maxHp != t.MaxHp) t = t with { MaxHp = maxHp, FirstHit = false };
-        // Saturate storage too, so an arbitrarily long replay cannot wrap totals negative.
-        static long Add(long before, uint value) => before > long.MaxValue - value ? long.MaxValue : before + value;
-        entry.Totals = side switch
-        {
-            DamageSide.Own => t with { Own = Add(t.Own, amount) },
-            DamageSide.Party => t with { Party = Add(t.Party, amount) },
-            DamageSide.Other => t with { Other = Add(t.Other, amount) },
-            _ => t with { Unknown = Add(t.Unknown, amount) }
-        };
+        else if (maxHp != 0 && maxHp != entry.Totals.MaxHp)
+            entry.Totals = entry.Totals with { MaxHp = maxHp, FirstHit = false };
+        return index;
     }
 
     public DamageTotals? Find(uint entity) => indices.TryGetValue(entity, out var index) ? entries[index].Totals : null;
@@ -129,6 +171,7 @@ internal sealed class DamageAccumulator(int capacity = 256)
     public void Reset()
     {
         Array.Clear(entries); indices.Clear(); sequences.Clear(); Array.Clear(recent);
-        order = 0; nextSequence = 0;
+        touchSequences.Clear(); Array.Clear(recentTouch);
+        order = 0; nextSequence = 0; nextTouch = 0;
     }
 }

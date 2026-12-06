@@ -15,6 +15,7 @@ internal sealed partial class ForaySignalModule
     private long? lastLedgerWarningUs;
     private long previousLate, previousOverflow;
     private readonly Dictionary<long, long> defeatPacketSeqs = [];
+    private readonly SyncWindow syncWindow = new();
 
     private void RememberDefeatPacket(Observation record) => ledger.Guard(() =>
     {
