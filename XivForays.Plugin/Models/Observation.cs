@@ -294,6 +294,19 @@ internal sealed record Observation
         (ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder ||
          Kind == ObservationKind.Chain && ExpLinkMethod == (byte)Core.ExpLinkMethod.LatestOwnOrParty);
 
+    /// <summary>Runtime only (job 1914C): the enemy track of the packet owner death on a packet-linked kind 25 record. Never serialized.</summary>
+    [JsonIgnore] internal Guid? PacketOwnerTrackId { get; init; }
+
+    /// <summary>
+    /// Runtime only: a kill EXP record whose packet verdict is linked (one owner death), with the owner's enemy track resolved.
+    /// Used by the checklist in place of <see cref="HasCleanDefeatLink"/> while the packet path is on.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasPacketDefeatLink => Kind == ObservationKind.ElementalExp && PacketPath == 1 &&
+        PktVerdict == (byte)Core.LinkVerdict.Linked && PktOwnerSeq.HasValue && PacketOwnerTrackId.HasValue &&
+        ExpSource == Core.ExpSource.Kill && BurstIncompleteWindow != true &&
+        (DefeatBy == null || Core.LogNotices.IsOwnOrParty(DefeatBy));
+
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
