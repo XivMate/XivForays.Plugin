@@ -54,6 +54,295 @@ public class PacketLedgerTests
     }
 
     [Fact]
+    public void VisitChangeKeepsKettleBaseline()
+    {
+        foreach (var detour in new[] { false, true })
+        {
+            var ledger = new PacketLedger();
+            ledger.EnsureScope(Visit, 763, 1);
+            Packet(ledger, 1, 100, 8, 92, 2);
+            Pair(ledger, 110);
+            if (detour) ledger.EnsureScope(Guid.Empty, 628, 1);
+            ledger.EnsureScope(new Guid(2, 0, 0, new byte[8]), 763, 1);
+            Packet(ledger, 2, 200, 9, 100);
+            var gain = Pair(ledger, 210).Amount;
+            Assert.Equal(AmountKind.AtLeast, gain.Kind);
+            Assert.Equal(KettleWhy.FullKettle, gain.Why);
+            Assert.Equal(8, gain.Amount);
+            Assert.Equal(8, gain.BaseYield);
+            Assert.Equal(92, gain.BaseBar);
+            Assert.True(gain.BaselineCarried);
+            Assert.False(gain.BaselineFromMemory);
+
+            // A late death replays the first packet using the same carried value and territory.
+            ledger.Add(3, 190, 1, 6, 2, 0, 0, 0, 0, 0);
+            Assert.Equal(gain, ledger.Entries.Single(e => e.Seq == 2).Kettle);
+            Assert.Equal(3, ledger.LinkOf(2)!.OwnerDeathSeq);
+            Packet(ledger, 4, 300, 9, 100);
+            var next = Pair(ledger, 310).Amount;
+            Assert.Equal(0, next.Amount);
+            Assert.False(next.BaselineCarried);
+            ledger.EnsureScope(Guid.Empty, 628, 1);
+            ledger.EnsureScope(Visit, 763, 1);
+            Packet(ledger, 5, 400, 9, 100);
+            var updated = Pair(ledger, 410).Amount;
+            Assert.Equal(0, updated.Amount);
+            Assert.Equal(9, updated.BaseYield);
+            Assert.Equal(100, updated.BaseBar);
+            Assert.True(updated.BaselineCarried);
+        }
+    }
+
+    [Theory]
+    [InlineData(763u, 1u)]
+    [InlineData(628u, 0u)]
+    public void CarriedBaselineRequiresSameTerritoryAndDirector(uint territory, uint directorOffset)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 1, 100, 8, 92, 2);
+        ledger.EnsureScope(Guid.Empty, territory, 1);
+        Packet(ledger, 2, 200, 9, 100, director: Director + directorOffset);
+        var gain = Pair(ledger, 210).Amount;
+        Assert.Equal(AmountKind.Unknown, gain.Kind);
+        Assert.Equal(KettleWhy.NoBaseline, gain.Why);
+        Assert.Null(gain.BaseYield);
+        Assert.Null(gain.BaseBar);
+        Assert.False(gain.BaselineCarried);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RecordingChangeResetAndGapDropCarriedBaseline(int reset)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 1, 100, 8, 92, 2);
+        ledger.EnsureScope(Guid.Empty, 628, 1);
+        if (reset == 1) ledger.Reset("reset");
+        if (reset == 2) ledger.MarkGap("gap");
+        ledger.EnsureScope(Visit, 763, reset == 0 ? 2 : 1);
+        Packet(ledger, 2, 200, 9, 100);
+        var gain = Pair(ledger, 210).Amount;
+        Assert.Equal(AmountKind.Unknown, gain.Kind);
+        Assert.Equal(KettleWhy.NoBaseline, gain.Why);
+        Assert.Null(gain.Amount);
+        Assert.False(gain.BaselineCarried);
+    }
+
+    [Fact]
+    public void DisablePreventsReusingCarriedBaseline()
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 1, 100, 8, 92, 2);
+        ledger.EnsureScope(Guid.Empty, 628, 1);
+        ledger.Disable("hook");
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 2, 200, 9, 100);
+        Assert.True(ledger.Disabled);
+        Assert.Equal(PacketPath.Off, ledger.PathState);
+        Assert.Empty(ledger.Entries);
+        Assert.Null(ledger.PairLight(false, 210));
+    }
+
+    [Fact]
+    public void MemoryVisitMismatchKeepsPacketBaselineAndMemoryTakesPriorityOverCarried()
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 1, 100, 8, 92, 2);
+        ledger.NoteMemoryBaseline(Guid.Empty, 8, 95, 200);
+        Packet(ledger, 2, 300, 9, 100);
+        var gain = Pair(ledger, 310).Amount;
+        Assert.Equal(5, gain.Amount);
+        Assert.True(gain.BaselineFromMemory);
+        Assert.False(gain.BaselineCarried);
+
+        // A same-tick memory reading is ineligible, leaving the carried packet value available.
+        ledger.Reset("reset");
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 3, 400, 8, 92, 2);
+        ledger.NoteMemoryBaseline(Guid.Empty, 8, 95, 500);
+        Packet(ledger, 4, 500, 9, 100);
+        var carried = Pair(ledger, 510).Amount;
+        Assert.Equal(8, carried.Amount);
+        Assert.True(carried.BaselineCarried);
+        Assert.False(carried.BaselineFromMemory);
+    }
+
+    [Theory]
+    [InlineData(64u)]
+    [InlineData(65u)]
+    public void CarriedBaselineLimitClearsMoreThanSixtyFourEntries(uint count)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        for (uint i = 0; i < count; i++) Packet(ledger, i + 1, 100 + i, 8, 92, 2, Director + i);
+        ledger.EnsureScope(Guid.Empty, 763, 1);
+        Packet(ledger, 66, 200, 9, 100);
+        var gain = Pair(ledger, 210).Amount;
+        Assert.Equal(count > 64 ? KettleWhy.NoBaseline : KettleWhy.FullKettle, gain.Why);
+        Assert.Equal(count <= 64, gain.BaselineCarried);
+    }
+
+    [Fact]
+    public void FullKettleNoChangePackets()
+    {
+        var ledger = new PacketLedger();
+        Packet(ledger, 1, 100, 8, 92, 2);
+        Pair(ledger, 110);
+        Packet(ledger, 2, 200, 9, 100);
+        var filled = Pair(ledger, 210).Amount;
+        Assert.Equal(AmountKind.AtLeast, filled.Kind);
+        Assert.Equal(8, filled.Amount);
+        for (var i = 0; i < 2; i++)
+        {
+            var tick = 300 + i * 100;
+            var death = 3 + i * 2;
+            ledger.Add(death, tick - 10, (uint)death, 6, 2, 0, 0, 0, 0, 0);
+            Packet(ledger, death + 1, tick, 0, 0, 0);
+            ledger.AddNotice(1_000_000 + tick, 9027, tick + 10, []);
+            var pair = Assert.IsType<LightPairing>(ledger.PairLight(false, tick + 10));
+            Assert.Equal(death + 1, pair.PacketSeq);
+            Assert.Equal(death, pair.Link!.OwnerDeathSeq);
+            Assert.Equal(AmountKind.Full, pair.Amount.Kind);
+            Assert.Equal(KettleWhy.FullKettle, pair.Amount.Why);
+            Assert.Null(pair.Amount.Amount);
+            Assert.Equal(9, pair.Amount.BaseYield);
+            Assert.Equal(100, pair.Amount.BaseBar);
+            var stamped = PacketLightRecords.Stamp(new Observation { GainAmount = 10, GainAtLeast = 20 },
+                pair, ledger.PathState, ledger.Why, ledger);
+            Assert.Equal((byte)5, stamped.PktAmountKind);
+            Assert.Null(stamped.GainAmount);
+            Assert.Null(stamped.GainAtLeast);
+            var kettle = PacketLightRecords.Kettle(stamped with { LightDelta = 10 }, ledger.PathState, ledger.Why);
+            Assert.Null(kettle.LightDelta);
+        }
+        Assert.Equal(0, ledger.Stats.UnmatchedLightNotices);
+        Assert.Equal(0, ledger.Stats.UnmatchedKettlePackets);
+        Packet(ledger, 7, 500, 9, 100);
+        var unchanged = Pair(ledger, 510).Amount;
+        Assert.Equal(9, unchanged.BaseYield);
+        Assert.Equal(100, unchanged.BaseBar);
+        Assert.Equal(0, unchanged.Amount);
+        Packet(ledger, 8, 600, 0, 31, 255);
+        Assert.Equal(AmountKind.Forge, Pair(ledger, 610, true).Amount.Kind);
+        Packet(ledger, 9, 700, 0, 41);
+        var gain = Pair(ledger, 710).Amount;
+        Assert.Equal(AmountKind.Exact, gain.Kind);
+        Assert.Equal(10, gain.Amount);
+        Assert.Equal(31, gain.BaseBar);
+
+        // Replay must classify Full before looking for its death owner or notice pairing.
+        ledger.Add(10, 250, 0, 12, 0, 0, 0, 0, 0, 0);
+        Assert.Equal(AmountKind.Full, ledger.Entries.Single(e => e.Seq == 4).Kettle!.Kind);
+        Assert.Equal(3, ledger.LinkOf(4)!.OwnerDeathSeq);
+        Assert.Equal(0, ledger.Stats.UnmatchedLightNotices);
+        Assert.Equal(0, ledger.Stats.UnmatchedKettlePackets);
+    }
+
+    [Fact]
+    public void ZeroZeroWithoutKnownBaselineIsNotABaseline()
+    {
+        var ledger = new PacketLedger();
+        Packet(ledger, 1, 100, 0, 0, 0);
+        var unknown = Assert.Single(ledger.Entries).Kettle!;
+        Assert.Equal(AmountKind.Unknown, unknown.Kind);
+        Assert.Equal(KettleWhy.UnclassifiedA5, unknown.Why);
+        Assert.Null(unknown.Amount);
+        Assert.Null(unknown.BaseYield);
+        Assert.Null(unknown.BaseBar);
+        Packet(ledger, 2, 200, 0, 10);
+        Assert.Equal(KettleWhy.NoBaseline, Pair(ledger, 210).Amount.Why);
+        Packet(ledger, 3, 300, 0, 20);
+        var gain = Pair(ledger, 310).Amount;
+        Assert.Equal(AmountKind.Exact, gain.Kind);
+        Assert.Equal(10, gain.Amount);
+        Assert.Equal(10, gain.BaseBar);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullNoChangeUsesMemoryOrCarriedBaselineWithoutReplacingIt(bool fromMemory)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        if (fromMemory) ledger.NoteMemoryBaseline(Visit, 9, 100, 1);
+        else
+        {
+            Packet(ledger, 1, 10, 9, 100);
+            ledger.EnsureScope(Guid.Empty, 763, 1);
+        }
+        Packet(ledger, 2, 100, 0, 0, 0);
+        ledger.AddNotice(3, 9027, 110, []);
+        var full = Assert.IsType<LightPairing>(ledger.PairLight(false, 110)).Amount;
+        Assert.Equal(AmountKind.Full, full.Kind);
+        Assert.Equal(9, full.BaseYield);
+        Assert.Equal(100, full.BaseBar);
+        Assert.Equal(fromMemory, full.BaselineFromMemory);
+        Assert.Equal(!fromMemory, full.BaselineCarried);
+        Packet(ledger, 4, 200, 9, 100);
+        var gain = Pair(ledger, 210).Amount;
+        Assert.Equal(0, gain.Amount);
+        Assert.Equal(fromMemory, gain.BaselineFromMemory);
+        Assert.Equal(!fromMemory, gain.BaselineCarried);
+    }
+
+    [Fact]
+    public void ZeroZeroWithoutFullBaselineKeepsValueAndMemoryEligibility()
+    {
+        var ledger = new PacketLedger();
+        ledger.NoteMemoryBaseline(Visit, 0, 10, 1);
+        Packet(ledger, 1, 100, 0, 0, 0);
+        var unknown = Assert.Single(ledger.Entries).Kettle!;
+        Assert.Equal(AmountKind.Unknown, unknown.Kind);
+        Assert.Equal(KettleWhy.UnclassifiedA5, unknown.Why);
+        Assert.Equal(0, unknown.BaseYield);
+        Assert.Equal(10, unknown.BaseBar);
+        // The notification must not block an earlier memory value for another director.
+        Packet(ledger, 2, 200, 0, 20, director: Director + 1);
+        var gain = Pair(ledger, 210).Amount;
+        Assert.Equal(AmountKind.Exact, gain.Kind);
+        Assert.Equal(10, gain.Amount);
+        Assert.True(gain.BaselineFromMemory);
+        Packet(ledger, 3, 300, 0, 0, 0, director: Director + 1);
+        Assert.Equal(KettleWhy.UnclassifiedA5, ledger.Entries.Single(e => e.Seq == 3).Kettle!.Why);
+        Packet(ledger, 4, 400, 0, 30, director: Director + 1);
+        Assert.Equal(10, Pair(ledger, 410).Amount.Amount);
+    }
+
+    [Fact]
+    public void ZeroZeroPacketsDoNotSeedPrefixBaselinesAfterExpiry()
+    {
+        var ledger = new PacketLedger();
+        Packet(ledger, 1, 100, 9, 100);
+        Packet(ledger, 2, 200, 0, 0, 0);
+        Packet(ledger, 3, 300, 0, 0, 0);
+        ledger.Settle(1_000_000);
+        ledger.Advance(PacketLedger.KeepUs + 1_000_000);
+        Assert.Empty(ledger.Entries);
+        Packet(ledger, 5, PacketLedger.KeepUs + 2_000_000, 9, 100);
+        var gain = Pair(ledger, PacketLedger.KeepUs + 2_000_010).Amount;
+        Assert.Equal(AmountKind.AtLeast, gain.Kind);
+        Assert.Equal(0, gain.Amount);
+        Assert.Equal(9, gain.BaseYield);
+        Assert.Equal(100, gain.BaseBar);
+        // Replaying a late packet exercises the expired prefix rather than the live baseline dictionary.
+        Packet(ledger, 4, PacketLedger.KeepUs + 1_500_000, 9, 100);
+        foreach (var entry in ledger.Entries.Where(e => e.Category == 109))
+        {
+            Assert.Equal(AmountKind.AtLeast, entry.Kettle!.Kind);
+            Assert.Equal(0, entry.Kettle.Amount);
+            Assert.Equal(9, entry.Kettle.BaseYield);
+            Assert.Equal(100, entry.Kettle.BaseBar);
+        }
+    }
+
+    [Fact]
     public void FullAndAlreadyFullAreAlwaysBounds()
     {
         var ledger = new PacketLedger();
@@ -187,6 +476,85 @@ public class PacketLedgerTests
     }
 
     private static GainSample Sample(int bar) => new(0, 0, bar, null, null, null, null, null);
+
+    [Theory]
+    [InlineData(200L)]
+    [InlineData(300L)]
+    public void LaterMemoryDoesNotHideEarlierMemoryBehindCarriedBaseline(long laterTick)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        Packet(ledger, 1, 10, 8, 92);
+        ledger.EnsureScope(Guid.Empty, 763, 1);
+        ledger.NoteMemoryBaseline(Guid.Empty, 8, 95, 100);
+        ledger.NoteMemoryBaseline(Guid.Empty, 9, 100, laterTick);
+
+        Packet(ledger, 3, 200, 9, 100);
+        var amount = Assert.Single(ledger.Entries).Kettle!;
+        Assert.Equal(AmountKind.AtLeast, amount.Kind);
+        Assert.Equal(5, amount.Amount);
+        Assert.Equal(8, amount.BaseYield);
+        Assert.Equal(95, amount.BaseBar);
+        Assert.True(amount.BaselineFromMemory);
+        Assert.False(amount.BaselineCarried);
+
+        ledger.Add(2, 190, 1, 6, 2, 0, 0, 0, 0, 0);
+        Assert.Equal(amount, ledger.Entries.Single(e => e.Seq == 3).Kettle);
+        Assert.Equal(2, ledger.LinkOf(3)!.OwnerDeathSeq);
+        Assert.Equal(amount, Pair(ledger, 210).Amount);
+        Assert.False(ledger.Disabled);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SameTickMemoryKeepsFullOwnershipAndPairingAfterRederivation(bool carry, bool memoryFirst)
+    {
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Visit, 763, 1);
+        if (carry)
+        {
+            Packet(ledger, 1, 10, 8, 92);
+            ledger.EnsureScope(Guid.Empty, 763, 1);
+        }
+        var visit = carry ? Guid.Empty : Visit;
+        ledger.NoteMemoryBaseline(visit, 9, 100, 100);
+        ledger.Add(3, 190, 1, 6, 2, 0, 0, 0, 0, 0);
+        ledger.AddNotice(4, 557, 195, []);
+        if (memoryFirst) ledger.NoteMemoryBaseline(visit, 9, 100, 200);
+        Packet(ledger, 5, 200, 0, 0, 0);
+        if (!memoryFirst) ledger.NoteMemoryBaseline(visit, 9, 100, 200);
+        ledger.AddNotice(6, 9027, 210, []);
+        var pair = Assert.IsType<LightPairing>(ledger.PairingOf(6));
+        Assert.Equal(AmountKind.Full, pair.Amount.Kind);
+        Assert.Null(pair.Amount.Amount);
+        Assert.True(pair.Amount.BaselineFromMemory);
+        Assert.False(pair.Amount.BaselineCarried);
+        Assert.Equal(3, pair.Link!.OwnerDeathSeq);
+
+        // An unrelated earlier entry must not change the full baseline, ownership or full notice.
+        ledger.Add(2, 150, 0, 12, 0, 0, 0, 0, 0, 0);
+        var replayed = Assert.IsType<LightPairing>(ledger.PairingOf(6));
+        Assert.Equal(pair.Amount, replayed.Amount);
+        Assert.Equal(5, replayed.PacketSeq);
+        Assert.Equal(3, replayed.Link!.OwnerDeathSeq);
+        Assert.Equal(5, ledger.RewardsOf(3).KettlePacketSeq);
+        Assert.Equal(LinkVerdict.Linked, ledger.LinkOf(5)!.Verdict);
+
+        // Full uses the same reward slot as a classified gain, so a second packet cannot reuse the death.
+        Packet(ledger, 7, 220, 9, 100);
+        Assert.Equal(LinkVerdict.Open, ledger.LinkOf(7)!.Verdict);
+        Pair(ledger, 230);
+        var report = ledger.Settle(1_000_000);
+        Assert.Equal(0, report.UnmatchedPackets);
+        Assert.Equal(0, report.UnmatchedNotices);
+        Assert.Equal(0, report.Stats.UnmatchedKettlePackets);
+        Assert.Equal(0, report.Stats.Imbalanced);
+        Assert.Equal(Balance.NotCheckable, ledger.BalanceOf(5));
+        Assert.False(ledger.Disabled);
+    }
 
     [Fact]
     public void NoticeAmountSurvivesLaterSamplesAndKettleUsesSamePacket()

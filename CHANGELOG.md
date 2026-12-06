@@ -2,6 +2,8 @@
 
 ## 0.0.0.21
 
+- Eurekan kettle light: the packet baseline is kept across zone changes in the same recording session for the same territory and director, so the first gain after returning can use it.
+- Full-kettle 0/0 updates no longer become the baseline. They use amount kind 5 (full, no change) with no gain amount when the known kettle value is full.
 - Defeat and linked reward records now carry damage totals for you, your party, outsiders and unknown sources, plus enemy maximum HP, coverage and capture status. Numbers only, never who dealt the damage. The read-only action-effect hook is shared with development diagnostics; damage-over-time ticks are not counted. Local replay adds per-kill damage rows.
 - Light and EXP records of the first kill of a chain (chain number 0) now carry the chain number from that kill's own chain packet, as the defeat record does.
 - The Debug tab light table now shows the chain number from the kill's own chain packet when the packet path is on, and the unmatched packets alarm no longer counts item use (your own item-use action seen within one second) or a bag stack decrease as a loot gap. A stack that moves between slots still raises the alarm once.

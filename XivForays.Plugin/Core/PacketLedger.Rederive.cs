@@ -22,7 +22,8 @@ internal sealed partial class PacketLedger
     // Derivation has no callbacks, capture-key allocation or external inputs. Raw snapshots stay immutable.
     private void Rederive()
     {
-        var derived = new PacketLedger();
+        var derived = new PacketLedger { territory = territory };
+        foreach (var p in carried) derived.carried[p.Key] = p.Value;
         derived.itemUses.AddRange(itemUses);
         foreach (var p in explanations) derived.explanations[p.Key] = p.Value;
         derived.consumedEvidence.UnionWith(consumedEvidence);
@@ -33,7 +34,7 @@ internal sealed partial class PacketLedger
         var replacements = new Dictionary<LedgerEntry, LedgerEntry>(ReferenceEqualityComparer.Instance);
         foreach (var original in ordered)
         {
-            while (sampleIndex < samples.Length && samples[sampleIndex].Tick <= original.TickUs)
+            while (sampleIndex < samples.Length && samples[sampleIndex].Tick < original.TickUs)
                 derived.memory = samples[sampleIndex++];
             if (original.Gap) derived.ClearBaselines();
             var entry = original;

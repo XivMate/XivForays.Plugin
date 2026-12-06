@@ -10,7 +10,7 @@ kill or FATE that caused it. Only while Crowdsource data is on and the Eureka re
 | Grade of the light | LogMessage rows 9020 feeble, 9021 gentle, 9022 bright, 9023 brilliant, 9024 blinding, 9025 newborn star, 9026 exploding star. Row IDs are language independent; no notice text is read. |
 | Kettle full | LogMessage row 9027 |
 | Forge conversion | LogMessage row 3743; row 3741 insufficient aether is ignored |
-| Packet amount | ActorControl 109 director update, sub 6: a3 yield, a4 bar, raw a5. Gain updates use a5 1, 2 or 3; 255 is forge; other values remain unclassified. |
+| Packet amount | ActorControl 109 director update, sub 6: a3 yield, a4 bar, raw a5. Gain updates use a5 1, 2 or 3; 255 is forge; a5 0 with yield 0 bar 0 is full no change when the baseline is full; other values remain unclassified. |
 | Initial baseline and local cross-check | Read-only yield/bar memory source, with its own version and sanity guards |
 | Fallback | Existing 1 s memory readings and time-window links, flagged when no packet is usable |
 
@@ -20,7 +20,7 @@ The light notice pairs with the oldest unpaired kettle packet at or before it wi
 forge flag. Multiple eligible packets mark pairing ambiguity. Kinds 20 and 22 share that pairing. Paired kind 22
 notices bypass the 400 ms duplicate-notice filter, so close gains keep their separate amounts.
 
-For each visit and director, the baseline is the preceding kettle packet. A forge's complete yield and residual
+For each director, the baseline is the preceding kettle value packet. A forge's complete yield and residual
 bar become the next baseline, rather than zero. The first packet may use a valid memory reading only when its
 tick is strictly before the packet and no reset or gap intervenes. Later memory readings never replace an
 existing packet baseline. Notice-handler reads and the 1 s timer are baseline/cross-check evidence, not a
@@ -28,17 +28,36 @@ substitute for the paired packet's gain amount.
 
 Amount = `(yieldAfter - yieldBefore) * 100 + barAfter - barBefore`. Thus 0/85 to 1/2 gives 17 and 1/47 to 2/29
 gives 82. At yield 9 bar 100, excess is lost and the computed step is an **at least** bound, never exact.
-For example, 8/93 to 9/100 is at least **107** by the yield*100+bar formula, not 7. A further full-to-full update
+For example, 8/93 to 9/100 is at least **7**, the amount needed to reach yield 9 before the bar is set to 100. A further classified full-to-full update
 is at least 0, not proof of a zero gain. A first packet without a baseline is unknown with no number. A negative
 step is unknown for continuity loss and resets the baseline. Unclassified a5 values stay raw and unknown,
-do not own a death reward, and provide their value as the next baseline. A forge has no gain amount or delta.
+do not own a death reward, and provide their value as the next baseline, except for 0/0 a5 0 notifications,
+which never establish a baseline. A forge has no gain amount or delta.
 
 The packet path uses the existing guarded ActorControl hook while sharing is on, the territory is recordable
 and the callback is on the framework thread. This path is separate from the memory version allow-list below:
 a rejected memory build does not suppress a usable packet. Without an initial baseline its first gain is
 unknown, and the next classified gain can use the preceding packet. A missing hook turns the path off; a gap
 turns it off until the next scope reset, and a guard exception disables it for the session with one warning.
-Visit, territory and recording-version changes reset the journal and baselines.
+Visit, territory and recording-version changes reset the journal. Baseline retention is described below.
+
+### Baseline across zone changes and the full kettle
+
+Live evidence on 5 Dec showed a kettle value of 8/92 before leaving Pagos, followed by 9/100 after returning,
+with no memory reading in the new visit. The kettle survives the zone change. Its packet baseline is now kept
+for the same territory and director through visit and territory changes within the same recording session.
+That first returning gain is at least 8. An eligible earlier memory reading takes priority over the carried
+value; the next packet uses the current packet baseline. The carried set is bounded to 64 entries and clears
+if that limit is exceeded. Recording changes, gaps, path resets, disable and plugin reload drop carried values.
+
+The same live check showed 0/0 a5 0 packets with notice 9027 while the kettle was full. These are no-change
+notifications, not empty-kettle values. With a known 9/100 baseline they use amount kind 5 (full, no change),
+retain that baseline, link to their kill and pair with the full notice. They carry no gain amount, bound or
+light delta. Without a known full baseline they stay unknown and unclassified. A 0/0 a5 0 packet never
+replaces a baseline or the last kettle packet used to gate memory readings, including after history expires.
+
+The regression tests cover scope changes, baseline invalidation, full notifications and expired-history
+replay. Source tests do not replace the in-game checklist below; this change has no new in-game validation.
 
 ### Memory baseline and cross-check
 
@@ -82,7 +101,8 @@ On a paired kind 20, `lightYieldBefore`/`lightBarBefore` are the packet baseline
 are the paired packet, and `lightDelta` is the step for an exact or at-least amount. `forgeEmptied` marks a forge
 with no delta. On fallback these fields instead use the last pre-notice reading and the later reading.
 Kind 22's `gainAmount` is present only for an exact packet amount; `gainAtLeast` holds a saturated bound instead.
-Unknown and forge packets supply neither. Kind 22 retains its sampled yield/bar and EXP context separately.
+Unknown, forge and full no-change packets supply neither. Full no-change packets also have no `lightDelta`.
+Kind 22 retains its sampled yield/bar and EXP context separately.
 Packet fields also keep the raw yield/bar/a5, baseline, amount kind/reason, paired hook tick, candidate death
 ticks and FATE capture keys. See [CAPTURE_SPEC.md](CAPTURE_SPEC.md#packet-ledger-and-kettle-amounts) for the wire fields.
 

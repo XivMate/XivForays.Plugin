@@ -33,7 +33,7 @@ internal sealed partial class PacketLedger
     private static bool OlderThan(long now, long tick, long age) => (decimal)now - tick > age;
     private static int RewardKind(LedgerEntry e) => e.NoticeRow != null ? 0 :
         e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
-        e.Category == 109 && e.A2 == 6 && e.A5 is 1 or 2 or 3 ? 3 : 0;
+        e.Category == 109 && e.A2 == 6 && (e.A5 is 1 or 2 or 3 || e.Kettle?.Kind == AmountKind.Full) ? 3 : 0;
     private static PacketLink Copy(PacketLink link) => link with
     {
         CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone(),

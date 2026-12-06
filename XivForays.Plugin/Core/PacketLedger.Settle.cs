@@ -491,6 +491,7 @@ internal sealed partial class PacketLedger
         foreach (var e in expired)
         {
             if (e.Category == 109 && e.A2 == 6 &&
+                !(e.A3 == 0 && e.A4 == 0 && e.A5 == 0) &&
                 (!prefixBaselines.TryGetValue(e.A1, out var previous) || previous.Tick <= e.TickUs))
             {
                 if (prefixBaselines.Count >= Capacity && !prefixBaselines.ContainsKey(e.A1)) prefixBaselines.Clear();

@@ -7,7 +7,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 internal enum PacketPath : byte { Off = 0, On = 1, Degraded = 2 }
 internal enum PacketPathWhy : byte { None = 0, Hook = 1, Gap = 2, Unpaired = 3, Guard = 4 }
-internal enum AmountKind : byte { Exact = 1, AtLeast = 2, Unknown = 3, Forge = 4 }
+internal enum AmountKind : byte { Exact = 1, AtLeast = 2, Unknown = 3, Forge = 4, Full = 5 }
 internal enum KettleWhy : byte { None = 0, NoBaseline = 1, ContinuityLost = 2, Forge = 3, FullKettle = 4, PathOff = 5, UnclassifiedA5 = 6 }
 internal enum LinkVerdict : byte { None = 0, Linked = 1, GroupedSeveralDeaths = 2, GroupedDeathAndFate = 3, FateAssociated = 4, Open = 5 }
 
@@ -20,7 +20,7 @@ internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict
 }
 
 internal sealed record KettleAmount(AmountKind Kind, int? Amount, KettleWhy Why, int Yield, int Bar, uint A5,
-    int? BaseYield, int? BaseBar, bool BaselineFromMemory);
+    int? BaseYield, int? BaseBar, bool BaselineFromMemory, bool BaselineCarried = false);
 internal sealed record LightPairing(long PacketSeq, long PacketTickUs, KettleAmount Amount, bool PairingAmbiguous,
     PacketLink? Link = null) : PacketLedger.NoticePairing(PacketSeq, PacketTickUs, Link, PairingAmbiguous);
 
@@ -55,6 +55,7 @@ internal sealed partial class PacketLedger
     private readonly HashSet<long> pairedPackets = [];
     private readonly HashSet<long> pairedNotices = [];
     private readonly Dictionary<uint, (int Yield, int Bar)> baselines = [];
+    private readonly Dictionary<(uint Territory, uint Director), (int Yield, int Bar)> carried = [];
     private readonly Action? warning;
     private (int Yield, int Bar, long Tick)? memory;
     private (uint Director, long Tick)? lastKettle;
@@ -105,7 +106,8 @@ internal sealed partial class PacketLedger
     {
         if (visit != currentVisit || territory != currentTerritory || version != recordingVersion)
         {
-            ResetCore(visit != currentVisit ? "visit" : territory != currentTerritory ? "territory" : "recording");
+            ResetCore(visit != currentVisit ? "visit" : territory != currentTerritory ? "territory" : "recording",
+                keepKettle: version == recordingVersion);
             visit = currentVisit;
             territory = currentTerritory;
             version = recordingVersion;
@@ -120,20 +122,29 @@ internal sealed partial class PacketLedger
         if (!disabled) why = PacketPathWhy.Gap;
     });
 
-    private void ResetCore(string reason = "reset")
+    private void ResetCore(string reason = "reset", bool keepKettle = false)
     {
         if (entries.Count > 0) SettleCore(newestTick, true, reason);
         entries.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
         ClearReconciliation();
+        Dictionary<(uint Territory, uint Director), (int Yield, int Bar)>? kept = null;
+        if (keepKettle)
+        {
+            kept = new(carried);
+            foreach (var p in baselines) kept[(territory, p.Key)] = p.Value;
+            if (kept.Count > 64) kept.Clear();
+        }
         ClearBaselines();
+        if (kept != null)
+            foreach (var p in kept) carried[p.Key] = p.Value;
         newestTick = 0;
         visit = null;
         if (!disabled) { path = PacketPath.On; why = PacketPathWhy.None; }
     }
 
-    private void ClearBaselines() { baselines.Clear(); memory = null; lastKettle = null; }
+    private void ClearBaselines() { baselines.Clear(); carried.Clear(); memory = null; lastKettle = null; }
 
     public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
         category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
@@ -217,7 +228,7 @@ internal sealed partial class PacketLedger
     public void NoteMemoryBaseline(Guid currentVisit, int yield, int bar, long tickUs) => Guard(() =>
     {
         if (path != PacketPath.On || yield is < 0 or > 9 || bar is < 0 or > 100) return;
-        if (visit != null && visit != currentVisit) ResetCore();
+        if (visit != null && visit != currentVisit) ResetCore(keepKettle: true);
         visit = currentVisit;
         memoryHistory.Add((yield, bar, tickUs));
         if (memoryHistory.Count > Capacity) memoryHistory.RemoveAt(0);
@@ -228,15 +239,35 @@ internal sealed partial class PacketLedger
     private KettleAmount ComputeAmount(uint director, uint yield, uint bar, uint a5, long tickUs)
     {
         var fromMemory = false;
+        var fromCarried = false;
         (int Yield, int Bar)? baseline = baselines.TryGetValue(director, out var prior) ? prior : null;
-        if (baseline == null && memory is { } m && m.Tick < tickUs &&
+        var earlierMemory = memory;
+        if (baseline == null && earlierMemory is { } latest && latest.Tick >= tickUs)
+        {
+            // A same-tick or later reading must not hide an eligible earlier baseline.
+            earlierMemory = null;
+            foreach (var reading in memoryHistory)
+                if (reading.Tick < tickUs && (earlierMemory == null || reading.Tick >= earlierMemory.Value.Tick))
+                    earlierMemory = reading;
+        }
+        if (baseline == null && earlierMemory is { } m && m.Tick < tickUs &&
             (lastKettle == null || lastKettle.Value.Director == director || m.Tick > lastKettle.Value.Tick))
         { baseline = (m.Yield, m.Bar); fromMemory = true; }
+        if (baseline == null && carried.TryGetValue((territory, director), out var saved))
+        { baseline = saved; fromCarried = true; }
         var y = checked((int)yield);
         var b = checked((int)bar);
         var kind = AmountKind.Unknown;
         var reason = KettleWhy.NoBaseline;
         int? amount = null;
+        // A full-kettle notification carries no value update, even when its full baseline is unavailable.
+        if (a5 == 0 && y == 0 && b == 0)
+        {
+            var full = baseline is { Yield: 9, Bar: 100 };
+            return new KettleAmount(full ? AmountKind.Full : AmountKind.Unknown, null,
+                full ? KettleWhy.FullKettle : KettleWhy.UnclassifiedA5,
+                y, b, a5, baseline?.Yield, baseline?.Bar, fromMemory, fromCarried);
+        }
         if (a5 == 255) { kind = AmountKind.Forge; reason = KettleWhy.Forge; }
         else if (a5 is not (1 or 2 or 3)) reason = KettleWhy.UnclassifiedA5;
         else if (baseline is { } first)
@@ -257,7 +288,7 @@ internal sealed partial class PacketLedger
         if (baselines.Count >= Capacity && !baselines.ContainsKey(director)) baselines.Clear();
         baselines[director] = (y, b);
         lastKettle = (director, tickUs);
-        return new KettleAmount(kind, amount, reason, y, b, a5, baseline?.Yield, baseline?.Bar, fromMemory);
+        return new KettleAmount(kind, amount, reason, y, b, a5, baseline?.Yield, baseline?.Bar, fromMemory, fromCarried);
     }
 
 }

@@ -456,20 +456,29 @@ New nullable fields, omitted when absent:
 | `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the same death's linked chain packet or the display ownership fallback described below |
 | `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
 | `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard. Path 2 with reason 3 means the path was on but this notice has no packet to pair with by design: only rows 9051 (EXP), 557, 549, 9020 to 9027 and 3743 pair, so a level-up row 9053 or 9054 is always path 2 reason 3 (its level change is attached to the preceding 9051 record) |
-| `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 1, 2 and 3 are classified gain updates, 255 is forge; other a5 values remain raw unclassified evidence |
-| `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, or eligible earlier memory baseline |
-| `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge. Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off, 6 unclassified a5 |
+| `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 1, 2 and 3 are classified gain updates, 255 is forge; a5 0 with yield 0 bar 0 is a full no-change notification when the baseline is full, otherwise unclassified; other a5 values remain raw unclassified evidence |
+| `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, eligible earlier memory baseline, or baseline carried for the same territory and director |
+| `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge, 5 full, no change (a5 0 with yield 0 bar 0 while the kettle is full). Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off, 6 unclassified a5 |
 
-Only a5 1, 2 and 3 supply gain amounts and death ownership. Other non-forge a5 updates stay in the journal
-with Unknown/UnclassifiedA5, no gain amount and no reward ownership; their value becomes the next baseline.
-For each visit/director, amount = (yield - baseline yield) * 100 + bar - baseline bar. A forge becomes the new
-baseline including its residual bar. A negative step is unknown (continuity lost), then resets the baseline to
-that packet. A first packet without an eligible earlier memory reading is unknown (no baseline). The 1 s valid
+Only a5 1, 2 and 3 supply gain amounts. An a5 0 update with yield 0 and bar 0 never becomes a baseline or
+changes the last kettle packet used to gate memory baselines. With a resolved baseline of 9/100 it is kind 5
+(full, no change), reason 4, and can own a death reward and pair with notice 9027. Without that full baseline it
+is Unknown/UnclassifiedA5 with no gain amount or reward ownership. Other non-forge unclassified updates stay
+in the journal with Unknown/UnclassifiedA5, no gain amount and no reward ownership; their value becomes the
+next baseline. For each director, amount = (yield - baseline yield) * 100 + bar - baseline bar. A forge becomes
+the new baseline including its residual bar. A negative step is unknown (continuity lost), then resets the
+baseline to that packet. The kettle baseline is kept across visit or territory changes in the same recording
+session, keyed by territory and director. Current packet baselines replace older carried values when leaving
+a scope; more than 64 carried entries clears the carried set. A recording-version change, continuity gap,
+path reset, disable or plugin reload drops it. The first packet after returning may therefore be at least.
+A first packet without an eligible earlier memory reading or matching carried baseline is unknown (no baseline). The 1 s valid
 memory reading may supply this first baseline only if its tick precedes the packet and follows the last kettle
-packet from another director. Memory samples never replace an existing packet baseline. At yield 9 and bar 100,
-the raw computed step is recorded as a bound, including a zero bound while already full; it is never exact.
-Kind 22 sets only `gainAmount` for exact, only `gainAtLeast` for a bound, neither for unknown or forge.
-Kind 20's `lightDelta` carries the step for exact or at least; consult `pktAmountKind` before interpreting it.
+packet from another director. Memory samples never replace an existing packet baseline and take priority over
+a carried baseline. For classified gain updates at yield 9 and bar 100, the amount is a bound, never exact:
+newly full uses (yield - baseline yield) * 100 - baseline bar, and already full uses zero.
+Kind 22 sets only `gainAmount` for exact, only `gainAtLeast` for a bound, neither for unknown, forge or full
+no change. Kind 20's `lightDelta` carries the step for exact or at least and stays absent for full no change;
+consult `pktAmountKind` before interpreting it.
 
 When the packet path is on and a light packet is paired, a linked owner supplies `gameId`, `defeatTrackId`, form,
 mutation/adaptation flags and existing enemy level fields in kinds 20 and 22. The framework-thread lookup validates
