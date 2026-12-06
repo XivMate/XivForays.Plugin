@@ -322,6 +322,18 @@ public sealed class ChecklistTests
         Assert.Null(fresh.Note(old));
     }
 
+    // Job 1914C: the checklist is fed early (EXP at the notice, defeat when resolved); the later held records must not count again.
+    [Fact]
+    public void EarlyFeedTicksOnceAndTheLaterHeldRecordsAreIgnored()
+    {
+        var tracker = new ChecklistTracker();
+        var early = PacketGain(Track, At + 5);
+        Assert.Null(tracker.Note(early));
+        Assert.Equal((Level, 11), tracker.Note(Defeat()));
+        Assert.Null(tracker.Note(Defeat()));
+        Assert.Null(tracker.Note(PacketGain(Track, At + 3_100)));
+    }
+
     [Theory]
     [InlineData((byte)LinkVerdict.Open)]
     [InlineData((byte)LinkVerdict.GroupedSeveralDeaths)]

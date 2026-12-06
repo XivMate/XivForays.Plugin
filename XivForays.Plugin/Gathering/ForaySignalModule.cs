@@ -378,11 +378,19 @@ internal sealed partial class ForaySignalModule(
     {
         // The chain packet can follow the defeat notice. Re-query its death sequence on every resolve attempt.
         defeat = StampPacketChain(defeat);
+        Observation? found;
         if (!actorDeath.Installed)
-            return enemies.IdentifyDefeat(defeat, nameId, final, now);
-        enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
-        return enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
-               (final ? enemies.FinishVisibleDefeat(defeat) : null);
+            found = enemies.IdentifyDefeat(defeat, nameId, final, now);
+        else
+        {
+            enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
+            found = enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
+                    (final ? enemies.FinishVisibleDefeat(defeat) : null);
+        }
+        // The checklist hears of an own kill when it is resolved, not when the burst window releases the record.
+        if (found is { Kind: ObservationKind.SelfDefeat, DefeatBy: 1 } && forayService.IsContentEnabled(found.TerritoryId))
+            EarlyChecklist(found);
+        return found;
     }
 
     /// <summary>
