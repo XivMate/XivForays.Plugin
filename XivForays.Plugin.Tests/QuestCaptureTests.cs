@@ -99,6 +99,46 @@ public class QuestCaptureTests
     }
 
     [Fact]
+    public void VariableChangesInsideOneSequenceAreRecordedAndPackedBytesRoundTrip()
+    {
+        var tracker = new QuestStateTracker();
+        var changes = new List<(byte Step, QuestChange Change, int[] Variables)>();
+        void Record(QuestStep quest, QuestChange change) => changes.Add((quest.Sequence, change, quest.VariableBytes()));
+        var packed = QuestStep.Pack([1, 0, 0, 0, 0, 0]);
+        tracker.Observe([new(70, 1, false, 0)], _ => false, Record);
+        tracker.Observe([new(70, 1, false, 0)], _ => false, Record);
+        Assert.Empty(changes);
+        tracker.Observe([new(70, 1, false, packed)], _ => false, Record);
+        tracker.Observe([new(70, 1, false, packed)], _ => false, Record);
+        var change = Assert.Single(changes);
+        Assert.Equal(((byte)1, QuestChange.VariablesChanged), (change.Step, change.Change));
+        Assert.Equal(new int[] { 1, 0, 0, 0, 0, 0 }, change.Variables);
+        Assert.Equal(new int[] { 1, 2, 3, 4, 5, 6 }, new QuestStep(1, 0, false, QuestStep.Pack([1, 2, 3, 4, 5, 6])).VariableBytes());
+        // A sequence change wins over a variable change in the same poll.
+        tracker.Observe([new(70, 2, false, 0)], _ => false, Record);
+        Assert.Equal(QuestChange.StepChanged, changes[^1].Change);
+    }
+
+    [Fact]
+    public void ChallengeLogUnlockIsAProgressNoticeRowAndWiresAsNumbersOnly()
+    {
+        Assert.Contains(3781u, FieldworkRows.QuestProgressNoticeRows);
+        Assert.DoesNotContain(FieldworkRows.ChallengeCompletedRow, FieldworkRows.QuestProgressNoticeRows);
+        var record = new Observation
+        {
+            Kind = ObservationKind.QuestState, QuestChange = (byte)QuestChange.Notice, NoticeRow = 3781, NoticeParams = [0, 0, 0],
+            QuestVariables = [1, 0, 0, 0, 0, 0]
+        };
+        using var wire = JsonDocument.Parse(JsonSerializer.Serialize(record, ObservationJson.Options));
+        Assert.Equal(34, wire.RootElement.GetProperty("kind").GetByte());
+        Assert.Equal(5, wire.RootElement.GetProperty("questChange").GetByte());
+        Assert.Equal(3781, wire.RootElement.GetProperty("noticeRow").GetInt32());
+        Assert.Equal(6, wire.RootElement.GetProperty("questVariables").GetArrayLength());
+        Assert.False(wire.RootElement.TryGetProperty("questId", out _));
+        Assert.False(wire.RootElement.TryGetProperty("dialogueText", out _));
+    }
+
+    [Fact]
     public void ActiveQuestContextIsCappedAndHasNumericPairs()
     {
         var steps = Enumerable.Range(1, 30).Select(id => new QuestStep((uint)id, (byte)(id + 1)));

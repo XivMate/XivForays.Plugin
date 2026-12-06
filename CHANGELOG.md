@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0.22 (capture revision 20)
+
+- Any action by a player outside your party on an enemy (including a taunt or other action that does no damage, and their pets or chocobos) now marks the kill as touched by an outsider. New numeric fields: first touch (you, party, someone else) and the count of outsider actions.
+- An outsider holding the enemy's combat claim at death also marks the kill.
+- Kill and EXP records carry a level sync window flag (synced, or within 60 s of the level sync prompt in a party). A flag only.
+
 ## 0.0.0.21
 
 - Eurekan kettle light: the packet baseline is kept across zone changes in the same recording session for the same territory and director, so the first gain after returning can use it.

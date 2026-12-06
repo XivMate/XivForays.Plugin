@@ -136,6 +136,8 @@ internal sealed record Observation
     public uint? QuestId { get; init; }
     public byte? QuestSequence { get; init; }
     public byte? QuestChange { get; init; }
+    /// <summary>Kind 34: the quest's six variable bytes (progress inside a step). Absent for a notice (questChange 5).</summary>
+    public int[]? QuestVariables { get; init; }
     public byte? CutsceneState { get; init; }
     public long? CutsceneDurationMs { get; init; }
     public Guid? EnemyTrackId { get; init; }

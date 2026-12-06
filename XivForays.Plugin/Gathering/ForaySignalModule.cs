@@ -185,6 +185,7 @@ internal sealed partial class ForaySignalModule(
             var now = Environment.TickCount64;
             if (LogNotices.IsExchange(row))
                 NoteContainerExchange(message);
+            RecordQuestNotice(message);
 
             if (!recordable)
                 return;

@@ -14,9 +14,11 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Damage to each defeated enemy:** how much damage came from you and your pets, your party and their pets,
   anyone else, and sources the plugin could not identify. Alliance members outside your party count as anyone
   else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
-  an outsider hit or defeated it, and a numeric capture-status code. Numbers only, never who dealt the damage.
+  an outsider acted on it (any action, including ones that do no damage, such as a taunt), whether an outsider hit
+  or defeated it, who touched it first (you, your party or someone else, as a number), how many outsider actions
+  there were, and a numeric capture-status code. Numbers only, never who dealt the damage.
   Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
-  A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
+  Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
   first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
   remain unidentified; pet ownership is followed for at most eight links, including owners in your party who
   are temporarily out of view. Runtime identity changes and observed respawns clear old enemy totals.
@@ -84,7 +86,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
   numbers for an opening.
 - **Eureka quest activity:** the plugin records NPC and event object interactions, short NPC dialogue lines,
-  changes in your active normal quests, and cutscene starts and ends. These records include your location and up to
+  changes in your active normal quests (including the quest's six progress numbers and the "challenge log category unlocked" notice, recorded as a game message number only), and cutscene starts and ends. These records include your location and up to
   eight active quest steps. NPC speech comes from the game's dialogue window, battle talk banners and NPC chat channels.
   The plugin substitutes `<player>` for your name and `<other player>` for detected names of other visible players.
   It drops lines containing player links and skips player speakers. If the interaction target is a player,

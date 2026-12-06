@@ -178,6 +178,14 @@ internal static class FieldworkRows
     /// <summary>Kugane (TerritoryType 628), one of the quest zones and the separate lockbox opt-in territory.</summary>
     public const uint Kugane = 628;
 
+    /// <summary>
+    /// LogMessage rows recorded as kind 34 <c>questChange</c> 5 while quest recording is on. 3781 is "A new challenge log
+    /// category has been unlocked": it follows row 3780 (challenge completed) and arrived between the type 57 chat lines at
+    /// 19:01:35 on 6 Dec (observer seq 40701, parameters 0,0,0). Add the active help entry row here once it is read from a
+    /// capture; none is known yet.
+    /// </summary>
+    public static readonly IReadOnlySet<uint> QuestProgressNoticeRows = new HashSet<uint> { 3781 };
+
     public const int QuestRepeatMs = 5000;
     public const int QuestPollMs = 1000;
     public const int ActiveQuestLimit = 8;
