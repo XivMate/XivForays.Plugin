@@ -25,7 +25,7 @@ public sealed class Release0023Tests
             var text = english
                 ? quantity == 1 ? $"You obtain a {name}." : $"You obtain {quantity:N0} {name}s."
                 : string.Format(template, quantity, name);
-            if (LootChatNotice.Read([item], text, name) is { } read &&
+            if (LootChatNotice.Read([item], text, name, english) is { } read &&
                 pairing.Records(LootPairing.Route.Fallback, Guid.Empty, read.ItemId, read.Quantity, now))
                 records.Add((read.ItemId, read.Quantity ?? 1));
         }
@@ -73,6 +73,23 @@ public sealed class Release0023Tests
     [InlineData("You cast lots on a Foo.")]
     public void EnglishTextThatIsNotAPickupIsNeverTaken(string text) =>
         Assert.Null(LootChatNotice.Read([21801u], text, "Foo"));
+
+    [Fact]
+    public void EnglishClientKeepsTheExactOldRule()
+    {
+        // 0.0.0.21: the text must start "You obtain "; a line of another shape with one link is refused on an English client.
+        Assert.Null(LootChatNotice.Read([21801u], "Your Foo is ready.", "Foo", englishClient: true));
+        Assert.Null(LootChatNotice.Read([21801u], "Vous obtenez Foo.", "Foo", englishClient: true));
+        Assert.Equal((21801u, (uint?)3), LootChatNotice.Read([21801u], "You obtain 3 Foos.", "Foo", englishClient: true));
+        Assert.NotNull(LootChatNotice.Read([21801u], "Vous obtenez Foo.", "Foo", englishClient: false));
+    }
+
+    [Fact]
+    public void LootCountersShowOnlyNumbers()
+    {
+        LootCounters.Seen(); LootCounters.Taken(); LootCounters.Refused();
+        Assert.Matches(@"^Loot chat lines: seen \d+, taken \d+, refused \d+$", LootCounters.Line());
+    }
 
     [Fact]
     public void TwoLinksOrNoLinkAreNotAnItemPickup()
@@ -164,6 +181,101 @@ public sealed class Release0023Tests
         Gain(queue, 1020, 2, 5000, 30);
         var gain = Assert.Single(Finish(queue), r => r.NoticeRow == FieldworkRows.ExpGainRow);
         Assert.Equal(ExpSource.Ambiguous, gain.ExpSource);
+    }
+
+    [Fact]
+    public void KillGainWithAChainBonusNextToTheMarkerDoesNotBlockTheChallengeGain()
+    {
+        // The real pattern from 6 Dec: a kill gain with a chain bonus (341 to 368) and the challenge gain with bonus 0 within 60 ms.
+        var queue = WithKillAndMarker();
+        Gain(queue, 1000, 2, 908, 341);
+        Gain(queue, 1060, 3, 17480, 0);
+        var gains = Finish(queue).Where(r => r.NoticeRow == FieldworkRows.ExpGainRow).OrderBy(r => r.NoticeOrdinal).ToArray();
+        Assert.Equal(2, gains.Length);
+        Assert.Equal(ExpSource.Challenge, gains[1].ExpSource);
+    }
+
+    [Fact]
+    public void AMarkerDeliveredTwiceAtOneInstantIsOneMarker()
+    {
+        var queue = WithKillAndMarker();
+        queue.NoteChallenge(Guid.Empty, 1010);
+        Gain(queue, 1000, 2, 1287, 368);
+        Gain(queue, 1020, 3, 31683, 0);
+        var gains = Finish(queue).Where(r => r.NoticeRow == FieldworkRows.ExpGainRow).OrderBy(r => r.NoticeOrdinal).ToArray();
+        Assert.Equal(ExpSource.Challenge, gains[1].ExpSource);
+    }
+
+    [Fact]
+    public void TwoBonusZeroGainsNextToTheMarkerStayAmbiguous()
+    {
+        var queue = WithKillAndMarker();
+        Gain(queue, 1015, 2, 700, 0);
+        Gain(queue, 1020, 3, 5000, 0);
+        var gains = Finish(queue).Where(r => r.NoticeRow == FieldworkRows.ExpGainRow).OrderBy(r => r.NoticeOrdinal).ToArray();
+        Assert.All(gains, g => Assert.Equal(ExpSource.Ambiguous, g.ExpSource));
+    }
+
+    private static PacketLedger LedgerWithGainAndSamePartnerLevelUp(out Observation sampled, bool wrapped, uint? memoryAfter)
+    {
+        // Own level 10, a party member also at level 10 levels up to 11 in the same second.
+        var ledger = new PacketLedger();
+        ledger.Add(1, 100, 0, 109, 0x80040001, 0x80000010, wrapped ? 20u : 400u, 1000, 50, 20);
+        ledger.AddNotice(2, 9051, 110, [0, 50, 20]);
+        Assert.NotNull(ledger.PairExp(50, 110));
+        ledger.AddNotice(3, 9053, 120, [11, 10, 0]);
+        sampled = new Observation
+        {
+            Kind = ObservationKind.ElementalExp, NoticeRow = 9051, PktSeq = 1, PacketPath = 1,
+            PktExpTotalAfter = wrapped ? 20u : 400u, PktExpAmount = 50u,
+            PlayerElementalLevel = 10, ExpLevelBefore = 10, ExpLevelAfter = memoryAfter ?? 10
+        };
+        return ledger;
+    }
+
+    [Fact]
+    public void SameLevelPartnerLevelUpIsIgnoredWhenTheGainDidNotWrap()
+    {
+        var ledger = LedgerWithGainAndSamePartnerLevelUp(out var sampled, wrapped: false, memoryAfter: null);
+        var applied = PacketExpRecords.Apply(sampled, ledger);
+        Assert.Null(applied.ExpLevelFrom);
+        Assert.Null(applied.ExpLevelTo);
+        Assert.Equal(10u, applied.ExpLevelBefore);
+        Assert.Equal(10u, applied.ExpLevelAfter);
+    }
+
+    [Fact]
+    public void OwnLevelUpIsTakenWhenTheGainWrappedOrTheMemoryLevelWentUp()
+    {
+        var wrapped = LedgerWithGainAndSamePartnerLevelUp(out var s1, wrapped: true, memoryAfter: null);
+        Assert.Equal(11, PacketExpRecords.Apply(s1, wrapped).ExpLevelTo);
+        var memory = LedgerWithGainAndSamePartnerLevelUp(out var s2, wrapped: false, memoryAfter: 11);
+        Assert.Equal(11, PacketExpRecords.Apply(s2, memory).ExpLevelTo);
+    }
+
+    [Fact]
+    public void LevelSyncedStateTrueForAWholeEurekaVisitGivesOutsideRowWindowsZero()
+    {
+        var w = new SyncWindow();
+        w.Zone(732);
+        long t0 = 1_796_589_556_000;
+        w.Note(SyncWindow.PromptRow, t0 + 1_000, true);
+        w.Note(SyncWindow.SyncedRow, t0 + 1_700, true);
+        w.Note(SyncWindow.UnsyncedRow, t0 + 600_000, true);
+        int outside = 0, inside = 0;
+        for (long t = t0; t < t0 + 3_600_000; t += 5_000)
+        {
+            var flag = w.At(t, true, inEureka: true);
+            var inWindow = t >= t0 + 1_000 && t < t0 + 600_000;
+            if (inWindow) inside += flag;
+            else outside += flag;
+        }
+        Assert.Equal(0, outside);
+        Assert.True(inside > 0);
+        // Outside Eureka the live state still counts.
+        Assert.Equal((byte)1, w.At(t0 + 3_000_000, true, inEureka: false));
+        // Kind 13 (no situation) and kind 25 (live true) agree for the same kill in Eureka.
+        Assert.Equal(w.At(t0 + 3_000_000, null, inEureka: true), w.At(t0 + 3_000_000, true, inEureka: true));
     }
 
     [Fact]

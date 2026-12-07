@@ -97,7 +97,7 @@ internal sealed class ExpQueue
     private long seq;
     private long defeatKey;
     private readonly List<(Guid Visit, long At)> challenges = [];
-    private readonly List<(FateExpClassifier.Gain Gain, ExpDefeat? Latest)> gains = [];
+    private readonly List<(FateExpClassifier.Gain Gain, ExpDefeat? Latest, int? BonusPercent)> gains = [];
     private long challengeEvidenceLostUntil = long.MinValue;
 
     public int PendingCount => pending.Count;
@@ -192,7 +192,7 @@ internal sealed class ExpQueue
                     gains[0].Gain.NoticeMonoMs + 2 * FieldworkRows.ChallengeAwardMs);
                 gains.RemoveAt(0);
             }
-            gains.Add((gain, window.LatestEvidence));
+            gains.Add((gain, window.LatestEvidence, ElementalExpRows.Parse(entry.Row, entry.Params).BonusPercent));
             entry = entry with { DefeatWindow = window, Classification = gain };
         }
         pending.Add(entry);
@@ -312,14 +312,19 @@ internal sealed class ExpQueue
             return ExpSource.Ambiguous;
 
         var markers = challenges.Where(c => c.Visit == visit && Math.Abs(c.At - at) <= window).ToArray();
+        // Job 0022L-2: a gain that printed a bonus of 0 next to a challenge marker is not competing with a kill gain that
+        // printed a bonus above 0 (a kill in a chain; the real pattern is 341 to 368 within 60 ms). Two bonus 0 gains still compete.
+        var skipChained = bonusZero && markers.Length > 0;
         var competing = gains.Any(other => other.Gain != gain && other.Gain.VisitId == visit && CouldBeChallenge(other.Gain) &&
+            !(skipChained && other.BonusPercent is > 0) &&
             (markers.Any(c => Math.Abs(c.At - other.Gain.NoticeMonoMs) <= window) ||
              latest != null && latest == other.Latest && InCreditBlock(gain, latest) && InCreditBlock(other.Gain, latest)));
         if (competing)
             return ExpSource.Ambiguous;
         // Job 0022L: one challenge completion marker in the same second and a printed bonus of 0 (a challenge reward has
         // no chain bonus) is a challenge gain even when a kill is in the window; with a bonus the kill could be its source.
-        if (markers.Length == 1 && bonusZero)
+        // The same marker delivered twice at one instant is one marker (seen in the 6 Dec upload).
+        if (bonusZero && markers.Select(m => m.At).Distinct().Count() == 1)
             return ExpSource.Challenge;
         if (markers.Length > 0 && latest != null)
             return ExpSource.Ambiguous;

@@ -2,18 +2,19 @@
 
 ## 0.0.0.23 (capture revision 21)
 
-- Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. The loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. No new data is collected.
-- The level before and after on EXP records now come only from the local player's level-up notices. A party member's level-up notice no longer leaks into them.
-- A challenge log EXP gain (row 3780 in the same second, bonus 0) is labelled source 4 (challenge) instead of 3 (ambiguous).
+- Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. For a client that is not set to English, the loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. An English client keeps exactly the 0.0.0.21 rule. No new data is collected.
+- The Debug tab (Technical details) shows three numbers for loot chat lines: seen, taken, refused. Display only, never uploaded.
+- The level before and after on EXP records now come only from the local player's level-up notices: a level notice is used only when the gain wrapped the EXP bar (total after below the amount) or the level read from memory went up, and it must start at your own level. A party member at your level who levels up no longer leaks into them.
+- A challenge log EXP gain (row 3780 in the same second, bonus 0) is labelled source 4 (challenge) instead of 3 (ambiguous), also when a kill gain with a chain bonus came within 60 ms. Two bonus 0 gains in the same second stay 3.
 - The roster flag on EXP and chain records (`burstIncompleteRoster`) now looks at the member's effective level, so it is no longer always set in parties.
-- The level sync window flag on EXP records uses the fixed sync state from 0.0.0.22 (checked, with a test).
+- The level sync window flag (`syncWindow`) is not reliable in Eureka yet; use `playerElementalSynced`. In Eureka the game's own level sync state reads synced all the time (the zone's job level sync), so from this build the flag ignores it there and follows rows 618 and 619 and the 60 s prompt window only. Kinds 13 and 25 now agree for the same kill in Eureka. Outside Eureka the rule is unchanged.
 
 ## 0.0.0.22 (capture revision 20)
 
 - Any action by a player outside your party on an enemy (including a taunt or other action that does no damage, and their pets or chocobos) now marks the kill as touched by an outsider. New numeric fields: first touch (you, party, someone else) and the count of outsider actions.
 - An outsider holding the enemy's combat claim at death also marks the kill.
 - Kill and EXP records carry a level sync window flag (synced, or within 60 s of the level sync prompt in a party). A flag only.
-- The level sync window flag now clears when the live level sync state reads not synced, on row 619, and on a zone change (the first build left it at 1 on every kill after one missed row 619).
+- The level sync window flag clears on row 619 and on a zone change (the first build left it at 1 on every kill after one missed row 619). The 0.0.0.22 note that it also clears when the live level sync state reads not synced did not hold in Eureka, where that state is always synced; see 0.0.0.23.
 - Quest variables: every quest change carries the quest's six variable bytes, and a change of those bytes inside one sequence is recorded (quest change 4).
 - The challenge log notice (LogMessage row 3781) is recorded as a quest change (quest change 5).
 - The checklist now ticks at the kill notice and the defeat resolve instead of after the FATE and burst holds, so counts update faster.

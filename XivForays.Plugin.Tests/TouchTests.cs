@@ -146,6 +146,8 @@ public class TouchTests
     [Fact]
     public void LiveNotSyncedEndsARowWindowThatMissedItsRow619()
     {
+        // Outside Eureka only (job 0022L-2). In Eureka the live state always reads synced (the zone's own level sync), so it is
+        // ignored there and this rule never applies; the zone id here is only the window key.
         var w = new SyncWindow();
         w.Zone(732);
         w.Note(SyncWindow.SyncedRow, 1_000_000, true);
@@ -184,9 +186,10 @@ public class TouchTests
     }
 
     [Fact]
-    public void TonightsPatternMostlyGivesZero()
+    public void EurekaPatternGivesOneOnlyInsideRowWindows()
     {
-        // 6 Dec Anemos: rows 2070/618 at fate starts, 619 missed after the last 618, live state read 0 at almost every kill.
+        // 6 Dec Anemos shape: rows 2070/618 at fate starts and 619 at the end. In Eureka the live state reads true all the
+        // time (the zone's own job level sync), so it is ignored; only the rows decide.
         var w = new SyncWindow();
         w.Zone(732);
         long t0 = 1_796_589_556_000;
@@ -196,15 +199,16 @@ public class TouchTests
         w.Note(SyncWindow.PromptRow, t0 + 4_400_000, true);
         w.Note(SyncWindow.SyncedRow, t0 + 4_400_200, true);
         w.Note(SyncWindow.UnsyncedRow, t0 + 4_403_000, true);
-        w.Note(SyncWindow.PromptRow, t0 + 8_000_000, true);
-        w.Note(SyncWindow.SyncedRow, t0 + 8_000_300, true);   // 619 never comes
         int ones = 0, total = 0;
-        for (long t = t0 + 8_100_000; t < t0 + 8_100_000 + 627 * 20_000; t += 20_000)
+        for (long t = t0 + 3_800_000; t < t0 + 4_300_000; t += 20_000)
         {
             total++;
-            if (w.At(t, false) == 1) ones++;
+            if (w.At(t, true, inEureka: true) == 1) ones++;
         }
-        Assert.True(ones * 10 < total, $"{ones} of {total}");
+        Assert.Equal(0, ones);
+        Assert.True(total > 0);
+        Assert.Equal((byte)1, w.At(t0 + 1_000_000, true, inEureka: true));
+        Assert.Equal((byte)1, w.At(t0 + 4_402_000, false, inEureka: true));
     }
 
     // ---- Observer log replay (env gated; reads decompressed observer-*.log files, never config) ----

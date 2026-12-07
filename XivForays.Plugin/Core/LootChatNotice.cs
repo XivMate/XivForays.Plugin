@@ -15,11 +15,15 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static partial class LootChatNotice
 {
-    public static (uint ItemId, uint? Quantity)? Read(IReadOnlyList<uint> itemLinks, string text, string? itemName)
+    /// <param name="englishClient">True when the game client language is English: the 0.0.0.21 rule exactly (the text must start
+    /// "You obtain "). Any other client language takes a loot channel line with one item link by its channel.</param>
+    public static (uint ItemId, uint? Quantity)? Read(IReadOnlyList<uint> itemLinks, string text, string? itemName, bool englishClient = false)
     {
         if (itemLinks.Count == 1 && itemLinks[0] != 0)
         {
-            // English text that is not a pickup ("You ...") is never taken; any other language is a pickup by its channel.
+            if (englishClient)
+                return EnglishNotices.IsLoot(text) ? (itemLinks[0], EnglishNotices.LootQuantity(text)) : null;
+            // Defensive for a client that reports another language but prints English: "You ..." that is not a pickup is refused.
             if (EnglishNotices.IsLoot(text))
                 return (itemLinks[0], EnglishNotices.LootQuantity(text));
             if (text.StartsWith("You ", StringComparison.Ordinal))

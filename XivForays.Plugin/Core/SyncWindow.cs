@@ -40,9 +40,14 @@ internal sealed class SyncWindow
         if (events.Count > Capacity) events.RemoveAt(0);
     }
 
-    /// <summary>1 when the kill at <paramref name="atMs"/> is inside a sync window. <paramref name="liveSynced"/> is the sampled level sync state.</summary>
-    public byte At(long atMs, bool? liveSynced)
+    /// <summary>
+    /// 1 when the kill at <paramref name="atMs"/> is inside a sync window. <paramref name="liveSynced"/> is the sampled level sync state.
+    /// In Eureka (<paramref name="inEureka"/>) the live state is ignored: it reads true all the time there because it reports the zone's own
+    /// job level sync, not the FATE sync (job 0022L-2). Rows 618 and 619 and the 2070 prompt window decide, so kind 13 and kind 25 agree.
+    /// </summary>
+    public byte At(long atMs, bool? liveSynced, bool inEureka = false)
     {
+        if (inEureka) liveSynced = null;
         if (liveSynced == true) return 1;
         // A live state that reads not synced outranks row 618: a missed row 619 must not leave every later kill flagged (job 2345S).
         var rowSync = liveSynced != false;
