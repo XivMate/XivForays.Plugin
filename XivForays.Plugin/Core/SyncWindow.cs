@@ -18,7 +18,15 @@ internal sealed class SyncWindow
 
     public static bool IsSyncRow(uint row) => row is PromptRow or SyncedRow or UnsyncedRow;
 
-    public void Reset() => events.Clear();
+    private uint zone;
+
+    public void Reset() { events.Clear(); zone = 0; }
+
+    /// <summary>A zone change ends every window (job 2345S).</summary>
+    public void Zone(uint territory)
+    {
+        if (territory != zone) { events.Clear(); zone = territory; }
+    }
 
     /// <summary>A LogMessage row at a wall-clock time. The prompt only counts while in a party.</summary>
     public void Note(uint row, long atMs, bool inParty)
@@ -36,6 +44,8 @@ internal sealed class SyncWindow
     public byte At(long atMs, bool? liveSynced)
     {
         if (liveSynced == true) return 1;
+        // A live state that reads not synced outranks row 618: a missed row 619 must not leave every later kill flagged (job 2345S).
+        var rowSync = liveSynced != false;
         var synced = false;
         foreach (var (at, kind) in events)
         {
@@ -44,6 +54,6 @@ internal sealed class SyncWindow
             if (kind == Event.Synced) synced = true;
             else if (kind == Event.Unsynced) synced = false;
         }
-        return synced ? (byte)1 : (byte)0;
+        return rowSync && synced ? (byte)1 : (byte)0;
     }
 }

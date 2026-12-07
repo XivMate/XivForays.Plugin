@@ -131,16 +131,80 @@ public class TouchTests
         Assert.Equal((byte)0, w.At(2_060_001, false));
         Assert.Equal((byte)0, w.At(1_999_999, false));
         w.Note(SyncWindow.SyncedRow, 3_000_000, true);
-        Assert.Equal((byte)1, w.At(3_500_000, false));
+        Assert.Equal((byte)1, w.At(3_500_000, null));
         w.Note(SyncWindow.UnsyncedRow, 4_000_000, true);
-        Assert.Equal((byte)1, w.At(3_999_999, false));
-        Assert.Equal((byte)0, w.At(4_000_000, false));
+        Assert.Equal((byte)1, w.At(3_999_999, null));
+        Assert.Equal((byte)0, w.At(4_000_000, null));
         for (var i = 0; i < 200; i++) w.Note(SyncWindow.PromptRow, 5_000_000 + i, true);
         Assert.Equal((byte)1, w.At(5_000_300, false));
         w.Reset();
         Assert.Equal((byte)0, w.At(5_000_300, false));
         Assert.False(SyncWindow.IsSyncRow(9067));
         Assert.True(SyncWindow.IsSyncRow(2070));
+    }
+
+    [Fact]
+    public void LiveNotSyncedEndsARowWindowThatMissedItsRow619()
+    {
+        var w = new SyncWindow();
+        w.Zone(732);
+        w.Note(SyncWindow.SyncedRow, 1_000_000, true);
+        Assert.Equal((byte)1, w.At(1_500_000, null));
+        Assert.Equal((byte)0, w.At(1_500_000, false));
+        Assert.Equal((byte)1, w.At(1_500_000, true));
+    }
+
+    [Fact]
+    public void Row619AndAZoneChangeEndTheWindow()
+    {
+        var w = new SyncWindow();
+        w.Zone(732);
+        w.Note(SyncWindow.SyncedRow, 1_000_000, true);
+        w.Note(SyncWindow.UnsyncedRow, 2_000_000, true);
+        Assert.Equal((byte)0, w.At(2_500_000, null));
+        w.Note(SyncWindow.SyncedRow, 3_000_000, true);
+        Assert.Equal((byte)1, w.At(3_500_000, null));
+        w.Zone(732);
+        Assert.Equal((byte)1, w.At(3_500_000, null));
+        w.Zone(763);
+        Assert.Equal((byte)0, w.At(3_500_000, null));
+        w.Note(SyncWindow.PromptRow, 4_000_000, true);
+        w.Zone(732);
+        Assert.Equal((byte)0, w.At(4_010_000, false));
+    }
+
+    [Fact]
+    public void ThePromptWindowStillWorksWhenLiveReadsNotSynced()
+    {
+        var w = new SyncWindow();
+        w.Zone(732);
+        w.Note(SyncWindow.PromptRow, 1_000_000, true);
+        Assert.Equal((byte)1, w.At(1_030_000, false));
+        Assert.Equal((byte)0, w.At(1_070_000, false));
+    }
+
+    [Fact]
+    public void TonightsPatternMostlyGivesZero()
+    {
+        // 6 Dec Anemos: rows 2070/618 at fate starts, 619 missed after the last 618, live state read 0 at almost every kill.
+        var w = new SyncWindow();
+        w.Zone(732);
+        long t0 = 1_796_589_556_000;
+        w.Note(SyncWindow.PromptRow, t0, true);
+        w.Note(SyncWindow.SyncedRow, t0 + 700, true);
+        w.Note(SyncWindow.UnsyncedRow, t0 + 3_700_000, true);
+        w.Note(SyncWindow.PromptRow, t0 + 4_400_000, true);
+        w.Note(SyncWindow.SyncedRow, t0 + 4_400_200, true);
+        w.Note(SyncWindow.UnsyncedRow, t0 + 4_403_000, true);
+        w.Note(SyncWindow.PromptRow, t0 + 8_000_000, true);
+        w.Note(SyncWindow.SyncedRow, t0 + 8_000_300, true);   // 619 never comes
+        int ones = 0, total = 0;
+        for (long t = t0 + 8_100_000; t < t0 + 8_100_000 + 627 * 20_000; t += 20_000)
+        {
+            total++;
+            if (w.At(t, false) == 1) ones++;
+        }
+        Assert.True(ones * 10 < total, $"{ones} of {total}");
     }
 
     // ---- Observer log replay (env gated; reads decompressed observer-*.log files, never config) ----

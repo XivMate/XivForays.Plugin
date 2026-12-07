@@ -191,7 +191,10 @@ internal sealed partial class ForaySignalModule(
                 return;
 
             if (SyncWindow.IsSyncRow(row))
+            {
+                syncWindow.Zone(forayService.TerritoryId);
                 syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
+            }
             PrepareLedgerScope();
             if (PacketLedger.AcceptsNotice(row))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
@@ -475,7 +478,10 @@ internal sealed partial class ForaySignalModule(
     {
         observation = PacketBeforeEmit(observation);
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
+        {
+            syncWindow.Zone(forayService.TerritoryId);
             observation = observation with { SyncWindow = syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced) };
+        }
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
