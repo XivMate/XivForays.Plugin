@@ -123,7 +123,7 @@ internal sealed class BurstContext
         if (roster.GroupSize < 1 || roster.Group.Length != roster.GroupSize - 1)
             return true;
         foreach (var member in roster.Group)
-            if (member.Length < 6 || member[3] <= 0 || member[4] <= 0)
+            if (member.Length < 6 || member[4] <= 0)
                 return true;
         return false;
     }

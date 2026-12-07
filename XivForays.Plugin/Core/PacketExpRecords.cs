@@ -8,7 +8,7 @@ internal static class PacketExpRecords
     public static Observation Apply(Observation sampled, PacketLedger ledger)
     {
         if (sampled.Kind != ObservationKind.ElementalExp || sampled.NoticeRow != 9051) return sampled;
-        var levels = sampled.PktSeq is { } seq ? ledger.ExpLevelsOf(seq) : null;
+        var levels = sampled.PktSeq is { } seq ? ledger.ExpLevelsOf(seq, sampled.PlayerElementalLevel ?? sampled.ExpLevelBefore) : null;
         if (ledger.PathState != PacketPath.On || sampled.PacketPath != 1 || sampled.PktSeq == null ||
             sampled.PktExpTotalAfter is not { } total || sampled.PktExpAmount is not { } amount)
             return sampled with { PktExpBeforeWhy = 3 };

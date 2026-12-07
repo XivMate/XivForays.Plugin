@@ -38,7 +38,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
-  never read. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
+  never read. From 0.0.0.23 your item pickups are recognised in any client language (before, only English text was
+  understood, so other languages sent gil but no items); the notice is read on your machine and only the item id and
+  amount leave it, as before. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
   time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
   chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
   tiers, the record includes `lootChainTierCrossed`. A drop with exactly one candidate defeat can also carry these

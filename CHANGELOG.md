@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.0.23 (capture revision 21)
+
+- Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. The loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. No new data is collected.
+- The level before and after on EXP records now come only from the local player's level-up notices. A party member's level-up notice no longer leaks into them.
+- A challenge log EXP gain (row 3780 in the same second, bonus 0) is labelled source 4 (challenge) instead of 3 (ambiguous).
+- The roster flag on EXP and chain records (`burstIncompleteRoster`) now looks at the member's effective level, so it is no longer always set in parties.
+- The level sync window flag on EXP records uses the fixed sync state from 0.0.0.22 (checked, with a test).
+
 ## 0.0.0.22 (capture revision 20)
 
 - Any action by a player outside your party on an enemy (including a taunt or other action that does no damage, and their pets or chocobos) now marks the kill as touched by an outsider. New numeric fields: first touch (you, party, someone else) and the count of outsider actions.

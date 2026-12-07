@@ -708,26 +708,13 @@ internal sealed partial class ForaySignalModule(
             return;
         }
 
-        if (!EnglishNotices.IsLoot(text))
+        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).Select(i => i.ItemId).ToArray();
+        string? itemName = null;
+        if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
+            itemName = itemRow.Name.ExtractText();
+        if (LootChatNotice.Read(items, text, itemName) is not { } found)
             return;
-
-        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).ToArray();
-        uint itemId;
-        uint? quantity;
-        if (items.Length == 1 && items[0].ItemId != 0)
-        {
-            itemId = items[0].ItemId;
-            quantity = EnglishNotices.LootQuantity(text);
-        }
-        else if (items.Length == 0 && EnglishNotices.GilAmount(text) is { } amount)
-        {
-            itemId = FieldworkRows.GilItemId;
-            quantity = amount;
-        }
-        else
-        {
-            return;
-        }
+        var (itemId, quantity) = found;
 
         if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, itemId, quantity, now))
             RecordLoot(itemId, quantity, null, player.Position, now);
