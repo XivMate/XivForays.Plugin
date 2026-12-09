@@ -664,7 +664,9 @@ internal sealed partial class ForaySignalModule(
 
         if (chat.SourceKind != XivChatRelationKind.LocalPlayer || !recordable)
         {
-            if (isLoot)
+            if (isLoot && chat.SourceKind != XivChatRelationKind.LocalPlayer)
+                LootCounters.RefusedNotOwn();
+            else if (isLoot)
                 LootCounters.Refused();
             return;
         }

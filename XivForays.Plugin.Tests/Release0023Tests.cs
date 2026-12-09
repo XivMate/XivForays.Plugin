@@ -88,7 +88,7 @@ public sealed class Release0023Tests
     public void LootCountersShowOnlyNumbers()
     {
         LootCounters.Seen(); LootCounters.Taken(); LootCounters.Refused();
-        Assert.Matches(@"^Loot chat lines: seen \d+, taken \d+, refused \d+$", LootCounters.Line());
+        Assert.Matches(@"^Loot chat lines: seen \d+, taken \d+, refused \d+ \(not own \d+\)$", LootCounters.Line());
     }
 
     [Fact]

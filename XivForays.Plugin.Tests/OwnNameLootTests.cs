@@ -39,6 +39,30 @@ public class OwnNameLootTests
     public void OtherPlayersAndOtherLinesAreRefused(string text) =>
         Assert.Null(OwnNameLoot.Normalize(text, Own));
 
+    [Theory]
+    [InlineData("Abc\u00A0D. obtains 7 lightning crystals.")]
+    [InlineData("Abc D.\u00A0obtains 7 lightning crystals.")]
+    [InlineData("A. D. obtains\u00A07 lightning crystals.")]
+    public void NonBreakingSpacesCountAsSpaces(string text)
+    {
+        var loot = OwnNameLoot.Normalize(text, Own);
+        Assert.NotNull(loot);
+        Assert.Equal(7u, EnglishNotices.LootQuantity(loot));
+    }
+
+    [Theory]
+    [InlineData("\uE090Abc D. obtains 7 lightning crystals.")]
+    [InlineData("\uE05D Abc D. obtains 7 lightning crystals.")]
+    [InlineData("Abc D. obtain 7 lightning crystals.")]
+    public void LeadingIconGlyphsAndTheBareVerbAreTaken(string text) =>
+        Assert.Equal(7u, EnglishNotices.LootQuantity(OwnNameLoot.Normalize(text, Own)!));
+
+    [Theory]
+    [InlineData("\uE090Xyz D. obtains 7 lightning crystals.")]
+    [InlineData("Abc D.\uE05D obtains 7 lightning crystals.")]
+    [InlineData("Abc D.Ultros obtains 7 lightning crystals.")]
+    public void GlyphsDoNotHideAnotherName(string text) => Assert.Null(OwnNameLoot.Normalize(text, Own));
+
     [Fact]
     public void NoOwnNameTakesOnlyYouObtain()
     {
