@@ -63,6 +63,32 @@ public class OwnNameLootTests
     [InlineData("Abc D.Ultros obtains 7 lightning crystals.")]
     public void GlyphsDoNotHideAnotherName(string text) => Assert.Null(OwnNameLoot.Normalize(text, Own));
 
+    [Theory]
+    [InlineData("Abc Defg obtains 7 lightning crystals.")]
+    [InlineData("Abc D. obtains 7 lightning crystals.")]
+    [InlineData("A. Defg obtains 7 lightning crystals.")]
+    [InlineData("A. D. obtains 7 lightning crystals.")]
+    public void EveryDisplayFormIsTakenForTheLocalPlayerOnly(string text)
+    {
+        // Name Display Type: Full Name, Surname Abbreviated, Forename Abbreviated, Initials.
+        Assert.Equal("You obtain 7 lightning crystals.", OwnNameLoot.OwnLine(true, text, Own));
+        Assert.Null(OwnNameLoot.OwnLine(false, text, Own));
+    }
+
+    [Theory]
+    [InlineData("Abc Dzzz", "Abc D. obtains 7 lightning crystals.")]
+    [InlineData("Azz Defg", "A. Defg obtains 7 lightning crystals.")]
+    [InlineData("Azz Dzzz", "A. D. obtains 7 lightning crystals.")]
+    public void APartyMemberWithTheSameAbbreviationIsNotTaken(string memberName, string memberLine)
+    {
+        // The party member's name shows exactly like ours; the line is theirs, so the game tags it as not our own.
+        Assert.Contains(memberLine[..memberLine.IndexOf(" obtains", System.StringComparison.Ordinal)], OwnNameLoot.NameForms(memberName));
+        Assert.NotNull(OwnNameLoot.Normalize(memberLine, Own)); // the text alone cannot tell them apart
+        Assert.Null(OwnNameLoot.OwnLine(sourceIsLocalPlayer: false, memberLine, Own));
+        Assert.Null(LootChatNotice.Read([8u], OwnNameLoot.OwnLine(false, memberLine, Own) ?? memberLine, "lightning crystal",
+            englishClient: true));
+    }
+
     [Fact]
     public void NoOwnNameTakesOnlyYouObtain()
     {

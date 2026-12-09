@@ -40,7 +40,10 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
   never read. From 0.0.0.23 your item pickups are recognised in any client language (before, only English text was
   understood, so other languages sent gil but no items); the notice is read on your machine and only the item id and
-  amount leave it, as before. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
+  amount leave it, as before. From capture revision 22 an English client whose Log Window "Name Display Type" is not
+  Full Name is also understood: the game then writes your pickups with your name ("First L. obtains ...", "F. Last
+  obtains ..." or "F. L. obtains ...") instead of "You obtain ...", and before this such a client sent gil but no
+  items. Your name is only compared on your PC with the line the game marks as your own; it is never kept or sent. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
   time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
   chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
   tiers, the record includes `lootChainTierCrossed`. A drop with exactly one candidate defeat can also carry these

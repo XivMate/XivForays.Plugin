@@ -18,6 +18,15 @@ internal static class OwnNameLoot
     private static readonly string[] Verbs = [" obtains ", " obtain "];
 
     /// <summary>
+    /// The chat fallback's decision for one loot channel line: the line as "You obtain ..." only when the game tagged it as
+    /// the local player's own (the chat source tag) and its text is "You obtain ..." or an own name form; else null. The
+    /// source tag is what separates our pickup from a party member's whose abbreviated name or initials equal ours: the
+    /// game sets it from the acting entity, not from the text.
+    /// </summary>
+    public static string? OwnLine(bool sourceIsLocalPlayer, string text, string? ownName) =>
+        sourceIsLocalPlayer ? Normalize(text, ownName) : null;
+
+    /// <summary>
     /// The line as "You obtain ..." when it is the local player's own pickup line ("You obtain ..." or "[own name form]
     /// obtains ..."), else null. Another player's name, or a name form that is not the local player's, gives null.
     /// </summary>
