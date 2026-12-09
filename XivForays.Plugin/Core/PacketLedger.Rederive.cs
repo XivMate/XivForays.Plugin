@@ -12,7 +12,7 @@ internal sealed partial class PacketLedger
 
     private static bool SameLink(PacketLink? a, PacketLink? b) => a == null ? b == null : b != null &&
         a.Verdict == b.Verdict && a.OwnerDeathSeq == b.OwnerDeathSeq &&
-        a.PairingAmbiguous == b.PairingAmbiguous && a.CandidateDeathSeqs.SequenceEqual(b.CandidateDeathSeqs) &&
+        a.PairingAmbiguous == b.PairingAmbiguous && a.OrderDeathSeq == b.OrderDeathSeq && a.CandidateDeathSeqs.SequenceEqual(b.CandidateDeathSeqs) &&
         a.FateSeqs.SequenceEqual(b.FateSeqs);
 
     private static bool SamePair(NoticePairing? a, NoticePairing? b) => a == null ? b == null : b != null &&

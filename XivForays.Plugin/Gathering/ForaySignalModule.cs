@@ -60,6 +60,8 @@ internal sealed partial class ForaySignalModule(
     private readonly NoticePairing pairing = new();
     private readonly ChainNoticePairing chainPairing = new();
     private readonly LootPairing lootPairing = new();
+    private LootIntake? lootIntakeRoute;
+    private LootIntake lootIntake => lootIntakeRoute ??= new LootIntake(lootPairing);
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
@@ -196,7 +198,7 @@ internal sealed partial class ForaySignalModule(
                 syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
             }
             PrepareLedgerScope();
-            if (PacketLedger.AcceptsNotice(row))
+            if (PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId)))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
 
             if (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null)
@@ -242,13 +244,27 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
-            if (LogNotices.Loot(row, Int) is { } loot)
+            // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it. The item
+            // rows 1232, 1233, 2071 and 2072 are read in Eureka only (job 1508P).
+            if (lootIntake.Row(forayService.VisitId, row, Int, ForayZones.IsEureka(forayService.TerritoryId), now) is { } loot)
             {
-                // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it.
-                if (lootPairing.Records(LootPairing.Route.Structured, forayService.VisitId, loot.ItemId, loot.Quantity, now))
+                var itemRow = LogNotices.IsPacketLootRow(row);
+                if (loot.Record)
                 {
-                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now);
+                    if (itemRow)
+                        LootCounters.RowTaken();
+                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now, tick);
                 }
+                else if (itemRow)
+                {
+                    LootCounters.RowPaired();
+                    // The chat line was first: the row enriches the record it made while that is still in the burst hold.
+                    if (loot.ChatOrdinal is not { } chatOrdinal || !burst.Revise(forayService.VisitId, chatOrdinal, held =>
+                            PacketLootRecords.EnrichFromRow(held, row, checked((int)loot.ItemId), tick, ledger, LootOwnerTrack)))
+                        LootCounters.RowAfterChatGone();
+                }
+                if (itemRow)
+                    NoteLootRowForInventory(loot.ItemId, now);
                 return;
             }
 
@@ -404,7 +420,7 @@ internal sealed partial class ForaySignalModule(
     /// A loot notice (kind 9) with its link: the latest defeat (via the linker), the player's chain, the notice row,
     /// and the FATE id when a FATE reward window is open (then never a kill link).
     /// </summary>
-    private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono)
+    private long? RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono, long? rowTickUs = null)
     {
         PrepareExpScope();
         ledger.Guard(() => ledger.NoteLoot(checked((int)itemId), checked((int)(quantity ?? 1)), CaptureKey.TickUs()));
@@ -421,6 +437,9 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chain.Number,
             ChainAgeMs = chain.AgeMs
         };
+        // Item rows (job 1508P): the kill drop rows pair with their award packet; every packet row keeps its own tick.
+        if (noticeRow is { } packetRow && rowTickUs is { } rowTick && LogNotices.IsPacketLootRow(packetRow))
+            loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger, LootOwnerTrack);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Loot, noticeRow != null ? "logmessage" : "chat", noticeRow,
             itemId, quantity, ordinal: loot.NoticeOrdinal);
@@ -429,6 +448,7 @@ internal sealed partial class ForaySignalModule(
         linker.Loot(loot, fate, Emit);
         FollowBunnyScope(context, mono);
         coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue);
+        return loot.NoticeOrdinal;
     }
 
     private List<FateSnapshot> CurrentFates(uint territory)
@@ -463,9 +483,6 @@ internal sealed partial class ForaySignalModule(
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
             KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
-        // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
-        if (FateRewardTracker.IsRewardLoot(observation))
-            rewardTracker.NoteLoot(observation);
         if (observation.NoticeOrdinal != null && ForayZones.IsEureka(observation.TerritoryId))
         {
             HoldBurstRecord(observation);
@@ -477,6 +494,15 @@ internal sealed partial class ForaySignalModule(
     private void SendSignal(Observation observation)
     {
         observation = PacketBeforeEmit(observation);
+        // The FATE id of an item row is final only now (job 1508P); the kill identity was resolved at the row. One Core step
+        // sets the packet values and tells the FATE reward tracker of the loot (a loot notice that follows no kill can be a
+        // FATE reward item), so the tracker never sees a provisional receipt.
+        if (observation.Kind == ObservationKind.Loot)
+        {
+            var before = observation;
+            if (!ledger.Guard(() => observation = PacketLootRecords.Finalize(before, ledger, rewardTracker)))
+                observation = PacketLootRecords.Finalize(before, ledger, rewardTracker);
+        }
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
         {
             syncWindow.Zone(forayService.TerritoryId);
@@ -730,19 +756,21 @@ internal sealed partial class ForaySignalModule(
         if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
             itemName = itemRow.Name.ExtractText();
         // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
-        var lootText = OwnNameLoot.OwnLine(chat.SourceKind == XivChatRelationKind.LocalPlayer, text, player.Name.TextValue) ?? text;
-        if (LootChatNotice.Read(items, lootText, itemName, data.Language == ClientLanguage.English) is not { } found)
+        // The source tag, the text rules and the pairing with the item row are decided in LootIntake (job 1508P).
+        var result = lootIntake.Chat(forayService.VisitId, chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text,
+            itemName, data.Language == ClientLanguage.English, player.Name.TextValue, now);
+        if (result.Outcome != LootIntake.ChatOutcome.Taken)
         {
-            LootCounters.Refused();
+            if (result.Outcome == LootIntake.ChatOutcome.Paired)
+                LootCounters.ChatPaired();
+            else
+                LootCounters.Refused();
             return;
         }
-        var (itemId, quantity) = found;
 
-        if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, itemId, quantity, now))
-        {
-            LootCounters.Taken();
-            RecordLoot(itemId, quantity, null, player.Position, now);
-        }
+        LootCounters.Taken();
+        if (RecordLoot(result.ItemId, result.Quantity, null, player.Position, now) is { } ordinal)
+            lootIntake.NoteChatRecord(forayService.VisitId, result.ItemId, result.Quantity, ordinal);
     }
 
     private const string FateRewardAddon = "FateReward";
@@ -812,6 +840,20 @@ internal sealed partial class ForaySignalModule(
 
     private void SignalTick()
     {
+        // Overdue burst-held loot is finalized (and the reward tracker told of it) before the tracker can finish a completion
+        // in this tick: after a frame pause this tick can run before ResolveTick. The same drain ResolveTick uses.
+        // A Record-in toggle (version change) is left to PrepareExpScope below, which discards the hold.
+        if (Enabled && linker.RecordingVersion == forayService.RecordingVersion)
+        {
+            try
+            {
+                SendBurstRecords(Environment.TickCount64);
+            }
+            catch (Exception ex)
+            {
+                log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
+            }
+        }
         PrepareLedgerScope();
         ledger.Guard(() => ledger.Settle(CaptureKey.TickUs()));
         if (Enabled)

@@ -22,7 +22,19 @@ internal static class LogNotices
     public const uint DefeatRow = 557;
 
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
-    public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599 };
+    public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599, 1232, 1233, 2071, 2072 };
+
+    /// <summary>
+    /// Item pickup rows seen in Eureka (job 1508P), item first: 1232 [item, 0] and 1233 [item, quantity] (own pickups, with
+    /// a kill drop packet 517 just before), 2071 [item] and 2072 [item, quantity] (FATE reward lines, no 517).
+    /// </summary>
+    public static bool IsPacketLootRow(uint rowId) => rowId is 1232 or 1233 or 2071 or 2072;
+
+    /// <summary>The two packet loot rows that carry a kill drop packet (ActorControl 517) with the same row and item.</summary>
+    public static bool IsKillDropRow(uint rowId) => rowId is 1232 or 1233;
+
+    /// <summary>The two packet loot rows that are FATE reward lines.</summary>
+    public static bool IsFateRewardRow(uint rowId) => rowId is 2071 or 2072;
 
     /// <summary>"You obtain [amount] gil.": lnum1 = amount (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { 1258, 1605 };
@@ -64,6 +76,14 @@ internal static class LogNotices
         var gil = GilRows.Contains(rowId);
         if (!gil && !LootRows.Contains(rowId))
             return null;
+        if (IsPacketLootRow(rowId))
+        {
+            // Item first; a missing or 0 quantity (1232, 2071 carry none) reads as 1.
+            if (intParameter(0) is not { } packetItem || packetItem <= 0)
+                return null;
+            var packetQuantity = rowId is 1233 or 2072 && intParameter(1) is { } pq && pq > 0 ? pq : 1;
+            return ((uint)packetItem, (uint)packetQuantity);
+        }
         var itemId = gil ? (int)FieldworkRows.GilItemId : intParameter(1);
         if (itemId is not { } item || item <= 0)
             return null;
@@ -335,15 +355,26 @@ internal sealed class LootPairing
         Fallback = 2
     }
 
-    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem);
+    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem,
+        long? Ordinal = null);
 
     private readonly List<Token> tokens = new();
 
     public int Count => tokens.Count;
 
     /// <summary>True when this path should record the notice (the other path has not taken it).</summary>
-    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null)
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null) =>
+        Records(path, visit, itemId, quantity, monoMs, out _, sourceItem);
+
+    /// <summary>
+    /// As <see cref="Records(Route, Guid, uint, uint?, long, uint?)"/>; when the other path already recorded the pickup,
+    /// <paramref name="otherOrdinal"/> is the notice ordinal of that record (null when it was not told, see
+    /// <see cref="NoteOrdinal"/>), so a late row can find the record the chat line made.
+    /// </summary>
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, out long? otherOrdinal,
+        uint? sourceItem = null)
     {
+        otherOrdinal = null;
         tokens.RemoveAll(t => monoMs - t.AtMs > TokenMs);
         var item = BaseItem(itemId);
         for (var i = 0; i < tokens.Count; i++)
@@ -352,6 +383,7 @@ internal sealed class LootPairing
             if (t.Path == path || t.Visit != visit || t.Item != item || t.SourceItem != sourceItem ||
                 t.Quantity is { } q && quantity is { } mine && q != mine)
                 continue;
+            otherOrdinal = t.Ordinal;
             tokens.RemoveAt(i);
             return false;
         }
@@ -360,6 +392,16 @@ internal sealed class LootPairing
             tokens.RemoveAt(tokens.FindIndex(t => t.Path == path));
         tokens.Add(new Token(path, visit, item, quantity, monoMs, sourceItem));
         return true;
+    }
+
+    /// <summary>Tells the pairing which record (notice ordinal) the newest token of this path made.</summary>
+    public void NoteOrdinal(Route path, Guid visit, uint itemId, uint? quantity, long ordinal, uint? sourceItem = null)
+    {
+        var item = BaseItem(itemId);
+        var at = tokens.FindLastIndex(t => t.Path == path && t.Visit == visit && t.Item == item && t.Quantity == quantity &&
+                                           t.SourceItem == sourceItem && t.Ordinal == null);
+        if (at >= 0)
+            tokens[at] = tokens[at] with { Ordinal = ordinal };
     }
 
     public void Clear() => tokens.Clear();

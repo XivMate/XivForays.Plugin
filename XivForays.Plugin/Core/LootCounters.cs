@@ -9,7 +9,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class LootCounters
 {
-    private static long seen, taken, refused, notOwn;
+    private static long seen, taken, refused, notOwn, rowTaken, rowPaired, chatPaired, rowAfterChatGone;
+    private static readonly LootInventoryCheck inventory = new();
+    private static readonly object inventoryGate = new();
 
     public static void Seen() => Interlocked.Increment(ref seen);
     public static void Taken() => Interlocked.Increment(ref taken);
@@ -21,6 +23,29 @@ internal static class LootCounters
     {
         Interlocked.Increment(ref refused);
         Interlocked.Increment(ref notOwn);
+    }
+
+    /// <summary>An item row that made a record (job 1508P).</summary>
+    public static void RowTaken() => Interlocked.Increment(ref rowTaken);
+
+    /// <summary>An item row whose pickup the chat line had already recorded.</summary>
+    public static void RowPaired() => Interlocked.Increment(ref rowPaired);
+
+    /// <summary>An item row whose chat line came first but whose record had already left the burst hold (no enrichment possible).</summary>
+    public static void RowAfterChatGone() => Interlocked.Increment(ref rowAfterChatGone);
+
+    /// <summary>A chat line whose pickup the item row had already recorded.</summary>
+    public static void ChatPaired() => Interlocked.Increment(ref chatPaired);
+
+    public static void InventoryRow(uint item, long monoMs) { lock (inventoryGate) inventory.NoteRow(item, monoMs); }
+    public static void InventoryGain(uint item, long monoMs) { lock (inventoryGate) inventory.NoteGain(item, monoMs); }
+
+    public static string RowsLine()
+    {
+        int confirmed, total;
+        lock (inventoryGate) { confirmed = inventory.Confirmed; total = inventory.Checked; }
+        return string.Create(CultureInfo.InvariantCulture,
+            $"Loot rows: taken {Interlocked.Read(ref rowTaken) + Interlocked.Read(ref rowPaired)}, paired with chat {Interlocked.Read(ref rowPaired) + Interlocked.Read(ref chatPaired)}, confirmed by inventory {confirmed} of {total}, row after chat, record gone {Interlocked.Read(ref rowAfterChatGone)}");
     }
 
     public static string Line() => string.Create(CultureInfo.InvariantCulture,

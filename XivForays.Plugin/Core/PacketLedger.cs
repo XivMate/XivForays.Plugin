@@ -17,6 +17,8 @@ internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict
 {
     [JsonIgnore] internal uint? OwnerDeathEntity { get; init; }
     [JsonIgnore] internal LedgerFate[] Fates { get; init; } = [];
+    /// <summary>Kind 4 only: the death packet directly before the award in capture order, within the ownership span.</summary>
+    internal long? OrderDeathSeq { get; init; }
 }
 
 internal sealed record KettleAmount(AmountKind Kind, int? Amount, KettleWhy Why, int Yield, int Bar, uint A5,
@@ -66,11 +68,19 @@ internal sealed partial class PacketLedger
     private bool disabled;
     private PacketPath path = PacketPath.On;
     private PacketPathWhy why;
+    private readonly List<(Guid Visit, long TickUs, uint Id)> fateEnds = [];
+
+    /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
+    public const int FateEndCapacity = 64;
+
+    /// <summary>A FATE end packet is forgotten this long after the newest one (microseconds).</summary>
+    public const long FateEndKeepUs = 30_000_000;
 
     public PacketLedger(Action? warning = null) => this.warning = warning;
     public bool Disabled { get { lock (gate) return disabled; } }
     public PacketPath PathState { get { lock (gate) return path; } }
     public PacketPathWhy Why { get { lock (gate) return why; } }
+
     public LedgerEntry[] Entries { get { lock (gate) return entries.ToArray(); } }
 
     /// <summary>Integration receives every settle, including automatic scope resets and overflow, before history is removed.</summary>
@@ -148,12 +158,19 @@ internal sealed partial class PacketLedger
 
     public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
         category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
-    public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557;
+    /// <summary>
+    /// The module's gate: the kill drop rows 1232 and 1233 are read in Eureka only (job 1508P), so outside Eureka they never
+    /// enter the ledger.
+    /// </summary>
+    public static bool AcceptsNotice(uint row, bool inEureka) => AcceptsNotice(row) && (inEureka || row is not (1232 or 1233));
+
+    public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
 
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6) { Entity = entity };
+        if (category == 2357) NoteFateEnd(tickUs, a1);
         Append(entry);
     });
 
@@ -170,6 +187,17 @@ internal sealed partial class PacketLedger
         { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) };
         Append(entry);
     });
+
+    /// <summary>
+    /// The small list of recent FATE end packets (visit, tick, FATE id). A scope reset does not clear it, so a loot row still
+    /// finds its FATE id after the ledger has moved to another visit.
+    /// </summary>
+    private void NoteFateEnd(long tickUs, uint id)
+    {
+        fateEnds.RemoveAll(f => tickUs - f.TickUs > FateEndKeepUs);
+        fateEnds.Add((visit ?? Guid.Empty, tickUs, id));
+        if (fateEnds.Count > FateEndCapacity) fateEnds.RemoveRange(0, fateEnds.Count - FateEndCapacity);
+    }
 
     private void Append(LedgerEntry entry)
     {

@@ -150,7 +150,10 @@ internal sealed class FateRewardTracker
     /// <summary>A loot notice this long after the first sign of the FATE still belongs to it.</summary>
     public const long PostMs = 10000;
 
-    /// <summary>The record is sent this long after the reward period ends.</summary>
+    /// <summary>
+    /// The record is sent this long after the reward period ends, plus the burst hold: a receipt at the end of the period
+    /// is still held for <see cref="BurstContext.WindowMs"/> and reaches the tracker only when it is final.
+    /// </summary>
     public const long GraceMs = 500;
 
     /// <summary>Unclaimed loot notices are forgotten after this.</summary>
@@ -176,13 +179,17 @@ internal sealed class FateRewardTracker
         public int InventoryFull { get; set; }
     }
 
-    private sealed class LootNotice(Guid visit, uint itemId, uint quantity, long atMs, uint? fateId, bool needsItemEvidence)
+    private sealed class LootNotice(Guid visit, uint? row, uint itemId, uint quantity, long atMs, uint? fateId,
+        bool needsItemEvidence)
     {
         public Guid Visit { get; } = visit;
+
+        /// <summary>The LogMessage row of the record (null for a chat line).</summary>
+        public uint? Row { get; } = row;
         public uint ItemId { get; } = itemId;
         public uint Quantity { get; } = quantity;
         public long AtMs { get; } = atMs;
-        public uint? FateId { get; } = fateId;
+        public uint? FateId { get; set; } = fateId;
         public bool NeedsItemEvidence { get; } = needsItemEvidence;
         public bool Claimed { get; set; }
     }
@@ -203,10 +210,14 @@ internal sealed class FateRewardTracker
     public bool WantsWindowRead(long nowMs) =>
         pending.Values.Any(p => p.End != null && p.InsideRadius == true && p.Window == null && nowMs < Due(p));
 
-    /// <summary>A loot record that can be a FATE reward item excludes gil and loot linked to a kill.</summary>
+    /// <summary>
+    /// A loot record that can be a FATE reward item excludes gil, loot linked to a kill and the kill and coffer item rows
+    /// (1232, 1233), which are never FATE reward items.
+    /// </summary>
     public static bool IsRewardLoot(Observation record) =>
         record.Kind == ObservationKind.Loot && record.GameId != FieldworkRows.GilItemId &&
-        record.DefeatTrackId == null && record.DefeatBy == null;
+        !(record.NoticeRow is { } row && LogNotices.IsKillDropRow(row)) &&
+        record.DefeatTrackId == null && record.DefeatBy == null && record.PktVerdict != (byte)LinkVerdict.Linked;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the
@@ -255,16 +266,18 @@ internal sealed class FateRewardTracker
     }
 
     /// <summary>
-    /// A loot notice (kind 9 observation). Loot linked to a kill is not a FATE reward and must not be passed.
-    /// An open receipt requires a matching item in a player reward window.
+    /// A loot notice (kind 9 observation), passed only when the record is final (job 1508P: its row, kill link and FATE id are
+    /// settled, so the tracker never sees a provisional receipt). Loot linked to a kill is not a FATE reward and must not be
+    /// passed. A chat receipt without a FATE id requires a matching item in a player reward window.
     /// </summary>
     public void NoteLoot(Observation lootNotice)
     {
         if (lootNotice.GameId is not { } item || item == 0)
             return;
-        loot.Add(new LootNotice(lootNotice.VisitId, item, Math.Max(1u, lootNotice.Quantity ?? 1u),
-            lootNotice.ObservedAtMs, lootNotice.FateRewardId, lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open &&
-            lootNotice.FateRewardId == null));
+        var packetRow = lootNotice.NoticeRow is { } row && LogNotices.IsPacketLootRow(row);
+        loot.Add(new LootNotice(lootNotice.VisitId, lootNotice.NoticeRow, item,
+            Math.Max(1u, lootNotice.Quantity ?? 1u), lootNotice.ObservedAtMs, lootNotice.FateRewardId,
+            lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open && lootNotice.FateRewardId == null && !packetRow));
     }
 
     /// <summary>An "inventory full" notice.</summary>
@@ -339,11 +352,15 @@ internal sealed class FateRewardTracker
     private static void Reanchor(Pending p) =>
         p.AnchorMs = Math.Min(p.EndMs ?? long.MaxValue, p.WindowMs ?? long.MaxValue);
 
-    private static long Due(Pending p) => p.AnchorMs + PostMs + GraceMs;
+    private static long Due(Pending p) => p.AnchorMs + PostMs + BurstContext.WindowMs + GraceMs;
 
     /// <summary>
-    /// Gives each unclaimed loot notice to one pending completion. Alone in its period: that one. A FATE id hint wins.
-    /// Several together: the one whose window lists the item, then the nearest first sign.
+    /// Gives each unclaimed loot notice to one pending completion. One policy per kind of notice:
+    /// an item row (1232, 1233, 2071, 2072) is never assigned by time or by the window's item list. A reward row (2071,
+    /// 2072) with a unique packet FATE id goes only to the completion with exactly that id (none pending in its period:
+    /// unassigned, never another FATE); without that id it is never assigned. The rows 1232 and 1233 are never FATE reward
+    /// items. A chat line keeps the older rules: alone in its period, that one; several together, the one whose window
+    /// lists the item, then the nearest first sign.
     /// </summary>
     private void Assign(Func<Pending, bool> finishing)
     {
@@ -352,30 +369,40 @@ internal sealed class FateRewardTracker
             var candidates = pending.Values.Where(p => FitsRewardPeriod(notice, p)).ToList();
             if (candidates.Count == 0)
                 continue;
+            var packetRow = notice.Row is { } row && LogNotices.IsPacketLootRow(row);
             Pending? owner = null;
-            if (notice.NeedsItemEvidence)
-            {
-                var supported = candidates.Where(p => ListedQuantity(p.Window, notice.ItemId) >= notice.Quantity).ToArray();
-                if (supported.Length != 1 || !finishing(supported[0]))
-                    continue;
-                var reward = supported[0];
-                var credited = reward.Received.Where(r => r.ItemId == notice.ItemId).Sum(r => (long)r.Quantity);
-                var listed = ListedQuantity(reward.Window, notice.ItemId);
-                var competing = loot.Where(l => !l.Claimed && l.NeedsItemEvidence && l.ItemId == notice.ItemId &&
-                    l.Quantity <= listed && FitsRewardPeriod(l, reward)).Sum(l => (long)l.Quantity);
-                if (credited + competing > listed)
-                    continue;
-                owner = reward;
-            }
             if (notice.FateId is { } hinted)
-                owner = candidates.FirstOrDefault(p => p.FateId == hinted);
-            if (owner == null)
             {
-                var byWindow = candidates.Where(p => p.Window != null &&
-                                                     (p.Window.Items.Any(i => i.ItemId == notice.ItemId) ||
-                                                      p.Window.ExtraItems.Any(i => i.ItemId == notice.ItemId))).ToList();
-                var pool = byWindow.Count > 0 ? byWindow : candidates;
-                owner = pool.OrderBy(p => Math.Abs(notice.AtMs - p.AnchorMs)).First();
+                owner = candidates.FirstOrDefault(p => p.FateId == hinted);
+                if (owner == null)
+                    continue;
+            }
+            else if (packetRow)
+                continue;
+            else
+            {
+                if (notice.NeedsItemEvidence)
+                {
+                    var supported = candidates.Where(p => ListedQuantity(p.Window, notice.ItemId) >= notice.Quantity).ToArray();
+                    if (supported.Length != 1 || !finishing(supported[0]))
+                        continue;
+                    var reward = supported[0];
+                    var credited = reward.Received.Where(r => r.ItemId == notice.ItemId).Sum(r => (long)r.Quantity);
+                    var listed = ListedQuantity(reward.Window, notice.ItemId);
+                    var competing = loot.Where(l => !l.Claimed && l.NeedsItemEvidence && l.ItemId == notice.ItemId &&
+                        l.Quantity <= listed && FitsRewardPeriod(l, reward)).Sum(l => (long)l.Quantity);
+                    if (credited + competing > listed)
+                        continue;
+                    owner = reward;
+                }
+                if (owner == null)
+                {
+                    var byWindow = candidates.Where(p => p.Window != null &&
+                                                         (p.Window.Items.Any(i => i.ItemId == notice.ItemId) ||
+                                                          p.Window.ExtraItems.Any(i => i.ItemId == notice.ItemId))).ToList();
+                    var pool = byWindow.Count > 0 ? byWindow : candidates;
+                    owner = pool.OrderBy(p => Math.Abs(notice.AtMs - p.AnchorMs)).First();
+                }
             }
 
             owner.Received.Add((notice.ItemId, notice.Quantity));

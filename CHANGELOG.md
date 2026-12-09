@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (capture revision 23)
+
+- Item loot (kind 9) in Eureka is now read from the game's own message rows 1232, 1233, 2071 and 2072 (item id and quantity), so it no longer depends on chat text, client language or the Name Display Type. The chat line stays as the fallback, paired so a pickup is one record. These four rows stop being kind 23 records.
+- A kill drop is tied to the dying enemy through the game's item award packet, as chain and EXP already are: one death gives `defeatTrackId` and the `pkt*` link fields, several deaths stay grouped with every candidate. New field `pktOrderDeathSeq`: the death packet directly before the award packet. A FATE reward item takes its FATE id from the FATE end packet within 250 ms, and an item with a FATE id counts in the FATE reward record even when the reward window does not list it.
+- The Debug tab (Technical details) shows a second loot line: rows taken, paired with chat, confirmed by inventory, and rows that came after their chat line left the hold. Display only, never uploaded.
+- Item rows are assigned to FATE rewards by one rule: only by a FATE id taken from the FATE end packet within 250 ms. A row with a FATE id goes only to that FATE, a reward row without one is never given to any FATE, and kill and coffer rows (1232, 1233) never. A kill drop's enemy is resolved when its row arrives, and the FATE end packets are kept apart from the packet ledger, so a zone change inside the 1 s hold loses neither. A FATE reward record is sent 1 s later than before so an item at the very end of the reward period still reaches it. A chat line that comes before its row takes the row's kill link and FATE id while it is still held; a row more than 1 s after its chat line is only counted. One death owns a kill award even with a FATE broadcast nearby.
+
 ## 0.0.0.23 (capture revision 22)
 
 - Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. For a client that is not set to English, the loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. An English client takes the line "You obtain ..." as before, and also your own name in place of "You" (see the next items). No new data is collected.

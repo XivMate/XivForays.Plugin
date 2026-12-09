@@ -49,6 +49,10 @@ internal static class PacketChainRecords
                 if (reward?.Verdict == LinkVerdict.Linked && reward.OwnerDeathSeq == record.PktOwnerSeq)
                     deathSeq = reward.OwnerDeathSeq;
                 break;
+            case ObservationKind.Loot when record.PacketPath == 1 && record.PktVerdict == (byte)LinkVerdict.Linked &&
+                                          record.PktOwnerSeq is { } packetOwner:
+                deathSeq = packetOwner;
+                break;
             case ObservationKind.Loot:
                 var ordinal = record.ExpLinkCandidateOrdinals is { Length: 1 } candidates ? candidates[0] :
                     record.DefeatTrackId.HasValue && record.ExpLinkMethod != (byte)ExpLinkMethod.Open

@@ -22,6 +22,7 @@ internal static class PacketStamp
             PacketPath = 1, PacketPathWhy = 0, PktSeq = pair.PacketSeq, PktTickUs = pair.PacketTickUs,
             PktVerdict = link == null ? null : (byte)link.Verdict, PktOwnerSeq = link?.OwnerDeathSeq,
             PktCandidates = link is { CandidateDeathSeqs.Length: > 0 } ? (long[])link.CandidateDeathSeqs.Clone() : null,
+            PktOrderDeathSeq = link?.OrderDeathSeq,
             PktCandidateTicksUs = link is { CandidateDeathSeqs.Length: > 0 }
                 ? link.CandidateDeathSeqs.Select(seq => ledger.DeathOf(seq)!.TickUs).ToArray() : null,
             PktFateSeqs = fates?.Select(f => f.Seq).ToArray(),
@@ -50,6 +51,8 @@ internal static class PacketStamp
 
     public static Balance? BalanceFor(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeatPackets)
     {
+        if (record.Kind == ObservationKind.Loot && record.PktSeq is { } lootSeq)
+            return ledger.BalanceOf(lootSeq);
         if (record.Kind != ObservationKind.Loot)
             return record.PktSeq is { } seq ? ledger.BalanceOf(seq) : null;
         var ordinals = record.ExpLinkCandidateOrdinals is { Length: > 0 } candidates ? candidates :
@@ -61,7 +64,7 @@ internal static class PacketStamp
 
     public static Observation Clear(Observation record) => record with
     {
-        PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktCandidates = null,
+        PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,
         PktBalance = null, PktChainNumber = null, PktChainSecondsX100 = null,

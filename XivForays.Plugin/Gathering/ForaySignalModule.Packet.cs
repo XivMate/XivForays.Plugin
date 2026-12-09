@@ -64,6 +64,10 @@ internal sealed partial class ForaySignalModule
         return enemies.DescribeEntity(death.Entity);
     }
 
+    /// <summary>The enemy track of a loot row's owner death, resolved at the row while its visit is current (job 1508P).</summary>
+    private Guid? LootOwnerTrack(Observation record) =>
+        record.PktOwnerSeq is { } seq && ledger.DeathOf(seq) is { } death ? enemies.DescribeEntity(death.Entity)?.EnemyTrackId : null;
+
     private Observation StampLightIdentity(Observation record)
     {
         var result = record;

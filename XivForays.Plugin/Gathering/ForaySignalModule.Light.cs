@@ -247,8 +247,10 @@ internal sealed partial class ForaySignalModule
 
     private (long? KillGap, long? ChainGap, uint? NameId, byte? Level) lastGainExtra;
 
-    private void PrepareLedgerScope() =>
+    private void PrepareLedgerScope()
+    {
         ledger.EnsureScope(forayService.VisitId, forayService.TerritoryId, forayService.RecordingVersion);
+    }
 
     private string FateName(uint? id) =>
         id is { } fate && data.GetExcelSheet<Lumina.Excel.Sheets.Fate>().TryGetRow(fate, out var row) ? row.Name.ExtractText() : "";

@@ -243,7 +243,7 @@ public sealed class CaptureRevision16Tests
                 if (FateRewardTracker.IsRewardLoot(record))
                     tracker.NoteLoot(record);
             });
-        tracker.Tick(12_000, records.Add);
+        tracker.Tick(13_000, records.Add);
         var loot = Assert.Single(records, r => r.Kind == ObservationKind.Loot);
         Assert.Null(loot.FateRewardId);
         Assert.Equal(30u, loot.FateRewardCandidateId);
@@ -268,7 +268,7 @@ public sealed class CaptureRevision16Tests
         tracker.NoteWindow(Notice(ObservationKind.FateReward, 1060, 3),
             new RewardWindowRead(30, true, true, 1, 0, 0, 0, 0, [new RewardItem(40, 2, 0)], []),
             null, null, null, 1);
-        tracker.Tick(12_000, records.Add);
+        tracker.Tick(13_000, records.Add);
         var reward = Assert.Single(records);
         if (competingReceipt)
             Assert.Empty(reward.ReceivedItems!);
