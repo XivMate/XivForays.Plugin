@@ -59,6 +59,9 @@ internal sealed class RecorderLease : IDisposable
     /// <summary>Raised when this copy was holder and finds another copy owns the lease now.</summary>
     public event Action? Lost;
 
+    /// <summary>Raised (before Lost) when this copy gives the lease up itself because it left the zones it records, not because another copy displaced it.</summary>
+    public event Action? GaveUp;
+
     public LeaseState State => state;
     public int Takeovers => Volatile.Read(ref takeovers);
 
@@ -194,6 +197,7 @@ internal sealed class RecorderLease : IDisposable
         state = LeaseState.Standby;
         lastAction = 0;
         gaveUp = true;
+        GaveUp?.Invoke();
         Lost?.Invoke();
     }
 
@@ -230,8 +234,42 @@ internal sealed class RecorderLease : IDisposable
     }
 }
 
+/// <summary>
+/// Visits this copy recorded in (job 1508G). When the copy gives the lease up on leaving its zones, the visit-end flush of
+/// those visits (open death, pending EXP, bursts) must still queue even if another copy has taken the lease within the
+/// second before the flush runs. Bounded; fresh capture is never authorized by this.
+/// </summary>
+internal sealed class FlushAuthorization
+{
+    private const int Keep = 8;
+    private readonly object gate = new();
+    private readonly System.Collections.Generic.Queue<Guid> visits = new();
+
+    public void Add(Guid visit)
+    {
+        lock (gate)
+        {
+            if (visits.Contains(visit))
+                return;
+            visits.Enqueue(visit);
+            while (visits.Count > Keep)
+                visits.Dequeue();
+        }
+    }
+
+    public bool Allows(Guid visit)
+    {
+        lock (gate)
+            return visits.Contains(visit);
+    }
+}
+
 /// <summary>The standby backstop used where a record is about to be queued (pure, so it is testable).</summary>
 internal static class RecorderGate
 {
+    /// <summary>Admission of one record: the normal gate, or a visit-end flush of a visit this copy recorded in and then gave up.</summary>
+    public static bool AdmitRecord(RecorderLease? lease, bool pluginDisposed, FlushAuthorization? flush, Guid recordVisit) =>
+        !pluginDisposed && (Admit(lease) || (flush?.Allows(recordVisit) ?? false));
+
     public static bool Admit(RecorderLease? lease, bool pluginDisposed = false) => !pluginDisposed && (lease == null || lease.Recording);
 }

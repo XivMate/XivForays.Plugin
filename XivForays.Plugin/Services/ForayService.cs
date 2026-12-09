@@ -38,6 +38,7 @@ public sealed class ForayService : IDisposable
         {
             lease.TookOver += OnLeaseChange;
             lease.Lost += OnLeaseChange;
+            lease.GaveUp += OnGaveUp;
         }
     }
 
@@ -48,6 +49,14 @@ public sealed class ForayService : IDisposable
     public bool IsRecorder => RecorderGate.Admit(plugin.RecorderLease, plugin.IsDisposed);
 
     private bool Standby => !IsRecorder;
+
+    /// <summary>Visits this copy recorded in; their visit-end flush is admitted even after the lease went to another copy.</summary>
+    internal FlushAuthorization Flush { get; } = new();
+
+    /// <summary>Admission of a record about to be queued: the normal gate, or the flush of a visit this copy recorded in.</summary>
+    public bool Admits(Guid recordVisit) => RecorderGate.AdmitRecord(plugin.RecorderLease, plugin.IsDisposed, Flush, recordVisit);
+
+    private void OnGaveUp() => Flush.Add(VisitId);
 
     // Taking the lease over, or losing it, starts a new visit id: the modules close what they hold exactly as on a
     // zone change. A visit that starts this way is not a zone entry.
@@ -120,6 +129,8 @@ public sealed class ForayService : IDisposable
 
     private void OnTerritoryChanged(uint territory)
     {
+        if (IsRecorder)
+            Flush.Add(VisitId); // the visit being left was recorded by this copy
         territoryId = territory;
         forayTerritory = ForayZones.IsForayTerritory(territory);
         cachedMapId = uint.MaxValue;
@@ -134,6 +145,7 @@ public sealed class ForayService : IDisposable
         {
             lease.TookOver -= OnLeaseChange;
             lease.Lost -= OnLeaseChange;
+            lease.GaveUp -= OnGaveUp;
         }
     }
 }

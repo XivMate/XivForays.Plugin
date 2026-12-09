@@ -446,4 +446,57 @@ public class RecorderLeaseTests
         Assert.DoesNotContain(lines, l => l.Text.Contains("another copy of XivForays is recording"));
         Assert.Contains(lines, l => l.Text.Contains("released"));
     }
+
+    [Fact]
+    public void ACopyThatLeavesItsZonesStillFlushesTheDepartedVisitWhenTheOtherCopyTakesTheLeaseWithinASecond()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var a = Open(slot, clock);                 // records Eureka
+        var b = Open(slot, clock);                 // records only Kugane, standby for now
+        var flush = new FlushAuthorization();
+        var visit = Guid.NewGuid();
+        var nextVisit = Guid.NewGuid();
+        var currentVisit = visit;
+        a.GaveUp += () => flush.Add(currentVisit); // what ForayService does
+        a.Lost += () => currentVisit = nextVisit;
+
+        Assert.True(RecorderGate.AdmitRecord(a, false, flush, visit));
+        clock.Now += 1000;
+        a.Tick(eligible: false);                   // A leaves Eureka and gives the lease up
+        clock.Now += 1000;
+        b.Tick(eligible: true);                    // B takes it before A's next flush tick
+        Assert.True(b.Recording);
+        Assert.False(a.Recording);
+
+        Assert.True(RecorderGate.AdmitRecord(a, false, flush, visit));       // the departed visit's flush queues
+        Assert.False(RecorderGate.AdmitRecord(a, false, flush, nextVisit));  // fresh capture does not
+        Assert.False(RecorderGate.AdmitRecord(a, false, flush, Guid.NewGuid()));
+        Assert.False(RecorderGate.AdmitRecord(a, true, flush, visit));       // never after the plugin is disposed
+    }
+
+    [Fact]
+    public void AStaleTakeoverDoesNotAuthorizeTheDisplacedHoldersFlush()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var leaked = Open(slot, clock);
+        var other = Open(slot, clock);
+        var flush = new FlushAuthorization();
+        var visit = Guid.NewGuid();
+        leaked.GaveUp += () => flush.Add(visit);
+        Advance(clock, 14000, other);
+        Advance(clock, 1000, leaked);              // displaced, not a voluntary release
+        Assert.False(RecorderGate.AdmitRecord(leaked, false, flush, visit));
+    }
+
+    [Fact]
+    public void TheFlushAuthorizationIsBounded()
+    {
+        var flush = new FlushAuthorization();
+        var first = Guid.NewGuid();
+        flush.Add(first);
+        for (var i = 0; i < 20; i++) flush.Add(Guid.NewGuid());
+        Assert.False(flush.Allows(first));
+    }
 }
