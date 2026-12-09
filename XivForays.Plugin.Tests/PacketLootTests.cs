@@ -34,6 +34,7 @@ public class PacketLootTests
         public readonly List<(long Ms, long Seq, uint Row, uint Item)> Awards = [];
         public readonly List<(long Ms, long Seq, uint Ordinal)> Deaths = [];
         public readonly BurstContext Burst = new();
+        private int version, followedVersion;
         public int RowAfterChatGone, Enriched;
         private LootIntake? intake;
         private long seq = 100;
@@ -176,12 +177,32 @@ public class PacketLootTests
         /// <summary>The module's SignalTick: overdue held loot is finalized first, then the tracker ticks and finishes.</summary>
         public void SignalTick(long ms)
         {
-            Final(ms);
+            // Mirrors ForaySignalModule.SignalTick: the drain runs only while the followed recording version is current;
+            // a Record-in toggle is left to the scope step (PrepareExpScope), which discards the hold.
+            if (followedVersion == version)
+                Final(ms);
             Tick(ms);
+            Scope();
         }
 
-        /// <summary>The module's ResolveTick: the burst hold drain only.</summary>
-        public void ResolveTick(long ms) => Final(ms);
+        /// <summary>A Record-in toggle: the recording version changes.</summary>
+        public void Toggle() => version++;
+
+        /// <summary>The module's PrepareExpScope: following a new recording version clears the burst hold.</summary>
+        private void Scope()
+        {
+            if (followedVersion == version)
+                return;
+            followedVersion = version;
+            Burst.Clear();
+        }
+
+        /// <summary>The module's ResolveTick: the scope step first, then the burst hold drain.</summary>
+        public void ResolveTick(long ms)
+        {
+            Scope();
+            Final(ms);
+        }
 
         public List<Observation> Finish()
         {
@@ -1033,6 +1054,32 @@ public class PacketLootTests
         rig.SignalTick(12_000);
         var reward = Assert.Single(rig.Completed);
         Assert.Equal([22508, 3, 1], Assert.Single(reward.ReceivedItems!));
+    }
+
+    /// <summary>A Record-in toggle discards the held receipt before any overdue drain can finish and credit it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHeldReceiptIsDiscardedByARecordInToggleInBothModuleOrders(bool resolveFirst)
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 0);
+        rig.FateEnd(9850, 1367);
+        rig.Row(9900, 2072, 22508, 3); // held until 10.9 s
+        rig.Toggle();
+        if (resolveFirst)
+        {
+            rig.ResolveTick(11_600);
+            rig.SignalTick(11_600);
+        }
+        else
+        {
+            rig.SignalTick(11_600);
+            rig.ResolveTick(11_600);
+        }
+        rig.SignalTick(12_000);
+        Assert.Empty(rig.Records);
+        Assert.DoesNotContain(rig.Completed, o => o.ReceivedItems is { Length: > 0 });
     }
 
     private static void FillHold(Rig rig, long fromMs, int count)

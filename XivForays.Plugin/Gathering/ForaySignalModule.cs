@@ -842,7 +842,8 @@ internal sealed partial class ForaySignalModule(
     {
         // Overdue burst-held loot is finalized (and the reward tracker told of it) before the tracker can finish a completion
         // in this tick: after a frame pause this tick can run before ResolveTick. The same drain ResolveTick uses.
-        if (Enabled)
+        // A Record-in toggle (version change) is left to PrepareExpScope below, which discards the hold.
+        if (Enabled && linker.RecordingVersion == forayService.RecordingVersion)
         {
             try
             {

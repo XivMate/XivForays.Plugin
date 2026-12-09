@@ -72,7 +72,7 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
    a provisional receipt (a chat receipt waiting for its row, or a row waiting for its FATE end packet). A completion is sent
    1 s (the burst hold) plus the 0.5 s grace after its 10 s reward period ends, so a receipt at the end of the period that is
    still held reaches its completion. Both module ticks drain overdue held records first (the signal tick before the tracker's
-   Tick and Flush, the resolve tick as before), so a frame pause cannot finish a completion ahead of a receipt that is due.
+   Tick and Flush, the resolve tick as before), so a frame pause cannot finish a completion ahead of a receipt that is due. A Record-in toggle discards the hold first, so no held receipt is finished across it.
 3d. **Hold capacity.** The burst hold keeps 256 records. At capacity the oldest record leaves, unless it is a FATE reward row whose
    forward 250 ms packet window (row tick plus 250 ms) is still open: that record waits in an overflow list (at most 32) and is
    finalized once its window closes, or when its visit is left, so the FATE id always sees the packets after the row. If the
