@@ -57,6 +57,13 @@ public partial class Configuration
     public bool RecordsTerritory(uint territory) =>
         ForayZones.IsContentEnabled(territory, RecordEureka, RecordBozja, RecordOccultCrescent);
 
+    /// <summary>
+    /// True when this copy could record something once data sharing is on: any content toggle, the Kugane lockbox opt-in or the
+    /// quest opt-in. The recorder lease (job 1508G) is only held by a copy for which this is true.
+    /// </summary>
+    public bool RecordsAnything => RecordEureka || RecordBozja || RecordOccultCrescent || RecordLockboxesInKugane ||
+                                   RecordQuestNpcsOutsideEureka;
+
     /// <summary>True when all three foray content toggles are off.</summary>
     public bool RecordsNothing => !RecordEureka && !RecordBozja && !RecordOccultCrescent;
 }

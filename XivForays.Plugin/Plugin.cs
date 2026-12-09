@@ -174,8 +174,8 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception)
         {
             // Job 1508G: a failed load must not leave a renewing lease behind.
-            Framework.Update -= TickRecorderLease;
-            try { RecorderLease?.Dispose(); } catch (Exception) { }
+            try { Framework.Update -= TickRecorderLease; }
+            finally { try { RecorderLease?.Dispose(); } catch (Exception) { } }
             throw;
         }
     }
@@ -212,7 +212,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 #endif
 
-    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration?.CanCrowdsourceData ?? true);
+    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration is not { } c || (c.CanCrowdsourceData && c.RecordsAnything));
 
     private void SetupServices()
     {

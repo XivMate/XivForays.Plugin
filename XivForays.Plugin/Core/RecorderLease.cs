@@ -17,6 +17,8 @@ internal sealed class RecorderLease : IDisposable
     internal const long RetryMs = 2000;
     internal const long StaleMs = 10000;
     internal const int StaleChecksNeeded = 2;
+    /// <summary>A gap between this copy's own ticks at or above this is a process hitch, not a dead holder. Slower than the retry interval, so slow frames still recover.</summary>
+    internal const long HitchMs = 5000;
     private const string SlotKey = "XivForays.RecorderLease.v1";
 
     private readonly Func<long> clock;
@@ -60,7 +62,7 @@ internal sealed class RecorderLease : IDisposable
     public int Takeovers => Volatile.Read(ref takeovers);
 
     /// <summary>The gate: false only while another copy holds the lease.</summary>
-    public bool Recording => state switch
+    public bool Recording => !disposed && state switch
     {
         LeaseState.FailOpen => true,
         LeaseState.Holder => slot is not { } current || Interlocked.Read(ref current[0]) == token, // current ownership, not the cached state
@@ -140,7 +142,7 @@ internal sealed class RecorderLease : IDisposable
             won = Interlocked.CompareExchange(ref s[0], token, 0) == 0;
             staleChecks = 0;
         }
-        else if (!initial && now - Interlocked.Read(ref s[1]) >= StaleMs && ownGap < RetryMs)
+        else if (!initial && now - Interlocked.Read(ref s[1]) >= StaleMs && ownGap < HitchMs)
         {
             // Stale only when our own previous tick was recent (a hitch that paused every copy is not a death),
             // and only after consecutive stale checks.

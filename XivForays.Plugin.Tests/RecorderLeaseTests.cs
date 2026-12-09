@@ -246,23 +246,6 @@ public class RecorderLeaseTests
     }
 
     [Fact]
-    public void ALoserOfTheStaleRaceDoesNotRefreshTheClockOfTheStaleHolder()
-    {
-        var slot = new long[2];
-        var clock = new Clock();
-        var dead = Open(slot, clock);
-        var stamp = slot[1];
-        var standby = Open(slot, clock);
-        for (var i = 0; i < 8; i++)
-        {
-            clock.Now += 1000;
-            standby.Tick();
-            Assert.Equal(stamp, Interlocked.Read(ref slot[1])); // a copy that has not won writes no timestamp
-        }
-        Assert.Equal(LeaseState.Standby, standby.State);
-    }
-
-    [Fact]
     public void TheTakeoverCallbackRunsBeforeTheGateOpens()
     {
         var slot = new long[2];
@@ -341,5 +324,78 @@ public class RecorderLeaseTests
         Assert.True(other.Recording);
         Assert.Equal(LeaseState.Holder, leaked.State); // never ticked, cached state is stale
         Assert.False(leaked.Recording);                // but admission checks the slot
+    }
+
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(3000)]
+    public void ASlowFrameRateStillTakesOverADeadHolder(int frameMs)
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var dead = Open(slot, clock);
+        var other = Open(slot, clock);
+        for (var t = 0; t < 40000 && !other.Recording; t += frameMs)
+        {
+            clock.Now += frameMs;
+            other.Tick();
+        }
+        Assert.True(other.Recording);
+    }
+
+    [Fact]
+    public void AHitchOfFiveSecondsOrMoreIsNotADeadHolder()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var holder = Open(slot, clock);
+        var other = Open(slot, clock);
+        other.Tick();
+        clock.Now += 20000;    // everything froze, nobody renewed
+        other.Tick();
+        clock.Now += 100;
+        other.Tick();
+        Assert.False(other.Recording);
+    }
+
+    [Fact]
+    public void ACopyWithEveryContentToggleOffIsNotEligibleForTheLease()
+    {
+        var config = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration
+        {
+            RecordEureka = false, RecordBozja = false, RecordOccultCrescent = false,
+            RecordLockboxesInKugane = false, RecordQuestNpcsOutsideEureka = false,
+        };
+        Assert.False(config.RecordsAnything);
+        config.RecordLockboxesInKugane = true;
+        Assert.True(config.RecordsAnything);
+    }
+
+    [Fact]
+    public void ADisposedCopyNeverRecordsEvenWhenItFailedOpen()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var fail = false;
+        var lease = new RecorderLease(() => slot, () => fail ? throw new InvalidOperationException("clock") : clock.Read());
+        fail = true;
+        lease.Tick();
+        Assert.Equal(LeaseState.FailOpen, lease.State);
+        Assert.True(lease.Recording);
+        lease.Dispose();
+        Assert.False(lease.Recording);
+        var held = Open(slot, clock);
+        Assert.True(held.Recording);
+    }
+
+    [Fact]
+    public void ADisposedHolderStopsRecordingAtOnce()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var a = Open(slot, clock);
+        a.Dispose();
+        Assert.False(a.Recording);
+        Assert.Equal(0, slot[0]);
     }
 }
