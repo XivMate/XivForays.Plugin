@@ -163,10 +163,13 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
         byte signal = 0;
         try
         {
-            aliases.Add(new ObserverAlias(player.Name.TextValue, "<player>"));
+            // Every display form of a name (Log Window "Name Display Type", job 1432L), full name first.
+            foreach (var form in OwnNameLoot.NameForms(player.Name.TextValue))
+                aliases.Add(new ObserverAlias(form, "<player>"));
             foreach (var member in party)
                 if (indices.Get((ulong)member.ContentId) is { } index)
-                    aliases.Add(new ObserverAlias(member.Name.TextValue, $"<party:{index}>"));
+                    foreach (var form in OwnNameLoot.NameForms(member.Name.TextValue))
+                        aliases.Add(new ObserverAlias(form, $"<party:{index}>"));
             foreach (var obj in objects)
                 if (obj is IPlayerCharacter other)
                     aliases.Add(new ObserverAlias(other.Name.TextValue, "<other>"));

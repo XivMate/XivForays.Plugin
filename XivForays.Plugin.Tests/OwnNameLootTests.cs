@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 
@@ -125,5 +126,18 @@ public class OwnNameLootTests
         const string line = "Xyz Q. obtains 7 lightning crystals.";
         var text = OwnNameLoot.Normalize(line, Own) ?? line;
         Assert.Null(LootChatNotice.Read([8u], text, "lightning crystal", englishClient: true));
+    }
+
+    [Theory]
+    [InlineData("Abc Defg obtains 7 lightning crystals.")]
+    [InlineData("Abc D. obtains 7 lightning crystals.")]
+    [InlineData("A. Defg obtains 7 lightning crystals.")]
+    [InlineData("A. D. obtains 7 lightning crystals.")]
+    public void TheDevObserverLogRedactsEveryDisplayForm(string text)
+    {
+        var aliases = new List<ObserverAlias>();
+        foreach (var form in OwnNameLoot.NameForms(Own))
+            aliases.Add(new ObserverAlias(form, "<player>"));
+        Assert.Equal("<player> obtains 7 lightning crystals.", ObserverChat.RedactKnown(text, aliases));
     }
 }
