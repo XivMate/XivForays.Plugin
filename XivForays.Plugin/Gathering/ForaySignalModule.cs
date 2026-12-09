@@ -727,7 +727,9 @@ internal sealed partial class ForaySignalModule(
         string? itemName = null;
         if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
             itemName = itemRow.Name.ExtractText();
-        if (LootChatNotice.Read(items, text, itemName, data.Language == ClientLanguage.English) is not { } found)
+        // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
+        var lootText = OwnNameLoot.Normalize(text, player.Name.TextValue) ?? text;
+        if (LootChatNotice.Read(items, lootText, itemName, data.Language == ClientLanguage.English) is not { } found)
         {
             LootCounters.Refused();
             return;
