@@ -170,7 +170,9 @@ public class FateRewardTests
         var records = new List<Observation>();
         tracker.Tick(T0 + FateRewardTracker.PostMs, records.Add);
         Assert.Empty(records);
-        tracker.Tick(T0 + FateRewardTracker.PostMs + FateRewardTracker.GraceMs, records.Add);
+        tracker.Tick(T0 + FateRewardTracker.PostMs + BurstContext.WindowMs + FateRewardTracker.GraceMs - 1, records.Add);
+        Assert.Empty(records);
+        tracker.Tick(T0 + FateRewardTracker.PostMs + BurstContext.WindowMs + FateRewardTracker.GraceMs, records.Add);
         Assert.Single(records);
     }
 

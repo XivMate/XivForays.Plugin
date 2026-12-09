@@ -260,7 +260,7 @@ internal sealed partial class ForaySignalModule(
                     LootCounters.RowPaired();
                     // The chat line was first: the row enriches the record it made while that is still in the burst hold.
                     if (loot.ChatOrdinal is not { } chatOrdinal || !burst.Revise(forayService.VisitId, chatOrdinal, held =>
-                            PacketLootRecords.EnrichFromRow(held, row, checked((int)loot.ItemId), tick, ledger)))
+                            PacketLootRecords.EnrichFromRow(held, row, checked((int)loot.ItemId), tick, ledger, LootOwnerTrack)))
                         LootCounters.RowAfterChatGone();
                 }
                 if (itemRow)
@@ -439,7 +439,7 @@ internal sealed partial class ForaySignalModule(
         };
         // Item rows (job 1508P): the kill drop rows pair with their award packet; every packet row keeps its own tick.
         if (noticeRow is { } packetRow && rowTickUs is { } rowTick && LogNotices.IsPacketLootRow(packetRow))
-            loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger);
+            loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger, LootOwnerTrack);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Loot, noticeRow != null ? "logmessage" : "chat", noticeRow,
             itemId, quantity, ordinal: loot.NoticeOrdinal);
@@ -483,9 +483,6 @@ internal sealed partial class ForaySignalModule(
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
             KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
-        // A loot notice that follows no kill can be a FATE reward item (kind 24 matches it by time).
-        if (FateRewardTracker.IsRewardLoot(observation))
-            rewardTracker.NoteLoot(observation);
         if (observation.NoticeOrdinal != null && ForayZones.IsEureka(observation.TerritoryId))
         {
             HoldBurstRecord(observation);
@@ -497,15 +494,14 @@ internal sealed partial class ForaySignalModule(
     private void SendSignal(Observation observation)
     {
         observation = PacketBeforeEmit(observation);
-        // The FATE id or kill link of an item row is final only now (job 1508P): one Core sequence sets the packet values and
-        // lets the tracker re-read the loot it noted at Emit. The ledger may already be at another visit's scope or not yet at
-        // this one's, so the packet values apply only while the ledger still holds this record's visit.
+        // The FATE id of an item row is final only now (job 1508P); the kill identity was resolved at the row. One Core step
+        // sets the packet values and tells the FATE reward tracker of the loot (a loot notice that follows no kill can be a
+        // FATE reward item), so the tracker never sees a provisional receipt.
         if (observation.Kind == ObservationKind.Loot)
         {
             var before = observation;
-            var scoped = before.VisitId == (ledger.ScopeVisit ?? forayService.VisitId);
-            if (!ledger.Guard(() => observation = PacketLootRecords.Finalize(before, ledger, LootOwnerTrack, rewardTracker, scoped)))
-                observation = PacketLootRecords.Finalize(before, ledger, _ => null, rewardTracker, false);
+            if (!ledger.Guard(() => observation = PacketLootRecords.Finalize(before, ledger, rewardTracker)))
+                observation = PacketLootRecords.Finalize(before, ledger, rewardTracker);
         }
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
         {

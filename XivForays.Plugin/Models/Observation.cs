@@ -368,6 +368,9 @@ internal sealed record Observation
     /// <summary>Runtime only (job 1508P): the monotonic capture tick, in microseconds, of the packet loot row that made this kind 9 record. Never serialized.</summary>
     [JsonIgnore] internal long? LootRowTickUs { get; init; }
 
+    /// <summary>Runtime only (job 1508P): the enemy track of a Linked kill drop row's owner death, resolved at the row while its visit was current. Never serialized.</summary>
+    [JsonIgnore] internal Guid? LootOwnerTrackId { get; init; }
+
     /// <summary>Candidate death capture sequences, oldest first, at most 8; never runtime entities.</summary>
     public long[]? PktCandidates { get; init; }
 

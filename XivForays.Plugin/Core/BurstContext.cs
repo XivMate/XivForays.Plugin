@@ -84,18 +84,6 @@ internal sealed class BurstContext
     }
 
     /// <summary>
-    /// Sends the held records the predicate accepts now, in hold order, the way <see cref="Drain"/> does (job 1508P: loot
-    /// that must be finalized against the ledger before the ledger leaves its scope).
-    /// </summary>
-    public void DrainWhere(Func<Observation, bool> accept, long now, Action<Observation> emit)
-    {
-        var taken = records.Where(accept).ToArray();
-        records.RemoveAll(r => taken.Contains(r));
-        foreach (var record in taken)
-            emit(Annotate(record, now));
-    }
-
-    /// <summary>
     /// Replaces the held record of this visit and notice ordinal with <paramref name="change"/> of it. False when it is not
     /// held (it already left).
     /// </summary>

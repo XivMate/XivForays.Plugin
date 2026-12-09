@@ -150,7 +150,10 @@ internal sealed class FateRewardTracker
     /// <summary>A loot notice this long after the first sign of the FATE still belongs to it.</summary>
     public const long PostMs = 10000;
 
-    /// <summary>The record is sent this long after the reward period ends.</summary>
+    /// <summary>
+    /// The record is sent this long after the reward period ends, plus the burst hold: a receipt at the end of the period
+    /// is still held for <see cref="BurstContext.WindowMs"/> and reaches the tracker only when it is final.
+    /// </summary>
     public const long GraceMs = 500;
 
     /// <summary>Unclaimed loot notices are forgotten after this.</summary>
@@ -176,24 +179,18 @@ internal sealed class FateRewardTracker
         public int InventoryFull { get; set; }
     }
 
-    private sealed class LootNotice(Guid visit, long? ordinal, uint? row, uint itemId, uint quantity, long atMs, uint? fateId,
+    private sealed class LootNotice(Guid visit, uint? row, uint itemId, uint quantity, long atMs, uint? fateId,
         bool needsItemEvidence)
     {
         public Guid Visit { get; } = visit;
 
-        /// <summary>The record's notice ordinal: how <see cref="ReviseLoot"/> finds this notice again (never by item and time).</summary>
-        public long? Ordinal { get; } = ordinal;
-
-        /// <summary>The LogMessage row of the record (null for a chat line). Set again when the final record is read.</summary>
-        public uint? Row { get; set; } = row;
-
-        /// <summary>A packet item row waits for its final record (its FATE id or kill link may still arrive) before it is assigned.</summary>
-        public bool Final { get; set; }
+        /// <summary>The LogMessage row of the record (null for a chat line).</summary>
+        public uint? Row { get; } = row;
         public uint ItemId { get; } = itemId;
         public uint Quantity { get; } = quantity;
         public long AtMs { get; } = atMs;
         public uint? FateId { get; set; } = fateId;
-        public bool NeedsItemEvidence { get; set; } = needsItemEvidence;
+        public bool NeedsItemEvidence { get; } = needsItemEvidence;
         public bool Claimed { get; set; }
     }
 
@@ -269,49 +266,18 @@ internal sealed class FateRewardTracker
     }
 
     /// <summary>
-    /// A loot notice (kind 9 observation). Loot linked to a kill is not a FATE reward and must not be passed.
-    /// An open receipt requires a matching item in a player reward window.
+    /// A loot notice (kind 9 observation), passed only when the record is final (job 1508P: its row, kill link and FATE id are
+    /// settled, so the tracker never sees a provisional receipt). Loot linked to a kill is not a FATE reward and must not be
+    /// passed. A chat receipt without a FATE id requires a matching item in a player reward window.
     /// </summary>
     public void NoteLoot(Observation lootNotice)
     {
         if (lootNotice.GameId is not { } item || item == 0)
             return;
         var packetRow = lootNotice.NoticeRow is { } row && LogNotices.IsPacketLootRow(row);
-        // An item row never uses the window's item list as evidence; the chat fallback keeps it.
-        loot.Add(new LootNotice(lootNotice.VisitId, lootNotice.NoticeOrdinal, lootNotice.NoticeRow, item,
+        loot.Add(new LootNotice(lootNotice.VisitId, lootNotice.NoticeRow, item,
             Math.Max(1u, lootNotice.Quantity ?? 1u), lootNotice.ObservedAtMs, lootNotice.FateRewardId,
             lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open && lootNotice.FateRewardId == null && !packetRow));
-    }
-
-    /// <summary>
-    /// A loot record noted earlier is final now (job 1508P): its row, its FATE id or its kill link may have arrived after
-    /// the record was noted (a FATE end packet after the row, a row after its chat line). The notice is found by visit and
-    /// notice ordinal, never by item, quantity and time, so identical rows stay separate. A FATE id needs no item evidence
-    /// from the reward window.
-    /// </summary>
-    public void ReviseLoot(Observation final)
-    {
-        if (final.NoticeOrdinal is not { } ordinal)
-            return;
-        var notice = loot.FirstOrDefault(l => !l.Claimed && l.Visit == final.VisitId && l.Ordinal == ordinal);
-        if (notice == null)
-            return;
-        if (!IsRewardLoot(final))
-        {
-            loot.Remove(notice);
-            return;
-        }
-        notice.Row = final.NoticeRow;
-        if (final.NoticeRow is { } row && LogNotices.IsPacketLootRow(row))
-        {
-            notice.Final = true;
-            notice.NeedsItemEvidence = false;
-        }
-        if (final.FateRewardId is { } fate)
-        {
-            notice.FateId = fate;
-            notice.NeedsItemEvidence = false;
-        }
     }
 
     /// <summary>An "inventory full" notice.</summary>
@@ -386,15 +352,15 @@ internal sealed class FateRewardTracker
     private static void Reanchor(Pending p) =>
         p.AnchorMs = Math.Min(p.EndMs ?? long.MaxValue, p.WindowMs ?? long.MaxValue);
 
-    private static long Due(Pending p) => p.AnchorMs + PostMs + GraceMs;
+    private static long Due(Pending p) => p.AnchorMs + PostMs + BurstContext.WindowMs + GraceMs;
 
     /// <summary>
     /// Gives each unclaimed loot notice to one pending completion. One policy per kind of notice:
-    /// a record with a packet FATE id goes only to the completion with exactly that id (none in its period: unassigned,
-    /// never another FATE or the nearest); the item rows 1232 and 1233 are never FATE reward items; a reward row (2071,
-    /// 2072) without a unique FATE id goes to the one completion whose period fits, or stays unassigned when there are
-    /// several, and never uses the window's item list. A chat line keeps the older rules: alone in its period, that
-    /// one; several together, the one whose window lists the item, then the nearest first sign.
+    /// an item row (1232, 1233, 2071, 2072) is never assigned by time or by the window's item list. A reward row (2071,
+    /// 2072) with a unique packet FATE id goes only to the completion with exactly that id (none pending in its period:
+    /// unassigned, never another FATE); without that id it is never assigned. The rows 1232 and 1233 are never FATE reward
+    /// items. A chat line keeps the older rules: alone in its period, that one; several together, the one whose window
+    /// lists the item, then the nearest first sign.
     /// </summary>
     private void Assign(Func<Pending, bool> finishing)
     {
@@ -404,8 +370,6 @@ internal sealed class FateRewardTracker
             if (candidates.Count == 0)
                 continue;
             var packetRow = notice.Row is { } row && LogNotices.IsPacketLootRow(row);
-            if (packetRow && !notice.Final)
-                continue;
             Pending? owner = null;
             if (notice.FateId is { } hinted)
             {
@@ -414,11 +378,7 @@ internal sealed class FateRewardTracker
                     continue;
             }
             else if (packetRow)
-            {
-                if (!LogNotices.IsFateRewardRow(notice.Row!.Value) || candidates.Count != 1 || !finishing(candidates[0]))
-                    continue;
-                owner = candidates[0];
-            }
+                continue;
             else
             {
                 if (notice.NeedsItemEvidence)

@@ -532,9 +532,9 @@ public class FateExpClassifierTests
         Assert.Equal((ExpSource)expectedSource == ExpSource.FateReward ? 11u : (uint?)null, gain.FateRewardId);
 
         var rewards = new List<Observation>();
-        tracker.Tick(X + 10_499, rewards.Add);
+        tracker.Tick(X + 11_499, rewards.Add);
         Assert.Empty(rewards);
-        tracker.Tick(X + 10_500, rewards.Add);
+        tracker.Tick(X + 11_500, rewards.Add);
         Assert.Equal(ObservationKind.FateReward, Assert.Single(rewards).Kind);
     }
 

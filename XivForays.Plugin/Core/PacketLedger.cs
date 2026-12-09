@@ -68,18 +68,18 @@ internal sealed partial class PacketLedger
     private bool disabled;
     private PacketPath path = PacketPath.On;
     private PacketPathWhy why;
+    private readonly List<(Guid Visit, long TickUs, uint Id)> fateEnds = [];
+
+    /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
+    public const int FateEndCapacity = 64;
+
+    /// <summary>A FATE end packet is forgotten this long after the newest one (microseconds).</summary>
+    public const long FateEndKeepUs = 30_000_000;
 
     public PacketLedger(Action? warning = null) => this.warning = warning;
     public bool Disabled { get { lock (gate) return disabled; } }
     public PacketPath PathState { get { lock (gate) return path; } }
     public PacketPathWhy Why { get { lock (gate) return why; } }
-
-    /// <summary>The visit the ledger's entries belong to; null when no scope is set yet (fresh, or just reset).</summary>
-    public Guid? ScopeVisit { get { lock (gate) return visit; } }
-
-    /// <summary>True when <see cref="EnsureScope"/> with these values would reset the ledger for another visit or territory.</summary>
-    public bool WouldLeaveScope(Guid currentVisit, uint currentTerritory)
-    { lock (gate) return visit != null && (visit != currentVisit || territory != currentTerritory); }
 
     public LedgerEntry[] Entries { get { lock (gate) return entries.ToArray(); } }
 
@@ -170,6 +170,7 @@ internal sealed partial class PacketLedger
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6) { Entity = entity };
+        if (category == 2357) NoteFateEnd(tickUs, a1);
         Append(entry);
     });
 
@@ -186,6 +187,17 @@ internal sealed partial class PacketLedger
         { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) };
         Append(entry);
     });
+
+    /// <summary>
+    /// The small list of recent FATE end packets (visit, tick, FATE id). A scope reset does not clear it, so a loot row still
+    /// finds its FATE id after the ledger has moved to another visit.
+    /// </summary>
+    private void NoteFateEnd(long tickUs, uint id)
+    {
+        fateEnds.RemoveAll(f => tickUs - f.TickUs > FateEndKeepUs);
+        fateEnds.Add((visit ?? Guid.Empty, tickUs, id));
+        if (fateEnds.Count > FateEndCapacity) fateEnds.RemoveRange(0, fateEnds.Count - FateEndCapacity);
+    }
 
     private void Append(LedgerEntry entry)
     {

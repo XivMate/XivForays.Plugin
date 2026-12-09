@@ -249,16 +249,6 @@ internal sealed partial class ForaySignalModule
 
     private void PrepareLedgerScope()
     {
-        // Held loot of the visit being left is finalized against its own ledger first (job 1508P), before the scope resets.
-        try
-        {
-            PacketLootRecords.DrainBeforeScopeChange(burst, ledger, forayService.VisitId, forayService.TerritoryId,
-                Environment.TickCount64, SendBurstRecord);
-        }
-        catch (Exception ex)
-        {
-            log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
-        }
         ledger.EnsureScope(forayService.VisitId, forayService.TerritoryId, forayService.RecordingVersion);
     }
 

@@ -16,9 +16,12 @@ internal static class PacketLootRecords
 
     /// <summary>
     /// At the row: the row's own tick is kept (runtime only) and a kill drop row (1232, 1233) is paired with its award packet,
-    /// which gives the record its Pkt link fields. FATE reward rows (2071, 2072) have no award packet and are not paired.
+    /// which gives the record its Pkt link fields. A Linked pairing resolves the owner death to its enemy track right now,
+    /// while the visit is still current (<paramref name="ownerTrack"/>), and keeps it on the record for the emit. FATE reward
+    /// rows (2071, 2072) have no award packet and are not paired.
     /// </summary>
-    public static Observation StampRow(Observation record, uint row, int itemParameter, long tickUs, PacketLedger ledger)
+    public static Observation StampRow(Observation record, uint row, int itemParameter, long tickUs, PacketLedger ledger,
+        Func<Observation, Guid?> ownerTrack)
     {
         record = record with { LootRowTickUs = tickUs };
         if (!LogNotices.IsKillDropRow(row))
@@ -29,6 +32,8 @@ internal static class PacketLootRecords
                 var pair = ledger.PairLoot(row, itemParameter, tickUs);
                 var raw = pair == null ? null : ledger.Entries.FirstOrDefault(e => e.Seq == pair.PacketSeq);
                 result = PacketStamp.ForNotice(record, pair, ledger.PathState, ledger.Why, ledger, raw);
+                if (result.PacketPath == 1 && result.PktVerdict == (byte)LinkVerdict.Linked && ownerTrack(result) is { } track)
+                    result = result with { LootOwnerTrackId = track };
             }))
             return PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why, ledger);
         return result;
@@ -36,44 +41,32 @@ internal static class PacketLootRecords
 
     /// <summary>
     /// An item row that arrives after its chat line: the chat route already made the record (no row, no packet link). The
-    /// held record takes the row, the row's own tick and, for a kill drop row, the award packet pairing, exactly as a record
-    /// made from the row would have.
+    /// held record takes the row, the row's own tick and, for a kill drop row, the award packet pairing and the enemy track,
+    /// exactly as a record made from the row would have.
     /// </summary>
-    public static Observation EnrichFromRow(Observation held, uint row, int itemParameter, long tickUs, PacketLedger ledger) =>
-        held.NoticeRow != null ? held : StampRow(held with { NoticeRow = row }, row, itemParameter, tickUs, ledger);
+    public static Observation EnrichFromRow(Observation held, uint row, int itemParameter, long tickUs, PacketLedger ledger,
+        Func<Observation, Guid?> ownerTrack) =>
+        held.NoticeRow != null ? held : StampRow(held with { NoticeRow = row }, row, itemParameter, tickUs, ledger, ownerTrack);
 
     /// <summary>
-    /// The one finalize sequence for a loot record that leaves the burst hold (job 1508P): the packet values first, then
-    /// the FATE reward tracker re-reads the loot it noted at Emit. <paramref name="inLedgerScope"/> is false when the ledger
-    /// no longer holds this record's visit; the packet values are then not applied (never read from another visit).
+    /// The one finalize step for a loot record that leaves the burst hold (job 1508P): the packet values are set, then the
+    /// FATE reward tracker is told of the loot, so it never sees a provisional receipt. Everything it needs was resolved at
+    /// the row (the enemy track) or is kept outside the ledger scope (the FATE end packets).
     /// </summary>
-    public static Observation Finalize(Observation record, PacketLedger ledger, Func<Observation, Guid?> ownerTrack,
-        FateRewardTracker tracker, bool inLedgerScope = true)
+    public static Observation Finalize(Observation record, PacketLedger ledger, FateRewardTracker tracker)
     {
-        var final = inLedgerScope ? AtEmit(record, ledger, ownerTrack) : record;
-        if (final.Kind == ObservationKind.Loot && final.NoticeRow is { } row && LogNotices.IsPacketLootRow(row))
-            tracker.ReviseLoot(final);
+        var final = AtEmit(record, ledger);
+        if (FateRewardTracker.IsRewardLoot(final))
+            tracker.NoteLoot(final);
         return final;
     }
 
     /// <summary>
-    /// Before the ledger leaves its visit or territory: held loot of that visit is sent now, through the normal path, so it
-    /// is finalized against the ledger and enemy lookup it was recorded in. The caller resets the ledger scope after.
+    /// At the point the record leaves the burst hold: a Linked kill drop takes the enemy track resolved at its row, and a
+    /// FATE reward row takes the FATE id when exactly one distinct 2357 FATE id of its visit lies within
+    /// <see cref="FateSpanUs"/> either side of the row. Two or more ids, or none: no id (never the nearest by time).
     /// </summary>
-    public static void DrainBeforeScopeChange(BurstContext burst, PacketLedger ledger, Guid visit, uint territory, long now,
-        Action<Observation> send)
-    {
-        if (ledger.WouldLeaveScope(visit, territory))
-            burst.DrainWhere(r => r.Kind == ObservationKind.Loot, now, send);
-    }
-
-    /// <summary>
-    /// At the point the record leaves the burst hold: a Linked kill drop takes its enemy from the death packet
-    /// (<paramref name="ownerTrack"/> resolves the owner death to the enemy track in memory), and a FATE reward row takes the
-    /// FATE id when exactly one distinct 2357 FATE id lies within <see cref="FateSpanUs"/> either side of the row. Two or
-    /// more ids, or none: no id (never the nearest by time).
-    /// </summary>
-    public static Observation AtEmit(Observation record, PacketLedger ledger, Func<Observation, Guid?> ownerTrack)
+    public static Observation AtEmit(Observation record, PacketLedger ledger)
     {
         if (record.Kind != ObservationKind.Loot || record.NoticeRow is not { } row || !LogNotices.IsPacketLootRow(row) ||
             ledger.PathState != PacketPath.On)
@@ -81,12 +74,12 @@ internal static class PacketLootRecords
         var result = record;
         if (LogNotices.IsKillDropRow(row))
         {
-            if (record.PacketPath == 1 && record.PktVerdict == (byte)LinkVerdict.Linked && ownerTrack(record) is { } track)
+            if (record.PacketPath == 1 && record.PktVerdict == (byte)LinkVerdict.Linked && record.LootOwnerTrackId is { } track)
                 result = record with { DefeatTrackId = track };
         }
         else if (record.LootRowTickUs is { } tick)
         {
-            var ids = ledger.FateEndIdsNear(tick, FateSpanUs);
+            var ids = ledger.FateEndIdsNear(record.VisitId, tick, FateSpanUs);
             if (ids.Length == 1)
                 result = record with { FateRewardId = ids[0] };
         }

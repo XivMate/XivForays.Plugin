@@ -20,7 +20,9 @@ public class PacketLootTests
     private sealed class Rig
     {
         private readonly bool chat, rows;
-        public Rig(bool chat = true, bool rows = true) { this.chat = chat; this.rows = rows; }
+        public Rig(bool chat = true, bool rows = true) { this.chat = chat; this.rows = rows; Ledger.EnsureScope(Visit, 763, 1); }
+        private Guid scope = Visit;
+        public readonly List<Observation> Completed = [];
         public readonly PacketLedger Ledger = new();
         public readonly FateRewardTracker Tracker = new();
         private long ordinal;
@@ -38,15 +40,16 @@ public class PacketLootTests
         private long settledAt;
 
         public LootIntake IntakeOf => intake ??= new LootIntake(Pairing);
-        private static long Tick(long ms) => ms * 1000;
+        private static long TickUs(long ms) => ms * 1000;
 
         private void Step(long ms)
         {
+            Ledger.EnsureScope(scope, 763, 1);
             Final(ms);
             if (ms - settledAt >= 1000)
             {
                 settledAt = ms;
-                Ledger.Settle(Tick(ms));
+                Ledger.Settle(TickUs(ms));
             }
         }
 
@@ -54,7 +57,7 @@ public class PacketLootTests
         {
             Step(ms);
             var s = ++seq;
-            Ledger.Add(s, Tick(ms), ordinal, 6, 2, 0, 0, 0, 0, 0);
+            Ledger.Add(s, TickUs(ms), ordinal, 6, 2, 0, 0, 0, 0, 0);
             Deaths.Add((ms, s, ordinal));
             return s;
         }
@@ -65,11 +68,11 @@ public class PacketLootTests
             var s = ++seq;
             if (category == 517)
             {
-                Ledger.Add(s, Tick(ms), 0, 517, row, item, qty, 0, 0, 0);
+                Ledger.Add(s, TickUs(ms), 0, 517, row, item, qty, 0, 0, 0);
                 Awards.Add((ms, s, row, item));
             }
             else
-                Ledger.Add(s, Tick(ms), 0, 109, 0x80040001, 1, item, qty, 0, 0);
+                Ledger.Add(s, TickUs(ms), 0, 109, 0x80040001, 1, item, qty, 0, 0);
             return s;
         }
 
@@ -77,7 +80,7 @@ public class PacketLootTests
         {
             Step(ms);
             var s = ++seq;
-            Ledger.Add(s, Tick(ms), 0, 2357, fate, 0, 0, 0, 0, 0);
+            Ledger.Add(s, TickUs(ms), 0, 2357, fate, 0, 0, 0, 0, 0);
             return s;
         }
 
@@ -94,7 +97,7 @@ public class PacketLootTests
             int? Param(int i) => i == 0 ? (int)p0 : i == 1 ? (int)p1 : null;
             var s = ++seq;
             if (PacketLedger.AcceptsNotice(row, eureka))
-                Ledger.AddNotice(s, row, Tick(ms), [(int)p0, (int)p1]);
+                Ledger.AddNotice(s, row, TickUs(ms), [(int)p0, (int)p1]);
             if (!rows || IntakeOf.Row(Visit, row, Param, eureka, ms) is not { } result)
                 return null;
             if (!result.Record)
@@ -103,14 +106,14 @@ public class PacketLootTests
                 if (LogNotices.IsPacketLootRow(row))
                 {
                     if (result.ChatOrdinal is { } chat && Burst.Revise(Visit, chat, held =>
-                            PacketLootRecords.EnrichFromRow(held, row, (int)p0, Tick(ms), Ledger)))
+                            PacketLootRecords.EnrichFromRow(held, row, (int)p0, TickUs(ms), Ledger, Track)))
                         Enriched++;
                     else
                         RowAfterChatGone++;
                 }
                 return null;
             }
-            return Record(ms, result.ItemId, result.Quantity, row, Tick(ms), (int)p0);
+            return Record(ms, result.ItemId, result.Quantity, row, TickUs(ms), (int)p0);
         }
 
         public Observation? Chat(long ms, uint item, uint qty, bool local = true, string? text = null, bool english = true)
@@ -134,13 +137,11 @@ public class PacketLootTests
                 Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = 763, ObservedAtMs = Base + ms,
                 NoticeMonoMs = ms, NoticeOrdinal = ++ordinal, GameId = item, Quantity = qty, NoticeRow = row
             };
-            Ledger.NoteLoot((int)item, (int)qty, Tick(ms));
+            Ledger.NoteLoot((int)item, (int)qty, TickUs(ms));
             if (row is { } r && rowTick is { } t && LogNotices.IsPacketLootRow(r))
-                record = PacketLootRecords.StampRow(record, r, itemParam, t, Ledger);
+                record = PacketLootRecords.StampRow(record, r, itemParam, t, Ledger, Track);
             Observation? emitted = null;
             Linker.Loot(record, null, o => emitted = o);
-            if (FateRewardTracker.IsRewardLoot(emitted!))
-                Tracker.NoteLoot(emitted!);
             Burst.Hold(emitted!, ms);
             return emitted!;
         }
@@ -149,17 +150,26 @@ public class PacketLootTests
             r.PktOwnerSeq is { } s && Ledger.DeathOf(s) is { } d ? new Guid((int)d.Entity, 0, 0, new byte[8]) : null;
 
         private void Send(Observation record) =>
-            Records.Add(PacketLootRecords.Finalize(record, Ledger, Track, Tracker));
+            Records.Add(PacketLootRecords.Finalize(record, Ledger, Tracker));
 
         private void Final(long ms) => Burst.Drain(ms, null, Send);
 
-        /// <summary>The module's scope change: held loot is finalized first, then the ledger leaves the visit.</summary>
-        public void ChangeVisit(long ms, Guid newVisit)
+        /// <summary>
+        /// The hook path of a visit change: the next accepted packet resets the ledger first, the burst hold sends the old
+        /// visit's records after (the module's SendBurstRecords with the new visit current).
+        /// </summary>
+        public void HookVisitChange(long ms, Guid newVisit)
         {
-            Step(ms);
-            PacketLootRecords.DrainBeforeScopeChange(Burst, Ledger, newVisit, 763, ms, Send);
+            scope = newVisit;
             Ledger.EnsureScope(newVisit, 763, 1);
+            Burst.Drain(ms, newVisit, Send);
         }
+
+        /// <summary>The module's burst hold sends what is older than its window.</summary>
+        public void Drain(long ms) => Step(ms);
+
+        /// <summary>The module's signal tick of the reward tracker (one tick, as the scheduler runs it).</summary>
+        public void Tick(long ms) => Tracker.Tick(Base + ms, Completed.Add);
 
         public List<Observation> Finish()
         {
@@ -650,17 +660,6 @@ public class PacketLootTests
     }
 
     [Fact]
-    public void RewardRowWithoutAFateIdGoesToTheOnlyCompletionWhoseTimeFits()
-    {
-        var rig = new Rig();
-        EndFate(rig, 1367, 1000);
-        rig.Row(1010, 2072, 22508, 3);
-        rig.Row(1010, 2071, 21803, 0);
-        var reward = Assert.Single(Rewards(rig));
-        Assert.Equal(2, reward.ReceivedItems!.Length);
-    }
-
-    [Fact]
     public void RewardRowWithoutAFateIdAmongTwoFittingCompletionsIsUnassignedEvenIfAWindowListsIt()
     {
         var rig = new Rig();
@@ -766,37 +765,150 @@ public class PacketLootTests
 
     // ---- scope change and a lost packet path ----
 
-    [Fact]
-    public void HeldLootIsFinalizedAgainstItsOwnLedgerBeforeTheScopeResets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVisitChangeThroughTheHookKeepsTheFateIdOfAHeldRewardRow(bool endPacketAfterTheRow)
     {
         var rig = new Rig();
-        rig.Ledger.EnsureScope(Visit, 763, 1);
-        rig.FateEnd(1000, 1367);
+        if (!endPacketAfterTheRow)
+            rig.FateEnd(1000, 1367);
         EndFate(rig, 1367, 1000);
         EndFate(rig, 1400, 1000);
         rig.Row(1010, 2072, 22508, 3);
+        if (endPacketAfterTheRow)
+            rig.FateEnd(1100, 1367);
         var next = Guid.NewGuid();
-        rig.ChangeVisit(1300, next); // inside the 1 s hold
+        rig.HookVisitChange(1300, next); // the ledger resets first; the row is still inside the 1 s hold
         var record = Assert.Single(rig.Records);
         Assert.Equal(1367u, record.FateRewardId);
+        Assert.Equal(Visit, record.VisitId);
+        Assert.Equal(PacketPath.On, rig.Ledger.PathState);
         var flushed = new List<Observation>();
         rig.Tracker.FlushOtherVisits(next, flushed.Add);
         Assert.Equal([22508, 3, 1], Assert.Single(flushed.Single(r => r.GameId == 1367).ReceivedItems!));
         Assert.Empty(flushed.Single(r => r.GameId == 1400).ReceivedItems!);
+    }
 
-        // The old order (reset first, finalize after) loses the FATE id, so the item has no owner among two completions.
-        var late = new Rig();
-        late.Ledger.EnsureScope(Visit, 763, 1);
-        late.FateEnd(1000, 1367);
-        EndFate(late, 1367, 1000);
-        EndFate(late, 1400, 1000);
-        late.Row(1010, 2072, 22508, 3);
-        late.Ledger.EnsureScope(next, 763, 1);
-        late.Burst.DrainWhere(_ => true, 1300, r => late.Records.Add(PacketLootRecords.Finalize(r, late.Ledger, late.Track, late.Tracker)));
-        Assert.Null(Assert.Single(late.Records).FateRewardId);
-        var lost = new List<Observation>();
-        late.Tracker.FlushOtherVisits(next, lost.Add);
-        Assert.All(lost, r => Assert.Empty(r.ReceivedItems!));
+    [Fact]
+    public void AVisitChangeThroughTheHookKeepsTheKillIdentityOfAHeldKillDropRow()
+    {
+        var rig = new Rig();
+        rig.Death(1000, 7);
+        rig.Award(1100, 517, 1232, 21801, 0);
+        rig.Row(1106, 1232, 21801, 0);
+        rig.HookVisitChange(1300, Guid.NewGuid());
+        var record = Assert.Single(rig.Records);
+        Assert.Equal((byte)LinkVerdict.Linked, record.PktVerdict);
+        Assert.NotNull(record.DefeatTrackId);
+        Assert.Equal(new Guid(7, 0, 0, new byte[8]), record.DefeatTrackId);
+    }
+
+    // ---- the reward period boundary and the burst hold ----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARewardRowInsideThePeriodButStillHeldReachesItsCompletion(bool tickBeforeTheHoldEnds)
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000);
+        rig.FateEnd(1000 + 9850, 1367); // the end packet is within 250 ms of the row
+        rig.Row(1000 + 9900, 2072, 22508, 3); // anchor +9.9 s, final at +10.9 s
+        if (tickBeforeTheHoldEnds)
+            rig.Tick(1000 + 10_500);
+        rig.Drain(1000 + 10_950);
+        rig.Tick(1000 + 11_000);
+        rig.Tick(1000 + 12_000);
+        rig.Tick(1000 + 13_000);
+        var reward = Assert.Single(rig.Completed);
+        Assert.Equal([22508, 3, 1], Assert.Single(reward.ReceivedItems!));
+    }
+
+    [Fact]
+    public void AKillReceiptThatArrivesAsChatFirstNearTheEdgeIsNeverTakenByAWindowThatListsTheItem()
+    {
+        var rig = new Rig();
+        rig.Death(1000, 7);
+        EndFate(rig, 1367, 1000);
+        Window(rig, 1367, 1100, 21801);
+        rig.Death(1000 + 9800, 7);
+        rig.Award(1000 + 9850, 517, 1232, 21801, 0);
+        Assert.NotNull(rig.Chat(1000 + 9900, 21801, 1));
+        rig.Tick(1000 + 10_100);
+        Assert.Null(rig.Row(1000 + 9920, 1232, 21801, 0)); // the row enriches the held chat record 20 ms later
+        rig.Tick(1000 + 10_500);
+        rig.Drain(1000 + 10_950);
+        rig.Tick(1000 + 11_000);
+        rig.Tick(1000 + 12_000);
+        rig.Tick(1000 + 13_000);
+        var reward = Assert.Single(rig.Completed);
+        Assert.Empty(reward.ReceivedItems!);
+        var record = Assert.Single(rig.Records);
+        Assert.Equal(1232u, record.NoticeRow);
+        Assert.Equal((byte)LinkVerdict.Linked, record.PktVerdict);
+    }
+
+    // ---- rows are assigned by a packet FATE id only ----
+
+    [Fact]
+    public void AnIdlessRewardRowIsNeverAssignedWhileCompletionsExpireOneAfterTheOther()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000); // completion A
+        EndFate(rig, 1400, 1500); // completion B, 500 ms later
+        rig.Row(1010, 2072, 22508, 3); // no FATE end packet near it
+        for (var t = 1100L; t <= 16_000; t += 100)
+        {
+            rig.Drain(t);
+            rig.Tick(t);
+        }
+        Assert.Equal(2, rig.Completed.Count);
+        Assert.All(rig.Completed, r => Assert.Empty(r.ReceivedItems!));
+        Assert.Null(Assert.Single(rig.Records).FateRewardId);
+    }
+
+    [Fact]
+    public void AnIdlessRewardRowIsNotGivenToTheOnlyCompletionEither()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000);
+        rig.Row(1010, 2072, 22508, 3);
+        rig.Row(1010, 2071, 21803, 0);
+        for (var t = 1100L; t <= 16_000; t += 100)
+        {
+            rig.Drain(t);
+            rig.Tick(t);
+        }
+        var reward = Assert.Single(rig.Completed);
+        Assert.Empty(reward.ReceivedItems!);
+        Assert.Equal(2, rig.Records.Count);
+    }
+
+    [Fact]
+    public void ARestoredFallbackTakesTheKillIdentityAndTheFateIdBackWhenThePathGoesOffAfterFinalize()
+    {
+        var rig = new Rig();
+        rig.Death(1000, 7);
+        rig.Award(1100, 517, 1232, 21801, 0);
+        rig.Row(1106, 1232, 21801, 0);
+        rig.FateEnd(1200, 1367);
+        EndFate(rig, 1367, 1200);
+        rig.Row(1210, 2072, 22508, 3);
+        rig.Drain(3000);
+        var records = rig.Records;
+        var kill = records.Single(r => r.NoticeRow == 1232);
+        var fate = records.Single(r => r.NoticeRow == 2072);
+        Assert.NotNull(kill.DefeatTrackId);
+        Assert.Equal(1367u, fate.FateRewardId);
+        var offKill = PacketStamp.AtEnqueue(kill, PacketPath.Off, PacketPathWhy.Gap);
+        var offFate = PacketStamp.AtEnqueue(fate, PacketPath.Off, PacketPathWhy.Gap);
+        Assert.Null(offKill.DefeatTrackId);
+        Assert.Null(offFate.FateRewardId);
+        Assert.Equal((byte)PacketPath.Off, offFate.PacketPath);
+        Assert.Null(offFate.PacketFallback);
+        Assert.Equal(kill.Quantity, offKill.Quantity);
+        Assert.Equal(fate.NoticeRow, offFate.NoticeRow);
     }
 
     [Theory]

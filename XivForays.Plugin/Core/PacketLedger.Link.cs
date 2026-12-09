@@ -91,12 +91,15 @@ internal sealed partial class PacketLedger
         }
     }
 
-    /// <summary>The distinct FATE ids of the FATE end packets (2357) within <paramref name="spanUs"/> either side of a tick.</summary>
-    public uint[] FateEndIdsNear(long tickUs, long spanUs)
+    /// <summary>
+    /// The distinct FATE ids of the FATE end packets (2357) of one visit within <paramref name="spanUs"/> either side of a
+    /// tick. Read from the small recent list, which a scope reset does not clear.
+    /// </summary>
+    public uint[] FateEndIdsNear(Guid visit, long tickUs, long spanUs)
     {
         lock (gate)
-            return entries.Where(e => e.Category == 2357 && Math.Abs((decimal)e.TickUs - tickUs) <= spanUs)
-                .Select(e => e.A1).Distinct().OrderBy(id => id).ToArray();
+            return fateEnds.Where(e => e.Visit == visit && Math.Abs((decimal)e.TickUs - tickUs) <= spanUs)
+                .Select(e => e.Id).Distinct().OrderBy(id => id).ToArray();
     }
 
     public DeathRewards RewardsOf(long deathSeq)
