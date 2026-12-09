@@ -173,6 +173,8 @@ internal sealed class RecorderLease : IDisposable
         if (!won)
         {
             state = LeaseState.Standby;
+            if (seen != 0 && seen != token)
+                gaveUp = false; // another owner was seen: a later takeover is a real takeover, not taking our own free lease back
             return;
         }
         Interlocked.Exchange(ref s[1], now);

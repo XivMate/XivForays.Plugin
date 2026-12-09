@@ -521,4 +521,24 @@ public class RecorderLeaseTests
         Assert.True(b.Recording);                  // and it did not free B's lease
         Assert.NotEqual(0, slot[0]);
     }
+
+    [Fact]
+    public void ATakeoverAfterSeeingAnotherOwnerIsARealTakeoverEvenAfterAnEarlierRelease()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var a = Open(slot, clock);
+        var b = Open(slot, clock);
+        clock.Now += 1000;
+        a.Tick(eligible: false);            // A releases
+        clock.Now += 1000;
+        b.Tick();                           // B acquires
+        Assert.True(b.Recording);
+        clock.Now += 1000;
+        a.Tick(eligible: true);             // A retries and sees B's token
+        Assert.False(a.Recording);
+        Advance(clock, 16000, a);           // B stops renewing; A takes over
+        Assert.Equal(LeaseState.Holder, a.State);
+        Assert.Equal(1, a.Takeovers);
+    }
 }
