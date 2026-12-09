@@ -193,11 +193,15 @@ internal sealed class RecorderLease : IDisposable
         if (state != LeaseState.Holder)
             return;
         var s = slot!;
-        Interlocked.CompareExchange(ref s[0], 0, token);
+        var released = Interlocked.CompareExchange(ref s[0], 0, token) == token;
         state = LeaseState.Standby;
         lastAction = 0;
-        gaveUp = true;
-        GaveUp?.Invoke();
+        if (released)
+        {
+            gaveUp = true;
+            GaveUp?.Invoke();
+        }
+        // else: another copy displaced us before this tick; that is a loss, not a release, and authorizes no flush
         Lost?.Invoke();
     }
 

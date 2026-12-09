@@ -499,4 +499,26 @@ public class RecorderLeaseTests
         for (var i = 0; i < 20; i++) flush.Add(Guid.NewGuid());
         Assert.False(flush.Allows(first));
     }
+
+    [Fact]
+    public void AHolderDisplacedBeforeItsIneligibleTickGetsNoFlushAuthorization()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var a = Open(slot, clock);
+        var b = Open(slot, clock);
+        var flush = new FlushAuthorization();
+        var visit = Guid.NewGuid();
+        a.GaveUp += () => flush.Add(visit);
+        var lost = 0;
+        a.Lost += () => lost++;
+        Advance(clock, 14000, b);                  // A stopped ticking, B took over
+        Assert.True(b.Recording);
+        clock.Now += 1000;
+        a.Tick(eligible: false);                   // A wakes up ineligible, its release CAS fails
+        Assert.Equal(1, lost);
+        Assert.False(RecorderGate.AdmitRecord(a, false, flush, visit));
+        Assert.True(b.Recording);                  // and it did not free B's lease
+        Assert.NotEqual(0, slot[0]);
+    }
 }
