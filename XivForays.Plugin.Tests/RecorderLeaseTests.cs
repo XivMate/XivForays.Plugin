@@ -431,4 +431,19 @@ public class RecorderLeaseTests
         Assert.False(other.Recording);
         Assert.True(holder.Recording);
     }
+
+    [Fact]
+    public void ACopyThatGaveTheLeaseUpDoesNotClaimAnotherCopyIsRecording()
+    {
+        var recording = new DebugStatus.Recording(ForayZones.EurekaPagos, true, true, true);
+        var uploads = new UploadStatus(0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, 0);
+        var lines = DebugStatus.Format(
+#if XIVFORAYS_DEV
+            default, [],
+#endif
+            true, recording, uploads, DateTimeOffset.UnixEpoch, 0, 0,
+            new DebugStatus.LeaseStatus(LeaseState.Standby, 0, OtherCopyOwns: false)).ToArray();
+        Assert.DoesNotContain(lines, l => l.Text.Contains("another copy of XivForays is recording"));
+        Assert.Contains(lines, l => l.Text.Contains("released"));
+    }
 }

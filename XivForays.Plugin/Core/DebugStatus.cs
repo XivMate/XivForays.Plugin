@@ -9,7 +9,7 @@ internal static class DebugStatus
     internal readonly record struct Line(string Text, bool Ok);
     internal static string Ledger(LedgerStats stats) =>
         FormattableString.Invariant($"Ledger: {stats.LedgerSize}, path {(byte)stats.Path}, why {(byte)stats.Why}, unmatched notices {stats.UnmatchedNotices}, unmatched packets {stats.UnmatchedPackets}, quiet packets {stats.QuietPackets}, imbalances {stats.Imbalanced}, grouped {stats.Grouped}, late entries {stats.LateEntries}, settle lag ms {stats.SettleLagMsLast}/{stats.SettleLagMsMax}, forced settles {stats.ForcedSettles}, overflow {stats.Overflow}, unmatched light notices {stats.UnmatchedLightNotices}, unmatched kettle packets {stats.UnmatchedKettlePackets}, chainDiffs {stats.ChainDiffs}");
-    internal readonly record struct LeaseStatus(LeaseState State, int Takeovers);
+    internal readonly record struct LeaseStatus(LeaseState State, int Takeovers, bool OtherCopyOwns = true);
     internal readonly record struct Recording(uint TerritoryId, bool AnyContentEnabled, bool ContentEnabled, bool Ready);
 
 #if XIVFORAYS_DEV
@@ -25,16 +25,16 @@ internal static class DebugStatus
     {
         yield return FormatUploading(crowdsourceOn, uploads, now);
         var recordingLine = FormatRecording(crowdsourceOn, recording);
-        if (lease is { State: LeaseState.Standby })
+        if (lease is { State: LeaseState.Standby, OtherCopyOwns: true })
             recordingLine = new Line("Recording: standby, another copy of XivForays is recording in this game", false);
         yield return recordingLine;
         if (lease is { } leaseStatus)
             yield return new Line(FormattableString.Invariant($"Recorder lease: {leaseStatus.State switch
             {
                 LeaseState.Holder => "holder",
-                LeaseState.Standby => "standby",
+                LeaseState.Standby => leaseStatus.OtherCopyOwns ? "standby" : "released (not in a zone this copy records)",
                 _ => "fail-open (lease unavailable, recording as normal)"
-            }}, takeovers {leaseStatus.Takeovers}"), leaseStatus.State != LeaseState.Standby);
+            }}, takeovers {leaseStatus.Takeovers}"), leaseStatus.State != LeaseState.Standby || !leaseStatus.OtherCopyOwns);
 
         // InFlight includes records awaiting retry and split batches. Flag a backlog of at least a quarter
         // of the main queue's capacity when uploads are experiencing consecutive failures.

@@ -118,7 +118,7 @@ internal class DebugTab(
 #endif
                      configuration.CanCrowdsourceData, recording, uploads, now,
                      poseCapture.ReadFailures, poseCapture.DroppedNonFinite,
-                     plugin.RecorderLease is { } lease ? new DebugStatus.LeaseStatus(lease.State, lease.Takeovers) : null))
+                     plugin.RecorderLease is { } lease ? new DebugStatus.LeaseStatus(lease.State, lease.Takeovers, !lease.Recording) : null))
             ImGui.TextColored(line.Ok ? StatusGood : StatusBad, line.Text);
         ImGui.PopTextWrapPos();
     }
