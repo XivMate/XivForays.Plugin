@@ -60,7 +60,12 @@ internal sealed class RecorderLease : IDisposable
     public int Takeovers => Volatile.Read(ref takeovers);
 
     /// <summary>The gate: false only while another copy holds the lease.</summary>
-    public bool Recording => state != LeaseState.Standby;
+    public bool Recording => state switch
+    {
+        LeaseState.FailOpen => true,
+        LeaseState.Holder => slot is not { } current || Interlocked.Read(ref current[0]) == token, // current ownership, not the cached state
+        _ => false,
+    };
 
     /// <summary>The slot every real copy in this game process shares (created once, under a lock).</summary>
     internal static long[] OpenSlot(string? key = null)
@@ -81,12 +86,19 @@ internal sealed class RecorderLease : IDisposable
     }
 
     /// <summary>Called every frame; does work once per second (holder) or two seconds (standby).</summary>
-    public void Tick()
+    /// <param name="eligible">False while this copy would not record anyway (data sharing off): it neither takes nor keeps the lease, so it cannot block an opted-in copy.</param>
+    public void Tick(bool eligible = true)
     {
         if (disposed || state == LeaseState.FailOpen)
             return;
         try
         {
+            if (!eligible)
+            {
+                ReleaseIfHolder();
+                previousTick = clock();
+                return;
+            }
             var now = clock();
             var ownGap = now - previousTick;
             previousTick = now;
@@ -164,6 +176,17 @@ internal sealed class RecorderLease : IDisposable
             TookOver?.Invoke();
         }
         state = LeaseState.Holder;
+    }
+
+    private void ReleaseIfHolder()
+    {
+        if (state != LeaseState.Holder)
+            return;
+        var s = slot!;
+        Interlocked.CompareExchange(ref s[0], 0, token);
+        state = LeaseState.Standby;
+        lastAction = 0;
+        Lost?.Invoke();
     }
 
     private void Renew(long now)

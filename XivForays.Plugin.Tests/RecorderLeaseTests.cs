@@ -293,4 +293,53 @@ public class RecorderLeaseTests
         var next = Open(slot, clock);
         Assert.Equal(LeaseState.Holder, next.State);
     }
+
+    [Fact]
+    public void ACopyWithSharingOffNeverHoldsTheLeaseSoAnOptedInCopyRecords()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var off = Open(slot, clock);   // takes the lease at load, before the config is known
+        var on = Open(slot, clock);
+        Assert.False(on.Recording);
+        var lost = 0;
+        off.Lost += () => lost++;
+        clock.Now += 1000;
+        off.Tick(eligible: false);     // sharing is off: gives the lease up at once
+        Assert.Equal(1, lost);
+        Assert.Equal(0, slot[0]);
+        clock.Now += 2000;
+        on.Tick();
+        Assert.True(on.Recording);
+        for (var i = 0; i < 6; i++) { clock.Now += 1000; off.Tick(eligible: false); on.Tick(); }
+        Assert.Equal(LeaseState.Standby, off.State);
+        Assert.True(on.Recording);
+    }
+
+    [Fact]
+    public void ACopyThatTurnsSharingBackOnTakesTheFreeLeaseAgain()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var a = Open(slot, clock);
+        clock.Now += 1000;
+        a.Tick(eligible: false);
+        clock.Now += 2000;
+        a.Tick();
+        Assert.True(a.Recording);
+    }
+
+    [Fact]
+    public void AStaleHolderThatNeverTicksAgainStopsRecordingTheMomentItIsTakenOver()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var leaked = Open(slot, clock);
+        var other = Open(slot, clock);
+        Assert.True(leaked.Recording);
+        Advance(clock, 14000, other);
+        Assert.True(other.Recording);
+        Assert.Equal(LeaseState.Holder, leaked.State); // never ticked, cached state is stale
+        Assert.False(leaked.Recording);                // but admission checks the slot
+    }
 }

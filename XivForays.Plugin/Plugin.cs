@@ -117,56 +117,66 @@ public sealed class Plugin : IDalamudPlugin
             try { RecorderLease?.Dispose(); } catch (Exception) { } // release a lease that was taken before the failure
             RecorderLease = null; // fail open: record as before
         }
-#if XIVFORAYS_DEV
-        // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
-        zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
-#endif
-        Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
-                        new Configuration.Configuration();
-        if (Configuration.MigrateOverlay())
-            PluginInterface.SavePluginConfig(Configuration);
-
-        SetupServices();
-        InitializeModules();
-
-        MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
-        ChecklistWindow = provider.GetRequiredService<ChecklistWindow>();
-        CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
-        CollectorOverlay.ApplyConfig(Configuration);
-#if XIVFORAYS_DEV
-        observerForays = provider.GetRequiredService<ForayService>();
-        observerSampler = provider.GetRequiredService<ObserverSampler>();
-        observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
-        observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>());
-        ClientState.TerritoryChanged += ClearObserverScope;
-        Condition.ConditionChange += ClearObserverScopeOnTransition;
-        Framework.Update += UpdateObserverScope;
-#endif
-        PluginInterface.UiBuilder.Draw += DrawUI;
-        PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
-        PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
-        
-        
-        RegisterCommands();
-#if DEV_SCANNER
-        // Developer-only read-only value scanner; not part of the published build.
-        devScanner = new Dev.ScannerHost(Framework, CommandManager, Log, GameGui, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "dev-scanner"));
-#endif
-
-        var tabs = provider.GetServices<ITab>();
-        ConfigWindow = new ConfigWindow(this, tabs, Log);
-        ApiKeyWindow = new ApiKeyWindow(this);
-        WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
-        WindowSystem.AddWindow(ApiKeyWindow);
-        WindowSystem.AddWindow(ChecklistWindow);
-        Framework.Update += ChecklistWindow.RefreshContext;
-
-        if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
+        try
         {
-            Log.Info("No API key found, opening API key window");
-            if (!ApiKeyWindow.IsOpen)
-                ApiKeyWindow.Toggle();
+    #if XIVFORAYS_DEV
+            // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
+            zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
+    #endif
+            Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
+                            new Configuration.Configuration();
+            if (Configuration.MigrateOverlay())
+                PluginInterface.SavePluginConfig(Configuration);
+
+            SetupServices();
+            InitializeModules();
+
+            MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
+            ChecklistWindow = provider.GetRequiredService<ChecklistWindow>();
+            CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
+            CollectorOverlay.ApplyConfig(Configuration);
+    #if XIVFORAYS_DEV
+            observerForays = provider.GetRequiredService<ForayService>();
+            observerSampler = provider.GetRequiredService<ObserverSampler>();
+            observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
+            observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>());
+            ClientState.TerritoryChanged += ClearObserverScope;
+            Condition.ConditionChange += ClearObserverScopeOnTransition;
+            Framework.Update += UpdateObserverScope;
+    #endif
+            PluginInterface.UiBuilder.Draw += DrawUI;
+            PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
+            PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
+        
+        
+            RegisterCommands();
+    #if DEV_SCANNER
+            // Developer-only read-only value scanner; not part of the published build.
+            devScanner = new Dev.ScannerHost(Framework, CommandManager, Log, GameGui, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "dev-scanner"));
+    #endif
+
+            var tabs = provider.GetServices<ITab>();
+            ConfigWindow = new ConfigWindow(this, tabs, Log);
+            ApiKeyWindow = new ApiKeyWindow(this);
+            WindowSystem.AddWindow(ConfigWindow);
+            WindowSystem.AddWindow(MainWindow);
+            WindowSystem.AddWindow(ApiKeyWindow);
+            WindowSystem.AddWindow(ChecklistWindow);
+            Framework.Update += ChecklistWindow.RefreshContext;
+
+            if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
+            {
+                Log.Info("No API key found, opening API key window");
+                if (!ApiKeyWindow.IsOpen)
+                    ApiKeyWindow.Toggle();
+            }
+        }
+        catch (Exception)
+        {
+            // Job 1508G: a failed load must not leave a renewing lease behind.
+            Framework.Update -= TickRecorderLease;
+            try { RecorderLease?.Dispose(); } catch (Exception) { }
+            throw;
         }
     }
 
@@ -202,7 +212,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 #endif
 
-    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick();
+    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration?.CanCrowdsourceData ?? true);
 
     private void SetupServices()
     {
