@@ -64,6 +64,7 @@ internal class DebugTab(
         ImGui.PushTextWrapPos(0);
         RenderUploads(uploads, now);
         ImGui.TextUnformatted(DebugStatus.Ledger(ledger.Stats));
+        ImGui.TextUnformatted(LootCounters.Line());
 #if XIVFORAYS_DEV
         ImGui.TextUnformatted(plugin.ObserverStatus);
 #endif

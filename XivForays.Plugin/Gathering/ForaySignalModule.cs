@@ -140,6 +140,7 @@ internal sealed partial class ForaySignalModule(
             encounters.Clear();
             lastHeartbeat = 0;
             playerContext.Reset();
+            syncWindow.Reset();
         }
     }
 
@@ -184,10 +185,16 @@ internal sealed partial class ForaySignalModule(
             var now = Environment.TickCount64;
             if (LogNotices.IsExchange(row))
                 NoteContainerExchange(message);
+            RecordQuestNotice(message);
 
             if (!recordable)
                 return;
 
+            if (SyncWindow.IsSyncRow(row))
+            {
+                syncWindow.Zone(forayService.TerritoryId);
+                syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
+            }
             PrepareLedgerScope();
             if (PacketLedger.AcceptsNotice(row))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
@@ -378,11 +385,19 @@ internal sealed partial class ForaySignalModule(
     {
         // The chain packet can follow the defeat notice. Re-query its death sequence on every resolve attempt.
         defeat = StampPacketChain(defeat);
+        Observation? found;
         if (!actorDeath.Installed)
-            return enemies.IdentifyDefeat(defeat, nameId, final, now);
-        enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
-        return enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
-               (final ? enemies.FinishVisibleDefeat(defeat) : null);
+            found = enemies.IdentifyDefeat(defeat, nameId, final, now);
+        else
+        {
+            enemies.IdentifyDefeat(defeat, nameId, false, now, waitForPacket: true);
+            found = enemies.IdentifyActorDeath(defeat, nameId, actorDeath.Evidence, partyList) ??
+                    (final ? enemies.FinishVisibleDefeat(defeat) : null);
+        }
+        // The checklist hears of an own kill when it is resolved, not when the burst window releases the record.
+        if (found is { Kind: ObservationKind.SelfDefeat, DefeatBy: 1 } && forayService.IsContentEnabled(found.TerritoryId))
+            EarlyChecklist(found);
+        return found;
     }
 
     /// <summary>
@@ -462,6 +477,11 @@ internal sealed partial class ForaySignalModule(
     private void SendSignal(Observation observation)
     {
         observation = PacketBeforeEmit(observation);
+        if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
+        {
+            syncWindow.Zone(forayService.TerritoryId);
+            observation = observation with { SyncWindow = syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced, ForayZones.IsEureka(observation.TerritoryId)) };
+        }
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
@@ -598,8 +618,15 @@ internal sealed partial class ForaySignalModule(
     /// </summary>
     private void OnGameNotice(IHandleableChatMessage chat)
     {
+        var isLoot = (XivChatType)chat.LogKind == XivChatType.LootNotice;
+        if (isLoot)
+            LootCounters.Seen();
         if (!Enabled || !framework.IsInFrameworkUpdateThread)
+        {
+            if (isLoot)
+                LootCounters.Refused();
             return;
+        }
 
         // Check the system channel before accessing the message. Only typed numbers leave this method.
         var kind = (XivChatType)chat.LogKind;
@@ -619,7 +646,11 @@ internal sealed partial class ForaySignalModule(
 #endif
         if (kind is not (XivChatType.SystemMessage or XivChatType.LootNotice or XivChatType.SystemError) ||
             objects.LocalPlayer is not { } player)
+        {
+            if (isLoot)
+                LootCounters.Refused();
             return;
+        }
         var recordable = forayService.IsInRecordableTerritory();
         if (recordable && (kind is XivChatType.SystemMessage or XivChatType.SystemError) &&
             (chat.SourceKind is XivChatRelationKind.None or XivChatRelationKind.LocalPlayer))
@@ -632,7 +663,13 @@ internal sealed partial class ForaySignalModule(
         }
 
         if (chat.SourceKind != XivChatRelationKind.LocalPlayer || !recordable)
+        {
+            if (isLoot && chat.SourceKind != XivChatRelationKind.LocalPlayer)
+                LootCounters.RefusedNotOwn();
+            else if (isLoot)
+                LootCounters.Refused();
             return;
+        }
 
         var message = chat.OriginalMessage;
         var text = message.ExtractText().Trim();
@@ -688,29 +725,24 @@ internal sealed partial class ForaySignalModule(
             return;
         }
 
-        if (!EnglishNotices.IsLoot(text))
-            return;
-
-        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).ToArray();
-        uint itemId;
-        uint? quantity;
-        if (items.Length == 1 && items[0].ItemId != 0)
+        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).Select(i => i.ItemId).ToArray();
+        string? itemName = null;
+        if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
+            itemName = itemRow.Name.ExtractText();
+        // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
+        var lootText = OwnNameLoot.OwnLine(chat.SourceKind == XivChatRelationKind.LocalPlayer, text, player.Name.TextValue) ?? text;
+        if (LootChatNotice.Read(items, lootText, itemName, data.Language == ClientLanguage.English) is not { } found)
         {
-            itemId = items[0].ItemId;
-            quantity = EnglishNotices.LootQuantity(text);
-        }
-        else if (items.Length == 0 && EnglishNotices.GilAmount(text) is { } amount)
-        {
-            itemId = FieldworkRows.GilItemId;
-            quantity = amount;
-        }
-        else
-        {
+            LootCounters.Refused();
             return;
         }
+        var (itemId, quantity) = found;
 
         if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, itemId, quantity, now))
+        {
+            LootCounters.Taken();
             RecordLoot(itemId, quantity, null, player.Position, now);
+        }
     }
 
     private const string FateRewardAddon = "FateReward";

@@ -14,9 +14,11 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
 - **Damage to each defeated enemy:** how much damage came from you and your pets, your party and their pets,
   anyone else, and sources the plugin could not identify. Alliance members outside your party count as anyone
   else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
-  an outsider hit or defeated it, and a numeric capture-status code. Numbers only, never who dealt the damage.
+  an outsider acted on it (any action, including ones that do no damage, such as a taunt), whether an outsider hit
+  or defeated it, who touched it first (you, your party or someone else, as a number), how many outsider actions
+  there were, and a numeric capture-status code. Numbers only, never who dealt the damage.
   Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
-  A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
+  Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
   first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
   remain unidentified; pet ownership is followed for at most eight links, including owners in your party who
   are temporarily out of view. Runtime identity changes and observed respawns clear old enemy totals.
@@ -36,7 +38,14 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills:** read from game notices (item id and amount, chain number). Player chat is
-  never read. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
+  never read. From 0.0.0.23 your item pickups are recognised in any client language (before, only English text was
+  understood, so other languages sent gil but no items); the notice is read on your machine and only the item id and
+  amount leave it, as before. From capture revision 22 an English client whose Log Window "Name Display Type" is not
+  Full Name is also understood: the game then writes your pickups with your name ("First L. obtains ...", "F. Last
+  obtains ..." or "F. L. obtains ...") instead of "You obtain ..."; the full name form ("First Last obtains ...") is
+  taken too. Only a line the game marks as your own is taken, so a party member with the same short name is not
+  counted, and before this such a client sent gil but no
+  items. Your name is only compared on your PC with the line the game marks as your own; it is never kept or sent. Kill notices give the monster when it can be identified. Drop and chain notices keep your chain at the
   time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
   chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
   tiers, the record includes `lootChainTierCrossed`. A drop with exactly one candidate defeat can also carry these
@@ -47,7 +56,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   is a possible source for an item. The player's reward window can confirm the item.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
-  build (job 2356P): when another player outside your party defeats a monster near you, the plugin notes that the kill
+  build: when another player outside your party defeats a monster near you, the plugin notes that the kill
   happened and which monster it was, as "someone else's kill", and nothing about who made it.
 - **Your elemental EXP (Eureka, field work build):** every elemental EXP message (EXP gained or lost, level up or
   down, and the "far below the recommended level" warning) is recorded as numbers: the amount and bonus shown, your
@@ -84,7 +93,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
   numbers for an opening.
 - **Eureka quest activity:** the plugin records NPC and event object interactions, short NPC dialogue lines,
-  changes in your active normal quests, and cutscene starts and ends. These records include your location and up to
+  changes in your active normal quests (including the quest's six progress numbers and the "challenge log category unlocked" notice, recorded as a game message number only), and cutscene starts and ends. These records include your location and up to
   eight active quest steps. NPC speech comes from the game's dialogue window, battle talk banners and NPC chat channels.
   The plugin substitutes `<player>` for your name and `<other player>` for detected names of other visible players.
   It drops lines containing player links and skips player speakers. If the interaction target is a player,
@@ -148,7 +157,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   foray level as the party list shows it: in Eureka their elemental level, the level they are synced to and whether
   they are synced; in Bozja and Zadnor their resistance rank; in the Occult Crescent their knowledge level and the
   level they are synced to.
-- **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. The one exception is the record that describes your own situation (kind 19, on a change at most every 5 seconds, otherwise once a minute), which also carries the number of the world your character is on right now (`currentWorldId`; this is your home world unless you have travelled to another world) and the number of the zone's content (`directorRowId`, the same for everyone in that zone). The world number is used only as a hint when telling whether two people's records could come from the same instance: an instance holds players from many worlds (a whole data centre, and since same-region matching in patch 7.58 possibly a whole region), so it does not identify an instance. Two more instance numbers the game has (`instanceStartTs`, `publicInstanceId`) are sent only when the game fills them in, which it has not done in foray zones (none of the 30,693 stored kind 19 records has them, 22 Nov). The light gain records (kind 22) carry the same situation without the world. The older FATE upload has a field called `instanceId`: it is a random number made by the plugin for each zone entry (the same as `visitId`), not a game instance. Other players' worlds are never sent.
+- **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. The one exception is the record that describes your own situation (kind 19, on a change at most every 5 seconds, otherwise once a minute), which also carries the number of the world your character is on right now (`currentWorldId`; this is your home world unless you have travelled to another world) and the number of the zone's content (`directorRowId`, the same for everyone in that zone). The world number is used only as a hint when telling whether two people's records could come from the same instance: an instance holds players from many worlds (a whole data centre, and since same-region matching in patch 7.58 possibly a whole region), so it does not identify an instance. Two more instance numbers the game has (`instanceStartTs`, `publicInstanceId`) are sent only when the game fills them in, which it has not done in foray zones (none of the stored kind 19 records has them). The light gain records (kind 22) carry the same situation without the world. The older FATE upload has a field called `instanceId`: it is a random number made by the plugin for each zone entry (the same as `visitId`), not a game instance. Other players' worlds are never sent.
 
 Developer builds only (not in the released plugin): the number of the game server your zone runs on, read once
 at each zone change from the game's zone-in message, to test whether two players are in the same instance. It is a

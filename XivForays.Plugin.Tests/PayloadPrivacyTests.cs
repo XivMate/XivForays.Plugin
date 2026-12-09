@@ -23,7 +23,7 @@ public class PayloadPrivacyTests
         var added = wire.RootElement.EnumerateObject().Select(p => p.Name)
             .Except(baseline.RootElement.EnumerateObject().Select(p => p.Name)).Order().ToArray();
         Assert.Equal(new[] { "dmgCoverage", "dmgMaxHp", "dmgOther", "dmgOwn", "dmgParty", "dmgPath", "dmgPathWhy",
-            "dmgUnknown", "outsiderTouched" }.Order(), added);
+            "dmgUnknown", "firstTouch", "outsiderActions", "outsiderTouched" }.Order(), added);
         foreach (var name in added)
             Assert.Equal(name == "outsiderTouched" ? JsonValueKind.False : JsonValueKind.Number,
                 wire.RootElement.GetProperty(name).ValueKind);

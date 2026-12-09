@@ -167,7 +167,10 @@ public sealed class DevScannerTests
         Assert.Contains("0x" + (Base + 0x100).ToString("X"), File.ReadAllText(Path.Combine(dir, "t3-list.txt")), StringComparison.Ordinal);
         Assert.Throws<InvalidOperationException>(() => controller.Execute("t4", "scanFirst", JsonNode.Parse("""{"type":"banana","value":1}""")!.AsObject()));
         controller.Execute("t5", "scanWatch", JsonNode.Parse("""{"seconds":1}""")!.AsObject());
-        Thread.Sleep(1200);
+        var watchFile = Path.Combine(dir, "t5-watch.txt");
+        var watchDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < watchDeadline && !(File.Exists(watchFile) && File.ReadAllText(watchFile).Contains("62", StringComparison.Ordinal)))
+            Thread.Sleep(50);
         controller.Execute("t5b", "scanWatchStop", []);
         Assert.Contains("62", File.ReadAllText(Path.Combine(dir, "t5-watch.txt")), StringComparison.Ordinal);
         var resolved = controller.Execute("t6", "scanResolve", JsonNode.Parse($"{{\"start\":\"0x{Base + 0x100:X}\",\"offsets\":[]}}")!.AsObject());

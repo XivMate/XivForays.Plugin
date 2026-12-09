@@ -74,6 +74,8 @@ internal sealed partial class ForaySignalModule
         var snapshot = playerContext.Snapshot(context);
         ObserveBurst(context, snapshot, row is FieldworkRows.LevelUpRow or FieldworkRows.LevelDownRow);
         var group = (byte)Math.Clamp(snapshot?.GroupSize ?? partyList.Length, 1, byte.MaxValue);
+        if (row == 9051)
+            EarlyChecklist(context with { Kind = ObservationKind.ElementalExp, GroupSize = group, ExpSource = ExpSource.Kill });
         EmitExp(expQueue.Notice(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context,
             snapshot, row, parameters, chain.Number, chain.AgeMs, group), mono));
     }
@@ -102,6 +104,29 @@ internal sealed partial class ForaySignalModule
         catch (Exception ex)
         {
             log.Warning($"Foray EXP finishing failed ({ex.GetType().Name}).");
+        }
+    }
+
+    /// <summary>
+    /// Display and local logic only (job 1914C): the checklist is told as soon as a kill is known, not after the record
+    /// has been held for FATE classification (3 s) and the burst window (1 s). The tracker counts each track once, so the
+    /// later uploaded record changes nothing. Nothing here is uploaded.
+    /// </summary>
+    private void EarlyChecklist(Observation record)
+    {
+        try
+        {
+            if (record.Kind == ObservationKind.ElementalExp)
+            {
+                if (record is not { PacketPath: 1, PktVerdict: (byte)LinkVerdict.Linked } ||
+                    record.VisitId != forayService.VisitId) return;
+                ledger.Guard(() => record = record with { PacketOwnerTrackId = PacketOwner(record)?.EnemyTrackId });
+            }
+            checklist.Note(record);
+        }
+        catch (Exception)
+        {
+            log.Warning("Checklist observation could not be processed.");
         }
     }
 

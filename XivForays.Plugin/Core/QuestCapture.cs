@@ -19,7 +19,11 @@ internal enum QuestDialogueChannel : byte
 
 internal enum QuestChange : byte
 {
-    Accepted = 1, StepChanged = 2, Completed = 3
+    Accepted = 1, StepChanged = 2, Completed = 3,
+    /// <summary>The sequence stayed the same but one of the quest's six variable bytes changed (progress inside a step).</summary>
+    VariablesChanged = 4,
+    /// <summary>A progress system line, by LogMessage row id (see <see cref="FieldworkRows.QuestProgressNoticeRows"/>). No quest id.</summary>
+    Notice = 5
 }
 
 internal readonly record struct QuestTarget(byte Kind, ulong? ObjectId = null, uint? BaseId = null, Vector3? Position = null)
@@ -38,7 +42,26 @@ internal readonly record struct QuestTarget(byte Kind, ulong? ObjectId = null, u
     };
 }
 
-internal readonly record struct QuestStep(uint Id, byte Sequence, bool AlreadyComplete = false);
+/// <summary>One normal quest entry. <c>Variables</c> packs the six QuestWork variable bytes, byte 0 in the lowest byte.</summary>
+internal readonly record struct QuestStep(uint Id, byte Sequence, bool AlreadyComplete = false, ulong Variables = 0)
+{
+    public static ulong Pack(ReadOnlySpan<byte> variables)
+    {
+        ulong packed = 0;
+        for (var i = 0; i < variables.Length && i < 6; i++)
+            packed |= (ulong)variables[i] << (8 * i);
+        return packed;
+    }
+
+    public int[] VariableBytes()
+    {
+        var packed = Variables;
+        var bytes = new int[6];
+        for (var i = 0; i < bytes.Length; i++)
+            bytes[i] = (int)((packed >> (8 * i)) & 0xFF);
+        return bytes;
+    }
+}
 
 internal sealed class QuestStateTracker
 {
@@ -60,6 +83,8 @@ internal sealed class QuestStateTracker
                 emit(step, QuestChange.Accepted);
             else if (old[index].Sequence != step.Sequence)
                 emit(step, QuestChange.StepChanged);
+            else if (old[index].Variables != step.Variables)
+                emit(step, QuestChange.VariablesChanged);
         }
 
         foreach (var step in old)

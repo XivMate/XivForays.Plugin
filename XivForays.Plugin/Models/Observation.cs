@@ -136,6 +136,8 @@ internal sealed record Observation
     public uint? QuestId { get; init; }
     public byte? QuestSequence { get; init; }
     public byte? QuestChange { get; init; }
+    /// <summary>Kind 34: the quest's six variable bytes (progress inside a step). Absent for a notice (questChange 5).</summary>
+    public int[]? QuestVariables { get; init; }
     public byte? CutsceneState { get; init; }
     public long? CutsceneDurationMs { get; init; }
     public Guid? EnemyTrackId { get; init; }
@@ -294,6 +296,19 @@ internal sealed record Observation
         (ExpLinkMethod is (byte)Core.ExpLinkMethod.SoleCandidate or (byte)Core.ExpLinkMethod.InOrder ||
          Kind == ObservationKind.Chain && ExpLinkMethod == (byte)Core.ExpLinkMethod.LatestOwnOrParty);
 
+    /// <summary>Runtime only (job 1914C): the enemy track of the packet owner death on a packet-linked kind 25 record. Never serialized.</summary>
+    [JsonIgnore] internal Guid? PacketOwnerTrackId { get; init; }
+
+    /// <summary>
+    /// Runtime only: a kill EXP record whose packet verdict is linked (one owner death), with the owner's enemy track resolved.
+    /// Used by the checklist in place of <see cref="HasCleanDefeatLink"/> while the packet path is on.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasPacketDefeatLink => Kind == ObservationKind.ElementalExp && PacketPath == 1 &&
+        PktVerdict == (byte)Core.LinkVerdict.Linked && PktOwnerSeq.HasValue && PacketOwnerTrackId.HasValue &&
+        ExpSource == Core.ExpSource.Kill && BurstIncompleteWindow != true &&
+        (DefeatBy == null || Core.LogNotices.IsOwnOrParty(DefeatBy));
+
     /// <summary>Kinds 3, 9: ms since the chain notice whose number is in <see cref="ChainNumber"/>.</summary>
     public uint? ChainAgeMs { get; init; }
 
@@ -400,6 +415,15 @@ internal sealed record Observation
     public int? DmgUnknown { get; init; }
     public int? DmgMaxHp { get; init; }
     public bool? OutsiderTouched { get; init; }
+
+    /// <summary>Kill records: side of the first action seen on the enemy, 1 own, 2 party, 3 outsider, 0 unknown.</summary>
+    public byte? FirstTouch { get; init; }
+
+    /// <summary>Kill records: count of actions by a player outside the party (or their pet or chocobo) that targeted the enemy, zero-damage ones included.</summary>
+    public int? OutsiderActions { get; init; }
+
+    /// <summary>Kill and EXP records: 1 when the kill fell while level synced or within 60 s of a level sync prompt in a party, else 0.</summary>
+    public byte? SyncWindow { get; init; }
     public double? DmgCoverage { get; init; }
     public byte? DmgPath { get; init; }
     public byte? DmgPathWhy { get; init; }

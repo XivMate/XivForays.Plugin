@@ -18,7 +18,7 @@ internal static class ContextRules
     /// FATE reward guard, heartbeat lootListening); 5 = release 0.0.0.18 (kettle light kind 20, portals kind 21, light gain kind 22, notice net kind 23, calculated weather); 6 = release 0.0.0.19 (FATE rewards, kind 24); 7 = release 0.0.0.20 (kind 22 light source: FATE completions, exact carry-over; every batch carries captureRevision); 8 = kind 25 elemental EXP source classification.
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// </summary>
-    public const int CaptureRevision = 18; // Bunny coffer sighting, gil loot and unlinked currency cap fixes.
+    public const int CaptureRevision = 22; // 22: item loot also from the own-name chat line (job 1432L). 21: item loot in any client language, own-level-only EXP level fields, challenge source 4, roster flag. 20: Outsider action touch flags (firstTouch, outsiderActions), sync window flag, outsider claim at death.
 
     /// <summary>A change is recorded at most this often.</summary>
     public const long MinChangeMs = 5000;

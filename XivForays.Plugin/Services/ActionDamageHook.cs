@@ -159,6 +159,21 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private DamageSide Side(uint source) =>
         DamageAccumulator.ResolveSide(source, player, partyIds.AsSpan(0, partyCount), new NativeOwners());
 
+    // An outsider action needs a player at the root of the owner chain (the player, or a pet or chocobo that player owns).
+    // An enemy acting on another enemy has no player root and is never an outsider touch.
+    private static bool PlayerRooted(uint source)
+    {
+        for (var depth = 0; depth < 4; depth++)
+        {
+            var obj = Find(source);
+            if (obj == null) return false;
+            if (obj->ObjectKind == ObjectKind.Pc) return true;
+            source = obj->OwnerId;
+            if (source is 0 or 0xE0000000) return false;
+        }
+        return false;
+    }
+
     private void Detour(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
@@ -173,6 +188,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
             {
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
+                var touchSide = side == DamageSide.Other && !PlayerRooted(source) ? DamageSide.Unknown : side;
                 var count = Math.Min((int)header->NumTargets, 32);
                 for (var i = 0; i < count; i++)
                 {
@@ -192,7 +208,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                         amount += DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
                     }
                     damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first, header->GlobalSequence,
-                        (ulong)obj, obj->BaseId);
+                        (ulong)obj, obj->BaseId, touchSide);
                 }
             }
             else if (!framework.IsInFrameworkUpdateThread && active) Fault();
@@ -216,7 +232,19 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             var obj = Find(entity);
             if (obj != null && !damage.Matches(entity, (ulong)obj, obj->BaseId)) damage.Drop(entity);
             var totals = damage.Find(entity);
-            if (totals is { } t) totals = t with { OutsiderKill = Side(killer) == DamageSide.Other };
+            if (totals is { } t)
+            {
+                // The claim at death (CombatTagger): an outsider holding it flags the kill, the same as an outsider killer.
+                var claimOutsider = false;
+                if (obj != null)
+                {
+                    var raw = (ulong)((Character*)obj)->CombatTaggerId;
+                    var tagger = (uint)raw;
+                    // Only a normal object id (type byte 0, bits 32 to 39) has the entity id in its low 32 bits.
+                    claimOutsider = ((raw >> 32) & 0xFF) == 0 && tagger is not (0 or 0xE0000000) && Side(tagger) == DamageSide.Other && PlayerRooted(tagger);
+                }
+                totals = t with { OutsiderKill = Side(killer) == DamageSide.Other, ClaimOutsider = claimOutsider };
+            }
             deaths[nextDeath] = (seq, totals);
             nextDeath = (nextDeath + 1) % deaths.Length;
             damage.Drop(entity);
