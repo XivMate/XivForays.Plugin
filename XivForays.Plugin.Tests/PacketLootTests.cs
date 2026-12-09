@@ -40,7 +40,7 @@ public class PacketLootTests
         private long settledAt;
 
         public LootIntake IntakeOf => intake ??= new LootIntake(Pairing);
-        private static long TickUs(long ms) => ms * 1000;
+        private static long TickUs(long ms) => ms >= long.MaxValue / 2000 ? long.MaxValue / 2 : ms * 1000;
 
         private void Step(long ms)
         {
@@ -142,7 +142,9 @@ public class PacketLootTests
                 record = PacketLootRecords.StampRow(record, r, itemParam, t, Ledger, Track);
             Observation? emitted = null;
             Linker.Loot(record, null, o => emitted = o);
-            Burst.Hold(emitted!, ms);
+            // A record the hold gives up at capacity goes through the same finalize as every other (the module's HoldBurstRecord).
+            if (Burst.Hold(emitted!, ms, TickUs(ms)) is { } evicted)
+                Send(evicted);
             return emitted!;
         }
 
@@ -152,7 +154,7 @@ public class PacketLootTests
         private void Send(Observation record) =>
             Records.Add(PacketLootRecords.Finalize(record, Ledger, Tracker));
 
-        private void Final(long ms) => Burst.Drain(ms, null, Send);
+        private void Final(long ms) => Burst.Drain(ms, null, Send, TickUs(ms));
 
         /// <summary>
         /// The hook path of a visit change: the next accepted packet resets the ledger first, the burst hold sends the old
@@ -162,14 +164,24 @@ public class PacketLootTests
         {
             scope = newVisit;
             Ledger.EnsureScope(newVisit, 763, 1);
-            Burst.Drain(ms, newVisit, Send);
+            Burst.Drain(ms, newVisit, Send, TickUs(ms));
         }
 
         /// <summary>The module's burst hold sends what is older than its window.</summary>
         public void Drain(long ms) => Step(ms);
 
-        /// <summary>The module's signal tick of the reward tracker (one tick, as the scheduler runs it).</summary>
+        /// <summary>The tracker alone (one tick), without the module's drain before it.</summary>
         public void Tick(long ms) => Tracker.Tick(Base + ms, Completed.Add);
+
+        /// <summary>The module's SignalTick: overdue held loot is finalized first, then the tracker ticks and finishes.</summary>
+        public void SignalTick(long ms)
+        {
+            Final(ms);
+            Tick(ms);
+        }
+
+        /// <summary>The module's ResolveTick: the burst hold drain only.</summary>
+        public void ResolveTick(long ms) => Final(ms);
 
         public List<Observation> Finish()
         {
@@ -860,8 +872,8 @@ public class PacketLootTests
         rig.Row(1010, 2072, 22508, 3); // no FATE end packet near it
         for (var t = 1100L; t <= 16_000; t += 100)
         {
-            rig.Drain(t);
             rig.Tick(t);
+            rig.Drain(t);
         }
         Assert.Equal(2, rig.Completed.Count);
         Assert.All(rig.Completed, r => Assert.Empty(r.ReceivedItems!));
@@ -877,8 +889,8 @@ public class PacketLootTests
         rig.Row(1010, 2071, 21803, 0);
         for (var t = 1100L; t <= 16_000; t += 100)
         {
-            rig.Drain(t);
             rig.Tick(t);
+            rig.Drain(t);
         }
         var reward = Assert.Single(rig.Completed);
         Assert.Empty(reward.ReceivedItems!);
@@ -977,13 +989,107 @@ public class PacketLootTests
     }
 
     [Fact]
-    public void ChainAndExpAwardsKeepTheGroupedDeathAndFateVerdict()
+    public void ChainExpAndKettleAwardsKeepTheGroupedDeathAndFateVerdictWhileAKillDropLinks()
     {
         var ledger = new PacketLedger();
         ledger.Add(1, 1_000_000, 4, 6, 2, 0, 0, 0, 0, 0);
         ledger.Add(2, 1_050_000, 0, 2357, 1367, 0, 0, 0, 0, 0);
-        ledger.Add(3, 1_100_000, 0, 12, 5, 4000, 0, 0, 0, 0);
+        ledger.Add(3, 1_100_000, 0, 12, 5, 4000, 0, 0, 0, 0); // chain award
+        ledger.Add(4, 1_100_000, 0, 109, 0x80040001, 0x80000010, 120, 0, 9051, 0); // EXP award
+        ledger.Add(5, 1_100_000, 0, 109, 0x80040001, 6, 0, 0, 1, 0); // kettle award
+        ledger.Add(6, 1_100_000, 0, 517, 1232, 21801, 0, 0, 0, 0); // kill drop award
         Assert.Equal(LinkVerdict.GroupedDeathAndFate, ledger.LinkOf(3)!.Verdict);
+        Assert.Equal(LinkVerdict.GroupedDeathAndFate, ledger.LinkOf(4)!.Verdict);
+        Assert.Equal(LinkVerdict.GroupedDeathAndFate, ledger.LinkOf(5)!.Verdict);
+        Assert.Equal(LinkVerdict.Linked, ledger.LinkOf(6)!.Verdict);
+        Assert.Equal(1, ledger.LinkOf(6)!.OwnerDeathSeq);
+        Assert.Null(ledger.RewardsOf(1).KettlePacketSeq); // a grouped kettle award is owned by no death
+    }
+
+    // ---- scheduler order and hold capacity ----
+
+    /// <summary>The first tick after a frame pause: the receipt is due, the completion is past its end.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReceiptDueAfterAFramePauseReachesItsCompletionInBothModuleOrders(bool resolveFirst)
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 0);
+        rig.FateEnd(9850, 1367);
+        rig.Row(9900, 2072, 22508, 3); // eligible, held until 10.9 s
+        rig.SignalTick(10_800); // no ticks from here until 11.6 s
+        Assert.Empty(rig.Completed);
+        if (resolveFirst)
+        {
+            rig.ResolveTick(11_600);
+            rig.SignalTick(11_600);
+        }
+        else
+        {
+            rig.SignalTick(11_600);
+            rig.ResolveTick(11_600);
+        }
+        rig.SignalTick(12_000);
+        var reward = Assert.Single(rig.Completed);
+        Assert.Equal([22508, 3, 1], Assert.Single(reward.ReceivedItems!));
+    }
+
+    private static void FillHold(Rig rig, long fromMs, int count)
+    {
+        for (var i = 0; i < count; i++)
+            rig.Row(fromMs + i / 20, 2071, (uint)(30000 + i), 0);
+    }
+
+    [Fact]
+    public void ARecordEvictedAtCapacityBeforeItsForwardPacketWindowClosesWaitsAndTakesNoFateIdWhenTwoAreInRange()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 0);
+        rig.FateEnd(950, 1367); // A, 50 ms before the row
+        var held = rig.Row(1000, 2072, 22508, 3)!;
+        FillHold(rig, 1005, BurstContext.RecordCapacity); // evicts the row at about +10 ms
+        rig.FateEnd(1050, 1400); // B, 50 ms after the row
+        Assert.DoesNotContain(rig.Records, r => r.NoticeRow == 2072); // still waiting for its window
+        rig.Finish();
+        var record = Assert.Single(rig.Records, r => r.NoticeRow == 2072);
+        Assert.Null(record.FateRewardId);
+        Assert.Equal(3u, record.Quantity);
+        Assert.Equal(held.GameId, record.GameId);
+    }
+
+    [Fact]
+    public void ARecordEvictedAtCapacityBeforeItsForwardPacketWindowClosesTakesTheFateIdThatComesAfterIt()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1400, 0);
+        rig.Row(1000, 2072, 22508, 3);
+        FillHold(rig, 1005, BurstContext.RecordCapacity);
+        rig.FateEnd(1050, 1400); // B only
+        Assert.DoesNotContain(rig.Records, r => r.NoticeRow == 2072);
+        rig.ResolveTick(1300);
+        var record = Assert.Single(rig.Records, r => r.NoticeRow == 2072);
+        Assert.Equal(1400u, record.FateRewardId);
+        rig.SignalTick(1400);
+        rig.SignalTick(12_000);
+        var reward = Assert.Single(rig.Completed);
+        Assert.Contains(reward.ReceivedItems!, i => i[0] == 22508);
+    }
+
+    [Fact]
+    public void TheOverflowListIsBoundedAndTheOldestWaitingRecordLeavesWithNoFateId()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        var total = BurstContext.RecordCapacity + BurstContext.OverflowCapacity + 5;
+        for (var i = 0; i < total; i++)
+            rig.Row(1001, 2071, (uint)(30000 + i), 0); // all inside one forward window, so each waits when evicted
+        Assert.Equal(BurstContext.RecordCapacity + BurstContext.OverflowCapacity, rig.Burst.PendingCount);
+        var forced = rig.Records.Where(r => r.NoticeRow == 2071).ToArray();
+        Assert.Equal(5, forced.Length);
+        Assert.All(forced, r => Assert.Null(r.FateRewardId));
+        rig.Finish();
+        Assert.Equal(total, rig.Records.Count(r => r.NoticeRow == 2071));
     }
 
     // ---- FATE ids of the rows, over the recorded sessions ----

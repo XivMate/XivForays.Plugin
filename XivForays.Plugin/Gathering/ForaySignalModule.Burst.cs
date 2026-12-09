@@ -32,13 +32,13 @@ internal sealed partial class ForaySignalModule
 
     private void HoldBurstRecord(Observation record)
     {
-        if (burst.Hold(record, Environment.TickCount64) is { } oldest)
+        if (burst.Hold(record, Environment.TickCount64, CaptureKey.TickUs()) is { } oldest)
             SendBurstRecord(oldest);
     }
 
     private void SendBurstRecords(long now, Guid? departedFrom = null)
     {
-        burst.Drain(now, departedFrom, SendBurstRecord);
+        burst.Drain(now, departedFrom, SendBurstRecord, CaptureKey.TickUs());
     }
 
     private void SendBurstRecord(Observation record)

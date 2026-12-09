@@ -23,6 +23,7 @@ internal sealed class BurstContext
     private const int HistoryCapacity = 128;
     private readonly List<(Guid Visit, long At, BurstFlags Flags)> markers = [];
     private readonly List<Observation> records = [];
+    private readonly List<Observation> overflow = [];
     private readonly Dictionary<Guid, (long From, long Through)> lostMarkers = new();
     private (Guid Visit, uint? Level, bool? Synced, bool? Incomplete)? previous;
 
@@ -57,22 +58,52 @@ internal sealed class BurstContext
         return flags;
     }
 
-    public int PendingCount => records.Count;
+    /// <summary>Most records kept past the hold capacity while their forward FATE packet window is still open.</summary>
+    public const int OverflowCapacity = 32;
 
-    public Observation? Hold(Observation record, long now)
+    public int PendingCount => records.Count + overflow.Count;
+
+    /// <summary>
+    /// Holds a record. At capacity the oldest record is returned to be finalized, except one whose forward FATE packet window
+    /// (<paramref name="nowUs"/> before the row tick plus <see cref="PacketLootRecords.FateSpanUs"/>) is still open: it waits
+    /// in a small overflow list until the window closes (<see cref="Drain"/>). At <see cref="OverflowCapacity"/> the oldest
+    /// waiting record is returned with no row tick, so it is finalized with no FATE id (never a guessed one).
+    /// </summary>
+    public Observation? Hold(Observation record, long now, long? nowUs = null)
     {
         Observation? oldest = null;
         if (records.Count == RecordCapacity)
         {
-            oldest = Annotate(records[0], now);
+            var out1 = records[0];
             records.RemoveAt(0);
+            if (nowUs is { } us && PacketLootRecords.ForwardWindowOpen(out1, us))
+            {
+                overflow.Add(out1);
+                if (overflow.Count > OverflowCapacity)
+                {
+                    var forced = overflow[0];
+                    overflow.RemoveAt(0);
+                    oldest = Annotate(forced with { LootRowTickUs = null }, now);
+                }
+            }
+            else
+                oldest = Annotate(out1, now);
         }
         records.Add(record);
         return oldest;
     }
 
-    public void Drain(long now, Guid? currentVisit, Action<Observation> emit)
+    public void Drain(long now, Guid? currentVisit, Action<Observation> emit, long? nowUs = null)
     {
+        for (var i = 0; i < overflow.Count; i++)
+        {
+            var record = overflow[i];
+            if (currentVisit is { } current ? record.VisitId == current :
+                    nowUs is { } us && PacketLootRecords.ForwardWindowOpen(record, us))
+                continue;
+            emit(Annotate(record, now));
+            overflow.RemoveAt(i--);
+        }
         for (var i = 0; i < records.Count; i++)
         {
             var record = records[i];
@@ -90,9 +121,15 @@ internal sealed class BurstContext
     public bool Revise(Guid visit, long ordinal, Func<Observation, Observation> change)
     {
         var at = records.FindIndex(r => r.VisitId == visit && r.NoticeOrdinal == ordinal);
+        if (at >= 0)
+        {
+            records[at] = change(records[at]);
+            return true;
+        }
+        at = overflow.FindIndex(r => r.VisitId == visit && r.NoticeOrdinal == ordinal);
         if (at < 0)
             return false;
-        records[at] = change(records[at]);
+        overflow[at] = change(overflow[at]);
         return true;
     }
 
@@ -146,6 +183,7 @@ internal sealed class BurstContext
         previous = null;
         markers.Clear();
         records.Clear();
+        overflow.Clear();
         lostMarkers.Clear();
     }
 }

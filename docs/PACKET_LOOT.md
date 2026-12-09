@@ -71,7 +71,13 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
    (`PacketLootRecords.Finalize`, where `SendSignal` runs it) for every loot record, chat and rows alike, so the tracker never sees
    a provisional receipt (a chat receipt waiting for its row, or a row waiting for its FATE end packet). A completion is sent
    1 s (the burst hold) plus the 0.5 s grace after its 10 s reward period ends, so a receipt at the end of the period that is
-   still held reaches its completion.
+   still held reaches its completion. Both module ticks drain overdue held records first (the signal tick before the tracker's
+   Tick and Flush, the resolve tick as before), so a frame pause cannot finish a completion ahead of a receipt that is due.
+3d. **Hold capacity.** The burst hold keeps 256 records. At capacity the oldest record leaves, unless it is a FATE reward row whose
+   forward 250 ms packet window (row tick plus 250 ms) is still open: that record waits in an overflow list (at most 32) and is
+   finalized once its window closes, or when its visit is left, so the FATE id always sees the packets after the row. If the
+   overflow list is itself full, its oldest record is finalized at once with no row tick, which gives it no FATE id (never a
+   guessed one); its item and quantity are kept.
 4. **Overspill.** Late rewards: none seen; a row with no 2357 in its span is still recorded as kind 9 (never dropped)
    with no FATE id rather than a guessed one. Loot of kill A arriving after kill B's death: both deaths are in the
    award's 150 ms span, so it is Grouped [A, B], never given to B. Several award lines for one reward: each line is

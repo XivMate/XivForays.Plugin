@@ -840,6 +840,19 @@ internal sealed partial class ForaySignalModule(
 
     private void SignalTick()
     {
+        // Overdue burst-held loot is finalized (and the reward tracker told of it) before the tracker can finish a completion
+        // in this tick: after a frame pause this tick can run before ResolveTick. The same drain ResolveTick uses.
+        if (Enabled)
+        {
+            try
+            {
+                SendBurstRecords(Environment.TickCount64);
+            }
+            catch (Exception ex)
+            {
+                log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
+            }
+        }
         PrepareLedgerScope();
         ledger.Guard(() => ledger.Settle(CaptureKey.TickUs()));
         if (Enabled)

@@ -14,6 +14,11 @@ internal static class PacketLootRecords
     /// <summary>A FATE end packet (2357) this close to the row, before or after it, names the FATE of a reward line.</summary>
     public const long FateSpanUs = 250_000;
 
+    /// <summary>True for a FATE reward row (not a kill drop) whose forward FATE packet window has not closed at <paramref name="nowUs"/>.</summary>
+    public static bool ForwardWindowOpen(Observation record, long nowUs) =>
+        record.Kind == ObservationKind.Loot && record.NoticeRow is { } row && LogNotices.IsPacketLootRow(row) &&
+        !LogNotices.IsKillDropRow(row) && record.LootRowTickUs is { } tick && nowUs < tick + FateSpanUs;
+
     /// <summary>
     /// At the row: the row's own tick is kept (runtime only) and a kill drop row (1232, 1233) is paired with its award packet,
     /// which gives the record its Pkt link fields. A Linked pairing resolves the owner death to its enemy track right now,
