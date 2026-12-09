@@ -64,6 +64,7 @@ public class OwnNameLootTests
     [InlineData("Abc D.Ultros obtains 7 lightning crystals.")]
     public void GlyphsDoNotHideAnotherName(string text) => Assert.Null(OwnNameLoot.Normalize(text, Own));
 
+#if XIVFORAYS_DEV
     [Theory]
     [InlineData("Abc Defg obtains 7 lightning crystals.")]
     [InlineData("Abc D. obtains 7 lightning crystals.")]
@@ -140,4 +141,5 @@ public class OwnNameLootTests
             aliases.Add(new ObserverAlias(form, "<player>"));
         Assert.Equal("<player> obtains 7 lightning crystals.", ObserverChat.RedactKnown(text, aliases));
     }
+#endif
 }
