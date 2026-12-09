@@ -45,7 +45,7 @@ public sealed class ForayService : IDisposable
     /// False while another copy of the plugin in this game holds the recorder lease (job 1508G): every capture gate below
     /// is false. Separate from the zone checks, so the UI can say "standby" instead of "not in a foray zone".
     /// </summary>
-    public bool IsRecorder => RecorderGate.Admit(plugin.RecorderLease);
+    public bool IsRecorder => RecorderGate.Admit(plugin.RecorderLease, plugin.IsDisposed);
 
     private bool Standby => !IsRecorder;
 

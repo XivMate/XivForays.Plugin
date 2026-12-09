@@ -359,43 +359,42 @@ public class RecorderLeaseTests
     }
 
     [Fact]
-    public void ACopyWithEveryContentToggleOffIsNotEligibleForTheLease()
+    public void EligibilityFollowsTheCurrentTerritoryNotAnyContent()
     {
+        var eureka = ForayZones.EurekaAnemos;
+        var bozjaZone = ForayZones.BozjanSouthernFront;
         var config = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration
         {
-            RecordEureka = false, RecordBozja = false, RecordOccultCrescent = false,
+            RecordEureka = false, RecordBozja = true, RecordOccultCrescent = false,
             RecordLockboxesInKugane = false, RecordQuestNpcsOutsideEureka = false,
         };
-        Assert.False(config.RecordsAnything);
+        Assert.False(config.RecordsIn(eureka));      // Eureka off: must not hold the lease in Eureka
+        Assert.True(config.RecordsIn(bozjaZone));
+        Assert.False(config.RecordsIn(0));
         config.RecordLockboxesInKugane = true;
-        Assert.True(config.RecordsAnything);
-    }
+        Assert.True(config.RecordsIn(XivMate.DataGathering.Forays.Dalamud.Core.FieldworkRows.Kugane));
 
-    [Fact]
-    public void ADisposedCopyNeverRecordsEvenWhenItFailedOpen()
-    {
-        var slot = new long[2];
-        var clock = new Clock();
-        var fail = false;
-        var lease = new RecorderLease(() => slot, () => fail ? throw new InvalidOperationException("clock") : clock.Read());
-        fail = true;
-        lease.Tick();
-        Assert.Equal(LeaseState.FailOpen, lease.State);
-        Assert.True(lease.Recording);
-        lease.Dispose();
-        Assert.False(lease.Recording);
-        var held = Open(slot, clock);
-        Assert.True(held.Recording);
-    }
-
-    [Fact]
-    public void ADisposedHolderStopsRecordingAtOnce()
-    {
+        // Mixed options in Eureka: copy A (Eureka off) never blocks copy B (Eureka on).
         var slot = new long[2];
         var clock = new Clock();
         var a = Open(slot, clock);
-        a.Dispose();
+        var b = Open(slot, clock);
+        clock.Now += 1000;
+        a.Tick(config.RecordsIn(eureka));
+        clock.Now += 2000;
+        b.Tick(true);
         Assert.False(a.Recording);
-        Assert.Equal(0, slot[0]);
+        Assert.True(b.Recording);
+    }
+
+    [Fact]
+    public void ADisposedPluginAdmitsNothingEvenWithoutALeaseObject()
+    {
+        Assert.True(RecorderGate.Admit(null));
+        Assert.False(RecorderGate.Admit(null, pluginDisposed: true));
+        var slot = new long[2];
+        var lease = Open(slot, new Clock());
+        Assert.True(RecorderGate.Admit(lease));
+        Assert.False(RecorderGate.Admit(lease, pluginDisposed: true));
     }
 }

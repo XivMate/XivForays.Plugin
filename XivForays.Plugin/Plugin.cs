@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Linq;
 #if XIVFORAYS_DEV
 using System.Collections.Generic;
@@ -212,7 +213,7 @@ public sealed class Plugin : IDalamudPlugin
     }
 #endif
 
-    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration is not { } c || (c.CanCrowdsourceData && c.RecordsAnything));
+    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration is not { } c || (c.CanCrowdsourceData && c.RecordsIn(ClientState.TerritoryType)));
 
     private void SetupServices()
     {
@@ -326,8 +327,13 @@ public sealed class Plugin : IDalamudPlugin
         return services;
     }
 
+    /// <summary>Set first thing in Dispose (job 1508G): every admission path refuses once the plugin is going away, whatever the lease says.</summary>
+    internal bool IsDisposed => Volatile.Read(ref disposedFlag);
+    private bool disposedFlag;
+
     public void Dispose()
     {
+        Volatile.Write(ref disposedFlag, true);
         // Job 1508G: hand the recorder lease over first, before any other dispose can throw, so a reload starts recording at once.
         try { Framework.Update -= TickRecorderLease; }
         finally { RecorderLease?.Dispose(); }

@@ -227,5 +227,5 @@ internal sealed class RecorderLease : IDisposable
 /// <summary>The standby backstop used where a record is about to be queued (pure, so it is testable).</summary>
 internal static class RecorderGate
 {
-    public static bool Admit(RecorderLease? lease) => lease == null || lease.Recording;
+    public static bool Admit(RecorderLease? lease, bool pluginDisposed = false) => !pluginDisposed && (lease == null || lease.Recording);
 }
