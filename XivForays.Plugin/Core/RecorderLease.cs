@@ -32,6 +32,7 @@ internal sealed class RecorderLease : IDisposable
     private volatile bool disposed;
     private volatile LeaseState state = LeaseState.Standby;
     private int takeovers;
+    private bool gaveUp;
 
     public RecorderLease(Func<long[]> openSlot, Func<long> clock, Action<string>? warn = null, long? token = null)
     {
@@ -66,7 +67,9 @@ internal sealed class RecorderLease : IDisposable
     {
         LeaseState.FailOpen => true,
         LeaseState.Holder => slot is not { } current || Interlocked.Read(ref current[0]) == token, // current ownership, not the cached state
-        _ => false,
+        // Standby only means another LIVE copy owns the slot. A free slot admits (a copy that gave the lease up on leaving a
+        // recorded zone must still flush what the visit left behind); at worst two copies both admit for a moment.
+        _ => slot is not { } free || Interlocked.Read(ref free[0]) == 0,
     };
 
     /// <summary>The slot every real copy in this game process shares (created once, under a lock).</summary>
@@ -171,7 +174,9 @@ internal sealed class RecorderLease : IDisposable
         }
         Interlocked.Exchange(ref s[1], now);
         var wasStandby = state == LeaseState.Standby;
-        if (wasStandby && !initial)
+        var voluntary = gaveUp;
+        gaveUp = false;
+        if (wasStandby && !initial && !voluntary)
         {
             // Callback first, gate open after: a record made once the gate is open already carries the new visit id.
             Interlocked.Increment(ref takeovers);
@@ -188,6 +193,7 @@ internal sealed class RecorderLease : IDisposable
         Interlocked.CompareExchange(ref s[0], 0, token);
         state = LeaseState.Standby;
         lastAction = 0;
+        gaveUp = true;
         Lost?.Invoke();
     }
 

@@ -397,4 +397,38 @@ public class RecorderLeaseTests
         Assert.True(RecorderGate.Admit(lease));
         Assert.False(RecorderGate.Admit(lease, pluginDisposed: true));
     }
+
+    [Fact]
+    public void ALoneCopyThatLeavesARecordedZoneStillAdmitsTheDepartedVisitFlush()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var lease = Open(slot, clock);
+        var takeovers = 0;
+        var lost = 0;
+        lease.TookOver += () => takeovers++;
+        lease.Lost += () => lost++;
+        Assert.True(lease.Recording);
+        clock.Now += 1000;
+        lease.Tick(eligible: false);       // teleported to a zone it does not record
+        Assert.Equal(1, lost);
+        Assert.Equal(0, slot[0]);
+        Assert.True(lease.Recording);      // the flush of the visit it just left must still be queued
+        clock.Now += 2000;
+        lease.Tick(eligible: true);        // back in a recorded zone
+        Assert.Equal(LeaseState.Holder, lease.State);
+        Assert.Equal(0, takeovers);        // taking its own free lease back is not a takeover
+        Assert.Equal(0, lease.Takeovers);
+    }
+
+    [Fact]
+    public void AStandbyCopyStillRefusesWhileAnotherLiveCopyOwnsTheSlot()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var holder = Open(slot, clock);
+        var other = Open(slot, clock);
+        Assert.False(other.Recording);
+        Assert.True(holder.Recording);
+    }
 }
