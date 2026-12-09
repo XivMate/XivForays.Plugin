@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.23 (capture revision 21)
+## 0.0.0.23 (capture revision 22; builds before job 1432L sent 21)
 
 - Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. For a client that is not set to English, the loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. An English client keeps exactly the 0.0.0.21 rule. No new data is collected.
 - The Debug tab (Technical details) shows three numbers for loot chat lines: seen, taken, refused. Display only, never uploaded.

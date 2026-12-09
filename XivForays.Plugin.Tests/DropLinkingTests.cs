@@ -638,5 +638,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesOutsiderTouchAndSyncWindowFlags() => Assert.Equal(21, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesOutsiderTouchAndSyncWindowFlags() => Assert.Equal(22, ContextRules.CaptureRevision);
 }
