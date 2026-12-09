@@ -114,6 +114,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception)
         {
+            try { RecorderLease?.Dispose(); } catch (Exception) { } // release a lease that was taken before the failure
             RecorderLease = null; // fail open: record as before
         }
 #if XIVFORAYS_DEV
@@ -318,8 +319,8 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         // Job 1508G: hand the recorder lease over first, before any other dispose can throw, so a reload starts recording at once.
-        Framework.Update -= TickRecorderLease;
-        RecorderLease?.Dispose();
+        try { Framework.Update -= TickRecorderLease; }
+        finally { RecorderLease?.Dispose(); }
 #if DEV_SCANNER
         devScanner?.Dispose();
 #endif

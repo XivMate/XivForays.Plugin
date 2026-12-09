@@ -221,4 +221,76 @@ public class RecorderLeaseTests
         Assert.Equal(new DebugStatus.Line("Recording: standby, another copy of XivForays is recording in this game", false), lines[1]);
         Assert.Equal("Recorder lease: standby, takeovers 0", lines[2].Text);
     }
+
+    [Fact]
+    public void ThreeCopiesRacingAStaleTakeoverLeaveExactlyOneHolderAndOneOwnerToken()
+    {
+        for (var round = 0; round < 300; round++)
+        {
+            var slot = new long[2];
+            var clock = new Clock();
+            var dead = Open(slot, clock);
+            var copies = new[] { Open(slot, clock), Open(slot, clock), Open(slot, clock) };
+            // Two stale checks in a row are needed; the dead holder never renews.
+            for (var step = 0; step < 14; step++)
+            {
+                clock.Now += 1000;
+                using var barrier = new Barrier(copies.Length);
+                Task.WaitAll(copies.Select(c => Task.Run(() => { barrier.SignalAndWait(); c.Tick(); })).ToArray());
+            }
+            Assert.Equal(1, copies.Count(c => c.State == LeaseState.Holder));
+            Assert.Equal(1, copies.Count(c => c.Recording));
+            Assert.Equal(1, copies.Sum(c => c.Takeovers));
+            Assert.NotEqual(0, Interlocked.Read(ref slot[0]));
+        }
+    }
+
+    [Fact]
+    public void ALoserOfTheStaleRaceDoesNotRefreshTheClockOfTheStaleHolder()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var dead = Open(slot, clock);
+        var stamp = slot[1];
+        var standby = Open(slot, clock);
+        for (var i = 0; i < 8; i++)
+        {
+            clock.Now += 1000;
+            standby.Tick();
+            Assert.Equal(stamp, Interlocked.Read(ref slot[1])); // a copy that has not won writes no timestamp
+        }
+        Assert.Equal(LeaseState.Standby, standby.State);
+    }
+
+    [Fact]
+    public void TheTakeoverCallbackRunsBeforeTheGateOpens()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var leaked = Open(slot, clock);
+        var other = Open(slot, clock);
+        var recordingInCallback = true;
+        other.TookOver += () => recordingInCallback = other.Recording;
+        Advance(clock, 14000, other);
+        Assert.False(recordingInCallback);
+        Assert.True(other.Recording);
+    }
+
+    [Fact]
+    public void AFailureAfterWinningReleasesTheTokenAndFailsOpen()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var fail = false;
+        var lease = new RecorderLease(() => slot, () => fail ? throw new InvalidOperationException("clock") : clock.Read());
+        Assert.NotEqual(0, slot[0]);
+        fail = true;
+        clock.Now += 1000;
+        lease.Tick();
+        Assert.Equal(LeaseState.FailOpen, lease.State);
+        Assert.True(lease.Recording);
+        Assert.Equal(0, slot[0]);
+        var next = Open(slot, clock);
+        Assert.Equal(LeaseState.Holder, next.State);
+    }
 }

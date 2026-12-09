@@ -26,6 +26,7 @@ internal sealed class RecorderLease : IDisposable
     private long lastAction;
     private long previousTick;
     private int staleChecks;
+    private long staleOwner;
     private volatile bool disposed;
     private volatile LeaseState state = LeaseState.Standby;
     private int takeovers;
@@ -124,7 +125,6 @@ internal sealed class RecorderLease : IDisposable
             won = true;
         else if (seen == 0)
         {
-            Interlocked.Exchange(ref s[1], now);
             won = Interlocked.CompareExchange(ref s[0], token, 0) == 0;
             staleChecks = 0;
         }
@@ -132,9 +132,12 @@ internal sealed class RecorderLease : IDisposable
         {
             // Stale only when our own previous tick was recent (a hitch that paused every copy is not a death),
             // and only after consecutive stale checks.
-            if (++staleChecks >= StaleChecksNeeded)
+            // The checks must be about the same owner: a copy that has just won still shows the old timestamp for a moment.
+            staleChecks = staleOwner == seen ? staleChecks + 1 : 1;
+            staleOwner = seen;
+            if (staleChecks >= StaleChecksNeeded)
             {
-                Interlocked.Exchange(ref s[1], now);
+                // Ownership first, timestamp only after winning: a loser must never refresh the winner's clock.
                 won = Interlocked.CompareExchange(ref s[0], token, seen) == seen;
                 staleChecks = 0;
             }
@@ -154,12 +157,13 @@ internal sealed class RecorderLease : IDisposable
         }
         Interlocked.Exchange(ref s[1], now);
         var wasStandby = state == LeaseState.Standby;
-        state = LeaseState.Holder;
         if (wasStandby && !initial)
         {
+            // Callback first, gate open after: a record made once the gate is open already carries the new visit id.
             Interlocked.Increment(ref takeovers);
             TookOver?.Invoke();
         }
+        state = LeaseState.Holder;
     }
 
     private void Renew(long now)
@@ -169,7 +173,8 @@ internal sealed class RecorderLease : IDisposable
         if (Interlocked.Read(ref s[0]) == token)
         {
             Interlocked.Exchange(ref s[1], now);
-            return;
+            if (Interlocked.Read(ref s[0]) == token)
+                return; // still ours after the write (a takeover between the check and the write is caught here)
         }
         state = LeaseState.Standby;
         Lost?.Invoke();
@@ -178,7 +183,9 @@ internal sealed class RecorderLease : IDisposable
     private void FailOpen(Exception ex)
     {
         state = LeaseState.FailOpen;
+        var s = slot;
         slot = null;
+        try { if (s != null) Interlocked.CompareExchange(ref s[0], 0, token); } catch (Exception) { } // never leave a token behind
         try { warn?.Invoke($"Recorder lease unavailable, recording as normal ({ex.GetType().Name})"); } catch (Exception) { }
     }
 
