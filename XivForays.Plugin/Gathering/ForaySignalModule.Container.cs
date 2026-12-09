@@ -96,6 +96,29 @@ internal sealed partial class ForaySignalModule
     /// One frame's raw slot changes. A lockbox whose net count over the batch drops by exactly one is an opening; the
     /// exchange notices are matched to it later by <see cref="ContainerTick"/>.
     /// </summary>
+    /// <summary>Diagnostic only (job 1508P): bag gains (containers 0 to 3) for the loot row check. Changes nothing else.</summary>
+    private static void NoteLootGains(IReadOnlyCollection<InventoryEventArgs> events)
+    {
+        var now = Environment.TickCount64;
+        foreach (var e in events)
+        {
+            switch (e)
+            {
+                case InventoryItemAddedArgs a when (uint)a.Item.ContainerType <= 3:
+                    LootCounters.InventoryGain(a.Item.BaseItemId, now);
+                    break;
+                case InventoryItemChangedArgs c when (uint)c.Item.ContainerType <= 3 &&
+                                                      c.Item.BaseItemId == c.OldItemState.BaseItemId &&
+                                                      c.Item.Quantity > c.OldItemState.Quantity:
+                    LootCounters.InventoryGain(c.Item.BaseItemId, now);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>A packet loot row's item, for the inventory check (diagnostic only).</summary>
+    private static void NoteLootRowForInventory(uint item, long now) => LootCounters.InventoryRow(item, now);
+
     private void OnInventoryChangedRaw(IReadOnlyCollection<InventoryEventArgs> events)
     {
         try
@@ -114,6 +137,7 @@ internal sealed partial class ForaySignalModule
                 return;
             }
 
+            NoteLootGains(events);
             slotChanges.Clear();
             foreach (var e in events)
             {

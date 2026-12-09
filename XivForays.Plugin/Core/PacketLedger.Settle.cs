@@ -162,7 +162,7 @@ internal sealed partial class PacketLedger
     }
 
     private bool IsUnmatchedPacket(LedgerEntry entry) => IsUnmatchedItem(entry) ||
-        (RewardKind(entry) != 0 || entry.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(entry.Seq);
+        (RewardKind(entry) is 1 or 2 or 3 || entry.Kettle?.Kind == AmountKind.Forge) && !pairedPackets.Contains(entry.Seq);
 
     private bool Nearby(LedgerEntry a, LedgerEntry b) =>
         Within(a.TickUs, b.TickUs, PairUs) || Within(b.TickUs, a.TickUs, PairUs);

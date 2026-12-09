@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (capture revision 23)
+
+- Item loot (kind 9) in Eureka is now read from the game's own message rows 1232, 1233, 2071 and 2072 (item id and quantity), so it no longer depends on chat text, client language or the Name Display Type. The chat line stays as the fallback, paired so a pickup is one record. These four rows stop being kind 23 records.
+- A kill drop is tied to the dying enemy through the game's item award packet, as chain and EXP already are: one death gives `defeatTrackId` and the `pkt*` link fields, several deaths stay grouped with every candidate. New field `pktOrderDeathSeq`: the death packet directly before the award packet. A FATE reward item takes its FATE id from the FATE end packet within 250 ms, and an item with a FATE id counts in the FATE reward record even when the reward window does not list it.
+- The Debug tab (Technical details) shows a second loot line: rows taken, paired with chat, confirmed by inventory. Display only, never uploaded.
+
 ## 0.0.0.23 (capture revision 22)
 
 - Item loot (kind 9) is now recorded in every client language. Before, an item pickup was only read from English chat text, so a game client in another language uploaded gil and no items. For a client that is not set to English, the loot channel from the local player with one item link is now an item pickup; only the item id and the quantity are kept, as before. An English client takes the line "You obtain ..." as before, and also your own name in place of "You" (see the next items). No new data is collected.

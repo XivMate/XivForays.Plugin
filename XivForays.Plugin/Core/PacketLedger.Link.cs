@@ -33,7 +33,8 @@ internal sealed partial class PacketLedger
     private static bool OlderThan(long now, long tick, long age) => (decimal)now - tick > age;
     private static int RewardKind(LedgerEntry e) => e.NoticeRow != null ? 0 :
         e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
-        e.Category == 109 && e.A2 == 6 && (e.A5 is 1 or 2 or 3 || e.Kettle?.Kind == AmountKind.Full) ? 3 : 0;
+        e.Category == 109 && e.A2 == 6 && (e.A5 is 1 or 2 or 3 || e.Kettle?.Kind == AmountKind.Full) ? 3 :
+        e.Category == 517 && e.A1 is 1232 or 1233 ? 4 : 0;
     private static PacketLink Copy(PacketLink link) => link with
     {
         CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone(),
@@ -51,11 +52,19 @@ internal sealed partial class PacketLedger
             (fates.Length == 0 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
+        // Kind 4 (item award 517 of a kill drop): the death packet directly before it in capture order, if it is in the span.
+        long? orderDeath = null;
+        if (kind == 4)
+        {
+            var prior = entries.Where(e => e.Category == 6 && e.Seq < packet.Seq).MaxBy(e => e.Seq);
+            if (prior != null && deaths.Any(d => d.Seq == prior.Seq)) orderDeath = prior.Seq;
+        }
         links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
             verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(),
             fates.Select(f => f.Seq).ToArray(), false)
-        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates };
-        if (verdict == LinkVerdict.Linked) consumed.Add((deaths[0].Seq, kind));
+        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates, OrderDeathSeq = orderDeath };
+        // Kind 4 never consumes a death: several award lines of one kill (crystal, logogram) all link to it.
+        if (verdict == LinkVerdict.Linked && kind != 4) consumed.Add((deaths[0].Seq, kind));
     }
 
     public PacketLink? LinkOf(long packetSeq)
@@ -78,6 +87,14 @@ internal sealed partial class PacketLedger
             var e = entries.FirstOrDefault(e => e.Seq == seq && e.Category is 2353 or 2357);
             return e == null ? null : new LedgerFate(e.Seq, e.TickUs, (ushort)e.Category, e.A1, e.A2);
         }
+    }
+
+    /// <summary>The distinct FATE ids of the FATE end packets (2357) within <paramref name="spanUs"/> either side of a tick.</summary>
+    public uint[] FateEndIdsNear(long tickUs, long spanUs)
+    {
+        lock (gate)
+            return entries.Where(e => e.Category == 2357 && Math.Abs((decimal)e.TickUs - tickUs) <= spanUs)
+                .Select(e => e.A1).Distinct().OrderBy(id => id).ToArray();
     }
 
     public DeathRewards RewardsOf(long deathSeq)
@@ -114,7 +131,8 @@ internal sealed partial class PacketLedger
         }
     }
 
-    private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743;
+    private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743 or 1232 or 1233;
+    private static uint BaseItem(uint item) => item % 500_000;
     private static bool Matches(LedgerEntry p, uint row, int? discriminator) => row switch
     {
         557 => p.Category == 6,
@@ -122,10 +140,12 @@ internal sealed partial class PacketLedger
         9051 => RewardKind(p) == 2 && discriminator is >= 0 && p.A5 == (uint)discriminator.Value,
         3743 => p.Kettle != null && p.A5 == 255,
         >= 9020 and <= 9027 => RewardKind(p) == 3,
+        1232 or 1233 => RewardKind(p) == 4 && p.A1 == row && discriminator is > 0 && BaseItem(p.A2) == BaseItem((uint)discriminator.Value),
         _ => false
     };
     private static int? Discriminator(LedgerEntry n) => n.NoticeRow == 549 ? n.Parameters.FirstOrDefaultNullable(0) :
-        n.NoticeRow == 9051 ? n.Parameters.FirstOrDefaultNullable(1) : null;
+        n.NoticeRow == 9051 ? n.Parameters.FirstOrDefaultNullable(1) :
+        n.NoticeRow is 1232 or 1233 ? n.Parameters.FirstOrDefaultNullable(0) : null;
 
     // The in-order fast path pairs on append; reordered evidence replays these same rules.
     private void PairNotice(LedgerEntry notice)
@@ -171,7 +191,8 @@ internal sealed partial class PacketLedger
             {
                 // Standalone callers need not append a notice first. Do not retry an already consumed notice.
                 if (entries.Any(e => e.NoticeRow == row && e.TickUs == tickUs && Discriminator(e) == discriminator)) return;
-                var parameters = row == 549 ? new[] { discriminator ?? -1 } : row == 9051 ? new[] { 0, discriminator ?? -1 } : Array.Empty<int>();
+                var parameters = row == 549 ? new[] { discriminator ?? -1 } : row == 9051 ? new[] { 0, discriminator ?? -1 } :
+                    row is 1232 or 1233 ? new[] { discriminator ?? -1, 0 } : Array.Empty<int>();
                 AddNotice(CaptureKey.Next(), row, tickUs, parameters);
                 n = entries.LastOrDefault(e => e.NoticeRow == row && e.TickUs == tickUs);
             }
@@ -186,6 +207,8 @@ internal sealed partial class PacketLedger
     public NoticePairing? PairChain(int number, long tickUs) => Pair(549, number, tickUs);
     public NoticePairing? PairExp(int amount, long tickUs) => Pair(9051, amount, tickUs);
     public NoticePairing? PairDefeat(long tickUs) => Pair(557, null, tickUs);
+    /// <summary>The item award packet (517) of a kill drop row 1232 or 1233, by row and item (job 1508P).</summary>
+    public NoticePairing? PairLoot(uint row, int item, long tickUs) => row is 1232 or 1233 ? Pair(row, item, tickUs) : null;
     /// <summary>Current derived pairing without consuming a notice or recalling an emitted record.</summary>
     public NoticePairing? PairingOf(long noticeSeq)
     {

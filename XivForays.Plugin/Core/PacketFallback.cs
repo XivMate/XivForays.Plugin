@@ -4,7 +4,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>Runtime-only snapshots of the fallback fields replaced by each packet operation.</summary>
 internal sealed record PacketFallback(Observation? Gain = null, Observation? Kettle = null,
-    Observation? Identity = null, Observation? Exp = null)
+    Observation? Identity = null, Observation? Exp = null, Observation? Loot = null)
 {
     internal static Observation Snapshot(Observation record) => record with { PacketFallback = null };
 
@@ -29,6 +29,8 @@ internal sealed record PacketFallback(Observation? Gain = null, Observation? Ket
                 EnemyCombatLevel = identity.EnemyCombatLevel, EnemyElementalLevel = identity.EnemyElementalLevel,
                 EnemyKnowledgeLevel = identity.EnemyKnowledgeLevel, LightCandidateTracks = identity.LightCandidateTracks
             };
+        if (fallback.Loot is { } loot)
+            record = record with { DefeatTrackId = loot.DefeatTrackId, FateRewardId = loot.FateRewardId };
         if (fallback.Exp is { } exp)
             record = record with
             {

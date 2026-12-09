@@ -182,8 +182,8 @@ internal sealed class FateRewardTracker
         public uint ItemId { get; } = itemId;
         public uint Quantity { get; } = quantity;
         public long AtMs { get; } = atMs;
-        public uint? FateId { get; } = fateId;
-        public bool NeedsItemEvidence { get; } = needsItemEvidence;
+        public uint? FateId { get; set; } = fateId;
+        public bool NeedsItemEvidence { get; set; } = needsItemEvidence;
         public bool Claimed { get; set; }
     }
 
@@ -206,7 +206,7 @@ internal sealed class FateRewardTracker
     /// <summary>A loot record that can be a FATE reward item excludes gil and loot linked to a kill.</summary>
     public static bool IsRewardLoot(Observation record) =>
         record.Kind == ObservationKind.Loot && record.GameId != FieldworkRows.GilItemId &&
-        record.DefeatTrackId == null && record.DefeatBy == null;
+        record.DefeatTrackId == null && record.DefeatBy == null && record.PktVerdict != (byte)LinkVerdict.Linked;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the
@@ -265,6 +265,31 @@ internal sealed class FateRewardTracker
         loot.Add(new LootNotice(lootNotice.VisitId, item, Math.Max(1u, lootNotice.Quantity ?? 1u),
             lootNotice.ObservedAtMs, lootNotice.FateRewardId, lootNotice.ExpLinkMethod == (byte)ExpLinkMethod.Open &&
             lootNotice.FateRewardId == null));
+    }
+
+    /// <summary>
+    /// A loot record noted earlier is final now (job 1508P): its FATE id may have come from a FATE end packet after the
+    /// row, or it may turn out to be a packet-linked kill drop. A FATE id needs no item evidence from the reward window.
+    /// </summary>
+    public void ReviseLoot(Observation final)
+    {
+        if (final.GameId is not { } item)
+            return;
+        var quantity = Math.Max(1u, final.Quantity ?? 1u);
+        var notice = loot.FirstOrDefault(l => !l.Claimed && l.Visit == final.VisitId && l.ItemId == item &&
+                                              l.Quantity == quantity && l.AtMs == final.ObservedAtMs);
+        if (notice == null)
+            return;
+        if (!IsRewardLoot(final))
+        {
+            loot.Remove(notice);
+            return;
+        }
+        if (final.FateRewardId is { } fate)
+        {
+            notice.FateId = fate;
+            notice.NeedsItemEvidence = false;
+        }
     }
 
     /// <summary>An "inventory full" notice.</summary>

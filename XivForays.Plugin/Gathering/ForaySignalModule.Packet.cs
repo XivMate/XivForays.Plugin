@@ -91,6 +91,8 @@ internal sealed partial class ForaySignalModule
             result = PacketStamp.AtEmit(StampPacketChain(record), ledger.PathState, ledger.Why,
                 PacketStamp.BalanceFor(record, ledger, defeatPacketSeqs));
             if (record.VisitId == forayService.VisitId)
+                result = PacketLootRecords.AtEmit(result, ledger, r => PacketOwner(r)?.EnemyTrackId);
+            if (record.VisitId == forayService.VisitId)
                 result = PacketExpRecords.Apply(result, ledger);
             else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)
                 result = result with { PktExpBeforeWhy = 3 };

@@ -60,6 +60,8 @@ internal sealed partial class ForaySignalModule(
     private readonly NoticePairing pairing = new();
     private readonly ChainNoticePairing chainPairing = new();
     private readonly LootPairing lootPairing = new();
+    private LootIntake? lootIntakeRoute;
+    private LootIntake lootIntake => lootIntakeRoute ??= new LootIntake(lootPairing);
     private readonly DropLinker linker = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
@@ -242,13 +244,19 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
-            if (LogNotices.Loot(row, Int) is { } loot)
+            // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it. The item
+            // rows 1232, 1233, 2071 and 2072 are read in Eureka only (job 1508P).
+            if (lootIntake.Row(forayService.VisitId, row, Int, ForayZones.IsEureka(forayService.TerritoryId), now) is { } loot)
             {
-                // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it.
-                if (lootPairing.Records(LootPairing.Route.Structured, forayService.VisitId, loot.ItemId, loot.Quantity, now))
+                if (loot.Record)
                 {
-                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now);
+                    LootCounters.RowTaken();
+                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now, tick);
                 }
+                else
+                    LootCounters.RowPaired();
+                if (LogNotices.IsPacketLootRow(row))
+                    NoteLootRowForInventory(loot.ItemId, now);
                 return;
             }
 
@@ -404,7 +412,7 @@ internal sealed partial class ForaySignalModule(
     /// A loot notice (kind 9) with its link: the latest defeat (via the linker), the player's chain, the notice row,
     /// and the FATE id when a FATE reward window is open (then never a kill link).
     /// </summary>
-    private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono)
+    private void RecordLoot(uint itemId, uint? quantity, uint? noticeRow, Vector3 playerPosition, long mono, long? rowTickUs = null)
     {
         PrepareExpScope();
         ledger.Guard(() => ledger.NoteLoot(checked((int)itemId), checked((int)(quantity ?? 1)), CaptureKey.TickUs()));
@@ -421,6 +429,9 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = chain.Number,
             ChainAgeMs = chain.AgeMs
         };
+        // Item rows (job 1508P): the kill drop rows pair with their award packet; every packet row keeps its own tick.
+        if (noticeRow is { } packetRow && rowTickUs is { } rowTick && LogNotices.IsPacketLootRow(packetRow))
+            loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Loot, noticeRow != null ? "logmessage" : "chat", noticeRow,
             itemId, quantity, ordinal: loot.NoticeOrdinal);
@@ -477,6 +488,9 @@ internal sealed partial class ForaySignalModule(
     private void SendSignal(Observation observation)
     {
         observation = PacketBeforeEmit(observation);
+        // The FATE id or kill link of an item row is final only now (job 1508P): the tracker re-reads the loot it noted at Emit.
+        if (observation.Kind == ObservationKind.Loot && observation.NoticeRow is { } lootRow && LogNotices.IsPacketLootRow(lootRow))
+            rewardTracker.ReviseLoot(observation);
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
         {
             syncWindow.Zone(forayService.TerritoryId);
@@ -730,19 +744,20 @@ internal sealed partial class ForaySignalModule(
         if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
             itemName = itemRow.Name.ExtractText();
         // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
-        var lootText = OwnNameLoot.OwnLine(chat.SourceKind == XivChatRelationKind.LocalPlayer, text, player.Name.TextValue) ?? text;
-        if (LootChatNotice.Read(items, lootText, itemName, data.Language == ClientLanguage.English) is not { } found)
+        // The source tag, the text rules and the pairing with the item row are decided in LootIntake (job 1508P).
+        var wasRow = lootPairing.Count;
+        if (lootIntake.Chat(forayService.VisitId, chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text, itemName,
+                data.Language == ClientLanguage.English, player.Name.TextValue, now) is not { } found)
         {
-            LootCounters.Refused();
+            if (lootPairing.Count < wasRow)
+                LootCounters.ChatPaired();
+            else
+                LootCounters.Refused();
             return;
         }
-        var (itemId, quantity) = found;
 
-        if (lootPairing.Records(LootPairing.Route.Fallback, forayService.VisitId, itemId, quantity, now))
-        {
-            LootCounters.Taken();
-            RecordLoot(itemId, quantity, null, player.Position, now);
-        }
+        LootCounters.Taken();
+        RecordLoot(found.ItemId, found.Quantity, null, player.Position, now);
     }
 
     private const string FateRewardAddon = "FateReward";
