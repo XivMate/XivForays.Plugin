@@ -6,7 +6,7 @@ using static XivForays.Plugin.Tests.LootPacketReplayData;
 namespace XivForays.Plugin.Tests;
 
 /// <summary>
-/// Job 1508P: language-free loot capture. Drives the real core (LogNotices, LootIntake, LootPairing, PacketLedger,
+/// Language-free loot capture. Drives the real core (LogNotices, LootIntake, LootPairing, PacketLedger,
 /// PacketLootRecords, DropLinker, FateRewardTracker) over numbers-only replays and synthetic scenes. The plugin module only
 /// supplies the game values to the same calls.
 /// </summary>
@@ -22,6 +22,8 @@ public class PacketLootTests
         private readonly bool chat, rows;
         public Rig(bool chat = true, bool rows = true) { this.chat = chat; this.rows = rows; }
         public readonly PacketLedger Ledger = new();
+        public readonly FateRewardTracker Tracker = new();
+        private long ordinal;
         public readonly LootPairing Pairing = new();
         public readonly DropLinker Linker = new();
         public readonly List<Observation> Records = [];
@@ -29,8 +31,9 @@ public class PacketLootTests
         public readonly List<long> AwardSeqs = [];
         public readonly List<(long Ms, long Seq, uint Row, uint Item)> Awards = [];
         public readonly List<(long Ms, long Seq, uint Ordinal)> Deaths = [];
+        public readonly BurstContext Burst = new();
+        public int RowAfterChatGone, Enriched;
         private LootIntake? intake;
-        private readonly List<Observation> pending = [];
         private long seq = 100;
         private long settledAt;
 
@@ -90,10 +93,23 @@ public class PacketLootTests
             Step(ms);
             int? Param(int i) => i == 0 ? (int)p0 : i == 1 ? (int)p1 : null;
             var s = ++seq;
-            if (PacketLedger.AcceptsNotice(row))
+            if (PacketLedger.AcceptsNotice(row, eureka))
                 Ledger.AddNotice(s, row, Tick(ms), [(int)p0, (int)p1]);
-            if (!rows || IntakeOf.Row(Visit, row, Param, eureka, ms) is not { } result || !result.Record)
+            if (!rows || IntakeOf.Row(Visit, row, Param, eureka, ms) is not { } result)
                 return null;
+            if (!result.Record)
+            {
+                // The chat line was first: the row enriches the record it made while it is still held.
+                if (LogNotices.IsPacketLootRow(row))
+                {
+                    if (result.ChatOrdinal is { } chat && Burst.Revise(Visit, chat, held =>
+                            PacketLootRecords.EnrichFromRow(held, row, (int)p0, Tick(ms), Ledger)))
+                        Enriched++;
+                    else
+                        RowAfterChatGone++;
+                }
+                return null;
+            }
             return Record(ms, result.ItemId, result.Quantity, row, Tick(ms), (int)p0);
         }
 
@@ -106,7 +122,9 @@ public class PacketLootTests
             var found = IntakeOf.Chat(Visit, local, [item], text, "thing", english, Own, ms);
             if (found.Outcome != LootIntake.ChatOutcome.Taken)
                 return null;
-            return Record(ms, found.ItemId, found.Quantity ?? 1, null, null, 0);
+            var record = Record(ms, found.ItemId, found.Quantity ?? 1, null, null, 0);
+            IntakeOf.NoteChatRecord(Visit, found.ItemId, found.Quantity, record.NoticeOrdinal!.Value);
+            return record;
         }
 
         private Observation Record(long ms, uint item, uint qty, uint? row, long? rowTick, int itemParam)
@@ -114,27 +132,33 @@ public class PacketLootTests
             var record = new Observation
             {
                 Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = 763, ObservedAtMs = Base + ms,
-                NoticeMonoMs = ms, GameId = item, Quantity = qty, NoticeRow = row
+                NoticeMonoMs = ms, NoticeOrdinal = ++ordinal, GameId = item, Quantity = qty, NoticeRow = row
             };
             Ledger.NoteLoot((int)item, (int)qty, Tick(ms));
             if (row is { } r && rowTick is { } t && LogNotices.IsPacketLootRow(r))
                 record = PacketLootRecords.StampRow(record, r, itemParam, t, Ledger);
             Observation? emitted = null;
             Linker.Loot(record, null, o => emitted = o);
-            pending.Add(emitted!);
+            if (FateRewardTracker.IsRewardLoot(emitted!))
+                Tracker.NoteLoot(emitted!);
+            Burst.Hold(emitted!, ms);
             return emitted!;
         }
 
         public Guid? Track(Observation r) =>
             r.PktOwnerSeq is { } s && Ledger.DeathOf(s) is { } d ? new Guid((int)d.Entity, 0, 0, new byte[8]) : null;
 
-        private void Final(long ms)
+        private void Send(Observation record) =>
+            Records.Add(PacketLootRecords.Finalize(record, Ledger, Track, Tracker));
+
+        private void Final(long ms) => Burst.Drain(ms, null, Send);
+
+        /// <summary>The module's scope change: held loot is finalized first, then the ledger leaves the visit.</summary>
+        public void ChangeVisit(long ms, Guid newVisit)
         {
-            foreach (var record in pending.Where(r => ms - r.NoticeMonoMs > BurstContext.WindowMs).ToArray())
-            {
-                pending.Remove(record);
-                Records.Add(PacketLootRecords.AtEmit(record, Ledger, Track));
-            }
+            Step(ms);
+            PacketLootRecords.DrainBeforeScopeChange(Burst, Ledger, newVisit, 763, ms, Send);
+            Ledger.EnsureScope(newVisit, 763, 1);
         }
 
         public List<Observation> Finish()
@@ -508,7 +532,6 @@ public class PacketLootTests
     {
         const uint card = 9772, scales = 24806, protean = 21801, pagos = 22976, lockA = 23142, lockB = 23379, pyros = 24124;
         var rig = new Rig();
-        var tracker = new FateRewardTracker();
         rig.FateEnd(1000, 1367);
         var rows = new (uint Row, uint Item, uint Qty)[]
         {
@@ -520,35 +543,24 @@ public class PacketLootTests
         var records = rig.Finish();
         Assert.Equal(7, records.Count);
         Assert.All(records, r => Assert.Equal(1367u, r.FateRewardId));
-        // The module notes each record at Emit (before the burst hold) and again when it is final.
-        foreach (var r in rig.Linker is null ? [] : records)
-        {
-            var open = r with { FateRewardId = null, PacketFallback = null };
-            if (FateRewardTracker.IsRewardLoot(open))
-                tracker.NoteLoot(open);
-        }
-        var end = new Observation
-        {
-            Kind = ObservationKind.FateEnded, GameId = 1367, VisitId = Visit, TerritoryId = 763, ObservedAtMs = Base + 1000,
-            Outcome = FateOutcome.Success, X = 10, Z = 20, Radius = 40
-        };
-        tracker.NoteEnd(end, 40, true, 1, 80, 1);
+        var end = FateEndObservation(1367, 1000);
         var window = RewardWindowRead.FromFields(1367, true, 1, 0, 31000, 456160, 0, 0,
             [new RewardItem(card, 1, 0), new RewardItem(scales, 3, 0), new RewardItem(protean, 5, 0), default, default],
             [default, default, default]);
-        tracker.NoteWindow(end with { ObservedAtMs = Base + 1100 }, window, 40, 1, 80, 1);
-        var before = new List<Observation>();
+        // Without the final records (as before the packet FATE id) the three window slots hold only three of the seven.
         var unrevised = new FateRewardTracker();
         foreach (var r in records)
             unrevised.NoteLoot(r with { FateRewardId = null });
         unrevised.NoteEnd(end, 40, true, 1, 80, 1);
         unrevised.NoteWindow(end with { ObservedAtMs = Base + 1100 }, window, 40, 1, 80, 1);
+        var before = new List<Observation>();
         unrevised.Tick(Base + 30_000, before.Add);
         Assert.True(Assert.Single(before).ReceivedItems!.Length < 7);
-        foreach (var r in records)
-            tracker.ReviseLoot(r);
+        // The rig ran the module's finalize sequence for each record, so the rig's tracker has all seven.
+        rig.Tracker.NoteEnd(end, 40, true, 1, 80, 1);
+        rig.Tracker.NoteWindow(end with { ObservedAtMs = Base + 1100 }, window, 40, 1, 80, 1);
         var finished = new List<Observation>();
-        tracker.Tick(Base + 30_000, finished.Add);
+        rig.Tracker.Tick(Base + 30_000, finished.Add);
         var reward = Assert.Single(finished);
         Assert.Equal(7, reward.ReceivedItems!.Length);
         Assert.Equal(new[] { card, scales, protean, pagos, lockA, lockB, pyros }.Select(i => (int)i).Order(),
@@ -564,6 +576,332 @@ public class PacketLootTests
         rig.Row(1008, 1232, 21801, 0);
         var record = Assert.Single(rig.Finish());
         Assert.False(FateRewardTracker.IsRewardLoot(record));
+    }
+
+    // ---- one assignment policy for packet item rows ----
+
+    private static Observation FateEndObservation(uint fate, long ms) => new()
+    {
+        Kind = ObservationKind.FateEnded, GameId = fate, VisitId = Visit, TerritoryId = 763, ObservedAtMs = Base + ms,
+        Outcome = FateOutcome.Success, X = 10, Z = 20, Radius = 40
+    };
+
+    private static void EndFate(Rig rig, uint fate, long ms, bool inside = true) =>
+        rig.Tracker.NoteEnd(FateEndObservation(fate, ms), 40, inside, 1, 80, 1);
+
+    private static void Window(Rig rig, uint fate, long ms, params uint[] items) =>
+        rig.Tracker.NoteWindow(FateEndObservation(fate, ms), RewardWindowRead.FromFields(fate, true, 1, 0, 31000, 456160, 0, 0,
+            items.Select(i => new RewardItem(i, 1, 0)).Concat(Enumerable.Repeat(default(RewardItem), 5 - items.Length)),
+            [default, default, default]), 40, 1, 80, 1);
+
+    private static List<Observation> Rewards(Rig rig)
+    {
+        rig.Finish();
+        var list = new List<Observation>();
+        rig.Tracker.Tick(Base + 120_000, list.Add);
+        return list;
+    }
+
+    [Fact]
+    public void TwoIdenticalRewardRowsWithNoWindowSlotBothReachReceivedItems()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        EndFate(rig, 1367, 1000);
+        rig.Row(1010, 2072, 22508, 3);
+        rig.Row(1010, 2072, 22508, 3);
+        var reward = Assert.Single(Rewards(rig));
+        Assert.Equal([22508, 6, 2], Assert.Single(reward.ReceivedItems!));
+    }
+
+    [Fact]
+    public void RowWithAFateIdIsGivenOnlyToThatFateNeverToAnotherInTheSameTime()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        EndFate(rig, 1400, 1000); // another FATE ended at the same time; the row's FATE is not pending
+        rig.Row(1010, 2072, 22508, 3);
+        var reward = Assert.Single(Rewards(rig));
+        Assert.Equal(1400u, reward.GameId);
+        Assert.Empty(reward.ReceivedItems!);
+    }
+
+    [Fact]
+    public void RowWithAFateIdNeverGivesAnItemToAnOutsideRadiusCompletion()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        EndFate(rig, 1400, 1000, inside: false);
+        rig.Row(1010, 2072, 22508, 3);
+        Assert.Empty(Rewards(rig));
+    }
+
+    [Theory]
+    [InlineData(1232)]
+    [InlineData(1233)]
+    public void KillDropRowsAreNeverFateRewardItemsEvenWhenAWindowListsTheItem(uint row)
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000);
+        Window(rig, 1367, 1100, 21801);
+        rig.Row(1010, row, 21801, 1);
+        var reward = Assert.Single(Rewards(rig));
+        Assert.Empty(reward.ReceivedItems!);
+    }
+
+    [Fact]
+    public void RewardRowWithoutAFateIdGoesToTheOnlyCompletionWhoseTimeFits()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000);
+        rig.Row(1010, 2072, 22508, 3);
+        rig.Row(1010, 2071, 21803, 0);
+        var reward = Assert.Single(Rewards(rig));
+        Assert.Equal(2, reward.ReceivedItems!.Length);
+    }
+
+    [Fact]
+    public void RewardRowWithoutAFateIdAmongTwoFittingCompletionsIsUnassignedEvenIfAWindowListsIt()
+    {
+        var rig = new Rig();
+        EndFate(rig, 1367, 1000);
+        EndFate(rig, 1400, 1500);
+        Window(rig, 1367, 1100, 22508);
+        rig.Row(1010, 2072, 22508, 1);
+        var rewards = Rewards(rig);
+        Assert.Equal(2, rewards.Count);
+        Assert.All(rewards, r => Assert.Empty(r.ReceivedItems!));
+    }
+
+    [Fact]
+    public void ChatOnlyLootKeepsTheWindowEvidenceRules()
+    {
+        var rig = new Rig(rows: false);
+        EndFate(rig, 1367, 1000);
+        Window(rig, 1367, 1100, 22508);
+        rig.Chat(1010, 22508, 1);
+        var reward = Assert.Single(Rewards(rig));
+        Assert.Equal([22508, 1, 1], Assert.Single(reward.ReceivedItems!));
+    }
+
+    // ---- the chat line before the row ----
+
+    private static Observation OnePickup(Action<Rig> scene, Action<Rig>? after = null)
+    {
+        var rig = new Rig();
+        scene(rig);
+        after?.Invoke(rig);
+        return Assert.Single(rig.Finish());
+    }
+
+    [Fact]
+    public void ChatBeforeAKillRowGivesTheSameRecordAsRowBeforeChat()
+    {
+        var rowFirst = OnePickup(r =>
+        {
+            r.Death(1000, 7);
+            r.Award(1100, 517, 1233, 21801, 2);
+            Assert.NotNull(r.Row(1106, 1233, 21801, 2));
+            Assert.Null(r.Chat(1108, 21801, 2));
+        });
+        var chatFirstRig = new Rig();
+        chatFirstRig.Death(1000, 7);
+        chatFirstRig.Award(1100, 517, 1233, 21801, 2);
+        Assert.NotNull(chatFirstRig.Chat(1106, 21801, 2));
+        Assert.Null(chatFirstRig.Row(1108, 1233, 21801, 2));
+        Assert.Equal(1, chatFirstRig.Enriched);
+        var chatFirst = Assert.Single(chatFirstRig.Finish());
+        Assert.Equal(1233u, chatFirst.NoticeRow);
+        Assert.Equal((byte)LinkVerdict.Linked, chatFirst.PktVerdict);
+        Assert.Equal(rowFirst.PktSeq, chatFirst.PktSeq);
+        Assert.Equal(rowFirst.PktOwnerSeq, chatFirst.PktOwnerSeq);
+        Assert.Equal(rowFirst.DefeatTrackId, chatFirst.DefeatTrackId);
+        Assert.NotNull(chatFirst.DefeatTrackId);
+        Assert.Equal(rowFirst.Quantity, chatFirst.Quantity);
+        Assert.Equal((byte)1, chatFirst.PacketPath);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChatBeforeOrAfterAFateRewardRowGivesTheFateIdAndTheReceivedItemToThatFateOnly(bool chatFirst)
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        EndFate(rig, 1367, 1000);
+        EndFate(rig, 1400, 1000);
+        if (chatFirst)
+        {
+            Assert.NotNull(rig.Chat(1010, 22508, 3));
+            Assert.Null(rig.Row(1012, 2072, 22508, 3));
+        }
+        else
+        {
+            Assert.NotNull(rig.Row(1010, 2072, 22508, 3));
+            Assert.Null(rig.Chat(1012, 22508, 3));
+        }
+        var rewards = Rewards(rig);
+        var record = Assert.Single(rig.Records);
+        Assert.Equal(1367u, record.FateRewardId);
+        Assert.Equal(3u, record.Quantity);
+        Assert.Equal(2072u, record.NoticeRow);
+        Assert.Equal([22508, 3, 1], Assert.Single(rewards.Single(r => r.GameId == 1367).ReceivedItems!));
+        Assert.Empty(rewards.Single(r => r.GameId == 1400).ReceivedItems!);
+    }
+
+    [Fact]
+    public void ARowAfterItsChatRecordLeftTheHoldIsCountedAndTheRecordStaysChatOnly()
+    {
+        var rig = new Rig();
+        rig.Death(1000, 7);
+        rig.Award(1100, 517, 1232, 21801, 0);
+        Assert.NotNull(rig.Chat(1100, 21801, 1));
+        Assert.Null(rig.Row(2600, 1232, 21801, 0)); // inside the pairing window, after the 1 s hold
+        Assert.Equal(1, rig.RowAfterChatGone);
+        Assert.Equal(0, rig.Enriched);
+        var record = Assert.Single(rig.Finish());
+        Assert.Null(record.NoticeRow);
+        Assert.Null(record.PktVerdict);
+    }
+
+    // ---- scope change and a lost packet path ----
+
+    [Fact]
+    public void HeldLootIsFinalizedAgainstItsOwnLedgerBeforeTheScopeResets()
+    {
+        var rig = new Rig();
+        rig.Ledger.EnsureScope(Visit, 763, 1);
+        rig.FateEnd(1000, 1367);
+        EndFate(rig, 1367, 1000);
+        EndFate(rig, 1400, 1000);
+        rig.Row(1010, 2072, 22508, 3);
+        var next = Guid.NewGuid();
+        rig.ChangeVisit(1300, next); // inside the 1 s hold
+        var record = Assert.Single(rig.Records);
+        Assert.Equal(1367u, record.FateRewardId);
+        var flushed = new List<Observation>();
+        rig.Tracker.FlushOtherVisits(next, flushed.Add);
+        Assert.Equal([22508, 3, 1], Assert.Single(flushed.Single(r => r.GameId == 1367).ReceivedItems!));
+        Assert.Empty(flushed.Single(r => r.GameId == 1400).ReceivedItems!);
+
+        // The old order (reset first, finalize after) loses the FATE id, so the item has no owner among two completions.
+        var late = new Rig();
+        late.Ledger.EnsureScope(Visit, 763, 1);
+        late.FateEnd(1000, 1367);
+        EndFate(late, 1367, 1000);
+        EndFate(late, 1400, 1000);
+        late.Row(1010, 2072, 22508, 3);
+        late.Ledger.EnsureScope(next, 763, 1);
+        late.Burst.DrainWhere(_ => true, 1300, r => late.Records.Add(PacketLootRecords.Finalize(r, late.Ledger, late.Track, late.Tracker)));
+        Assert.Null(Assert.Single(late.Records).FateRewardId);
+        var lost = new List<Observation>();
+        late.Tracker.FlushOtherVisits(next, lost.Add);
+        Assert.All(lost, r => Assert.Empty(r.ReceivedItems!));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APacketPathThatIsOffAtFinalizeKeepsTheFallbackValues(bool disable)
+    {
+        var rig = new Rig();
+        rig.Death(1000, 7);
+        rig.Award(1100, 517, 1232, 21801, 0);
+        rig.Row(1106, 1232, 21801, 0);
+        rig.FateEnd(1200, 1367);
+        rig.Row(1210, 2072, 22508, 3);
+        EndFate(rig, 1367, 1000);
+        EndFate(rig, 1400, 1000);
+        if (disable)
+            rig.Ledger.Disable("guard");
+        else
+            rig.Ledger.MarkGap("gap");
+        var records = rig.Finish();
+        Assert.Equal(PacketPath.Off, rig.Ledger.PathState);
+        Assert.Equal(2, records.Count);
+        Assert.All(records, r => Assert.Null(r.DefeatTrackId));
+        Assert.All(records, r => Assert.Null(r.FateRewardId));
+        Assert.Null(records.Single(r => r.NoticeRow == 2072).PacketFallback);
+        // No packet FATE id and two completions in the period: the reward row stays unassigned.
+        var list = new List<Observation>();
+        rig.Tracker.Tick(Base + 120_000, list.Add);
+        Assert.All(list, r => Assert.Empty(r.ReceivedItems!));
+    }
+
+    [Fact]
+    public void KillDropRowsReachTheLedgerInEurekaOnly()
+    {
+        Assert.True(PacketLedger.AcceptsNotice(1232, true));
+        Assert.True(PacketLedger.AcceptsNotice(1233, true));
+        Assert.False(PacketLedger.AcceptsNotice(1232, false));
+        Assert.False(PacketLedger.AcceptsNotice(1233, false));
+        Assert.True(PacketLedger.AcceptsNotice(557, false));
+        Assert.False(PacketLedger.AcceptsNotice(2071, true));
+        var rig = new Rig();
+        rig.Row(1000, 1233, 21801, 2, eureka: false);
+        Assert.DoesNotContain(rig.Ledger.Entries, e => e.NoticeRow == 1233);
+        rig.Row(1100, 1233, 21801, 2);
+        Assert.Contains(rig.Ledger.Entries, e => e.NoticeRow == 1233);
+    }
+
+    // ---- ownership of an item award packet ----
+
+    [Fact]
+    public void OneDeathInTheSpanLinksAKillAwardEvenWithAnUnrelatedFateBroadcast()
+    {
+        var rig = new Rig();
+        var death = rig.Death(1000, 4);
+        rig.FateEnd(1050, 1367);
+        var award = rig.Award(1100, 517, 1232, 21801, 0);
+        rig.Row(1106, 1232, 21801, 0);
+        var link = rig.Ledger.LinkOf(award)!;
+        Assert.Equal(LinkVerdict.Linked, link.Verdict);
+        Assert.Equal(death, link.OwnerDeathSeq);
+        Assert.Single(link.FateSeqs);
+        var record = Assert.Single(rig.Finish());
+        Assert.Equal((byte)LinkVerdict.Linked, record.PktVerdict);
+        Assert.NotNull(record.DefeatTrackId);
+        Assert.Single(record.PktFateSeqs!);
+    }
+
+    [Fact]
+    public void ChainAndExpAwardsKeepTheGroupedDeathAndFateVerdict()
+    {
+        var ledger = new PacketLedger();
+        ledger.Add(1, 1_000_000, 4, 6, 2, 0, 0, 0, 0, 0);
+        ledger.Add(2, 1_050_000, 0, 2357, 1367, 0, 0, 0, 0, 0);
+        ledger.Add(3, 1_100_000, 0, 12, 5, 4000, 0, 0, 0, 0);
+        Assert.Equal(LinkVerdict.GroupedDeathAndFate, ledger.LinkOf(3)!.Verdict);
+    }
+
+    // ---- FATE ids of the rows, over the recorded sessions ----
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EveryRewardRowTakesTheUniqueFateEndWithin250MsEitherSideOrNone(int session)
+    {
+        var events = session == 1 ? Session1 : Session2;
+        var expected = new List<(long Ms, uint Item, uint? Fate)>();
+        var after = 0;
+        for (var i = 0; i < events.Length; i++)
+        {
+            var e = events[i];
+            if (e.Kind != K.Log || e.A is not (2071 or 2072))
+                continue;
+            var near = events.Select((x, at) => (x, at)).Where(p => p.x.Kind == K.FateEnd && Math.Abs(p.x.Ms - e.Ms) <= 250 &&
+                !events.Skip(Math.Min(i, p.at)).Take(Math.Abs(i - p.at)).Any(g => g.Kind == K.Gap)).ToArray();
+            var ids = near.Select(p => p.x.A).Distinct().ToArray();
+            if (ids.Length == 1 && near.Any(p => p.at > i))
+                after++;
+            expected.Add((e.Ms, e.B, ids.Length == 1 ? ids[0] : null));
+        }
+        var (rig, _) = Replay(events, chat: false);
+        var rows = rig.Finish().Where(r => r.NoticeRow is 2071 or 2072).ToList();
+        Assert.Equal(expected.Count, rows.Count);
+        for (var i = 0; i < rows.Count; i++)
+            Assert.True(expected[i].Fate == rows[i].FateRewardId, $"row {i} at {expected[i].Ms} ms: expected {expected[i].Fate}, got {rows[i].FateRewardId}");
+        Assert.True(after >= 5, $"{after} rows had their FATE end packet after them");
     }
 
     // ---- kind 23 net, ledger balance ----

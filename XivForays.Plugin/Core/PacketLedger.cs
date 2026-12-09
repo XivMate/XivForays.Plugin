@@ -73,6 +73,14 @@ internal sealed partial class PacketLedger
     public bool Disabled { get { lock (gate) return disabled; } }
     public PacketPath PathState { get { lock (gate) return path; } }
     public PacketPathWhy Why { get { lock (gate) return why; } }
+
+    /// <summary>The visit the ledger's entries belong to; null when no scope is set yet (fresh, or just reset).</summary>
+    public Guid? ScopeVisit { get { lock (gate) return visit; } }
+
+    /// <summary>True when <see cref="EnsureScope"/> with these values would reset the ledger for another visit or territory.</summary>
+    public bool WouldLeaveScope(Guid currentVisit, uint currentTerritory)
+    { lock (gate) return visit != null && (visit != currentVisit || territory != currentTerritory); }
+
     public LedgerEntry[] Entries { get { lock (gate) return entries.ToArray(); } }
 
     /// <summary>Integration receives every settle, including automatic scope resets and overflow, before history is removed.</summary>
@@ -150,6 +158,12 @@ internal sealed partial class PacketLedger
 
     public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
         category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
+    /// <summary>
+    /// The module's gate: the kill drop rows 1232 and 1233 are read in Eureka only (job 1508P), so outside Eureka they never
+    /// enter the ledger.
+    /// </summary>
+    public static bool AcceptsNotice(uint row, bool inEureka) => AcceptsNotice(row) && (inEureka || row is not (1232 or 1233));
+
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
 
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>

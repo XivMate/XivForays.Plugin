@@ -247,8 +247,20 @@ internal sealed partial class ForaySignalModule
 
     private (long? KillGap, long? ChainGap, uint? NameId, byte? Level) lastGainExtra;
 
-    private void PrepareLedgerScope() =>
+    private void PrepareLedgerScope()
+    {
+        // Held loot of the visit being left is finalized against its own ledger first (job 1508P), before the scope resets.
+        try
+        {
+            PacketLootRecords.DrainBeforeScopeChange(burst, ledger, forayService.VisitId, forayService.TerritoryId,
+                Environment.TickCount64, SendBurstRecord);
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
+        }
         ledger.EnsureScope(forayService.VisitId, forayService.TerritoryId, forayService.RecordingVersion);
+    }
 
     private string FateName(uint? id) =>
         id is { } fate && data.GetExcelSheet<Lumina.Excel.Sheets.Fate>().TryGetRow(fate, out var row) ? row.Name.ExtractText() : "";

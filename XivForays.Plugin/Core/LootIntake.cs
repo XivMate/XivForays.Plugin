@@ -11,7 +11,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal sealed class LootIntake(LootPairing pairing)
 {
     /// <param name="Record">True when the caller records this pickup; false when the other route already did.</param>
-    internal readonly record struct RowResult(bool Record, uint ItemId, uint Quantity);
+    /// <param name="ChatOrdinal">When the chat line recorded the pickup first: that record's notice ordinal (null when unknown).</param>
+    internal readonly record struct RowResult(bool Record, uint ItemId, uint Quantity, long? ChatOrdinal = null);
 
     /// <summary>
     /// A loot LogMessage row. Null when the row is not loot for this zone (the new item rows count in Eureka only), so
@@ -23,9 +24,16 @@ internal sealed class LootIntake(LootPairing pairing)
             return null;
         if (LogNotices.Loot(row, parameter) is not { } loot)
             return null;
-        return new RowResult(pairing.Records(LootPairing.Route.Structured, visit, loot.ItemId, loot.Quantity, monoMs),
-            loot.ItemId, loot.Quantity);
+        var record = pairing.Records(LootPairing.Route.Structured, visit, loot.ItemId, loot.Quantity, monoMs, out var chatOrdinal);
+        return new RowResult(record, loot.ItemId, loot.Quantity, chatOrdinal);
     }
+
+    /// <summary>
+    /// The chat route made a record: tell the pairing its notice ordinal, so an item row that arrives after the chat line
+    /// can enrich that record (the row's kill link, FATE id and row id) before it leaves the burst hold.
+    /// </summary>
+    public void NoteChatRecord(Guid visit, uint itemId, uint? quantity, long ordinal) =>
+        pairing.NoteOrdinal(LootPairing.Route.Fallback, visit, itemId, quantity, ordinal);
 
     /// <summary>What a loot chat line came to: not taken, taken as a pickup, or the same pickup the row route already recorded.</summary>
     internal enum ChatOutcome : byte

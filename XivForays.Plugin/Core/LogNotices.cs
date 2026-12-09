@@ -355,15 +355,26 @@ internal sealed class LootPairing
         Fallback = 2
     }
 
-    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem);
+    private readonly record struct Token(Route Path, Guid Visit, uint Item, uint? Quantity, long AtMs, uint? SourceItem,
+        long? Ordinal = null);
 
     private readonly List<Token> tokens = new();
 
     public int Count => tokens.Count;
 
     /// <summary>True when this path should record the notice (the other path has not taken it).</summary>
-    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null)
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, uint? sourceItem = null) =>
+        Records(path, visit, itemId, quantity, monoMs, out _, sourceItem);
+
+    /// <summary>
+    /// As <see cref="Records(Route, Guid, uint, uint?, long, uint?)"/>; when the other path already recorded the pickup,
+    /// <paramref name="otherOrdinal"/> is the notice ordinal of that record (null when it was not told, see
+    /// <see cref="NoteOrdinal"/>), so a late row can find the record the chat line made.
+    /// </summary>
+    public bool Records(Route path, Guid visit, uint itemId, uint? quantity, long monoMs, out long? otherOrdinal,
+        uint? sourceItem = null)
     {
+        otherOrdinal = null;
         tokens.RemoveAll(t => monoMs - t.AtMs > TokenMs);
         var item = BaseItem(itemId);
         for (var i = 0; i < tokens.Count; i++)
@@ -372,6 +383,7 @@ internal sealed class LootPairing
             if (t.Path == path || t.Visit != visit || t.Item != item || t.SourceItem != sourceItem ||
                 t.Quantity is { } q && quantity is { } mine && q != mine)
                 continue;
+            otherOrdinal = t.Ordinal;
             tokens.RemoveAt(i);
             return false;
         }
@@ -380,6 +392,16 @@ internal sealed class LootPairing
             tokens.RemoveAt(tokens.FindIndex(t => t.Path == path));
         tokens.Add(new Token(path, visit, item, quantity, monoMs, sourceItem));
         return true;
+    }
+
+    /// <summary>Tells the pairing which record (notice ordinal) the newest token of this path made.</summary>
+    public void NoteOrdinal(Route path, Guid visit, uint itemId, uint? quantity, long ordinal, uint? sourceItem = null)
+    {
+        var item = BaseItem(itemId);
+        var at = tokens.FindLastIndex(t => t.Path == path && t.Visit == visit && t.Item == item && t.Quantity == quantity &&
+                                           t.SourceItem == sourceItem && t.Ordinal == null);
+        if (at >= 0)
+            tokens[at] = tokens[at] with { Ordinal = ordinal };
     }
 
     public void Clear() => tokens.Clear();

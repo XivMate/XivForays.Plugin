@@ -64,6 +64,10 @@ internal sealed partial class ForaySignalModule
         return enemies.DescribeEntity(death.Entity);
     }
 
+    /// <summary>The enemy track of a loot record's owner death. The caller has checked the ledger still holds the record's visit.</summary>
+    private Guid? LootOwnerTrack(Observation record) =>
+        record.PktOwnerSeq is { } seq && ledger.DeathOf(seq) is { } death ? enemies.DescribeEntity(death.Entity)?.EnemyTrackId : null;
+
     private Observation StampLightIdentity(Observation record)
     {
         var result = record;
@@ -90,8 +94,6 @@ internal sealed partial class ForaySignalModule
         {
             result = PacketStamp.AtEmit(StampPacketChain(record), ledger.PathState, ledger.Why,
                 PacketStamp.BalanceFor(record, ledger, defeatPacketSeqs));
-            if (record.VisitId == forayService.VisitId)
-                result = PacketLootRecords.AtEmit(result, ledger, r => PacketOwner(r)?.EnemyTrackId);
             if (record.VisitId == forayService.VisitId)
                 result = PacketExpRecords.Apply(result, ledger);
             else if (result.Kind == ObservationKind.ElementalExp && result.NoticeRow == 9051)

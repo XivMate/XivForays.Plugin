@@ -12,7 +12,7 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
   LogMessage row with the same item within 300 ms: row 1232 (354), 1233 (263), 2072 (273), 2071 (14). Replaying the
   rows alone over two full sessions gives the same units per item as the chat records, exactly.
 - Parameters (item first): 1232 `[item, 0]` quantity 1; 1233 `[item, quantity]`; 2071 `[item]` quantity 1; 2072
-  `[item, quantity]`. Game sheet (analysis/gamedata/LogMessage.csv): 1232 and 1233 "You obtain ... (Limited-time bonus
+  `[item, quantity]`. The game's LogMessage sheet: 1232 and 1233 "You obtain ... (Limited-time bonus
   activated!)", LogKind 62, second person only (the player's own pickups). 2071/2072 are the FATE reward rows.
 - The plugin today knows only rows 657, 3538, 3599 as loot (never seen for items), so these four rows land in the kind
   23 notice net and the item comes only from the chat line.
@@ -30,30 +30,46 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 1. **Rows as the primary route.** `LogNotices.LootRows` gains 1232, 1233, 2071, 2072 with a per-row parameter layout
    (item first; a missing or 0 quantity reads as 1); 657/3538/3599 keep their layout. They go through the existing
    structured path in `OnLogMessage` and `LootPairing` (Structured vs chat Fallback, by visit, item and quantity), so a
-   pickup is one record whichever path comes first. Eureka recordable zones only (where the rows were seen).
+   pickup is one record whichever path comes first. Eureka recordable zones only (where the rows were seen); the kill drop
+   rows 1232 and 1233 also enter the ledger as notices in Eureka only.
 2. **Kill link by packet.** The ledger pairs the row to its 517 (same row, same item, within the pair window) through
    the existing notice pairing (`IsPairable`, `Matches` in `PacketLedger.Link.cs`). The 517 joins `RewardKind` as kind 4,
-   so `ComputeLink` gives it a link: one death packet in the 150 ms before and no FATE packet = Linked to that death
-   (the dying enemy's entity gives the record's enemy, as for chain and EXP); several deaths = Grouped with every
-   candidate, never guessed (D2); FATE packet = FATE associated. Kind 4 never consumes the death, so several award lines
+   so `ComputeLink` gives it a link: exactly one death packet in the 150 ms before = Linked to that death, also when a FATE
+   broadcast (2353, 2357) is in the span (the FATE packets stay listed; chain, EXP and kettle awards keep GroupedDeathAndFate
+   there), and the dying enemy's entity gives the record's enemy, as for chain and EXP; several deaths = Grouped with every
+   candidate (at most 8 listed), never guessed (D2); no death and a FATE packet = FATE associated. A Linked row keeps
+   `expLinkMethod` open and carries `defeatTrackId` without `defeatBy`; verdicts 3 and 4 leave `defeatTrackId` empty. Kind 4 never consumes the death, so several award lines
    of one kill (crystal plus logogram) all link to it. The sub 1 twin gets no link and no record. The record carries
    the same `Pkt*` link fields chain and EXP records already upload, and one new field `pktOrderDeathSeq` (for area pulls): the death packet directly before the 517 in capture order with no other death between them, within the
    150 ms span, null when none; equal to the owner when Linked. In 62 of 62 multi-death bursts every award directly follows
    its death in packet order. The verdict and `OwnerDeathSeq` are unchanged (Grouped keeps every candidate and no owner).
 3. **FATE id by packet.** For rows 2071/2072 the FATE is the unique 2357 within 250 ms either side of the row (the
    record waits in the existing burst hold, 1 s, for a 2357 that comes after; the FATE id is decided when the record leaves the hold). One FATE id: the record's
-   `fateRewardId` hint, which `FateRewardTracker` already prefers (FateRewards.cs, `NoteLoot` passes
-   `lootNotice.FateRewardId`). Two or more ids, or none: no hint and never the nearest by time; the existing rules
-   apply. Hinted loot never needs the reward window to list the item: the window shows only 3 item slots
-   and stays the source of rank, title, EXP and Poetics only.
+   `fateRewardId` hint, which `FateRewardTracker` uses. Two or more ids, or none: no hint and never the nearest by time. One assignment policy
+   (`FateRewardTracker.Assign`): a record with a FATE id goes only to the pending completion with exactly that id, and stays
+   unassigned when there is none (evicted, or its period does not fit), never to another FATE; the item rows 1232 and 1233 are
+   kill and coffer drops, never FATE reward items; a row 2071 or 2072 without a unique FATE id goes to the one pending
+   completion whose reward period fits, else it stays unassigned. The reward window's item list is never used for row loot
+   (the window shows only 3 item slots and stays the source of rank, title, EXP and Poetics). A chat-only record (no row, the
+   fallback) keeps the older rules unchanged. The tracker finds a noted loot by visit and notice ordinal, so identical rows
+   (same item, quantity and millisecond) stay separate.
+3a. **Chat line before the row.** The chat route can record a pickup before its row arrives. The pairing then remembers the
+   record's notice ordinal; the row finds that record in the burst hold and sets its row id, row tick and award packet pairing
+   (`PacketLootRecords.EnrichFromRow`), so the record ends up as if the row had come first (same kill link, FATE id and
+   quantity). If the record already left the hold (the row came more than 1 s after the chat line), the row is counted in
+   Debug as "row after chat, record gone" and the record stays chat-only. This is the known limit.
+3b. **Visit or territory change in the hold.** Held loot of the visit being left is sent through the normal path (finalized
+   against that visit's ledger and enemy lookup, then noted by the tracker) before the ledger scope resets and before the
+   tracker assigns the departed visit's completions (`PacketLootRecords.DrainBeforeScopeChange`). A recording toggle change
+   still discards the hold, as before.
 4. **Overspill.** Late rewards: none seen; a row with no 2357 in its span is still recorded as kind 9 (never dropped)
    with no FATE id rather than a guessed one. Loot of kill A arriving after kill B's death: both deaths are in the
    award's 150 ms span, so it is Grouped [A, B], never given to B. Several award lines for one reward: each line is
    its own record with the same link or FATE id.
 5. **Inventory check (diagnostic only).** Where Dalamud's inventory change event is already subscribed (Eureka, kind
    26), a loot row with a same-item bag gain within 500 ms counts as confirmed. Debug line only, nothing uploaded.
-6. **Debug.** Technical details adds `Loot rows: taken T, paired with chat P, confirmed by inventory C of N`, beside the
-   existing loot chat line.
+6. **Debug.** Technical details adds `Loot rows: taken T, paired with chat P, confirmed by inventory C of N, row after chat, record gone G`, beside the
+   existing loot chat line. T and P count the four item rows only (not gil, not rows 657, 3538, 3599).
 
 ## Upload changes
 
@@ -73,8 +89,10 @@ HQ flags. Whether the rows still fire with loot hidden in every chat tab is unte
 - `LootIntake` (Core) holds the row and chat decisions and the pairing, so the tests drive the real code; the module only
   supplies game values. `PacketLootRecords` (Core) stamps the row at receipt (pairing with the 517 for 1232 and 1233) and, when the
   record leaves the burst hold, sets `defeatTrackId` for a Linked kill drop and `fateRewardId` for a FATE reward row.
-- `FateRewardTracker.NoteLoot` still runs at `Emit`; `ReviseLoot` runs after the final stamp and gives the noted loot its FATE
-  id (no item evidence needed) or drops it when it turned out to be a packet-linked kill drop.
+- `FateRewardTracker.NoteLoot` still runs at `Emit`; `PacketLootRecords.Finalize` is the one sequence `SendSignal` runs for
+  loot (packet values at the point the record leaves the hold, then `ReviseLoot`), and the tests call the same method. It gives
+  the noted loot its row and FATE id (no item evidence needed) and marks it final, or drops it when it turned out to be a
+  kill or coffer drop row or a packet-linked kill drop. A row loot waits for its final record before it can be assigned.
 - `IsUnmatchedPacket` no longer requires a pairing for kind 4: its balance is the item evidence (`NoteLoot`), as before.
   A row 1232 or 1233 with no award packet counts as an unmatched notice in the ledger alarms.
 - The packet fallback restores `defeatTrackId` and `fateRewardId` if the packet path goes off before upload.

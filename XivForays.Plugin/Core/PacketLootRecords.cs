@@ -35,6 +35,39 @@ internal static class PacketLootRecords
     }
 
     /// <summary>
+    /// An item row that arrives after its chat line: the chat route already made the record (no row, no packet link). The
+    /// held record takes the row, the row's own tick and, for a kill drop row, the award packet pairing, exactly as a record
+    /// made from the row would have.
+    /// </summary>
+    public static Observation EnrichFromRow(Observation held, uint row, int itemParameter, long tickUs, PacketLedger ledger) =>
+        held.NoticeRow != null ? held : StampRow(held with { NoticeRow = row }, row, itemParameter, tickUs, ledger);
+
+    /// <summary>
+    /// The one finalize sequence for a loot record that leaves the burst hold (job 1508P): the packet values first, then
+    /// the FATE reward tracker re-reads the loot it noted at Emit. <paramref name="inLedgerScope"/> is false when the ledger
+    /// no longer holds this record's visit; the packet values are then not applied (never read from another visit).
+    /// </summary>
+    public static Observation Finalize(Observation record, PacketLedger ledger, Func<Observation, Guid?> ownerTrack,
+        FateRewardTracker tracker, bool inLedgerScope = true)
+    {
+        var final = inLedgerScope ? AtEmit(record, ledger, ownerTrack) : record;
+        if (final.Kind == ObservationKind.Loot && final.NoticeRow is { } row && LogNotices.IsPacketLootRow(row))
+            tracker.ReviseLoot(final);
+        return final;
+    }
+
+    /// <summary>
+    /// Before the ledger leaves its visit or territory: held loot of that visit is sent now, through the normal path, so it
+    /// is finalized against the ledger and enemy lookup it was recorded in. The caller resets the ledger scope after.
+    /// </summary>
+    public static void DrainBeforeScopeChange(BurstContext burst, PacketLedger ledger, Guid visit, uint territory, long now,
+        Action<Observation> send)
+    {
+        if (ledger.WouldLeaveScope(visit, territory))
+            burst.DrainWhere(r => r.Kind == ObservationKind.Loot, now, send);
+    }
+
+    /// <summary>
     /// At the point the record leaves the burst hold: a Linked kill drop takes its enemy from the death packet
     /// (<paramref name="ownerTrack"/> resolves the owner death to the enemy track in memory), and a FATE reward row takes the
     /// FATE id when exactly one distinct 2357 FATE id lies within <see cref="FateSpanUs"/> either side of the row. Two or

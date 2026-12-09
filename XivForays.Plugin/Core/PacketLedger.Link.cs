@@ -49,10 +49,12 @@ internal sealed partial class PacketLedger
         var fates = entries.Where(e => e.Category is 2353 or 2357 && Within(e.TickUs, packet.TickUs, OwnershipUs))
             .OrderBy(e => e.Seq).Select(e => new LedgerFate(e.Seq, e.TickUs, (ushort)e.Category, e.A1, e.A2)).ToArray();
         var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
-            (fates.Length == 0 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
+            (fates.Length == 0 || kind == 4 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
-        // Kind 4 (item award 517 of a kill drop): the death packet directly before it in capture order, if it is in the span.
+        // Kind 4 (item award 517 of a kill drop): exactly one death in the span owns it even when a FATE broadcast (2353, 2357)
+        // is also in the span (the FATE packets stay listed); chain, EXP and kettle awards keep GroupedDeathAndFate.
+        // The death packet directly before it in capture order, if it is in the span.
         long? orderDeath = null;
         if (kind == 4)
         {

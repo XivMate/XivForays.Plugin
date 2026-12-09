@@ -1,6 +1,6 @@
 namespace XivForays.Plugin.Tests;
 
-// Recorded by the maintainer's dev build (observer logs of 6 Dec and 8 Dec 2026), reduced to numbers only for job 1508P:
+// Recorded by a dev build in two sessions (observer logs), reduced to numbers only:
 // A(ms, category, row or sub, item, quantity) = item award packet for the local player (ActorControl 517: row, item, a3;
 // director 109 sub 1: item, quantity); F(ms, fate) = FATE end packet 2357; I(ms, item, delta) = bag (containers 0 to 3)
 // stack change from the inventory packets, per slot against its last known stack (a slot that changed from one item to
