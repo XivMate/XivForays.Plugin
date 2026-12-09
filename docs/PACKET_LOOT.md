@@ -16,7 +16,8 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
   activated!)", LogKind 62, second person only (the player's own pickups). 2071/2072 are the FATE reward rows.
 - The plugin today knows only rows 657, 3538, 3599 as loot (never seen for items), so these four rows land in the kind
   23 notice net and the item comes only from the chat line.
-- The rows reach the plugin on every client setting; only the chat line route depends on text and the Name Display Type.
+- The rows carry ids and numbers only, so client language and Name Display Type do not change them; only the chat line
+  route depends on text. Whether they still arrive with the loot channel hidden in every chat tab is not yet tested.
 - Kill drops also send ActorControl 517 (a1 = the same row 1232/1233, a2 item) about 6 ms before the row, and a director
   109 sub 1 twin. Award lag after the death packet: median 0.4 ms, 99 percent 10 ms, max 74 ms (822 awards).
 - FATE rewards send no 517. All reward lines of one FATE arrive in one frame (within 13 microseconds). The FATE end
