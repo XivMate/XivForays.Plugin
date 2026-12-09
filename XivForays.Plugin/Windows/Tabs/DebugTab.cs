@@ -19,9 +19,7 @@ internal class DebugTab(
     ForayService forays,
     LightGainLog lightGains,
     PacketLedger ledger,
-#if XIVFORAYS_DEV
     Plugin plugin,
-#endif
     ObservationService observations) : ITab
 {
     private static readonly Vector4 StatusGood = new(0.52f, 0.90f, 0.55f, 1f);
@@ -110,7 +108,7 @@ internal class DebugTab(
         var territory = forays.TerritoryId;
         var recording = new DebugStatus.Recording(territory, !configuration.RecordsNothing,
             forays.IsContentEnabled(territory),
-            Plugin.ObjectTable.LocalPlayer != null && forays.IsInRecordableTerritory());
+            Plugin.ObjectTable.LocalPlayer != null && forays.IsInRecordableTerritory() && forays.IsRecorder);
 
         ImGui.TextUnformatted("Status");
         ImGui.PushTextWrapPos(0);
@@ -119,7 +117,8 @@ internal class DebugTab(
                      plugin.RecorderStatus, plugin.UnattachedObserverHooks,
 #endif
                      configuration.CanCrowdsourceData, recording, uploads, now,
-                     poseCapture.ReadFailures, poseCapture.DroppedNonFinite))
+                     poseCapture.ReadFailures, poseCapture.DroppedNonFinite,
+                     plugin.RecorderLease is { } lease ? new DebugStatus.LeaseStatus(lease.State, lease.Takeovers) : null))
             ImGui.TextColored(line.Ok ? StatusGood : StatusBad, line.Text);
         ImGui.PopTextWrapPos();
     }

@@ -76,6 +76,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public Configuration.Configuration Configuration { get; init; }
 
+    /// <summary>One copy records per game process (job 1508G). Created first so every capture gate can see it.</summary>
+    internal Core.RecorderLease? RecorderLease { get; private set; }
+
     public readonly WindowSystem WindowSystem = new("XivMate");
     private ServiceProvider provider;
     private Core.MemoryReport? memoryReport;
@@ -103,6 +106,16 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
+        try
+        {
+            RecorderLease = new Core.RecorderLease(() => Core.RecorderLease.OpenSlot(),
+                () => Environment.TickCount64, m => Log?.Warning(m));
+            Framework.Update += TickRecorderLease;
+        }
+        catch (Exception)
+        {
+            RecorderLease = null; // fail open: record as before
+        }
 #if XIVFORAYS_DEV
         // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
         zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
@@ -187,6 +200,8 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 #endif
+
+    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick();
 
     private void SetupServices()
     {
@@ -302,6 +317,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        // Job 1508G: hand the recorder lease over first, before any other dispose can throw, so a reload starts recording at once.
+        Framework.Update -= TickRecorderLease;
+        RecorderLease?.Dispose();
 #if DEV_SCANNER
         devScanner?.Dispose();
 #endif

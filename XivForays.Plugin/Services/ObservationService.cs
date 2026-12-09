@@ -172,6 +172,10 @@ internal sealed class ObservationService(
 
     internal bool TryRecord(Observation observation)
     {
+        // Standby backstop (job 1508G): while another copy of the plugin records in this game, nothing new is queued.
+        // Records queued before stay and keep uploading.
+        if (!forayService.IsRecorder)
+            return false;
         // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
         // require the existing independent Kugane lockbox path.
         if (QuestCapture.IsQuestKind(observation.Kind))

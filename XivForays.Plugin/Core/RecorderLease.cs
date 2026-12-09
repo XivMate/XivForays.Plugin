@@ -1,0 +1,199 @@
+using System;
+using System.Threading;
+
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+internal enum LeaseState { Holder, Standby, FailOpen }
+
+/// <summary>
+/// One copy of the plugin records per game process (job 1508G). The lease is two plain numbers in a process-wide
+/// slot (an AppDomain data entry holding a long[2]: owner token, last renew in clock ms), changed with Interlocked
+/// compare-and-swap. No kernel objects, no names, nothing about the character or account. A copy that cannot use the
+/// slot fails open (records as before).
+/// </summary>
+internal sealed class RecorderLease : IDisposable
+{
+    internal const long RenewMs = 1000;
+    internal const long RetryMs = 2000;
+    internal const long StaleMs = 10000;
+    internal const int StaleChecksNeeded = 2;
+    private const string SlotKey = "XivForays.RecorderLease.v1";
+
+    private readonly Func<long> clock;
+    private readonly Action<string>? warn;
+    private readonly long token;
+    private long[]? slot;
+    private long lastAction;
+    private long previousTick;
+    private int staleChecks;
+    private volatile bool disposed;
+    private volatile LeaseState state = LeaseState.Standby;
+    private int takeovers;
+
+    public RecorderLease(Func<long[]> openSlot, Func<long> clock, Action<string>? warn = null, long? token = null)
+    {
+        this.clock = clock;
+        this.warn = warn;
+        this.token = token ?? NewToken();
+        try
+        {
+            slot = openSlot();
+            if (slot.Length != 2)
+                throw new InvalidOperationException("lease slot has an unexpected shape");
+            previousTick = clock();
+            TryAcquire(previousTick, initial: true);
+        }
+        catch (Exception ex)
+        {
+            FailOpen(ex);
+        }
+    }
+
+    /// <summary>Raised when this copy takes the lease over from another copy (not on the first acquire).</summary>
+    public event Action? TookOver;
+
+    /// <summary>Raised when this copy was holder and finds another copy owns the lease now.</summary>
+    public event Action? Lost;
+
+    public LeaseState State => state;
+    public int Takeovers => Volatile.Read(ref takeovers);
+
+    /// <summary>The gate: false only while another copy holds the lease.</summary>
+    public bool Recording => state != LeaseState.Standby;
+
+    /// <summary>The slot every real copy in this game process shares (created once, under a lock).</summary>
+    internal static long[] OpenSlot(string? key = null)
+    {
+        var domain = AppDomain.CurrentDomain;
+        var name = key ?? SlotKey;
+        lock (domain)
+        {
+            var existing = domain.GetData(name);
+            if (existing is long[] slot)
+                return slot;
+            if (existing != null)
+                throw new InvalidOperationException("lease slot has an unexpected type");
+            var created = new long[2];
+            domain.SetData(name, created);
+            return created;
+        }
+    }
+
+    /// <summary>Called every frame; does work once per second (holder) or two seconds (standby).</summary>
+    public void Tick()
+    {
+        if (disposed || state == LeaseState.FailOpen)
+            return;
+        try
+        {
+            var now = clock();
+            var ownGap = now - previousTick;
+            previousTick = now;
+            if (state == LeaseState.Holder)
+            {
+                if (now - lastAction >= RenewMs)
+                    Renew(now);
+            }
+            else if (now - lastAction >= RetryMs)
+                TryAcquire(now, initial: false, ownGap);
+        }
+        catch (Exception ex)
+        {
+            FailOpen(ex);
+        }
+    }
+
+    /// <summary>Marks this copy disposed first (a leaked frame handler can never take the lease again), then hands the lease over at once.</summary>
+    public void Dispose()
+    {
+        disposed = true;
+        var s = slot;
+        if (s == null)
+            return;
+        Interlocked.CompareExchange(ref s[0], 0, token);
+        if (state == LeaseState.Holder)
+            state = LeaseState.Standby;
+    }
+
+    private void TryAcquire(long now, bool initial, long ownGap = 0)
+    {
+        var s = slot!;
+        var seen = Interlocked.Read(ref s[0]);
+        var won = false;
+        if (seen == token)
+            won = true;
+        else if (seen == 0)
+        {
+            Interlocked.Exchange(ref s[1], now);
+            won = Interlocked.CompareExchange(ref s[0], token, 0) == 0;
+            staleChecks = 0;
+        }
+        else if (!initial && now - Interlocked.Read(ref s[1]) >= StaleMs && ownGap < RetryMs)
+        {
+            // Stale only when our own previous tick was recent (a hitch that paused every copy is not a death),
+            // and only after consecutive stale checks.
+            if (++staleChecks >= StaleChecksNeeded)
+            {
+                Interlocked.Exchange(ref s[1], now);
+                won = Interlocked.CompareExchange(ref s[0], token, seen) == seen;
+                staleChecks = 0;
+            }
+        }
+        else
+            staleChecks = 0;
+        lastAction = now;
+        if (won && disposed)
+        {
+            Interlocked.CompareExchange(ref s[0], 0, token);
+            return;
+        }
+        if (!won)
+        {
+            state = LeaseState.Standby;
+            return;
+        }
+        Interlocked.Exchange(ref s[1], now);
+        var wasStandby = state == LeaseState.Standby;
+        state = LeaseState.Holder;
+        if (wasStandby && !initial)
+        {
+            Interlocked.Increment(ref takeovers);
+            TookOver?.Invoke();
+        }
+    }
+
+    private void Renew(long now)
+    {
+        var s = slot!;
+        lastAction = now;
+        if (Interlocked.Read(ref s[0]) == token)
+        {
+            Interlocked.Exchange(ref s[1], now);
+            return;
+        }
+        state = LeaseState.Standby;
+        Lost?.Invoke();
+    }
+
+    private void FailOpen(Exception ex)
+    {
+        state = LeaseState.FailOpen;
+        slot = null;
+        try { warn?.Invoke($"Recorder lease unavailable, recording as normal ({ex.GetType().Name})"); } catch (Exception) { }
+    }
+
+    private static long NewToken()
+    {
+        long value;
+        do
+            value = Random.Shared.NextInt64();
+        while (value == 0);
+        return value;
+    }
+}
+
+/// <summary>The standby backstop used where a record is about to be queued (pure, so it is testable).</summary>
+internal static class RecorderGate
+{
+    public static bool Admit(RecorderLease? lease) => lease == null || lease.Recording;
+}

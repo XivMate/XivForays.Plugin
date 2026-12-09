@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using Xunit;
+
+namespace XivForays.Plugin.Tests;
+
+public class RecorderLeaseTests
+{
+    private sealed class Clock
+    {
+        public long Now = 100_000;
+        public long Read() => Interlocked.Read(ref Now);
+    }
+
+    private static RecorderLease Open(long[] slot, Clock clock, List<string>? warnings = null) =>
+        new(() => slot, clock.Read, warnings == null ? null : warnings.Add);
+
+    /// <summary>Moves time in one second steps, ticking every copy at each step (frames are far more often in the game).</summary>
+    private static void Advance(Clock clock, long ms, params RecorderLease[] leases)
+    {
+        for (long t = 0; t < ms; t += 1000)
+        {
+            clock.Now += 1000;
+            foreach (var l in leases) l.Tick();
+        }
+    }
+
+    [Fact]
+    public void TwoInstancesRacingGiveExactlyOneHolderAndTheStandbyNeverRecords()
+    {
+        for (var round = 0; round < 300; round++)
+        {
+            var slot = RecorderLease.OpenSlot("test-" + Guid.NewGuid().ToString("N"));
+            var clock = new Clock();
+            var leases = new RecorderLease?[2];
+            using var barrier = new Barrier(2);
+            Task.WaitAll(new[] { 0, 1 }.Select(i => Task.Run(() =>
+            {
+                barrier.SignalAndWait();
+                leases[i] = Open(slot, clock);
+            })).ToArray());
+            Assert.Equal(1, leases.Count(l => l!.State == LeaseState.Holder));
+            Assert.Equal(1, leases.Count(l => l!.State == LeaseState.Standby));
+            Assert.Equal(1, leases.Count(l => l!.Recording));
+            Assert.False(leases.Single(l => l!.State == LeaseState.Standby)!.Recording);
+        }
+    }
+
+    [Fact]
+    public void ReloadHandsOverAtOnceWithoutWaitingForTheStaleLimit()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var first = Open(slot, clock);
+        var second = Open(slot, clock);
+        Assert.Equal(LeaseState.Holder, first.State);
+        Assert.Equal(LeaseState.Standby, second.State);
+
+        first.Dispose();
+        Advance(clock, RecorderLease.RetryMs, second);
+        Assert.Equal(LeaseState.Holder, second.State);
+        Assert.True(second.Recording);
+        Assert.Equal(1, second.Takeovers);
+
+        var third = Open(slot, clock);
+        Assert.False(third.Recording);
+        second.Dispose();
+        Advance(clock, RecorderLease.RetryMs, third);
+        Assert.True(third.Recording);
+    }
+
+    [Fact]
+    public void ALeakedHolderIsTakenOverAfterTenSecondsAndSeesItLostOnItsNextRenew()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var leaked = Open(slot, clock);
+        var other = Open(slot, clock);
+        var lost = 0;
+        var tookOver = 0;
+        leaked.Lost += () => lost++;
+        other.TookOver += () => tookOver++;
+
+        Advance(clock, 8000, other); // leaked stops renewing
+        Assert.False(other.Recording);
+        Advance(clock, 6000, other);
+        Assert.Equal(LeaseState.Holder, other.State);
+        Assert.Equal(1, other.Takeovers);
+        Assert.Equal(1, tookOver);
+
+        Advance(clock, 1000, leaked);
+        Assert.Equal(LeaseState.Standby, leaked.State);
+        Assert.False(leaked.Recording);
+        Assert.Equal(1, lost);
+    }
+
+    [Fact]
+    public void ASingleInstanceAcquiresAtOnceAndStaysHolderAcrossManyRenews()
+    {
+        var clock = new Clock();
+        var lease = Open(new long[2], clock);
+        Assert.True(lease.Recording);
+        Assert.Equal(LeaseState.Holder, lease.State);
+        for (var i = 0; i < 500; i++)
+        {
+            Advance(clock, 1000, lease);
+            Assert.Equal(LeaseState.Holder, lease.State);
+        }
+        Assert.Equal(0, lease.Takeovers);
+    }
+
+    [Fact]
+    public void WhenTheSlotFailsTheGateIsOpenAndItRecords()
+    {
+        var warnings = new List<string>();
+        var clock = new Clock();
+        var lease = new RecorderLease(() => throw new InvalidOperationException("no slot"), clock.Read, warnings.Add);
+        Assert.Equal(LeaseState.FailOpen, lease.State);
+        Assert.True(lease.Recording);
+        Advance(clock, 5000, lease);
+        Assert.True(lease.Recording);
+        Assert.Single(warnings);
+
+        var wrongShape = new RecorderLease(() => new long[3], clock.Read);
+        Assert.Equal(LeaseState.FailOpen, wrongShape.State);
+        Assert.True(wrongShape.Recording);
+    }
+
+    [Fact]
+    public void TakingOverRaisesTheCallbackOnceAndNotOnFirstAcquireOrRenew()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var first = Open(slot, clock);
+        var second = Open(slot, clock);
+        var firstRaised = 0;
+        var secondRaised = 0;
+        first.TookOver += () => firstRaised++;
+        second.TookOver += () => secondRaised++;
+
+        Advance(clock, 5000, first, second);
+        Assert.Equal(0, firstRaised);
+        Assert.Equal(0, secondRaised);
+
+        first.Dispose();
+        Advance(clock, 4000, second);
+        Assert.Equal(1, secondRaised);
+    }
+
+    [Fact]
+    public void ADisposedInstanceNeverTakesTheLeaseAgain()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var holder = Open(slot, clock);
+        var leaked = Open(slot, clock);
+        leaked.Dispose();
+        holder.Dispose();
+        Advance(clock, 20000, leaked); // a leaked frame handler keeps calling Tick on the disposed copy
+        Assert.Equal(0, slot[0]);
+        Assert.False(leaked.Recording);
+    }
+
+    [Fact]
+    public void AHitchThatPausesBothCopiesDoesNotCauseATakeover()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var holder = Open(slot, clock);
+        var other = Open(slot, clock);
+        Advance(clock, 3000, holder, other);
+
+        clock.Now += 15000; // both copies were paused, then resume; the holder has not yet had a turn
+        other.Tick();
+        other.Tick();
+        Advance(clock, 2000, other); // standby checks again, still inside the guard after the first recent tick
+        Assert.Equal(LeaseState.Standby, other.State);
+        holder.Tick();
+        Assert.Equal(LeaseState.Holder, holder.State);
+        Advance(clock, 6000, holder, other);
+        Assert.Equal(LeaseState.Standby, other.State);
+        Assert.Equal(0, other.Takeovers);
+    }
+
+    [Fact]
+    public void StandbyLeavesTheBatcherEmptyOverAScriptedVisit()
+    {
+        var slot = new long[2];
+        var clock = new Clock();
+        var holder = Open(slot, clock);
+        var standby = Open(slot, clock);
+        var batcher = new ObservationBatcher();
+        for (var i = 0; i < 100; i++)
+        {
+            Advance(clock, 1000, holder, standby);
+            if (RecorderGate.Admit(standby))
+                batcher.Enqueue(new Observation { Kind = ObservationKind.EnemySpawnPose, ObservedAtMs = i, TerritoryId = 732 });
+        }
+        Assert.Equal(0, batcher.PendingCount);
+        Assert.False(batcher.HasWork);
+
+        Assert.True(RecorderGate.Admit(holder));
+        Assert.True(RecorderGate.Admit(null));
+    }
+
+    [Fact]
+    public void StandbyShowsTheStandbyLineAndLeaseState()
+    {
+        var recording = new DebugStatus.Recording(ForayZones.EurekaPagos, true, true, true);
+        var uploads = new UploadStatus(0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, 0);
+        var lines = DebugStatus.Format(
+#if XIVFORAYS_DEV
+            default, [],
+#endif
+            true, recording, uploads, DateTimeOffset.UnixEpoch, 0, 0, new DebugStatus.LeaseStatus(LeaseState.Standby, 0)).ToArray();
+        Assert.Equal(new DebugStatus.Line("Recording: standby, another copy of XivForays is recording in this game", false), lines[1]);
+        Assert.Equal("Recorder lease: standby, takeovers 0", lines[2].Text);
+    }
+}

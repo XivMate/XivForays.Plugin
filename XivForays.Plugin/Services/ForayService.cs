@@ -34,7 +34,24 @@ public sealed class ForayService : IDisposable
         this.dataManager = dataManager;
         OnTerritoryChanged(clientState.TerritoryType);
         clientState.TerritoryChanged += OnTerritoryChanged;
+        if (plugin.RecorderLease is { } lease)
+        {
+            lease.TookOver += OnLeaseChange;
+            lease.Lost += OnLeaseChange;
+        }
     }
+
+    /// <summary>
+    /// False while another copy of the plugin in this game holds the recorder lease (job 1508G): every capture gate below
+    /// is false. Separate from the zone checks, so the UI can say "standby" instead of "not in a foray zone".
+    /// </summary>
+    public bool IsRecorder => RecorderGate.Admit(plugin.RecorderLease);
+
+    private bool Standby => !IsRecorder;
+
+    // Taking the lease over, or losing it, starts a new visit id: the modules close what they hold exactly as on a
+    // zone change. A visit that starts this way is not a zone entry.
+    private void OnLeaseChange() => VisitId = Guid.NewGuid();
 
     internal static bool IsEureka(uint territory) => ForayZones.IsEureka(territory);
     internal static bool IsOccultCrescent(uint territory) => ForayZones.IsOccultCrescent(territory);
@@ -58,13 +75,13 @@ public sealed class ForayService : IDisposable
 
     public bool IsInRecordableTerritory()
     {
-        return forayTerritory && IsContentEnabled(territoryId) && HasLoadedTerritory() && MapMatchesTerritory();
+        return !Standby && forayTerritory && IsContentEnabled(territoryId) && HasLoadedTerritory() && MapMatchesTerritory();
     }
 
     public bool IsInQuestRecordingTerritory()
     {
         var config = plugin.Configuration;
-        return ForayZones.IsQuestRecordingEnabled(territoryId, config.RecordEureka, config.RecordQuestNpcsOutsideEureka) &&
+        return !Standby && ForayZones.IsQuestRecordingEnabled(territoryId, config.RecordEureka, config.RecordQuestNpcsOutsideEureka) &&
                HasLoadedTerritory() && MapMatchesTerritory();
     }
 
@@ -99,7 +116,7 @@ public sealed class ForayService : IDisposable
 
     /// <summary>In Kugane, logged in, not loading, with the Kugane lockbox opt-in on.</summary>
     public bool IsInKuganeOptIn() =>
-        territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && HasLoadedTerritory();
+        !Standby && territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && HasLoadedTerritory();
 
     private void OnTerritoryChanged(uint territory)
     {
@@ -110,5 +127,13 @@ public sealed class ForayService : IDisposable
         VisitId = Guid.NewGuid();
     }
 
-    public void Dispose() => clientState.TerritoryChanged -= OnTerritoryChanged;
+    public void Dispose()
+    {
+        clientState.TerritoryChanged -= OnTerritoryChanged;
+        if (plugin.RecorderLease is { } lease)
+        {
+            lease.TookOver -= OnLeaseChange;
+            lease.Lost -= OnLeaseChange;
+        }
+    }
 }

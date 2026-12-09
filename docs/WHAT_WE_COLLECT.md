@@ -208,6 +208,10 @@ path writes these raw runtime identity values; they are never uploaded. They con
 
 The plugin writes `observer-YYYYMMDD.log` for each UTC day and starts a numbered segment at 20 MB or on a same-day plugin restart. It removes the oldest observer files to keep the total at 100 MB. The background queue drops new lines past 50,000 pending entries.
 
+## Only one copy records
+
+If two copies of this plugin are loaded in the same game, only one of them records; the other waits and takes over if the first is unloaded. Two game clients each record on their own. To do this the plugin keeps two plain numbers in the game's memory (a random number and a clock reading). Nothing about your character or account is used, and nothing new is sent.
+
 ## Turning it off
 
 Untick **Crowdsource data** in `/xivforays config`. Uploads stop at once, and anything not yet sent is dropped.

@@ -44,6 +44,21 @@ Recording remains opt-in. The zone gate (`Core/ForayZones.cs`, 0.0.0.12) uses te
 
 The original two POST routes retain their JSON shape and collection layout. Live enemy rows refresh the native foray level at each sample and drop stale dead rows. Zero still means the native value is unavailable. Mutation and adaptation are checked independently against status IDs resolved from the English game sheet. The legacy FATE endpoint still accepts observed disappearance as a completion and uses the initial centre and radius for compatibility.
 
+### One recorder per game process (single-instance lease)
+
+Two copies of the plugin loaded in one game (a development and a release copy, or a reload leftover) used to record the same visit twice. One copy now records; the others stand by. Two game clients are two processes and both keep recording.
+
+- Store: a process-wide slot, an AppDomain data entry holding two 64-bit numbers: owner token (random, 0 means free) and last renew (clock milliseconds). Changed with Interlocked compare-and-swap. No kernel objects, no names, nothing about the character or account is stored.
+- Timings: acquire at load; the holder renews every 1 s from the frame update (in any territory); a standby copy retries every 2 s; a lease is stale at 10 s without a renew.
+- Stale takeover guard: a copy takes over a stale lease only if its own previous tick was under 2 s ago (so a hitch that paused every copy is not a death) and only after 2 consecutive stale checks.
+- Release: Dispose marks the copy disposed first (a leaked frame handler can never take the lease again), then sets the token to 0 only if it is its own, so a reload hands over at once. A leaked copy that stops ticking is taken over after the stale limit.
+- Fail open: if the slot cannot be created or has an unexpected shape, the copy records as before and logs one warning.
+- Gated while in standby: IsInRecordableTerritory, IsInQuestRecordingTerritory, IsInKuganeOptIn and LockboxPlace (so the enemy, FATE, signal, quest, lockbox, death and action hooks all stop), plus a backstop in ObservationService.TryRecord. Records already queued stay queued and keep uploading; nothing is cleared.
+- Visit id: taking the lease over, or losing it, starts a new visit id, so modules close what they hold as on a zone change. A visit started this way is not a zone entry.
+- Debug tab: "Recording: standby, another copy of XivForays is recording in this game", and a lease line (holder, standby or fail-open, takeovers).
+- No upload format change. Consumers that merge world events across one sender's concurrent visits need instance evidence (same FATE start time, same NM spawn time), not sender, zone and time alone.
+- Evidence: pure logic and tests (`RecorderLeaseTests`). Not yet validated in game with two loaded copies.
+
 ### Versioned observations
 
 Kettle validation: release and development builds allow game builds `2026.11.03.0000.0000` and

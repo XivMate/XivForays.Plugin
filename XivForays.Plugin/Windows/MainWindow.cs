@@ -90,7 +90,7 @@ public class MainWindow : Window, IDisposable
                     ImGui.TextUnformatted($"Invalid map. ({Plugin.ClientState.MapId})");
                 }
                 var isInForay = forayService.IsInRecordableTerritory();
-                ImGui.TextUnformatted($"Is in recordable territory: {isInForay}");
+                ImGui.TextUnformatted($"Is in recordable territory: {isInForay}{(forayService.IsRecorder ? "" : " (standby: another copy is recording)")}");
             }
         }
     }
