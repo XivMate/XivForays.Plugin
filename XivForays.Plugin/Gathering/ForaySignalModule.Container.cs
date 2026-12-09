@@ -92,10 +92,6 @@ internal sealed partial class ForaySignalModule
             gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw;
     }
 
-    /// <summary>
-    /// One frame's raw slot changes. A lockbox whose net count over the batch drops by exactly one is an opening; the
-    /// exchange notices are matched to it later by <see cref="ContainerTick"/>.
-    /// </summary>
     /// <summary>Diagnostic only (job 1508P): bag gains (containers 0 to 3) for the loot row check. Changes nothing else.</summary>
     private static void NoteLootGains(IReadOnlyCollection<InventoryEventArgs> events)
     {
@@ -119,6 +115,10 @@ internal sealed partial class ForaySignalModule
     /// <summary>A packet loot row's item, for the inventory check (diagnostic only).</summary>
     private static void NoteLootRowForInventory(uint item, long now) => LootCounters.InventoryRow(item, now);
 
+    /// <summary>
+    /// One frame's raw slot changes. A lockbox whose net count over the batch drops by exactly one is an opening; the
+    /// exchange notices are matched to it later by <see cref="ContainerTick"/>.
+    /// </summary>
     private void OnInventoryChangedRaw(IReadOnlyCollection<InventoryEventArgs> events)
     {
         try

@@ -49,7 +49,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   time and any eligible defeat candidates. From capture revision 17, a drop linked to a kill can also carry the kill's
   chain number (`lootKillChainNumber`). If both chain numbers are known and the receipt and kill are in different
   tiers, the record includes `lootChainTierCrossed`. A drop with exactly one candidate defeat can also carry these
-  fields when that defeat has a linked chain packet; its loot link stays open. Multiple candidates keep the existing
+  fields when that defeat has a linked chain packet; its loot link stays open, except an item row 1232 or 1233 pickup whose award packet links to one death, which is tied to that enemy. Multiple candidates keep the existing
   value. The chain packet of the same kill also supplies the chain on Pagos/Pyros defeat and light records and on
   EXP records when both reward packets link to that kill. Missing or grouped packet evidence keeps the previous
   chain value. Raw chain number and timer values accompany packet-supported corrections. A recent FATE finish

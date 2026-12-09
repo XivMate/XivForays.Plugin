@@ -103,7 +103,8 @@ public class PacketLootTests
             if (!chat)
                 return null;
             text ??= qty == 1 ? "You obtain a thing." : $"You obtain {qty} things.";
-            if (IntakeOf.Chat(Visit, local, [item], text, "thing", english, Own, ms) is not { } found)
+            var found = IntakeOf.Chat(Visit, local, [item], text, "thing", english, Own, ms);
+            if (found.Outcome != LootIntake.ChatOutcome.Taken)
                 return null;
             return Record(ms, found.ItemId, found.Quantity ?? 1, null, null, 0);
         }
@@ -303,6 +304,26 @@ public class PacketLootTests
         Assert.NotNull(rig.Row(1000, 1232, 21801, 0));
         Assert.Null(rig.Chat(1030, 21801, 1));
         Assert.Single(rig.Finish());
+    }
+
+    [Fact]
+    public void ChatOutcomeIsExplicitEvenWhenAnExpiredTokenIsPruned()
+    {
+        var pairing = new LootPairing();
+        var intake = new LootIntake(pairing);
+        var visit = Guid.NewGuid();
+        // A stale row token of another item, which the next call prunes (more than TokenMs old).
+        Assert.True(pairing.Records(LootPairing.Route.Structured, visit, 99, 1, 0));
+        Assert.Equal(1, pairing.Count);
+        // A refused line (party member) after the token expired: the count drops, the outcome must still be Refused.
+        var refused = intake.Chat(visit, false, [21801], "x obtains a thing.", "thing", true, "Own Name", LootPairing.TokenMs + 500);
+        Assert.Equal(LootIntake.ChatOutcome.Refused, refused.Outcome);
+        // Prune through a taken line, and a row-then-chat pair is Paired.
+        Assert.True(intake.Row(visit, 1232, i => i == 0 ? 21801 : 0, true, 10_000) is { Record: true });
+        var paired = intake.Chat(visit, true, [21801], "You obtain a thing.", "thing", true, "Own Name", 10_030);
+        Assert.Equal(LootIntake.ChatOutcome.Paired, paired.Outcome);
+        var taken = intake.Chat(visit, true, [21802], "You obtain a thing.", "thing", true, "Own Name", 20_000);
+        Assert.Equal(LootIntake.ChatOutcome.Taken, taken.Outcome);
     }
 
     [Fact]

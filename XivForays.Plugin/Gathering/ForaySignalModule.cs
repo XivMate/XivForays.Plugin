@@ -745,11 +745,11 @@ internal sealed partial class ForaySignalModule(
             itemName = itemRow.Name.ExtractText();
         // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
         // The source tag, the text rules and the pairing with the item row are decided in LootIntake (job 1508P).
-        var wasRow = lootPairing.Count;
-        if (lootIntake.Chat(forayService.VisitId, chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text, itemName,
-                data.Language == ClientLanguage.English, player.Name.TextValue, now) is not { } found)
+        var result = lootIntake.Chat(forayService.VisitId, chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text,
+            itemName, data.Language == ClientLanguage.English, player.Name.TextValue, now);
+        if (result.Outcome != LootIntake.ChatOutcome.Taken)
         {
-            if (lootPairing.Count < wasRow)
+            if (result.Outcome == LootIntake.ChatOutcome.Paired)
                 LootCounters.ChatPaired();
             else
                 LootCounters.Refused();
@@ -757,7 +757,7 @@ internal sealed partial class ForaySignalModule(
         }
 
         LootCounters.Taken();
-        RecordLoot(found.ItemId, found.Quantity, null, player.Position, now);
+        RecordLoot(result.ItemId, result.Quantity, null, player.Position, now);
     }
 
     private const string FateRewardAddon = "FateReward";

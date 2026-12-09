@@ -27,19 +27,33 @@ internal sealed class LootIntake(LootPairing pairing)
             loot.ItemId, loot.Quantity);
     }
 
+    /// <summary>What a loot chat line came to: not taken, taken as a pickup, or the same pickup the row route already recorded.</summary>
+    internal enum ChatOutcome : byte
+    {
+        Refused,
+        Taken,
+        Paired
+    }
+
+    internal readonly record struct ChatResult(ChatOutcome Outcome, uint ItemId, uint? Quantity);
+
     /// <summary>
     /// A loot channel chat line. Only the local player's own line counts (the game's source tag decides; a party member's
-    /// line, or an own line in a form the text rules refuse, gives null). Null when refused or when the row route already
-    /// recorded the pickup.
+    /// line, or an own line in a form the text rules refuse, is Refused). Paired when the row route already
+    /// recorded the pickup. The outcome is explicit because the pairing also prunes expired tokens, so a count never says which.
     /// </summary>
-    public (uint ItemId, uint? Quantity)? Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text,
+    public ChatResult Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text,
         string? itemName, bool englishClient, string? ownName, long monoMs)
     {
+        var refused = new ChatResult(ChatOutcome.Refused, 0, null);
         if (!sourceIsLocal)
-            return null;
+            return refused;
         var lootText = OwnNameLoot.OwnLine(true, text, ownName) ?? text;
         if (LootChatNotice.Read(itemLinks, lootText, itemName, englishClient) is not { } found)
-            return null;
-        return pairing.Records(LootPairing.Route.Fallback, visit, found.ItemId, found.Quantity, monoMs) ? found : null;
+            return refused;
+        return new ChatResult(
+            pairing.Records(LootPairing.Route.Fallback, visit, found.ItemId, found.Quantity, monoMs)
+                ? ChatOutcome.Taken
+                : ChatOutcome.Paired, found.ItemId, found.Quantity);
     }
 }
