@@ -488,13 +488,14 @@ plus 4576 for Bozjan Clusters; the chat line is the fallback, paired so one pick
 - **Clusters:** row 4576 is `[quantity, item]` (quantity first), item 31135. Its chat line has no item link, so earlier builds
   saved no cluster. Its award packet (ActorControl 517) is a1 4576, a2 quantity, a3 item; 1232 and 1233 have the item in a2.
 - **One decision:** a pickup is held for 1 s after its row (a chat line without its row for 3 s) with no link at all. Its source is
-  decided once, when it leaves the hold. A row gives the item and the quantity, also when the chat line came first.
+  decided once, when it leaves the hold. A row gives the item and the quantity, also when the chat line came first. A row and its
+  chat line pair within 3 s of running time: a game that stood still between them does not part them.
 - **`lootSource`:** 0 not known, 1 an enemy, 2 a skirmish, 3 a critical engagement. On every kind 9 record of the two zones.
 - **Enemy:** the award packet with the same row, item and quantity within 500 ms before the row, with a battle NPC death in the 150 ms
-  before the award and no engagement end. `pktVerdict` 1: exactly one death, `defeatTrackId` names the enemy when it could be looked
-  up. `pktVerdict` 2: several deaths, no enemy is named, `pktCandidates` lists at most 8 and `pktOrderDeathSeq` the one directly
-  before the award. Deaths of players are never read here. Equal pickups close together are matched in order, and only when there are
-  as many awards as rows.
+  before the award and no engagement end. `pktVerdict` 1: exactly one death, `defeatTrackId` names the enemy; when it
+  cannot be looked up the source is not known. `pktVerdict` 2: several deaths, no enemy is named, `pktCandidates` lists at most 8 and `pktOrderDeathSeq` the one directly
+  before the award. Deaths of players are never read here. Equal pickups close together are matched in order, and only when every row
+  has its award.
 - **Skirmish:** for 2071 and 2072, the one FATE end id within 250 ms either side of the row (`fateRewardId`).
 - **Critical engagement:** the player's own engagement sends director packet 109 sub 0x80000014 (director 0x8004001B in the Bozjan
   Southern Front, 0x80040021 in Zadnor) with a number at its start and 0 at its end. An award with no death before it and one such
@@ -502,14 +503,16 @@ plus 4576 for Bozjan Clusters; the chat line is the fallback, paired so one pick
   (the same for every run of one engagement), `encounterId` the engagement the game names as the player's own while it runs (the same
   id as kind 12 `gameId`; absent when the game named none or two). In the recordings all 23 engagement awards came 0.3 to 88.9 ms
   after the end.
-- **Not known:** a death and an engagement end together, two skirmish ends, an award or packet that is missing, a missed packet in
-  the span, or a chat line without its row. Nothing is linked by time: `defeatBy`, `fateRewardCandidateId` and the defeat
+- **Not known:** a death and an engagement end together, two skirmish ends, an award or packet that is missing, a missed packet or
+  a standstill of the game in the span, evidence dropped for space, or a chat line without its row. Nothing is linked by time: `defeatBy`, `fateRewardCandidateId` and the defeat
   candidates stay absent.
 - **Damage and kill chain fields** are set only when exactly one enemy is the source.
-- **Recording changed, zone left or recording stopped:** what is held is decided with what is known and sent, then the hold, the pairing
-  and all evidence are cleared together. A record whose area is no longer ticked is not sent.
+- **Recording options changed or zone left:** what is held is decided with what is known and sent, and the evidence is cleared. When only
+  the options changed, a chat line keeps waiting for its row and a row for its chat line.
+- **Opted out:** when sharing is turned off, or the area is unticked, held pickups are dropped. Nothing leaves after opting out, so the
+  pickups of the last second (3 s for a chat line without its row) are not saved.
 - **Kind 24:** skirmish reward rows with an id count for that FATE only. A chat line without its row keeps the older kind 24 rules. An
-  enemy or engagement award never counts.
+  enemy or engagement award never counts. A chat line without its row later than about 8 s after the FATE can miss the kind 24 record.
 - If the packet ledger is off at the moment a record is queued, its `pkt*` fields are absent and the source stays.
 - **Debug tab:** the "Bozja drops" line counts finished records by source since the plugin was loaded. Never uploaded.
 - Only the local player's own pickups are read. No field describes another player.

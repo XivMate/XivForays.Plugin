@@ -131,9 +131,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             if (Bozja is { } bozja && sharing() && BozjaPickups.Reads(forays.TerritoryId, category, a1, a2))
             {
-                if (!framework.IsInFrameworkUpdateThread || seq == 0)
+                if (!framework.IsInFrameworkUpdateThread || seq == 0 || !forays.IsInRecordableTerritory())
                     bozja.Gap();
-                else if (forays.IsInRecordableTerritory())
+                else
                     bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3);
             }
         }

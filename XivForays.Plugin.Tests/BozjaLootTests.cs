@@ -32,12 +32,16 @@ public sealed class BozjaLootTests
         public readonly PacketLedger Ledger = new();
         public readonly FateRewardTracker Tracker = new();
         public readonly List<Observation> Queue = [];
-        public readonly HashSet<uint> NoTrack = [];
+        public readonly HashSet<uint> NoTrack = [], LookupFails = [];
+        public readonly List<(uint Item, uint Quantity)> Counted = [];
+        public bool MayLeave = true;
+        private long now;
 
         public Rig(uint territory = Zadnor)
         {
             this.territory = territory;
-            pickups = new BozjaPickups(Send, n => NoTrack.Contains(n) ? null : TrackOf(n & 0xFFFFFFF));
+            pickups = new BozjaPickups(Send, n => LookupFails.Contains(n) ? throw new InvalidOperationException() :
+                NoTrack.Contains(n) ? null : TrackOf(n & 0xFFFFFFF), _ => MayLeave, (item, quantity, _) => Counted.Add((item, quantity)));
             pickups.Follow(visit, version, -Second);
             Packet(0, 0, 2357, 1); // the first packet of the visit
         }
@@ -51,11 +55,19 @@ public sealed class BozjaLootTests
             Queue.Add(PacketStamp.AtEnqueue(record, Ledger.PathState, Ledger.Why));
         }
 
-        /// <summary>The module's tick.</summary>
+        /// <summary>One tick of the module.</summary>
         public void Tick(long us)
         {
+            now = Math.Max(now, us);
             pickups.Follow(visit, version, us);
             pickups.Drain(us);
+        }
+
+        /// <summary>The game runs up to a moment: a tick every 0.1 s while a pickup is held, else every second, as the module does.</summary>
+        public void Run(long us)
+        {
+            while (now + (pickups.PendingCount > 0 ? 100 * Ms : Second) < us)
+                Tick(now + (pickups.PendingCount > 0 ? 100 * Ms : Second));
         }
 
         /// <summary>The hook: both readers see the packet.</summary>
@@ -89,7 +101,8 @@ public sealed class BozjaLootTests
 
         public void RawRow(long us, uint row, int p0, int p1)
         {
-            Tick(us);
+            now = Math.Max(now, us);
+            pickups.Follow(visit, version, us);
             if (BozjaPickups.Loot(row, i => i == 0 ? p0 : i == 1 ? p1 : null) is { } loot)
                 pickups.TakeRow(Bare(us), row, loot.ItemId, loot.Quantity, us);
         }
@@ -105,7 +118,8 @@ public sealed class BozjaLootTests
         /// <summary>An own chat line; a null quantity is one the text does not give.</summary>
         public LootIntake.ChatOutcome Chat(long us, uint item, uint? quantity = 1)
         {
-            Tick(us);
+            now = Math.Max(now, us);
+            pickups.Follow(visit, version, us);
             var text = quantity switch { 1 => "You obtain a thing.", null => "You obtain things.", _ => $"You obtain {quantity} things." };
             var read = pickups.Chat(visit, true, [item], text, "thing", true, null, us);
             if (read.Outcome == LootIntake.ChatOutcome.Taken)
@@ -117,9 +131,9 @@ public sealed class BozjaLootTests
         public void Leave(Guid next) => visit = next;
         public void Stop(long us) => pickups.Flush(us);
 
-        public List<Observation> Finish(long us = long.MaxValue / 4)
+        public List<Observation> Finish()
         {
-            Tick(us);
+            Run(now + 6 * Second);
             return Queue;
         }
     }
@@ -149,7 +163,7 @@ public sealed class BozjaLootTests
         foreach (var e in events)
         {
             if (ticks)
-                rig.Tick(e.Us);
+                rig.Run(e.Us);
             switch (e.Kind)
             {
                 case 'D': rig.Death(e.Us, e.A); break;
@@ -205,7 +219,13 @@ public sealed class BozjaLootTests
         var records = Replay(zone, events, chat, ticks).Queue;
         Assert.Equal(events.Count(e => e.Kind == 'L'), records.Count);
         Assert.Equal(Expected[visit][0], Counts(records.Where(r => r.GameId == Cluster)));
-        Assert.Equal(Expected[visit][1], Counts(records.Where(r => r.GameId != Cluster)));
+        var items = Counts(records.Where(r => r.GameId != Cluster));
+        if (!ticks)
+        {
+            // A skirmish whose span the game stood still in is not known, never another one.
+            (items[2], items[4]) = (items[2] + items[4], 0);
+        }
+        Assert.Equal(Expected[visit][1], items);
         // The recording build's own records: no cluster, and every other item with the same total.
         var before = events.Where(e => e.Kind == 'C').ToList();
         Assert.DoesNotContain(before, e => e.A == Cluster);
@@ -301,16 +321,56 @@ public sealed class BozjaLootTests
     }
 
     [Fact]
-    public void AnEnemyThatCannotBeLookedUpIsNotNamed()
+    public void AnEnemyThatCannotBeLookedUpIsNotKnown()
     {
         var rig = new Rig();
         rig.NoTrack.Add(0x40000007);
         rig.Death(5 * Second, 7);
         rig.Award(5 * Second + 100, 1232, Fragment, 1);
         rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AFailedEnemyLookupStillSavesThePickup()
+    {
+        var rig = new Rig();
+        rig.LookupFails.Add(0x40000007);
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 4576, Cluster, 2);
+        rig.Row(5 * Second + 10 * Ms, 4576, Cluster, 2);
         var record = One(rig);
-        Assert.Equal(LootSource.Enemy, Source(record));
-        Assert.Null(record.DefeatTrackId);
+        Assert.Equal((Cluster, 2u), (record.GameId!.Value, record.Quantity!.Value));
+        NotKnown(record);
+    }
+
+    [Fact]
+    public void ADeathDroppedForSpaceNeverLeavesOneEnemy()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 1);
+        rig.Death(5 * Second + Ms, 2);
+        rig.Award(5 * Second + 2 * Ms, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        // So many deaths while the pickup is held that the first of the two has to go.
+        for (uint i = 0; i < BozjaPickups.EvidenceCapacity - 1; i++)
+            rig.Death(5 * Second + 200 * Ms + i, 100 + i);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AGroupThatCannotBeMatchedInFullGivesNoSourceToAnyOfIt()
+    {
+        var rig = new Rig();
+        foreach (var (at, enemy) in new[] { (0L, 1u), (1L, 2u), (2L, 3u), (400L, 4u) })
+        {
+            rig.Death(5 * Second + at * Ms, enemy);
+            rig.Award(5 * Second + at * Ms + 100, 4576, Cluster, 1);
+        }
+        foreach (var at in new[] { 450L, 600L, 700L, 800L })
+            rig.Row(5 * Second + at * Ms, 4576, Cluster);
+        Assert.Equal(4, rig.Finish().Count);
+        Assert.All(rig.Queue, NotKnown);
     }
 
     [Fact]
@@ -525,11 +585,23 @@ public sealed class BozjaLootTests
     {
         var rig = new Rig();
         rig.Chat(5 * Second, Lockbox);
+        rig.Run(5 * Second + 850 * Ms);
         rig.Skirmish(5 * Second + 850 * Ms, 1730);
         rig.Row(5 * Second + 900 * Ms, 2071, Lockbox);
-        rig.Tick(6 * Second + 10 * Ms);
+        rig.Run(6 * Second + 100 * Ms);
         Assert.Empty(rig.Queue);
         rig.Skirmish(6 * Second + 100 * Ms, 1731);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void ASkirmishWhoseSpanTheGameStoodStillInIsNotKnown()
+    {
+        // The end before the row is another skirmish; the real one comes after the freeze, outside the span.
+        var rig = new Rig();
+        rig.Skirmish(5 * Second - 100 * Ms, 1730);
+        rig.Row(5 * Second, 2071, Lockbox);
+        rig.Skirmish(5 * Second + 800 * Ms, 1731);
         NotKnown(One(rig));
     }
 
@@ -543,9 +615,10 @@ public sealed class BozjaLootTests
         }, 80, true, 1, 80, 1);
         rig.Skirmish(5 * Second - 20 * Ms, 1730);
         rig.Row(5 * Second, 2071, Lockbox);
+        rig.Run(5 * Second + 300 * Ms);
         rig.Award(5 * Second + 300 * Ms, 4576, Cluster, 1);
         rig.Row(5 * Second + 310 * Ms, 4576, Cluster);
-        rig.Finish(8 * Second);
+        rig.Finish();
         var done = new List<Observation>();
         rig.Tracker.Tick(120_000, done.Add);
         var json = JsonSerializer.Serialize(Assert.Single(done).ReceivedItems, ObservationJson.Options);
@@ -569,6 +642,37 @@ public sealed class BozjaLootTests
         var record = One(rig);
         Assert.Equal((3u, 1233u, LootSource.Enemy), (record.Quantity!.Value, record.NoticeRow!.Value, Source(record)));
         Assert.Equal(Rig.TrackOf(7), record.DefeatTrackId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFreezeBetweenTheRowAndItsChatLineDoesNotSaveThePickupTwice(bool tickFirst)
+    {
+        foreach (var chatFirst in new[] { false, true })
+        {
+            var rig = new Rig();
+            rig.Run(5 * Second);
+            if (chatFirst) rig.Chat(5 * Second, Fragment); else rig.Row(5 * Second, 1232, Fragment);
+            if (tickFirst) rig.Tick(15 * Second);
+            if (chatFirst) rig.Row(15 * Second + Ms, 1232, Fragment);
+            else Assert.Equal(LootIntake.ChatOutcome.Paired, rig.Chat(15 * Second + Ms, Fragment));
+            Assert.Equal(1232u, One(rig).NoticeRow);
+        }
+    }
+
+    [Fact]
+    public void EveryPickupIsCountedOnceForTheInventoryCheck()
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 1233, Fragment, 2);
+        rig.Chat(5 * Second + 5 * Ms, Fragment, 2);
+        rig.Chat(7 * Second, Lockbox, null);
+        rig.Row(7 * Second + 5 * Ms, 1233, Lockbox, 3);
+        rig.Chat(8 * Second, 33771);
+        Assert.Equal(3, rig.Finish().Count);
+        Assert.Equal([(Fragment, 2L), (Lockbox, 3L), (33771u, 1L)],
+            rig.Counted.GroupBy(c => c.Item).Select(g => (g.Key, g.Sum(c => (long)c.Quantity))));
     }
 
     [Fact]
@@ -632,17 +736,47 @@ public sealed class BozjaLootTests
         rig.Chat(5 * Second + 20 * Ms, Lockbox);
         rig.Toggle();
         rig.Tick(5 * Second + 30 * Ms);
-        Assert.Equal(2, rig.Queue.Count);
-        Assert.Equal(Rig.TrackOf(7), rig.Queue[0].DefeatTrackId);
-        NotKnown(rig.Queue[1]);
-        // The late chat line of the sent pickup makes no second record; the same item again by its row is a new one.
-        Assert.Equal(LootIntake.ChatOutcome.Refused, rig.Chat(5 * Second + 40 * Ms, Fragment));
+        Assert.Equal(Rig.TrackOf(7), Assert.Single(rig.Queue).DefeatTrackId);
+        // The late chat line pairs with the pickup that is sent, the late row with the chat line that still waits.
+        Assert.Equal(LootIntake.ChatOutcome.Paired, rig.Chat(5 * Second + 40 * Ms, Fragment));
         rig.Row(5 * Second + 60 * Ms, 2071, Lockbox);
+        // The same item again is a new pickup, and evidence from before the toggle is gone.
         rig.Row(5 * Second + 70 * Ms, 1232, Fragment);
         var records = rig.Finish();
-        Assert.Equal(4, records.Count);
-        // Evidence from before the toggle is gone.
-        Assert.All(records.Skip(2), NotKnown);
+        Assert.Equal(3, records.Count);
+        Assert.All(records.Skip(1), NotKnown);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(750)]
+    public void AChatOnlyPickupAfterARecordingChangeIsSaved(long laterMs)
+    {
+        var rig = new Rig();
+        rig.Run(5 * Second);
+        rig.Toggle();
+        Assert.Equal(LootIntake.ChatOutcome.Taken, rig.Chat(5 * Second + laterMs * Ms, Fragment));
+        NotKnown(One(rig));
+    }
+
+    /// <summary>Opting out: sharing turned off (the module stops) or the area unticked (the recording version changes).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AfterOptingOutNothingThatWasHeldIsSentAlsoNotLater(bool sharingOff)
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 2071, Lockbox);
+        rig.Chat(5 * Second + Ms, Fragment);
+        rig.MayLeave = false;
+        rig.Toggle();
+        if (sharingOff) rig.Stop(5 * Second + 20 * Ms); else rig.Tick(5 * Second + 20 * Ms);
+        rig.MayLeave = true;
+        rig.Toggle();
+        Assert.Empty(rig.Finish());
+        var told = new List<Observation>();
+        rig.Tracker.Tick(120_000, told.Add);
+        Assert.Empty(told);
     }
 
     [Fact]

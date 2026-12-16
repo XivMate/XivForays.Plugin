@@ -12,7 +12,9 @@ internal sealed partial class ForaySignalModule
 {
     private BozjaPickups? bozjaRoute;
     private BozjaPickups bozja => bozjaRoute ??= actorDeath.Bozja =
-        new BozjaPickups(SendBozjaPickup, entity => enemies.DescribeEntity(entity)?.EnemyTrackId);
+        new BozjaPickups(SendBozjaPickup, entity => enemies.DescribeEntity(entity)?.EnemyTrackId,
+            territory => Enabled && forayService.IsContentEnabled(territory),
+            (item, quantity, tick) => ledger.Guard(() => ledger.NoteLoot(checked((int)item), checked((int)quantity), tick)));
 
     private void RecordBozjaRow(uint row, uint itemId, uint quantity, Vector3 position, long mono, long tickUs)
     {
@@ -20,7 +22,7 @@ internal sealed partial class ForaySignalModule
         bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tickUs);
         LootCounters.RowTaken();
         if (!bozja.TakeRow(BozjaRecord(itemId, quantity, row, position, mono), row, itemId, quantity, tickUs))
-            LootCounters.RowAfterChatGone();
+            LootCounters.RowPaired();
     }
 
     private void RecordBozjaChat(bool own, IReadOnlyList<uint> items, string text, string? itemName, bool english, string? ownName,
@@ -44,7 +46,6 @@ internal sealed partial class ForaySignalModule
     /// <summary>The bare record: when, where, what, and the player's own chain. No kill, FATE or engagement.</summary>
     private Observation BozjaRecord(uint itemId, uint? quantity, uint? row, Vector3 position, long mono)
     {
-        ledger.Guard(() => ledger.NoteLoot(checked((int)itemId), checked((int)(quantity ?? 1)), CaptureKey.TickUs()));
         var context = BeginNotice(observations.GetContext(), mono);
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         var record = context with
@@ -66,7 +67,7 @@ internal sealed partial class ForaySignalModule
         bozja.Drain(nowUs);
     }
 
-    /// <summary>Recording stops: what is held is decided and offered to the queue, which still takes only what may be sent.</summary>
+    /// <summary>Sharing was turned off: what is held is dropped, nothing leaves after the player opts out.</summary>
     private void FlushBozja()
     {
         try
@@ -81,8 +82,6 @@ internal sealed partial class ForaySignalModule
 
     private void SendBozjaPickup(Observation record)
     {
-        if (!forayService.IsContentEnabled(record.TerritoryId))
-            return;
         record = BozjaPickups.Finish(record, ledger, rewardTracker, damage.AtDeath, damage.Why, record.VisitId == forayService.VisitId);
         LootCounters.BozjaRecord(record);
         QueueSignal(record);

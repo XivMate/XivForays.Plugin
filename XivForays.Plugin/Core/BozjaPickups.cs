@@ -11,7 +11,12 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// the hold, from this class's own numeric packet evidence. Anything missing, interrupted or fitting two sources gives "not
 /// known". Nothing here is shared with the capture of other zones. Framework thread only, except <see cref="Gap"/>.
 /// </summary>
-internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> enemyTrack)
+/// <param name="emit">Takes a decided record.</param>
+/// <param name="enemyTrack">The enemy track of a dying entity; null or an exception when it cannot be looked up.</param>
+/// <param name="mayLeave">False once the player stopped sharing or unticked the area: what is held is then dropped, never sent.</param>
+/// <param name="count">Item, quantity and tick for the local inventory check, once per pickup.</param>
+internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> enemyTrack, Func<uint, bool>? mayLeave = null,
+    Action<uint, uint, long>? count = null)
 {
     /// <summary>
     /// "You obtain ..." for Bozjan Clusters: quantity first, item second, in the row and in its award packet. The chat line has no
@@ -19,8 +24,17 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     /// </summary>
     public const uint ClusterRow = 4576;
 
-    /// <summary>A row-made pickup waits this long after its row, a chat-made one as long as its row can still pair with it.</summary>
-    public const long RowHoldUs = 1_000_000, ChatHoldUs = (LootPairing.TokenMs + 1) * 1000;
+    /// <summary>A row-made pickup waits this long after its row.</summary>
+    public const long RowHoldUs = 1_000_000;
+
+    /// <summary>
+    /// A row and its chat line pair this far apart, whichever comes first. Measured in running time (<see cref="Observe"/>), so a game
+    /// that stood still between the two does not part them. A chat-made pickup waits as long for its row.
+    /// </summary>
+    public const long PairUs = 3_000_000;
+
+    // The longest step of running time between two looks at the clock; the module looks at least every second.
+    private const long StepUs = 1_000_000;
 
     /// <summary>The award packet comes at most this long before its row.</summary>
     public const long AwardUs = 500_000;
@@ -34,9 +48,6 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     public const int HoldCapacity = 256, EvidenceCapacity = 512;
     private const long KeepUs = 10_000_000;
 
-    /// <summary>After a recording change the chat line of a pickup already sent may still come: the fallback waits this long.</summary>
-    private const long ChatQuietUs = 500_000;
-
     // The content director packet (ActorControl 109) of the player's own engagement: a3 is a number at its start, 0 at its end.
     private const uint DirectorCategory = 109, OwnEngagement = 0x80000014;
     private const uint SouthernFrontDirector = 0x8004001B, ZadnorDirector = 0x80040021;
@@ -48,12 +59,13 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     private sealed record Award(Stretch In, long Seq, long TickUs, uint Row, uint Item, uint Quantity);
     private sealed record SkirmishEnd(Stretch In, long TickUs, uint Id);
     private sealed record EngagementEnd(Stretch In, long TickUs, uint? Number, uint? Id);
-    private sealed record Row(Stretch In, long SinceUs, uint Id, uint Item, uint Quantity, long TickUs);
-    private sealed record Pickup(Observation Record, long HeldUs, Row? Row);
+    private sealed record Row(Stretch In, long SinceUs, uint Id, uint Item, uint Quantity, long TickUs) { public bool Broken; }
+    private sealed record Pickup(Observation Record, long HeldUs, long RunUs, Row? Row);
 
-    private readonly LootPairing pairing = new();
-    private LootIntake? chatIntake;
-    private LootIntake ChatIntake => chatIntake ??= new LootIntake(pairing);
+    /// <summary>A row whose chat line has not come yet. It outlives the pickup and a recording change, never the visit.</summary>
+    private sealed record ChatDue(Guid Visit, uint Item, uint Quantity, long RunUs);
+
+    private readonly List<ChatDue> chatDue = [];
     private readonly List<Pickup> held = [];
     private readonly List<Row> rows = [];
     private readonly List<Death> deaths = [];
@@ -64,7 +76,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     private Stretch? stretch;
     private long sinceUs;
     private int gaps;
-    private long chatQuietUntilUs = long.MinValue;
+    private long? lastUs;
+    private long runUs;
+
+    // Evidence up to this tick had to be dropped for space.
+    private long lostUs = long.MinValue;
 
     private uint? runNumber, runId;
     private bool runIdConflict;
@@ -92,6 +108,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     {
         if (!Reads(territory, category, a1, a2))
             return;
+        Observe(tickUs);
         var now = Touch(visit, version, tickUs);
         switch (category)
         {
@@ -128,22 +145,42 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     }
 
     /// <summary>
-    /// Follows the visit and the recording version. On a change everything held is decided with what is known and sent, then the
-    /// hold, the pairing and the evidence from before are cleared together.
+    /// Follows the visit and the recording version. On a change what is held is decided with what is known and sent, and the
+    /// evidence from before is cleared. In the same visit a chat-made pickup keeps waiting for its row and a row for its chat line:
+    /// neither holds evidence, and parting them would save the pickup twice. Once nothing may leave, all of it is dropped.
     /// </summary>
     public void Follow(Guid visit, int version, long nowUs)
     {
+        Observe(nowUs);
         if (scope == (visit, version))
             return;
-        Flush(nowUs);
+        if (scope is { } before && before.Visit == visit)
+        {
+            Drop();
+            Send(p => p.Row != null, nowUs);
+            Forget();
+        }
+        else
+            Flush(nowUs);
         scope = (visit, version);
     }
 
-    /// <summary>Decides and sends everything held, then clears the hold, the pairing and the evidence of the old scope.</summary>
+    /// <summary>Decides and sends everything held (drops it when nothing may leave), then clears the rest of the old scope.</summary>
     public void Flush(long nowUs)
     {
+        Observe(nowUs);
+        Drop();
         Send(_ => true, nowUs);
-        pairing.Clear();
+        chatDue.Clear();
+        Forget();
+        scope = null;
+    }
+
+    /// <summary>What is held for an area that may send nothing any more is dropped.</summary>
+    private void Drop() => held.RemoveAll(p => mayLeave?.Invoke(p.Record.TerritoryId) == false);
+
+    private void Forget()
+    {
         rows.Clear();
         // Packets of the new scope can be here already: the packet hook runs before the first row or tick of a visit.
         bool Old(Stretch s) => scope is not { } o || (s.Visit, s.Version) == o;
@@ -156,13 +193,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
             stretch = null;
             NewRun(null);
         }
-        scope = null;
-        chatQuietUntilUs = nowUs + ChatQuietUs;
     }
 
     /// <summary>
     /// A loot message row, after <see cref="Follow"/>. <paramref name="record"/> is the bare record (no link of any kind). When the
-    /// chat line came first, its held record takes the row, the item and the quantity of the row. False when it is already sent.
+    /// chat line came first, its held record takes the row, the item and the quantity of the row; then false: no new record.
     /// </summary>
     public bool TakeRow(Observation record, uint row, uint itemId, uint quantity, long tickUs)
     {
@@ -172,36 +207,69 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         // The enemy is looked up now, while its body is there and the visit is current; whether it is the source is decided later.
         foreach (var death in deaths)
             if (death.Track == null && tickUs - death.TickUs is >= 0 and <= AwardUs + DeathUs)
-                death.Track = enemyTrack(death.Entity);
-        record = record with { GameId = itemId, Quantity = quantity, NoticeRow = row };
-        if (pairing.Records(LootPairing.Route.Structured, record.VisitId, itemId, quantity, tickUs / 1000, out var ordinal))
+                death.Track = TrackOf(death.Entity);
+        // The chat line came first: its held pickup takes the row, the item and the quantity.
+        var at = held.FindIndex(p => p.Row == null && p.Record.VisitId == record.VisitId && BaseItem(p.Record.GameId!.Value) == entry.Item &&
+                                     (p.Record.Quantity is not { } q || q == quantity));
+        if (at >= 0)
         {
-            Hold(new Pickup(record, tickUs, entry), tickUs);
-            return true;
-        }
-        var at = held.FindIndex(p => p.Row == null && p.Record.NoticeOrdinal == ordinal);
-        if (at < 0)
+            var counted = held[at].Record.Quantity ?? 1;
+            if (quantity > counted)
+                count?.Invoke(itemId, quantity - counted, tickUs);
+            held[at] = new Pickup(held[at].Record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry);
             return false;
-        held[at] = new Pickup(held[at].Record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, entry);
+        }
+        if (chatDue.Count == EvidenceCapacity)
+            chatDue.RemoveAt(0);
+        chatDue.Add(new ChatDue(record.VisitId, entry.Item, quantity, runUs));
+        count?.Invoke(itemId, quantity, tickUs);
+        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry), tickUs);
         return true;
+    }
+
+    private Guid? TrackOf(uint entity)
+    {
+        try
+        {
+            return enemyTrack(entity);
+        }
+        catch (Exception)
+        {
+            // The pickup is saved all the same, with no known source.
+            return null;
+        }
     }
 
     /// <summary>A loot chat line, after <see cref="Follow"/>: what it comes to. The caller gives a taken one to <see cref="TakeChat"/>.</summary>
     public LootIntake.ChatResult Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text, string? itemName,
-        bool englishClient, string? ownName, long nowUs) => nowUs < chatQuietUntilUs
-        ? new LootIntake.ChatResult(LootIntake.ChatOutcome.Refused, 0, null)
-        : ChatIntake.Chat(visit, sourceIsLocal, itemLinks, text, itemName, englishClient, ownName, nowUs / 1000);
+        bool englishClient, string? ownName, long nowUs)
+    {
+        // The shared text rules, with an empty pairing: the pairing is this class's own.
+        var read = new LootIntake(new LootPairing()).Chat(visit, sourceIsLocal, itemLinks, text, itemName, englishClient, ownName, 0);
+        if (read.Outcome != LootIntake.ChatOutcome.Taken)
+            return read;
+        Observe(nowUs);
+        chatDue.RemoveAll(d => runUs - d.RunUs > PairUs);
+        var at = chatDue.FindIndex(d => d.Visit == visit && d.Item == BaseItem(read.ItemId) &&
+                                        (read.Quantity is not { } q || q == d.Quantity));
+        if (at < 0)
+            return read;
+        chatDue.RemoveAt(at);
+        return read with { Outcome = LootIntake.ChatOutcome.Paired };
+    }
 
     public void TakeChat(Observation record, uint itemId, uint? quantity, long nowUs)
     {
-        if (record.NoticeOrdinal is { } ordinal)
-            pairing.NoteOrdinal(LootPairing.Route.Fallback, record.VisitId, itemId, quantity, ordinal);
-        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity }, nowUs, null), nowUs);
+        count?.Invoke(itemId, quantity ?? 1, nowUs);
+        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity }, nowUs, runUs, null), nowUs);
     }
 
     /// <summary>Sends every pickup whose wait is over. Call <see cref="Follow"/> first.</summary>
-    public void Drain(long nowUs) =>
-        Send(p => nowUs - p.HeldUs > (p.Row == null ? ChatHoldUs : RowHoldUs), nowUs);
+    public void Drain(long nowUs)
+    {
+        Observe(nowUs);
+        Send(p => p.Row == null ? runUs - p.RunUs > PairUs : nowUs - p.HeldUs > RowHoldUs, nowUs);
+    }
 
     private void Hold(Pickup pickup, long nowUs)
     {
@@ -209,7 +277,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         {
             var oldest = held[0];
             held.RemoveAt(0);
-            emit(Decide(oldest, nowUs));
+            if (mayLeave?.Invoke(oldest.Record.TerritoryId) != false)
+                emit(Decide(oldest, nowUs));
         }
         held.Add(pickup);
     }
@@ -222,7 +291,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
             if (!due(pickup))
                 continue;
             held.RemoveAt(i--);
-            emit(Decide(pickup, nowUs));
+            if (mayLeave?.Invoke(pickup.Record.TerritoryId) != false)
+                emit(Decide(pickup, nowUs));
         }
     }
 
@@ -243,7 +313,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     private Observation FromSkirmish(Observation record, Row row, long nowUs)
     {
         // The span must be over and unbroken: a second end in it would leave the skirmish open.
-        if (row.TickUs - EndUs < row.SinceUs || nowUs < row.TickUs + EndUs || gaps != row.In.Gaps)
+        if (row.Broken || row.TickUs - EndUs < row.SinceUs || row.TickUs - EndUs <= lostUs || nowUs < row.TickUs + EndUs ||
+            gaps != row.In.Gaps)
             return record;
         var ends = skirmishes.Where(e => Math.Abs(e.TickUs - row.TickUs) <= EndUs).ToArray();
         return ends.Length > 0 && ends.All(e => e.In == row.In && e.Id == ends[0].Id)
@@ -253,11 +324,12 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
 
     private Observation FromAward(Observation record, Row row)
     {
-        if (AwardOf(row) is not { } award || award.TickUs - EndUs < row.SinceUs)
+        if (AwardOf(row) is not { } award || award.TickUs - EndUs < row.SinceUs || award.TickUs - EndUs <= lostUs)
             return record;
         var died = deaths.Where(d => Before(d.TickUs, award.TickUs, DeathUs)).OrderBy(d => d.Seq).ToArray();
         var ended = engagements.Where(e => Before(e.TickUs, award.TickUs, EndUs)).ToArray();
-        if (died.Any(d => d.In != row.In) || ended.Any(e => e.In != row.In) || died.Length > 0 == ended.Length > 0)
+        if (died.Any(d => d.In != row.In) || ended.Any(e => e.In != row.In) || died.Length > 0 == ended.Length > 0 ||
+            died.Length == 1 && died[0].Track == null)
             return record;
         record = record with { PacketPath = 1, PacketPathWhy = 0, PktSeq = award.Seq, PktTickUs = award.TickUs };
         if (ended.Length > 0)
@@ -280,7 +352,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
 
     /// <summary>
     /// The award packet of a row: same row, item and quantity, within <see cref="AwardUs"/> before it. Equal pickups close together
-    /// are taken as one group and matched in order, only when the group has as many rows as awards; else none.
+    /// are taken as one group and matched in order, only when every row of the group has its award; else none.
     /// </summary>
     private Award? AwardOf(Row row)
     {
@@ -298,12 +370,33 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         if (awardGroup.Count != rowGroup.Count || awardGroup.Any(a => a.In != row.In) || rowGroup.Any(r => r.In != row.In))
             return null;
         // The lists are in arrival order.
-        var at = Array.FindIndex(allRows.Where(rowGroup.Contains).ToArray(), r => ReferenceEquals(r, row));
-        var award = allAwards.Where(awardGroup.Contains).ElementAt(at);
-        return Before(award.TickUs, row.TickUs, AwardUs) ? award : null;
+        var inRows = allRows.Where(rowGroup.Contains).ToArray();
+        var inAwards = allAwards.Where(awardGroup.Contains).ToArray();
+        if (inRows[0].TickUs - AwardUs <= lostUs || inRows.Where((r, i) => !Before(inAwards[i].TickUs, r.TickUs, AwardUs)).Any())
+            return null;
+        return inAwards[Array.FindIndex(inRows, r => ReferenceEquals(r, row))];
     }
 
     // ---- evidence ----
+
+    /// <summary>
+    /// Every look at the clock. Running time grows by at most <see cref="StepUs"/> a look. When nothing was looked at for longer than the
+    /// span of a held skirmish row, the real end may have come outside it: that row is broken.
+    /// </summary>
+    private void Observe(long nowUs)
+    {
+        if (lastUs is { } last)
+        {
+            if (nowUs <= last)
+                return;
+            runUs += Math.Min(nowUs - last, StepUs);
+            if (nowUs - last > EndUs)
+                foreach (var pickup in held)
+                    if (pickup.Row is { } row && last < row.TickUs + EndUs)
+                        row.Broken = true;
+        }
+        lastUs = nowUs;
+    }
 
     private Stretch Touch(Guid visit, int version, long tickUs)
     {
@@ -330,9 +423,9 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         list.RemoveAll(e => from - Tick(e) > KeepUs);
         if (list.Count == EvidenceCapacity)
         {
-            // Evidence is lost: the same as a gap for every later row.
+            // Evidence is lost: nothing whose span reaches back to it gets a source.
+            lostUs = Math.Max(lostUs, Tick(list[0]));
             list.RemoveAt(0);
-            Gap();
         }
         list.Add(entry);
     }
