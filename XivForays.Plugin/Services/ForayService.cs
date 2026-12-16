@@ -71,6 +71,9 @@ public sealed class ForayService : IDisposable
     /// <summary>Changes whenever a Record in toggle changes (job 2356P).</summary>
     public int RecordingVersion => plugin.Configuration.RecordingVersion;
 
+    /// <summary>Rises each time Bozja is unticked.</summary>
+    public int BozjaOptOuts => plugin.Configuration.BozjaOptOuts;
+
     /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
     public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
 

@@ -15,8 +15,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <param name="enemyTrack">The enemy track of a dying entity; null or an exception when it cannot be looked up.</param>
 /// <param name="mayLeave">False once the player stopped sharing or unticked the area: what is held is then dropped, never sent.</param>
 /// <param name="count">Item, quantity and tick for the local inventory check, once per pickup.</param>
+/// <param name="optOuts">Rises each time the player unticks the area, also when it is ticked again at once.</param>
 internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> enemyTrack, Func<uint, bool>? mayLeave = null,
-    Action<uint, uint, long>? count = null)
+    Action<uint, uint, long>? count = null, Func<int>? optOuts = null)
 {
     /// <summary>
     /// "You obtain ..." for Bozjan Clusters: quantity first, item second, in the row and in its award packet. The chat line has no
@@ -65,6 +66,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     /// <summary>A row whose chat line has not come yet. It outlives the pickup and a recording change, never the visit.</summary>
     private sealed record ChatDue(Guid Visit, uint Item, uint Quantity, long RunUs);
 
+    private int seenOptOuts = optOuts?.Invoke() ?? 0;
     private readonly List<ChatDue> chatDue = [];
     private readonly List<Pickup> held = [];
     private readonly List<Row> rows = [];
@@ -177,7 +179,15 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     }
 
     /// <summary>What is held for an area that may send nothing any more is dropped.</summary>
-    private void Drop() => held.RemoveAll(p => mayLeave?.Invoke(p.Record.TerritoryId) == false);
+    private void Drop()
+    {
+        // Unticked and ticked again before this look: what was held at that moment stays dropped.
+        var now = optOuts?.Invoke() ?? 0;
+        if (now != seenOptOuts)
+            held.Clear();
+        seenOptOuts = now;
+        held.RemoveAll(p => mayLeave?.Invoke(p.Record.TerritoryId) == false);
+    }
 
     private void Forget()
     {
@@ -209,8 +219,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
             if (death.Track == null && tickUs - death.TickUs is >= 0 and <= AwardUs + DeathUs)
                 death.Track = TrackOf(death.Entity);
         // The chat line came first: its held pickup takes the row, the item and the quantity.
-        var at = held.FindIndex(p => p.Row == null && p.Record.VisitId == record.VisitId && BaseItem(p.Record.GameId!.Value) == entry.Item &&
-                                     (p.Record.Quantity is not { } q || q == quantity));
+        var at = held.FindIndex(p => p.Row == null && runUs - p.RunUs <= PairUs && p.Record.VisitId == record.VisitId &&
+                                     BaseItem(p.Record.GameId!.Value) == entry.Item && (p.Record.Quantity is not { } q || q == quantity));
         if (at >= 0)
         {
             var counted = held[at].Record.Quantity ?? 1;

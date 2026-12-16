@@ -35,13 +35,14 @@ public sealed class BozjaLootTests
         public readonly HashSet<uint> NoTrack = [], LookupFails = [];
         public readonly List<(uint Item, uint Quantity)> Counted = [];
         public bool MayLeave = true;
+        public int OptOuts;
         private long now;
 
         public Rig(uint territory = Zadnor)
         {
             this.territory = territory;
             pickups = new BozjaPickups(Send, n => LookupFails.Contains(n) ? throw new InvalidOperationException() :
-                NoTrack.Contains(n) ? null : TrackOf(n & 0xFFFFFFF), _ => MayLeave, (item, quantity, _) => Counted.Add((item, quantity)));
+                NoTrack.Contains(n) ? null : TrackOf(n & 0xFFFFFFF), _ => MayLeave, (item, quantity, _) => Counted.Add((item, quantity)), () => OptOuts);
             pickups.Follow(visit, version, -Second);
             Packet(0, 0, 2357, 1); // the first packet of the visit
         }
@@ -757,6 +758,52 @@ public sealed class BozjaLootTests
         rig.Toggle();
         Assert.Equal(LootIntake.ChatOutcome.Taken, rig.Chat(5 * Second + laterMs * Ms, Fragment));
         NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AnUntickReversedBeforeTheNextLookStillDropsWhatWasHeld()
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 4576, Cluster);
+        rig.Chat(5 * Second + Ms, Fragment);
+        rig.OptOuts++;
+        rig.Toggle(); // unticked
+        rig.Toggle(); // and ticked again before the module looked
+        Assert.Empty(rig.Finish());
+    }
+
+    [Fact]
+    public void AnotherAreaUntickedAndTickedAgainAtOnceLosesNothing()
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 4576, Cluster);
+        rig.Toggle();
+        rig.Toggle();
+        Assert.Single(rig.Finish());
+    }
+
+    [Fact]
+    public void OnlyUntickingBozjaCountsAsOptingOutOfIt()
+    {
+        var config = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration { RecordEureka = false, RecordOccultCrescent = false };
+        config.RecordBozja = true;
+        Assert.Equal(0, config.BozjaOptOuts);
+        config.RecordBozja = false;
+        config.RecordBozja = true;
+        Assert.Equal(1, config.BozjaOptOuts);
+    }
+
+    [Fact]
+    public void ARowLaterThanThePairingTimeIsAPickupOfItsOwnAlsoBeforeTheNextTick()
+    {
+        var rig = new Rig();
+        rig.Chat(5 * Second, Fragment);
+        rig.Run(8 * Second);
+        rig.Tick(8 * Second - 10 * Ms);
+        Assert.Empty(rig.Queue);
+        rig.Row(8 * Second + 40 * Ms, 1232, Fragment);
+        Assert.Equal(2, rig.Finish().Count);
+        Assert.Single(rig.Queue, r => r.NoticeRow == 1232);
     }
 
     /// <summary>Opting out: sharing turned off (the module stops) or the area unticked (the recording version changes).</summary>

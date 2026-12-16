@@ -14,7 +14,23 @@ public partial class Configuration
     public bool RecordEureka { get => recordEureka; set => Set(ref recordEureka, value); }
 
     /// <summary>Record in Bozja (Southern Front, Zadnor, Delubrum Reginae and Savage). On by default.</summary>
-    public bool RecordBozja { get => recordBozja; set => Set(ref recordBozja, value); }
+    public bool RecordBozja
+    {
+        get => recordBozja;
+        set
+        {
+            if (recordBozja && !value)
+                BozjaOptOuts++;
+            Set(ref recordBozja, value);
+        }
+    }
+
+    /// <summary>
+    /// Counts the times Bozja was unticked (in memory only, never saved), so pickups held at that moment are dropped even when it
+    /// is ticked again at once.
+    /// </summary>
+    [Newtonsoft.Json.JsonIgnore]
+    public int BozjaOptOuts { get; private set; }
 
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
     public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }

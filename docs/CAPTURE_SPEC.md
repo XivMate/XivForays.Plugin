@@ -509,7 +509,7 @@ plus 4576 for Bozjan Clusters; the chat line is the fallback, paired so one pick
 - **Damage and kill chain fields** are set only when exactly one enemy is the source.
 - **Recording options changed or zone left:** what is held is decided with what is known and sent, and the evidence is cleared. When only
   the options changed, a chat line keeps waiting for its row and a row for its chat line.
-- **Opted out:** when sharing is turned off, or the area is unticked, held pickups are dropped. Nothing leaves after opting out, so the
+- **Opted out:** when sharing is turned off, or the area is unticked (also when it is ticked again at once), held pickups are dropped. Nothing leaves after opting out, so the
   pickups of the last second (3 s for a chat line without its row) are not saved.
 - **Kind 24:** skirmish reward rows with an id count for that FATE only. A chat line without its row keeps the older kind 24 rules. An
   enemy or engagement award never counts. A chat line without its row later than about 8 s after the FATE can miss the kind 24 record.

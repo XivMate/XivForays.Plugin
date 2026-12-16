@@ -14,7 +14,8 @@ internal sealed partial class ForaySignalModule
     private BozjaPickups bozja => bozjaRoute ??= actorDeath.Bozja =
         new BozjaPickups(SendBozjaPickup, entity => enemies.DescribeEntity(entity)?.EnemyTrackId,
             territory => Enabled && forayService.IsContentEnabled(territory),
-            (item, quantity, tick) => ledger.Guard(() => ledger.NoteLoot(checked((int)item), checked((int)quantity), tick)));
+            (item, quantity, tick) => ledger.Guard(() => ledger.NoteLoot(checked((int)item), checked((int)quantity), tick)),
+            () => forayService.BozjaOptOuts);
 
     private void RecordBozjaRow(uint row, uint itemId, uint quantity, Vector3 position, long mono, long tickUs)
     {
