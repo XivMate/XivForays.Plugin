@@ -334,7 +334,7 @@ internal sealed record Observation
     public uint? FateRewardCandidateId { get; init; }
 
     /// <summary>
-    /// Kind 9 in the Bozjan Southern Front and Zadnor: what gave the item (<see cref="Core.LootSource"/>): 0 not known, 1 an enemy,
+    /// Kind 9 in the Bozjan Southern Front and Zadnor: what gave the item, decided once when the pickup is complete (<see cref="Core.LootSource"/>): 0 not known, 1 an enemy,
     /// 2 a skirmish (<see cref="FateRewardId"/>), 3 a critical engagement. For an enemy <see cref="PktVerdict"/> says how sure:
     /// 1 exactly one enemy, 2 one of several that died together. Absent in other zones.
     /// </summary>

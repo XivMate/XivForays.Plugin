@@ -22,29 +22,16 @@ internal static class LogNotices
     public const uint DefeatRow = 557;
 
     /// <summary>"You obtain ...": lnum1 = quantity, lnum2 = item id, lnum3 = bonus percent (loot notice, kind 62).</summary>
-    public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599, 1232, 1233, 2071, 2072, ClusterRow };
+    public static readonly IReadOnlySet<uint> LootRows = new HashSet<uint> { 657, 3538, 3599, 1232, 1233, 2071, 2072 };
 
     /// <summary>
-    /// "You obtain ..." for Bozjan Clusters in the Bozjan Southern Front and Zadnor: quantity first, item second. Its chat line has
-    /// no item link, so this row is the only route. The award packet (ActorControl 517) carries the same row, quantity and item.
+    /// Item pickup rows seen in Eureka (job 1508P), item first: 1232 [item, 0] and 1233 [item, quantity] (own pickups, with
+    /// a kill drop packet 517 just before), 2071 [item] and 2072 [item, quantity] (FATE reward lines, no 517).
     /// </summary>
-    public const uint ClusterRow = 4576;
+    public static bool IsPacketLootRow(uint rowId) => rowId is 1232 or 1233 or 2071 or 2072;
 
-    /// <summary>
-    /// Item pickup rows seen in Eureka (job 1508P), the Bozjan Southern Front and Zadnor, item first: 1232 [item, 0] and 1233 [item, quantity] (own pickups, with
-    /// a kill drop packet 517 just before), 2071 [item] and 2072 [item, quantity] (FATE reward lines, no 517). Plus <see cref="ClusterRow"/>.
-    /// </summary>
-    public static bool IsPacketLootRow(uint rowId) => rowId is 1232 or 1233 or 2071 or 2072 or ClusterRow;
-
-    /// <summary>The packet loot rows that carry a kill drop packet (ActorControl 517) with the same row and item.</summary>
-    public static bool IsKillDropRow(uint rowId) => rowId is 1232 or 1233 or ClusterRow;
-
-    /// <summary>
-    /// Whether a packet loot row is read as loot in this zone: the four item rows in Eureka, the Bozjan Southern Front and Zadnor,
-    /// the cluster row only in the last two. True for every other row (no zone limit here).
-    /// </summary>
-    public static bool ReadsRow(uint rowId, uint territory) => !IsPacketLootRow(rowId) ||
-        (rowId == ClusterRow ? ForayZones.IsBozjaField(territory) : ForayZones.ReadsPacketLoot(territory));
+    /// <summary>The two packet loot rows that carry a kill drop packet (ActorControl 517) with the same row and item.</summary>
+    public static bool IsKillDropRow(uint rowId) => rowId is 1232 or 1233;
 
     /// <summary>The two packet loot rows that are FATE reward lines.</summary>
     public static bool IsFateRewardRow(uint rowId) => rowId is 2071 or 2072;
@@ -89,7 +76,7 @@ internal static class LogNotices
         var gil = GilRows.Contains(rowId);
         if (!gil && !LootRows.Contains(rowId))
             return null;
-        if (IsPacketLootRow(rowId) && rowId != ClusterRow)
+        if (IsPacketLootRow(rowId))
         {
             // Item first; a missing or 0 quantity (1232, 2071 carry none) reads as 1.
             if (intParameter(0) is not { } packetItem || packetItem <= 0)

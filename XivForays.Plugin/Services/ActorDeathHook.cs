@@ -24,6 +24,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly EnemyStateCapture snapshots = new();
 
     public ActorDeathEvidence Evidence { get; } = new();
+
+    /// <summary>The pickup route of the Bozjan Southern Front and Zadnor: its own evidence, apart from the ledger.</summary>
+    internal BozjaPickups? Bozja { get; set; }
     internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
 #if XIVFORAYS_DEV
@@ -112,21 +115,29 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         // Feed packets before the handler, which can raise a notice synchronously.
         try
         {
-            if (PacketLedger.AcceptsPacket(category, a1, a2) || OwnEncounters.IsPacket(category, a1, a2))
+            if (PacketLedger.AcceptsPacket(category, a1, a2))
             {
                 if (!framework.IsInFrameworkUpdateThread)
                     ledger.MarkGap("thread");
                 else if (sharing() && forays.IsInRecordableTerritory())
                 {
                     ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
-                    if (OwnEncounters.IsPacket(category, a1, a2))
-                        ledger.NoteEncounterPacket(tick, a3);
-                    else
-                        ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
                 }
             }
         }
         catch (Exception) { ledger.Disable("hook"); }
+        try
+        {
+            if (Bozja is { } bozja && sharing() && BozjaPickups.Reads(forays.TerritoryId, category, a1, a2))
+            {
+                if (!framework.IsInFrameworkUpdateThread || seq == 0)
+                    bozja.Gap();
+                else if (forays.IsInRecordableTerritory())
+                    bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3);
+            }
+        }
+        catch (Exception) { Bozja?.Gap(); }
         // The original handler can trigger a notice synchronously. Make its death evidence available first.
         if (ActorDeath.Parse(category, entity, a1) is { } death)
         {

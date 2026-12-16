@@ -118,6 +118,7 @@ internal sealed partial class ForaySignalModule(
             StopQuestCapture();
             rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
+            FlushBozja();
             rewardTracker.Clear();
             lastRewardSignature = null;
             pairing.Clear();
@@ -198,7 +199,7 @@ internal sealed partial class ForaySignalModule(
                 syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
             }
             PrepareLedgerScope();
-            if (PacketLedger.AcceptsNotice(row, LogNotices.ReadsRow(row, forayService.TerritoryId)))
+            if (PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId)))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
 
             if (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null)
@@ -244,10 +245,16 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            // The Bozjan Southern Front and Zadnor have their own route: the source is decided when the pickup is complete.
+            if (ForayZones.IsBozjaField(forayService.TerritoryId) && BozjaPickups.Loot(row, Int) is { } pickup)
+            {
+                RecordBozjaRow(row, pickup.ItemId, pickup.Quantity, player.Position, now, tick);
+                return;
+            }
+
             // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it. The item
-            // rows 1232, 1233, 2071 and 2072 are read in Eureka, the Bozjan Southern Front and Zadnor, the cluster row 4576
-            // only in the last two.
-            if (lootIntake.Row(forayService.VisitId, row, Int, LogNotices.ReadsRow(row, forayService.TerritoryId), now) is { } loot)
+            // rows 1232, 1233, 2071 and 2072 are read in Eureka only (job 1508P).
+            if (lootIntake.Row(forayService.VisitId, row, Int, ForayZones.IsEureka(forayService.TerritoryId), now) is { } loot)
             {
                 var itemRow = LogNotices.IsPacketLootRow(row);
                 if (loot.Record)
@@ -264,8 +271,7 @@ internal sealed partial class ForaySignalModule(
                             PacketLootRecords.EnrichFromRow(held, row, checked((int)loot.ItemId), tick, ledger, LootOwnerTrack)))
                         LootCounters.RowAfterChatGone();
                 }
-                // The inventory check listens in Eureka only.
-                if (itemRow && ForayZones.IsEureka(forayService.TerritoryId))
+                if (itemRow)
                     NoteLootRowForInventory(loot.ItemId, now);
                 return;
             }
@@ -485,9 +491,7 @@ internal sealed partial class ForaySignalModule(
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
             KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
-        // Bozjan Southern Front and Zadnor: loot only, so a skirmish row can meet a FATE end packet that comes after it.
-        if (observation.NoticeOrdinal != null && (ForayZones.IsEureka(observation.TerritoryId) ||
-                observation.Kind == ObservationKind.Loot && ForayZones.IsBozjaField(observation.TerritoryId)))
+        if (observation.NoticeOrdinal != null && ForayZones.IsEureka(observation.TerritoryId))
         {
             HoldBurstRecord(observation);
             return;
@@ -506,14 +510,17 @@ internal sealed partial class ForaySignalModule(
             var before = observation;
             if (!ledger.Guard(() => observation = PacketLootRecords.Finalize(before, ledger, rewardTracker)))
                 observation = PacketLootRecords.Finalize(before, ledger, rewardTracker);
-            if (forayService.IsContentEnabled(observation.TerritoryId))
-                LootCounters.BozjaRecord(observation);
         }
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
         {
             syncWindow.Zone(forayService.TerritoryId);
             observation = observation with { SyncWindow = syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced, ForayZones.IsEureka(observation.TerritoryId)) };
         }
+        QueueSignal(observation);
+    }
+
+    private void QueueSignal(Observation observation)
+    {
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
@@ -619,7 +626,7 @@ internal sealed partial class ForaySignalModule(
     private void ResolveTick()
     {
         if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0 &&
-            bunnyNotices.PendingCount == 0 && burst.PendingCount == 0)
+            bunnyNotices.PendingCount == 0 && burst.PendingCount == 0 && bozja.PendingCount == 0)
             return;
         try
         {
@@ -632,6 +639,7 @@ internal sealed partial class ForaySignalModule(
                 bunnyNotices.Tick(mono, RecordBunnyNotice);
             }
             linker.Tick(nowMs, ResolveDefeat, Emit);
+            DrainBozja();
             SendBurstRecords(Environment.TickCount64);
             if (light.PendingCount > 0)
                 EmitLight(light.Tick(nowMs), null);
@@ -763,6 +771,12 @@ internal sealed partial class ForaySignalModule(
             itemName = itemRow.Name.ExtractText();
         // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
         // The source tag, the text rules and the pairing with the item row are decided in LootIntake (job 1508P).
+        if (ForayZones.IsBozjaField(forayService.TerritoryId))
+        {
+            RecordBozjaChat(chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text, itemName,
+                data.Language == ClientLanguage.English, player.Name.TextValue, player.Position, now);
+            return;
+        }
         var result = lootIntake.Chat(forayService.VisitId, chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text,
             itemName, data.Language == ClientLanguage.English, player.Name.TextValue, now);
         if (result.Outcome != LootIntake.ChatOutcome.Taken)
@@ -854,6 +868,17 @@ internal sealed partial class ForaySignalModule(
             try
             {
                 SendBurstRecords(Environment.TickCount64);
+            }
+            catch (Exception ex)
+            {
+                log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
+            }
+        }
+        if (Enabled)
+        {
+            try
+            {
+                DrainBozja();
             }
             catch (Exception ex)
             {
@@ -1125,7 +1150,7 @@ internal sealed partial class ForaySignalModule(
             foreach (ref var listed in container->Events)
                 if (listed.DynamicEventId == ownId && listed.State is DynamicEventState.Warmup or DynamicEventState.Battle)
                 {
-                    ledger.NoteEncounterId(context.VisitId, ownId);
+                    bozja.EngagementId(context.VisitId, forayService.RecordingVersion, ownId);
                     break;
                 }
         }

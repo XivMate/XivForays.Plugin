@@ -9,115 +9,160 @@ using static XivForays.Plugin.Tests.BozjaLootReplayData;
 
 namespace XivForays.Plugin.Tests;
 
-/// <summary>Item and cluster pickups in the Bozjan Southern Front and Zadnor: what is read, and what gave it.</summary>
+/// <summary>Own pickups in the Bozjan Southern Front and Zadnor: what is read, and what gave it.</summary>
 public sealed class BozjaLootTests
 {
-    private const uint Cluster = 31135, Fragment = 30889, Zadnor = ForayZones.Zadnor, Southern = ForayZones.BozjanSouthernFront;
+    private const uint Cluster = 31135, Fragment = 30889, Lockbox = 33797;
+    private const uint Zadnor = ForayZones.Zadnor, Southern = ForayZones.BozjanSouthernFront;
+    private const long Ms = 1000, Second = 1_000_000;
     private static readonly Guid Visit = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    private static readonly Guid NextVisit = Guid.Parse("11111111-2222-3333-4444-666666666666");
 
-    /// <summary>The module's loot path with real parts: ledger, intake, linker, burst hold, finalize.</summary>
+    /// <summary>
+    /// The production route from the packet hook to the upload queue with the real parts: the pickup route, its finish step, the
+    /// packet ledger beside it and the enqueue stamp. Only the game values (tick, enemy lookup, damage totals) are supplied.
+    /// </summary>
     private sealed class Rig
     {
         private readonly uint territory;
-        private readonly LootIntake intake = new(new LootPairing());
-        private readonly DropLinker linker = new();
-        private readonly BurstContext burst = new();
-        private readonly FateRewardTracker tracker = new();
-        private long seq = 100, ordinal, settled;
+        private readonly BozjaPickups pickups;
+        private long seq = 100, ordinal;
+        private Guid visit = Visit;
+        private int version = 1;
         public readonly PacketLedger Ledger = new();
-        public readonly List<Observation> Records = [];
+        public readonly FateRewardTracker Tracker = new();
+        public readonly List<Observation> Queue = [];
+        public readonly HashSet<uint> NoTrack = [];
 
-        public Rig(uint territory) { this.territory = territory; Ledger.EnsureScope(Visit, territory, 1); }
-
-        private void Step(long us)
+        public Rig(uint territory = Zadnor)
         {
-            Ledger.EnsureScope(Visit, territory, 1);
-            burst.Drain(us / 1000, null, o => Records.Add(PacketLootRecords.Finalize(o, Ledger, tracker)), us);
-            if (us - settled < 1_000_000) return;
-            settled = us;
-            Ledger.Settle(us);
+            this.territory = territory;
+            pickups = new BozjaPickups(Send, n => NoTrack.Contains(n) ? null : TrackOf(n & 0xFFFFFFF));
+            pickups.Follow(visit, version, -Second);
+            Packet(0, 0, 2357, 1); // the first packet of the visit
         }
 
+        public static Guid TrackOf(uint n) => new((int)n, 0, 0, new byte[8]);
+
+        private void Send(Observation decided)
+        {
+            var record = BozjaPickups.Finish(decided, Ledger, Tracker, s => new DamageTotals { Own = (uint)s, FirstHit = true }, 0,
+                decided.VisitId == visit);
+            Queue.Add(PacketStamp.AtEnqueue(record, Ledger.PathState, Ledger.Why));
+        }
+
+        /// <summary>The module's tick.</summary>
+        public void Tick(long us)
+        {
+            pickups.Follow(visit, version, us);
+            pickups.Drain(us);
+        }
+
+        /// <summary>The hook: both readers see the packet.</summary>
         public long Packet(long us, uint entity, uint category, uint a1, uint a2 = 0, uint a3 = 0)
         {
-            Step(us);
             var s = ++seq;
-            // The hook's order: the engagement marker has its own list, everything else is a ledger entry.
-            if (OwnEncounters.IsPacket(category, a1, a2)) Ledger.NoteEncounterPacket(us, a3);
-            else if (PacketLedger.AcceptsPacket(category, a1, a2)) Ledger.Add(s, us, entity, category, a1, a2, a3, 0, 0, 0);
+            if (PacketLedger.AcceptsPacket(category, a1, a2))
+            {
+                Ledger.EnsureScope(visit, territory, version);
+                Ledger.Add(s, us, entity, category, a1, a2, a3, 0, 0, 0);
+            }
+            pickups.Packet(visit, territory, version, s, us, entity, category, a1, a2, a3);
             return s;
         }
 
-        public long Death(long us, uint n) => Packet(us, n, 6, 2);
-        public long Award(long us, uint row, uint a2, uint a3) => Packet(us, 0, 517, row, a2, a3);
+        public long Death(long us, uint n) => Packet(us, 0x40000000 | n, 6, 2);
+        public long PlayerDeath(long us, uint n) => Packet(us, 0x10000000 | n, 6, 2);
+        public long Award(long us, uint row, uint item, uint quantity) => row == BozjaPickups.ClusterRow
+            ? Packet(us, 0, 517, row, quantity, item) : Packet(us, 0, 517, row, item, row == 1232 ? 0 : quantity);
         public void Skirmish(long us, uint id) => Packet(us, 0, 2357, id);
-        public void Engagement(long us, uint key) =>
-            Packet(us, 0, 109, territory == Zadnor ? 0x80040021 : 0x8004001B, 0x80000014, key);
+        public void Engagement(long us, uint number) =>
+            Packet(us, 0, 109, territory == Zadnor ? 0x80040021 : 0x8004001B, 0x80000014, number);
+        public void EngagementId(uint id) => pickups.EngagementId(visit, version, id);
+        public void Gap() => pickups.Gap();
 
-        public void Row(long us, uint row, uint p0, uint p1)
+        private Observation Bare(long us) => new()
         {
-            Step(us);
-            var reads = LogNotices.ReadsRow(row, territory);
-            if (PacketLedger.AcceptsNotice(row, reads)) Ledger.AddNotice(++seq, row, us, [(int)p0, (int)p1]);
-            if (intake.Row(Visit, row, i => i == 0 ? (int)p0 : i == 1 ? (int)p1 : null, reads, us / 1000) is not { } loot)
-                return;
-            if (loot.Record)
-                Record(us, loot.ItemId, loot.Quantity, row);
-            else if (loot.ChatOrdinal is { } chat)
-                burst.Revise(Visit, chat, held => PacketLootRecords.EnrichFromRow(held, row, (int)loot.ItemId, us, Ledger, Track));
+            Kind = ObservationKind.Loot, VisitId = visit, TerritoryId = territory, ObservedAtMs = us / 1000, NoticeMonoMs = us / 1000,
+            NoticeOrdinal = ++ordinal
+        };
+
+        public void RawRow(long us, uint row, int p0, int p1)
+        {
+            Tick(us);
+            if (BozjaPickups.Loot(row, i => i == 0 ? p0 : i == 1 ? p1 : null) is { } loot)
+                pickups.TakeRow(Bare(us), row, loot.ItemId, loot.Quantity, us);
         }
 
-        public void Chat(long us, uint item, uint quantity)
+        public void Row(long us, uint row, uint item, uint quantity = 1)
         {
-            Step(us);
-            var text = quantity == 1 ? "You obtain a thing." : $"You obtain {quantity} things.";
-            var found = intake.Chat(Visit, true, [item], text, "thing", true, default, us / 1000);
-            if (found.Outcome != LootIntake.ChatOutcome.Taken) return;
-            var made = Record(us, found.ItemId, found.Quantity ?? 1, null);
-            intake.NoteChatRecord(Visit, found.ItemId, found.Quantity, made);
+            if (row == BozjaPickups.ClusterRow)
+                RawRow(us, row, (int)quantity, (int)item);
+            else
+                RawRow(us, row, (int)item, row is 1233 or 2072 ? (int)quantity : 0);
         }
 
-        private long Record(long us, uint item, uint quantity, uint? row)
+        /// <summary>An own chat line; a null quantity is one the text does not give.</summary>
+        public LootIntake.ChatOutcome Chat(long us, uint item, uint? quantity = 1)
         {
-            var record = new Observation
-            {
-                Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = territory, ObservedAtMs = 1_000_000 + us / 1000,
-                NoticeMonoMs = us / 1000, NoticeOrdinal = ++ordinal, GameId = item, Quantity = quantity, NoticeRow = row
-            };
-            if (row is { } r && LogNotices.IsPacketLootRow(r))
-                record = PacketLootRecords.StampRow(record, r, (int)item, us, Ledger, Track);
-            linker.Loot(record, null, o =>
-            {
-                if (burst.Hold(o, us / 1000, us) is { } evicted) Records.Add(PacketLootRecords.Finalize(evicted, Ledger, tracker));
-            });
-            return ordinal;
+            Tick(us);
+            var text = quantity switch { 1 => "You obtain a thing.", null => "You obtain things.", _ => $"You obtain {quantity} things." };
+            var read = pickups.Chat(visit, true, [item], text, "thing", true, null, us);
+            if (read.Outcome == LootIntake.ChatOutcome.Taken)
+                pickups.TakeChat(Bare(us), read.ItemId, quantity == null ? null : read.Quantity, us);
+            return read.Outcome;
         }
 
-        private Guid? Track(Observation r) =>
-            r.PktOwnerSeq is { } s && Ledger.DeathOf(s) is { } d ? new Guid((int)d.Entity, 0, 0, new byte[8]) : null;
+        public void Toggle() => version++;
+        public void Leave(Guid next) => visit = next;
+        public void Stop(long us) => pickups.Flush(us);
 
-        public List<Observation> Finish() { Step(long.MaxValue / 4000); return Records; }
+        public List<Observation> Finish(long us = long.MaxValue / 4)
+        {
+            Tick(us);
+            return Queue;
+        }
     }
 
-    private static Observation One(Rig rig) => Assert.Single(rig.Finish());
     private static LootSource Source(Observation o) => (LootSource)o.LootSource!.Value;
+    private static Observation One(Rig rig) => Assert.Single(rig.Finish());
+
+    private static void NotKnown(Observation o)
+    {
+        Assert.Equal(LootSource.NotKnown, Source(o));
+        Assert.Null(o.DefeatTrackId);
+        Assert.Null(o.PktOwnerSeq);
+        Assert.Null(o.PktCandidates);
+        Assert.Null(o.FateRewardId);
+        Assert.Null(o.EncounterId);
+        Assert.Null(o.EncounterNumber);
+        Assert.Null(o.DmgOwn);
+        Assert.Null(o.PktChainNumber);
+    }
 
     // ---- the recordings ----
 
-    private static List<Observation> Replay(uint territory, Ev[] events)
+    // Without ticks the pickups wait for the next row, as after a game that stood still.
+    private static Rig Replay(uint territory, Ev[] events, bool chat = true, bool ticks = true)
     {
         var rig = new Rig(territory);
         foreach (var e in events)
+        {
+            if (ticks)
+                rig.Tick(e.Us);
             switch (e.Kind)
             {
                 case 'D': rig.Death(e.Us, e.A); break;
-                case 'A': rig.Award(e.Us, e.A, e.B, e.C); break;
+                case 'P': rig.PlayerDeath(e.Us, e.A); break;
+                case 'A': rig.Packet(e.Us, 0, 517, e.A, e.B, e.C); break;
                 case 'E': rig.Engagement(e.Us, e.A); break;
                 case 'F': rig.Skirmish(e.Us, e.A); break;
-                case 'L': rig.Row(e.Us, e.A, e.B, e.C); break;
-                case 'C': rig.Chat(e.Us, e.A, e.B); break;
+                case 'L': rig.RawRow(e.Us, e.A, (int)e.B, (int)e.C); break;
+                case 'C' when chat: Assert.Equal(LootIntake.ChatOutcome.Paired, rig.Chat(e.Us, e.A, e.B)); break;
             }
-        return rig.Finish();
+        }
+        rig.Finish();
+        return rig;
     }
 
     private static int[] Counts(IEnumerable<Observation> records)
@@ -133,21 +178,35 @@ public sealed class BozjaLootTests
         ];
     }
 
-    // one enemy, several enemies at once, skirmish, critical engagement, not known
+    private static (uint Zone, Ev[] Events) Recorded(int visit) =>
+        visit switch { 0 => (Southern, SouthernFront), 1 => (Zadnor, Zadnor1), _ => (Zadnor, Zadnor2) };
+
+    // Clusters, then the other items: one enemy, several enemies at once, skirmish, critical engagement, not known.
+    private static readonly int[][][] Expected =
+    [
+        [[4, 0, 0, 0, 0], [21, 3, 2, 3, 0]],
+        [[27, 2, 0, 0, 0], [3, 0, 9, 16, 0]],
+        [[12, 4, 0, 0, 0], [23, 3, 12, 4, 0]]
+    ];
+
     [Theory]
-    [InlineData(0, 4, new[] { 4, 0, 0, 0, 0 }, new[] { 21, 3, 2, 3, 0 })]
-    [InlineData(1, 29, new[] { 27, 2, 0, 0, 0 }, new[] { 3, 0, 9, 16, 0 })]
-    [InlineData(2, 16, new[] { 12, 4, 0, 0, 0 }, new[] { 23, 3, 12, 4, 0 })]
-    public void EveryRecordedPickupIsOneRecordWithItsSource(int visit, int clusters, int[] clusterSources, int[] itemSources)
+    [InlineData(0, true, true)]
+    [InlineData(0, false, true)]
+    [InlineData(0, true, false)]
+    [InlineData(1, true, true)]
+    [InlineData(1, false, true)]
+    [InlineData(1, true, false)]
+    [InlineData(2, true, true)]
+    [InlineData(2, false, true)]
+    [InlineData(2, true, false)]
+    public void EveryRecordedPickupIsOneRecordWithItsSource(int visit, bool chat, bool ticks)
     {
-        var events = visit switch { 0 => SouthernFront, 1 => Zadnor1, _ => Zadnor2 };
-        var records = Replay(visit == 0 ? Southern : Zadnor, events);
+        var (zone, events) = Recorded(visit);
+        var records = Replay(zone, events, chat, ticks).Queue;
         Assert.Equal(events.Count(e => e.Kind == 'L'), records.Count);
-        var mine = records.Where(r => r.GameId == Cluster).ToList();
-        Assert.Equal(clusters, mine.Count);
-        Assert.Equal(clusterSources, Counts(mine));
-        Assert.Equal(itemSources, Counts(records.Where(r => r.GameId != Cluster)));
-        // The recording build's own records: every item it had is still one record, and it had no cluster at all.
+        Assert.Equal(Expected[visit][0], Counts(records.Where(r => r.GameId == Cluster)));
+        Assert.Equal(Expected[visit][1], Counts(records.Where(r => r.GameId != Cluster)));
+        // The recording build's own records: no cluster, and every other item with the same total.
         var before = events.Where(e => e.Kind == 'C').ToList();
         Assert.DoesNotContain(before, e => e.A == Cluster);
         Assert.Equal(before.GroupBy(e => e.A).ToDictionary(g => g.Key, g => g.Sum(e => (long)e.B)).OrderBy(p => p.Key),
@@ -155,191 +214,497 @@ public sealed class BozjaLootTests
                 .ToDictionary(g => g.Key, g => g.Sum(r => (long)r.Quantity!.Value)).OrderBy(p => p.Key));
     }
 
+    /// <summary>Each recorded pickup on its own, against a plain reading of the recording around it.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EveryRecordedSourceIsTheOneInTheRecording(int visit)
+    {
+        var (zone, events) = Recorded(visit);
+        var left = Replay(zone, events).Queue.OrderBy(r => r.NoticeOrdinal).ToList();
+        foreach (var row in events.Where(e => e.Kind == 'L'))
+        {
+            var item = row.A == 4576 ? row.C : row.B;
+            var record = left[0];
+            left.RemoveAt(0);
+            Assert.Equal((row.Us / 1000, item, row.A), (record.ObservedAtMs, record.GameId!.Value, record.NoticeRow!.Value));
+            if (Source(record) == LootSource.Skirmish)
+            {
+                Assert.Contains(events, e => e.Kind == 'F' && e.A == record.FateRewardId && Math.Abs(e.Us - row.Us) <= 250 * Ms);
+                continue;
+            }
+            var award = events.First(e => e.Kind == 'A' && e.Us == record.PktTickUs && e.A == row.A && (row.A == 4576 ? e.C : e.B) == item);
+            Assert.InRange(row.Us - award.Us, 0, 100 * Ms);
+            var died = events.Where(e => e.Kind == 'D' && award.Us - e.Us is >= 0 and <= 150 * Ms).ToList();
+            if (Source(record) == LootSource.CriticalEngagement)
+            {
+                Assert.Empty(died);
+                var end = events.Last(e => e.Kind == 'E' && e.Us <= award.Us);
+                Assert.Equal(0u, end.A);
+                Assert.Equal(award.Us - end.Us, record.EncounterGapUs);
+                Assert.Equal(events.Last(e => e.Kind == 'E' && e.A != 0 && e.Us < award.Us).A, record.EncounterNumber);
+            }
+            else
+            {
+                Assert.Equal(Math.Min(8, died.Count), record.PktCandidates!.Length);
+                if (died.Count == 1)
+                    Assert.Equal(Rig.TrackOf(died[0].A), record.DefeatTrackId);
+            }
+        }
+        Assert.Empty(left);
+    }
+
     // ---- rows and zones ----
 
     [Fact]
-    public void ClusterRowIsQuantityFirstAndReadInTheTwoFieldZonesOnly()
+    public void TheClusterRowIsQuantityFirstAndKnownOnlyToThisRoute()
     {
-        Assert.Equal((Cluster, 3u), LogNotices.Loot(4576, i => i == 0 ? 3 : (int)Cluster));
-        foreach (var zone in ForayZones.All)
-        {
-            Assert.Equal(zone is Zadnor or Southern, LogNotices.ReadsRow(4576, zone));
-            Assert.Equal(zone is Zadnor or Southern || ForayZones.IsEureka(zone), LogNotices.ReadsRow(1232, zone));
-        }
-        Assert.False(PacketLedger.AcceptsNotice(4576, false));
-        Assert.True(LogNotices.ReadsRow(557, ForayZones.DelubrumReginae));
+        Assert.Equal((Cluster, 3u), BozjaPickups.Loot(4576, i => i == 0 ? 3 : (int)Cluster));
+        Assert.Equal((Fragment, 2u), BozjaPickups.Loot(1233, i => i == 0 ? (int)Fragment : 2));
+        Assert.Null(BozjaPickups.Loot(557, _ => 1));
+        // Not a loot row anywhere else: no other zone reads it, and it does not start the development party snapshot.
+        Assert.DoesNotContain(4576u, LogNotices.LootRows);
+        Assert.False(PacketLedger.AcceptsNotice(4576));
     }
-
-    [Theory]
-    [InlineData(ForayZones.EurekaPagos)]
-    [InlineData(ForayZones.DelubrumReginae)]
-    [InlineData(ForayZones.SouthHorn)]
-    public void OtherZonesHaveNoClusterRecordAndNoSource(uint zone)
-    {
-        var rig = new Rig(zone);
-        rig.Row(1_000_000, 4576, 1, Cluster);
-        rig.Chat(2_000_000, 5000, 1);
-        var record = One(rig);
-        Assert.Equal(5000u, record.GameId);
-        Assert.Null(record.LootSource);
-    }
-
-    // ---- sources ----
 
     [Fact]
-    public void ClusterQuantityAndEnemyComeFromTheRowAndTheAward()
+    public void PacketsAreReadInTheirOwnZoneOnly()
     {
-        var rig = new Rig(Zadnor);
-        var death = rig.Death(1_000_000, 7);
-        var award = rig.Award(1_000_100, 4576, 3, Cluster);
-        rig.Row(1_010_000, 4576, 3, Cluster);
+        foreach (var zone in ForayZones.All)
+        {
+            var field = zone is Zadnor or Southern;
+            Assert.Equal(field, BozjaPickups.Reads(zone, 6, 0, 0));
+            Assert.Equal(field, BozjaPickups.Reads(zone, 517, 4576, 1));
+            Assert.Equal(zone == Zadnor, BozjaPickups.Reads(zone, 109, 0x80040021, 0x80000014));
+            Assert.Equal(zone == Southern, BozjaPickups.Reads(zone, 109, 0x8004001B, 0x80000014));
+            Assert.False(BozjaPickups.Reads(zone, 109, 0x80040021, 0x80000010));
+        }
+    }
+
+    // ---- an enemy ----
+
+    [Fact]
+    public void OneEnemyGivesTheClusterWithItsDamage()
+    {
+        var rig = new Rig();
+        var death = rig.Death(5 * Second, 7);
+        var award = rig.Award(5 * Second + 100, 4576, Cluster, 3);
+        rig.Row(5 * Second + 10 * Ms, 4576, Cluster, 3);
         var record = One(rig);
         Assert.Equal((Cluster, 3u, 4576u), (record.GameId!.Value, record.Quantity!.Value, record.NoticeRow!.Value));
         Assert.Equal((award, death, death), (record.PktSeq!.Value, record.PktOwnerSeq!.Value, record.PktOrderDeathSeq!.Value));
         Assert.Equal(LootSource.Enemy, Source(record));
-        Assert.NotNull(record.DefeatTrackId);
+        Assert.Equal(Rig.TrackOf(7), record.DefeatTrackId);
+        Assert.Equal(death, (long)record.DmgOwn!.Value);
+        Assert.Null(record.DefeatBy);
     }
 
     [Fact]
-    public void SeveralDeathsNameNoEnemyButKeepTheOneBeforeTheAward()
+    public void AnEnemyThatCannotBeLookedUpIsNotNamed()
+    {
+        var rig = new Rig();
+        rig.NoTrack.Add(0x40000007);
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        var record = One(rig);
+        Assert.Equal(LootSource.Enemy, Source(record));
+        Assert.Null(record.DefeatTrackId);
+    }
+
+    [Fact]
+    public void SeveralEnemiesNameNoneAndCarryNoDamage()
     {
         var rig = new Rig(Southern);
-        rig.Death(1_000_000, 1);
-        var last = rig.Death(1_050_000, 2);
-        rig.Award(1_050_100, 1232, Fragment, 0);
-        rig.Row(1_060_000, 1232, Fragment, 0);
+        rig.Death(5 * Second, 1);
+        var last = rig.Death(5 * Second + 50 * Ms, 2);
+        rig.Award(5 * Second + 51 * Ms, 1232, Fragment, 1);
+        rig.Row(5 * Second + 60 * Ms, 1232, Fragment);
         var record = One(rig);
         Assert.Equal(LootSource.Enemy, Source(record));
         Assert.Equal((byte)LinkVerdict.GroupedSeveralDeaths, record.PktVerdict);
         Assert.Null(record.DefeatTrackId);
-        Assert.Equal(last, record.PktOrderDeathSeq);
+        Assert.Null(record.DmgOwn);
+        Assert.Equal((2, last), (record.PktCandidates!.Length, record.PktOrderDeathSeq!.Value));
     }
 
-    private static Rig Engaged(long award, long start = 1_000_000, long end = 9_000_000, uint[]? ids = null, bool death = false,
-        Action<Rig>? between = null)
+    [Fact]
+    public void AnEarlierKillIsNotTakenByTimeAlone()
     {
-        var rig = new Rig(Zadnor);
-        rig.Engagement(start, 541);
-        foreach (var id in ids ?? []) rig.Ledger.NoteEncounterId(Visit, id);
+        var rig = new Rig();
+        rig.Death(5 * Second, 1);
+        rig.Row(8 * Second, 1232, Fragment);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void APlayersDeathIsNeverASource()
+    {
+        var rig = new Rig();
+        rig.PlayerDeath(5 * Second, 9);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        rig.Death(7 * Second, 3);
+        rig.PlayerDeath(7 * Second + 10, 9);
+        rig.Award(7 * Second + 100, 1232, Fragment, 1);
+        rig.Row(7 * Second + 10 * Ms, 1232, Fragment);
+        var records = rig.Finish();
+        NotKnown(records[0]);
+        Assert.Equal(Rig.TrackOf(3), records[1].DefeatTrackId);
+        Assert.Single(records[1].PktCandidates!);
+    }
+
+    // ---- competing awards ----
+
+    [Fact]
+    public void AwardsOfOneItemWithDifferentQuantitiesKeepTheirOwnEnemy()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 1);
+        rig.Award(5 * Second + 100, 1233, Fragment, 2);
+        rig.Death(5 * Second + 200 * Ms, 2);
+        rig.Award(5 * Second + 200 * Ms + 100, 1233, Fragment, 3);
+        // The rows come in the other order.
+        rig.Row(5 * Second + 210 * Ms, 1233, Fragment, 3);
+        rig.Row(5 * Second + 211 * Ms, 1233, Fragment, 2);
+        var records = rig.Finish();
+        Assert.Equal(Rig.TrackOf(2), records.Single(r => r.Quantity == 3).DefeatTrackId);
+        Assert.Equal(Rig.TrackOf(1), records.Single(r => r.Quantity == 2).DefeatTrackId);
+    }
+
+    [Fact]
+    public void EqualPickupsCloseTogetherAreMatchedInOrder()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 1);
+        rig.Award(5 * Second + 100, 4576, Cluster, 1);
+        rig.Death(5 * Second + 200 * Ms, 2);
+        rig.Award(5 * Second + 200 * Ms + 100, 4576, Cluster, 1);
+        rig.Row(5 * Second + 210 * Ms, 4576, Cluster);
+        rig.Row(5 * Second + 210 * Ms, 4576, Cluster);
+        Assert.Equal([Rig.TrackOf(1), Rig.TrackOf(2)], rig.Finish().Select(r => r.DefeatTrackId!.Value));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EqualPickupsWithAMissingAwardOrRowAreNotKnown(int rows)
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 1);
+        rig.Award(5 * Second + 100, 4576, Cluster, 1);
+        rig.Death(5 * Second + 200 * Ms, 2);
+        rig.Award(5 * Second + 200 * Ms + 100, 4576, Cluster, 1);
+        for (var i = 0; i < rows; i++)
+            rig.Row(5 * Second + (210 + i) * Ms, 4576, Cluster);
+        Assert.Equal(rows, rig.Finish().Count);
+        Assert.All(rig.Queue, NotKnown);
+    }
+
+    [Fact]
+    public void AnEnemyAndAnEngagementAwardOfOneItemKeepApart()
+    {
+        var rig = new Rig();
+        rig.Engagement(Second, 541);
+        rig.Death(9 * Second - 400 * Ms, 1);
+        rig.Award(9 * Second - 399 * Ms, 1233, Lockbox, 1);
+        rig.Engagement(9 * Second, 0);
+        rig.Award(9 * Second + Ms, 1233, Lockbox, 2);
+        rig.Row(9 * Second + 10 * Ms, 1233, Lockbox, 1);
+        rig.Row(9 * Second + 11 * Ms, 1233, Lockbox, 2);
+        var records = rig.Finish();
+        Assert.Equal(LootSource.Enemy, Source(records[0]));
+        Assert.Equal(LootSource.CriticalEngagement, Source(records[1]));
+        Assert.Null(records[1].DmgOwn);
+    }
+
+    // ---- a critical engagement ----
+
+    private static Rig Engaged(long award, uint[]? ids = null, bool death = false, Action<Rig>? between = null)
+    {
+        var rig = new Rig();
+        rig.Engagement(Second, 541);
+        foreach (var id in ids ?? [])
+            rig.EngagementId(id);
         between?.Invoke(rig);
-        if (death) rig.Death(end - 10_000, 3);
-        rig.Engagement(end, 0);
+        if (death)
+            rig.Death(9 * Second - 10 * Ms, 3);
+        rig.Engagement(9 * Second, 0);
         rig.Award(award, 1233, Fragment, 2);
-        rig.Row(award + 5_000, 1233, Fragment, 2);
+        rig.Row(award + 5 * Ms, 1233, Fragment, 2);
         return rig;
     }
 
     [Fact]
     public void AnAwardAfterTheOwnEngagementEndsIsThatEngagement()
     {
-        var record = One(Engaged(9_050_000, ids: [26, 26]));
+        var record = One(Engaged(9 * Second + 50 * Ms, [26, 26]));
         Assert.Equal(LootSource.CriticalEngagement, Source(record));
-        Assert.Equal((26u, 541u, 50_000L), (record.EncounterId!.Value, record.EncounterNumber!.Value, record.EncounterGapUs!.Value));
+        Assert.Equal((26u, 541u, 50 * Ms), (record.EncounterId!.Value, record.EncounterNumber!.Value, record.EncounterGapUs!.Value));
         Assert.Null(record.DefeatTrackId);
         Assert.Null(record.FateRewardId);
+        Assert.Null(record.DmgOwn);
     }
 
     [Fact]
-    public void TheEngagementIsNotNamedWhenTheGameGaveNoneOrTwo()
+    public void TheEngagementHasNoIdWhenTheGameGaveNoneOrTwo()
     {
-        foreach (var ids in new uint[][] { [], [26, 28] })
+        foreach (var ids in new uint[][] { [], [26, 28], [26, 28, 26] })
         {
-            var record = One(Engaged(9_050_000, ids: ids));
-            Assert.Equal(LootSource.CriticalEngagement, Source(record));
+            var record = One(Engaged(9 * Second + 50 * Ms, ids));
+            Assert.Equal((LootSource.CriticalEngagement, 541u), (Source(record), record.EncounterNumber!.Value));
             Assert.Null(record.EncounterId);
-            Assert.Equal(541u, record.EncounterNumber);
         }
     }
 
-    [Theory]
-    [InlineData(9_250_000, LootSource.CriticalEngagement)]
-    [InlineData(9_250_001, LootSource.NotKnown)]
-    public void TheEngagementSpanIsAQuarterSecond(long award, object expected) =>
-        Assert.Equal((LootSource)expected, Source(One(Engaged(award))));
+    [Fact]
+    public void AnIdSeenAfterTheEndIsNotCarriedToTheNextEngagement()
+    {
+        var rig = Engaged(9 * Second + 50 * Ms, [26]);
+        rig.EngagementId(26);
+        rig.Engagement(20 * Second, 546);
+        rig.Engagement(29 * Second, 0);
+        rig.Award(29 * Second + Ms, 1233, Fragment, 2);
+        rig.Row(29 * Second + 6 * Ms, 1233, Fragment, 2);
+        var second = rig.Finish()[1];
+        Assert.Equal(546u, second.EncounterNumber);
+        Assert.Null(second.EncounterId);
+    }
 
     [Fact]
-    public void ADeathAndAnEngagementEndTogetherAreNotKnown()
+    public void TheEngagementSpanIsAQuarterSecond()
     {
-        var record = One(Engaged(9_050_000, death: true));
-        Assert.Equal(LootSource.NotKnown, Source(record));
-        Assert.Null(record.DefeatTrackId);
-        Assert.Null(record.EncounterId);
-        Assert.Single(record.PktCandidates!);
+        Assert.Equal(LootSource.CriticalEngagement, Source(One(Engaged(9 * Second + 250 * Ms))));
+        NotKnown(One(Engaged(9 * Second + 250 * Ms + 1)));
     }
+
+    [Fact]
+    public void ADeathAndAnEngagementEndTogetherAreNotKnown() => NotKnown(One(Engaged(9 * Second + 50 * Ms, [26], death: true)));
 
     [Fact]
     public void AGapForgetsWhichEngagementStarted()
     {
-        var record = One(Engaged(9_050_000, ids: [26], between: r => r.Ledger.Reset("gap")));
+        var record = One(Engaged(9 * Second + 50 * Ms, [26], between: r =>
+        {
+            r.Gap();
+            r.Skirmish(8 * Second, 5);
+        }));
         Assert.Equal(LootSource.CriticalEngagement, Source(record));
         Assert.Null(record.EncounterId);
         Assert.Null(record.EncounterNumber);
     }
 
+    // ---- a skirmish ----
+
     [Theory]
-    [InlineData(1_200_000, true)]
-    [InlineData(800_000, true)]
-    [InlineData(1_300_000, false)]
-    public void ASkirmishRowTakesTheOneSkirmishThatEndedBesideIt(long end, bool named)
+    [InlineData(5200, true)]
+    [InlineData(4800, true)]
+    [InlineData(5300, false)]
+    [InlineData(4700, false)]
+    public void ASkirmishRowTakesTheOneSkirmishThatEndedBesideIt(long endMs, bool named)
     {
-        var rig = new Rig(Zadnor);
-        if (end < 1_000_000) rig.Skirmish(end, 1730);
-        rig.Row(1_000_000, 2071, 33797, 0);
-        if (end > 1_000_000) rig.Skirmish(end, 1730);
+        var rig = new Rig();
+        if (endMs < 5000)
+            rig.Skirmish(endMs * Ms, 1730);
+        rig.Row(5 * Second, 2071, Lockbox);
+        if (endMs > 5000)
+            rig.Skirmish(endMs * Ms, 1730);
         var record = One(rig);
-        Assert.Equal(named ? LootSource.Skirmish : LootSource.NotKnown, Source(record));
-        Assert.Equal(named ? 1730u : null, record.FateRewardId);
-    }
-
-    [Fact]
-    public void TwoSkirmishesEndingTogetherNameNone()
-    {
-        var rig = new Rig(Zadnor);
-        rig.Skirmish(900_000, 1730);
-        rig.Skirmish(950_000, 1731);
-        rig.Row(1_000_000, 2071, 33797, 0);
-        var record = One(rig);
-        Assert.Equal(LootSource.NotKnown, Source(record));
-        Assert.Null(record.FateRewardId);
-    }
-
-    [Fact]
-    public void AChatLineFirstIsOneRecordAndTakesTheRowsSource()
-    {
-        var rig = new Rig(Zadnor);
-        rig.Death(1_000_000, 7);
-        rig.Award(1_000_100, 1232, Fragment, 0);
-        rig.Chat(1_008_000, Fragment, 1);
-        rig.Row(1_010_000, 1232, Fragment, 0);
-        var record = One(rig);
-        Assert.Equal(1232u, record.NoticeRow);
-        Assert.Equal(LootSource.Enemy, Source(record));
-    }
-
-    [Fact]
-    public void ALinkByTimeFromTheChatLineGivesWayToThePackets()
-    {
-        var ledger = new PacketLedger();
-        ledger.EnsureScope(Visit, Zadnor, 1);
-        var byTime = new Observation
+        if (!named)
         {
-            Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = Zadnor, GameId = Fragment, Quantity = 1, NoticeRow = 1232,
-            DefeatTrackId = Guid.NewGuid(), DefeatBy = 1, DefeatAgeMs = 900, ExpLinkMethod = (byte)ExpLinkMethod.SoleCandidate
-        };
-        var withRow = PacketLootRecords.AtEmit(byTime, ledger);
-        Assert.Null(withRow.DefeatTrackId);
-        Assert.Null(withRow.DefeatBy);
-        Assert.Equal((byte)ExpLinkMethod.Open, withRow.ExpLinkMethod);
-        // Without the row the older link stays as it was.
-        Assert.NotNull(PacketLootRecords.AtEmit(byTime with { NoticeRow = null }, ledger).DefeatTrackId);
+            NotKnown(record);
+            return;
+        }
+        Assert.Equal((LootSource.Skirmish, 1730u), (Source(record), record.FateRewardId!.Value));
+        Assert.Null(record.DmgOwn);
     }
 
     [Fact]
-    public void WithoutPacketsTheSourceIsNotKnown()
+    public void ASecondSkirmishEndLateInTheSpanLeavesItNotKnownAlsoWhenTheChatLineCameFirst()
     {
-        var rig = new Rig(Zadnor);
-        rig.Row(1_000_000, 4576, 1, Cluster);
-        Assert.Equal(LootSource.NotKnown, Source(One(rig)));
+        var rig = new Rig();
+        rig.Chat(5 * Second, Lockbox);
+        rig.Skirmish(5 * Second + 850 * Ms, 1730);
+        rig.Row(5 * Second + 900 * Ms, 2071, Lockbox);
+        rig.Tick(6 * Second + 10 * Ms);
+        Assert.Empty(rig.Queue);
+        rig.Skirmish(6 * Second + 100 * Ms, 1731);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void ASkirmishRewardReachesTheRewardTrackerAndAClusterDoesNot()
+    {
+        var rig = new Rig();
+        rig.Tracker.NoteEnd(new Observation
+        {
+            Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = Zadnor, GameId = 1730, ObservedAtMs = 4990
+        }, 80, true, 1, 80, 1);
+        rig.Skirmish(5 * Second - 20 * Ms, 1730);
+        rig.Row(5 * Second, 2071, Lockbox);
+        rig.Award(5 * Second + 300 * Ms, 4576, Cluster, 1);
+        rig.Row(5 * Second + 310 * Ms, 4576, Cluster);
+        rig.Finish(8 * Second);
+        var done = new List<Observation>();
+        rig.Tracker.Tick(120_000, done.Add);
+        var json = JsonSerializer.Serialize(Assert.Single(done).ReceivedItems, ObservationJson.Options);
+        Assert.Contains("33797", json);
+        Assert.DoesNotContain("31135", json);
+    }
+
+    // ---- the chat line first ----
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(900)]
+    [InlineData(2900)]
+    public void ARowAfterItsChatLineIsOneRecordWithTheRowsQuantityAndSource(long laterMs)
+    {
+        var rig = new Rig();
+        Assert.Equal(LootIntake.ChatOutcome.Taken, rig.Chat(5 * Second, Fragment, null));
+        rig.Death(5 * Second + laterMs * Ms - 200, 7);
+        rig.Award(5 * Second + laterMs * Ms - 100, 1233, Fragment, 3);
+        rig.Row(5 * Second + laterMs * Ms, 1233, Fragment, 3);
+        var record = One(rig);
+        Assert.Equal((3u, 1233u, LootSource.Enemy), (record.Quantity!.Value, record.NoticeRow!.Value, Source(record)));
+        Assert.Equal(Rig.TrackOf(7), record.DefeatTrackId);
+    }
+
+    [Fact]
+    public void AChatLineAloneIsOnePickupOfNoKnownSource()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 7);
+        rig.Chat(5 * Second + 10 * Ms, Fragment);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void ManyRowsAtOnceAreNeitherLostNorDoubled()
+    {
+        var rig = new Rig();
+        for (uint i = 0; i < 600; i++)
+            rig.Row(5 * Second + i, i % 2 == 0 ? 1232u : 2071u, 40_000 + i);
+        Assert.Equal(600, rig.Finish().Select(r => r.GameId).Distinct().Count());
+        Assert.Equal(600, rig.Queue.Count);
+        Assert.All(rig.Queue, NotKnown);
+    }
+
+    // ---- gaps, recording off and on, visits ----
+
+    [Fact]
+    public void WithoutPacketsThePickupIsSavedAndNotKnown()
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 4576, Cluster);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AGapBetweenTheAwardAndTheRowIsNotKnown()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Gap();
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AGapInTheSkirmishSpanIsNotKnown()
+    {
+        var rig = new Rig();
+        rig.Skirmish(5 * Second - Ms, 1730);
+        rig.Row(5 * Second, 2071, Lockbox);
+        rig.Gap();
+        NotKnown(One(rig));
+    }
+
+    [Fact]
+    public void AToggleSendsWhatIsHeldAndStartsAfresh()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        rig.Chat(5 * Second + 20 * Ms, Lockbox);
+        rig.Toggle();
+        rig.Tick(5 * Second + 30 * Ms);
+        Assert.Equal(2, rig.Queue.Count);
+        Assert.Equal(Rig.TrackOf(7), rig.Queue[0].DefeatTrackId);
+        NotKnown(rig.Queue[1]);
+        // The late chat line of the sent pickup makes no second record; the same item again by its row is a new one.
+        Assert.Equal(LootIntake.ChatOutcome.Refused, rig.Chat(5 * Second + 40 * Ms, Fragment));
+        rig.Row(5 * Second + 60 * Ms, 2071, Lockbox);
+        rig.Row(5 * Second + 70 * Ms, 1232, Fragment);
+        var records = rig.Finish();
+        Assert.Equal(4, records.Count);
+        // Evidence from before the toggle is gone.
+        Assert.All(records.Skip(2), NotKnown);
+    }
+
+    [Fact]
+    public void EndsFromBeforeAToggleAreNotUsedAfterIt()
+    {
+        var rig = new Rig();
+        rig.Engagement(Second, 541);
+        rig.Engagement(5 * Second, 0);
+        rig.Skirmish(5 * Second, 1730);
+        rig.Toggle();
+        rig.Award(5 * Second + 50 * Ms, 1233, Fragment, 2);
+        rig.Row(5 * Second + 60 * Ms, 1233, Fragment, 2);
+        rig.Row(5 * Second + 60 * Ms, 2071, Lockbox);
+        Assert.Equal(2, rig.Finish().Count);
+        Assert.All(rig.Queue, NotKnown);
+    }
+
+    [Fact]
+    public void LeavingTheZoneSendsTheOldVisitsPickupWithItsEnemy()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        rig.Skirmish(5 * Second + 15 * Ms, 1730);
+        rig.Row(5 * Second + 20 * Ms, 2071, Lockbox);
+        rig.Leave(NextVisit);
+        rig.Death(5 * Second + 100 * Ms, 8); // the hook sees the new visit before the module does
+        rig.Tick(5 * Second + 110 * Ms);
+        Assert.Equal((Visit, Rig.TrackOf(7)), (rig.Queue[0].VisitId, rig.Queue[0].DefeatTrackId!.Value));
+        Assert.Null(rig.Queue[0].DmgOwn); // damage totals are of the current visit only
+        NotKnown(rig.Queue[1]); // its span was not over
+        // The new visit keeps the evidence that came before its first tick.
+        rig.Death(6 * Second, 9);
+        rig.Award(6 * Second + 100, 1232, Fragment, 1);
+        rig.Row(6 * Second + 10 * Ms, 1232, Fragment);
+        Assert.Equal(3, rig.Finish().Count);
+        Assert.Equal((NextVisit, Rig.TrackOf(9)), (rig.Queue[2].VisitId, rig.Queue[2].DefeatTrackId!.Value));
+    }
+
+    [Fact]
+    public void StoppingSendsWhatIsHeldOnce()
+    {
+        var rig = new Rig();
+        rig.Row(5 * Second, 4576, Cluster);
+        rig.Stop(5 * Second + Ms);
+        Assert.Single(rig.Queue);
+        Assert.Single(rig.Finish());
+    }
+
+    [Fact]
+    public void ALedgerGapLaterKeepsTheSourceAndDropsOnlyPacketNumbers()
+    {
+        var rig = new Rig();
+        rig.Death(5 * Second, 7);
+        rig.Award(5 * Second + 100, 1232, Fragment, 1);
+        rig.Row(5 * Second + 10 * Ms, 1232, Fragment);
+        rig.Ledger.MarkGap("test");
+        var record = One(rig);
+        Assert.Equal((LootSource.Enemy, Rig.TrackOf(7)), (Source(record), record.DefeatTrackId!.Value));
+        Assert.Null(record.PktSeq);
+        Assert.Equal((byte)0, record.PacketPath);
     }
 
     // ---- wire ----
@@ -347,7 +712,7 @@ public sealed class BozjaLootTests
     [Fact]
     public void TheNewFieldsAreNumbersAndAbsentElsewhere()
     {
-        var json = JsonSerializer.Serialize(One(Engaged(9_050_000, ids: [26])), ObservationJson.Options);
+        var json = JsonSerializer.Serialize(One(Engaged(9 * Second + 50 * Ms, [26])), ObservationJson.Options);
         Assert.Contains("\"lootSource\":3", json);
         Assert.Contains("\"encounterId\":26", json);
         Assert.Contains("\"encounterNumber\":541", json);

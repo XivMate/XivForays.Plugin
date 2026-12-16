@@ -44,7 +44,7 @@ internal static class LootCounters
     {
         if (record.LootSource is not { } source)
             return;
-        if (record.NoticeRow == LogNotices.ClusterRow)
+        if (record.NoticeRow == BozjaPickups.ClusterRow)
             Interlocked.Increment(ref clusters);
         switch ((LootSource)source)
         {

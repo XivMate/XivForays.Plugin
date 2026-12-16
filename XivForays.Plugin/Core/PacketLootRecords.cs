@@ -5,7 +5,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// Kind 9 records made from the item pickup rows 1232, 1233, 2071 and 2072 (job 1508P) and the cluster row: the kill link and the FATE id come
+/// Kind 9 records made from the item pickup rows 1232, 1233, 2071 and 2072 (job 1508P): the kill link and the FATE id come
 /// from packets (the award packet 517, the death packets, the FATE end packet 2357), never from text or from time alone.
 /// Dependency-free: the plugin module supplies only the enemy lookup.
 /// </summary>
@@ -73,46 +73,20 @@ internal static class PacketLootRecords
     /// </summary>
     public static Observation AtEmit(Observation record, PacketLedger ledger)
     {
-        // Bozjan Southern Front and Zadnor only: every loot record says what gave it, "not known" until a packet shows it.
-        var bozja = record.Kind == ObservationKind.Loot && ForayZones.IsBozjaField(record.TerritoryId);
-        if (bozja)
-            record = record with { LootSource = (byte)LootSource.NotKnown };
         if (record.Kind != ObservationKind.Loot || record.NoticeRow is not { } row || !LogNotices.IsPacketLootRow(row) ||
             ledger.PathState != PacketPath.On)
             return record;
-        // A chat line that came before its row may carry the older link by time: with the row, only packets name an enemy here.
-        var result = bozja && record.DefeatTrackId != null
-            ? record with { DefeatTrackId = null, DefeatBy = null, DefeatAgeMs = null, ExpLinkMethod = (byte)ExpLinkMethod.Open }
-            : record;
+        var result = record;
         if (LogNotices.IsKillDropRow(row))
         {
-            // The end of the player's own critical engagement just before the award packet. With a death in the span as well
-            // the source stays not known: neither is chosen.
-            var ended = bozja && record.PacketPath == 1 && record.PktTickUs is { } award
-                ? ledger.EncounterEndsBefore(record.VisitId, award) : [];
-            if (record.PacketPath == 1 && record.PktVerdict == (byte)LinkVerdict.Linked && record.LootOwnerTrackId is { } track &&
-                ended.Length == 0)
-                result = result with { DefeatTrackId = track };
-            if (bozja && record.PacketPath == 1)
-            {
-                if (record.PktCandidates is { Length: > 0 })
-                {
-                    if (ended.Length == 0)
-                        result = result with { LootSource = (byte)LootSource.Enemy };
-                }
-                else if (ended.Length == 1)
-                    result = result with
-                    {
-                        LootSource = (byte)LootSource.CriticalEngagement, EncounterId = ended[0].Id, EncounterNumber = ended[0].Key,
-                        EncounterGapUs = record.PktTickUs - ended[0].TickUs
-                    };
-            }
+            if (record.PacketPath == 1 && record.PktVerdict == (byte)LinkVerdict.Linked && record.LootOwnerTrackId is { } track)
+                result = record with { DefeatTrackId = track };
         }
         else if (record.LootRowTickUs is { } tick)
         {
             var ids = ledger.FateEndIdsNear(record.VisitId, tick, FateSpanUs);
             if (ids.Length == 1)
-                result = result with { FateRewardId = ids[0], LootSource = bozja ? (byte)LootSource.Skirmish : null };
+                result = record with { FateRewardId = ids[0] };
         }
         if (ReferenceEquals(result, record))
             return record;
