@@ -30,8 +30,9 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 1. **Rows as the primary route.** `LogNotices.LootRows` gains 1232, 1233, 2071, 2072 with a per-row parameter layout
    (item first; a missing or 0 quantity reads as 1); 657/3538/3599 keep their layout. They go through the existing
    structured path in `OnLogMessage` and `LootPairing` (Structured vs chat Fallback, by visit, item and quantity), so a
-   pickup is one record whichever path comes first. Eureka recordable zones only (where the rows were seen); the kill drop
-   rows 1232 and 1233 also enter the ledger as notices in Eureka only.
+   pickup is one record whichever path comes first. Eureka, the Bozjan Southern Front and Zadnor only (where the rows were seen); the
+   kill drop rows also enter the ledger as notices only there. The last two add row 4576 (clusters, quantity first) and critical
+   engagements as a source: see CAPTURE_SPEC.md, "Bozjan Southern Front and Zadnor pickups".
 2. **Kill link by packet.** The ledger pairs the row to its 517 (same row, same item, within the pair window) through
    the existing notice pairing (`IsPairable`, `Matches` in `PacketLedger.Link.cs`). The 517 joins `RewardKind` as kind 4,
    so `ComputeLink` gives it a link: exactly one death packet in the 150 ms before = Linked to that death, also when a FATE

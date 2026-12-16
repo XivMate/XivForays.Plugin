@@ -130,6 +130,7 @@ internal sealed partial class PacketLedger
         ClearBaselines();
         path = PacketPath.Off;
         if (!disabled) why = PacketPathWhy.Gap;
+        encounters.Interrupt();
     });
 
     private void ResetCore(string reason = "reset", bool keepKettle = false)
@@ -139,6 +140,7 @@ internal sealed partial class PacketLedger
         pairedPackets.Clear();
         pairedNotices.Clear();
         ClearReconciliation();
+        encounters.Interrupt();
         Dictionary<(uint Territory, uint Director), (int Yield, int Bar)>? kept = null;
         if (keepKettle)
         {
@@ -159,12 +161,12 @@ internal sealed partial class PacketLedger
     public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
         category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
     /// <summary>
-    /// The module's gate: the kill drop rows 1232 and 1233 are read in Eureka only (job 1508P), so outside Eureka they never
-    /// enter the ledger.
+    /// The module's gate: the kill drop rows enter the ledger only where they are read as loot (<paramref name="inEureka"/>: the
+    /// caller's <see cref="LogNotices.ReadsRow"/> answer, named for its first zone).
     /// </summary>
-    public static bool AcceptsNotice(uint row, bool inEureka) => AcceptsNotice(row) && (inEureka || row is not (1232 or 1233));
+    public static bool AcceptsNotice(uint row, bool inEureka) => AcceptsNotice(row) && (inEureka || !LogNotices.IsKillDropRow(row));
 
-    public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
+    public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233 or LogNotices.ClusterRow;
 
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>
     {
@@ -198,6 +200,21 @@ internal sealed partial class PacketLedger
         fateEnds.Add((visit ?? Guid.Empty, tickUs, id));
         if (fateEnds.Count > FateEndCapacity) fateEnds.RemoveRange(0, fateEnds.Count - FateEndCapacity);
     }
+
+    private readonly OwnEncounters encounters = new();
+
+    /// <summary>An own critical engagement started (<paramref name="key"/> not 0) or ended (0). Never a ledger entry.</summary>
+    public void NoteEncounterPacket(long tickUs, uint key) => Guard(() =>
+    {
+        if (path == PacketPath.On && visit is { } current) encounters.Packet(current, tickUs, key);
+    });
+
+    /// <summary>The engagement the game says the player is in, from the one-second sample.</summary>
+    public void NoteEncounterId(Guid sampledVisit, uint id) => Guard(() => encounters.Sample(sampledVisit, id));
+
+    /// <summary>The ends of the player's own engagements of one visit within the span before a tick; a scope reset keeps them.</summary>
+    public EncounterEnd[] EncounterEndsBefore(Guid recordVisit, long tickUs)
+    { lock (gate) return encounters.EndsBefore(recordVisit, tickUs); }
 
     private void Append(LedgerEntry entry)
     {

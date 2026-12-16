@@ -198,7 +198,7 @@ internal sealed partial class ForaySignalModule(
                 syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
             }
             PrepareLedgerScope();
-            if (PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId)))
+            if (PacketLedger.AcceptsNotice(row, LogNotices.ReadsRow(row, forayService.TerritoryId)))
                 ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
 
             if (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null)
@@ -245,8 +245,9 @@ internal sealed partial class ForaySignalModule(
             }
 
             // Paired with the chat fallback by visit, item and quantity: whichever path comes first records it. The item
-            // rows 1232, 1233, 2071 and 2072 are read in Eureka only (job 1508P).
-            if (lootIntake.Row(forayService.VisitId, row, Int, ForayZones.IsEureka(forayService.TerritoryId), now) is { } loot)
+            // rows 1232, 1233, 2071 and 2072 are read in Eureka, the Bozjan Southern Front and Zadnor, the cluster row 4576
+            // only in the last two.
+            if (lootIntake.Row(forayService.VisitId, row, Int, LogNotices.ReadsRow(row, forayService.TerritoryId), now) is { } loot)
             {
                 var itemRow = LogNotices.IsPacketLootRow(row);
                 if (loot.Record)
@@ -263,7 +264,8 @@ internal sealed partial class ForaySignalModule(
                             PacketLootRecords.EnrichFromRow(held, row, checked((int)loot.ItemId), tick, ledger, LootOwnerTrack)))
                         LootCounters.RowAfterChatGone();
                 }
-                if (itemRow)
+                // The inventory check listens in Eureka only.
+                if (itemRow && ForayZones.IsEureka(forayService.TerritoryId))
                     NoteLootRowForInventory(loot.ItemId, now);
                 return;
             }
@@ -483,7 +485,9 @@ internal sealed partial class ForaySignalModule(
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
             KettleRows.InKettleZone(observation.TerritoryId))
             light.NoteKill(observation.VisitId, observation.TerritoryId, LightKill.From(observation));
-        if (observation.NoticeOrdinal != null && ForayZones.IsEureka(observation.TerritoryId))
+        // Bozjan Southern Front and Zadnor: loot only, so a skirmish row can meet a FATE end packet that comes after it.
+        if (observation.NoticeOrdinal != null && (ForayZones.IsEureka(observation.TerritoryId) ||
+                observation.Kind == ObservationKind.Loot && ForayZones.IsBozjaField(observation.TerritoryId)))
         {
             HoldBurstRecord(observation);
             return;
@@ -502,6 +506,8 @@ internal sealed partial class ForaySignalModule(
             var before = observation;
             if (!ledger.Guard(() => observation = PacketLootRecords.Finalize(before, ledger, rewardTracker)))
                 observation = PacketLootRecords.Finalize(before, ledger, rewardTracker);
+            if (forayService.IsContentEnabled(observation.TerritoryId))
+                LootCounters.BozjaRecord(observation);
         }
         if (observation.Kind is ObservationKind.SelfDefeat or ObservationKind.ElementalExp)
         {
@@ -1113,6 +1119,16 @@ internal sealed partial class ForaySignalModule(
             container = &((PublicContentOccultCrescent*)director)->DynamicEventContainer;
         if (container == null)
             return;
+        // The engagement the player is in, as the game names it; kept only while one of the listed events is under way with that id.
+        if (ForayZones.IsBozjaField(context.TerritoryId) && container->CurrentEventId is var ownId && ownId != 0)
+        {
+            foreach (ref var listed in container->Events)
+                if (listed.DynamicEventId == ownId && listed.State is DynamicEventState.Warmup or DynamicEventState.Battle)
+                {
+                    ledger.NoteEncounterId(context.VisitId, ownId);
+                    break;
+                }
+        }
 
         var current = new Dictionary<ushort, Observation>();
         foreach (ref var encounter in container->Events)

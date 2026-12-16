@@ -2,6 +2,8 @@
 
 ## Unreleased (capture revision 23)
 
+- Bozjan Southern Front and Zadnor: Bozjan Clusters are now recorded (message row 4576; no earlier build saved them), and Forgotten Fragments and other item pickups are read from the game's message rows as in Eureka.
+- Every item record in those two zones says what gave it (`lootSource`): an enemy, a skirmish, a critical engagement you were in, or not known. An enemy is named only when exactly one died right before the award. A pickup there is no longer tied to a kill by time alone when its message row was read. The Debug tab (Technical details) counts them on a "Bozja drops" line.
 - Item loot (kind 9) in Eureka is now read from the game's own message rows 1232, 1233, 2071 and 2072 (item id and quantity), so it no longer depends on chat text, client language or the Name Display Type. The chat line stays as the fallback, paired so a pickup is one record. These four rows stop being kind 23 records.
 - A kill drop is tied to the dying enemy through the game's item award packet, as chain and EXP already are: one death gives `defeatTrackId` and the `pkt*` link fields, several deaths stay grouped with every candidate. New field `pktOrderDeathSeq`: the death packet directly before the award packet. A FATE reward item takes its FATE id from the FATE end packet within 250 ms, and an item with a FATE id counts in the FATE reward record even when the reward window does not list it.
 - The Debug tab (Technical details) shows a second loot line: rows taken, paired with chat, confirmed by inventory, and rows that came after their chat line left the hold. Display only, never uploaded.

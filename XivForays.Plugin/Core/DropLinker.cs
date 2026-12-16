@@ -75,7 +75,8 @@ internal static class DefeatMatch
 /// can come before the enemy scan sees HP 0, so its enemy is looked up again until it is found or
 /// <see cref="ResolveMs"/> has passed. Loot and chain records that follow an unresolved defeat are held until it
 /// resolves and are then emitted with their original time. FATE guard: a loot record in an open FATE reward window
-/// is never linked to a kill. An ordinary Eureka receipt is kept open.
+/// is never linked to a kill. An ordinary Eureka receipt is kept open, and so is a packet loot row in the
+/// Bozjan Southern Front and Zadnor: its source comes from packets.
 /// Pure (no Dalamud types) so it can be tested.
 /// </summary>
 internal sealed class DropLinker
@@ -188,7 +189,9 @@ internal sealed class DropLinker
         var candidates = recentLootDefeats.Where(d => InWindow(d, record)).ToArray();
         var incomplete = lootEvicted is { } lost && lost.Visit == record.VisitId &&
             record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs;
-        if (fateCandidate != null || ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
+        if (fateCandidate != null || ForayZones.IsEureka(record.TerritoryId) ||
+            ForayZones.IsBozjaField(record.TerritoryId) && record.NoticeRow is { } row && LogNotices.IsPacketLootRow(row) ||
+            candidates.Length > 1 || incomplete)
         {
             emit(record with
             {

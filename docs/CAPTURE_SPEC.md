@@ -455,7 +455,7 @@ Kind 9 item loot in Eureka comes first from LogMessage rows, which are the same 
 Display Type: 1232 `[item, 0]` and 1233 `[item, quantity]` (your own pickups, quantity 1 when the quantity is absent or 0),
 2071 `[item]` and 2072 `[item, quantity]` (FATE reward lines). The English or own-name chat line stays as the fallback, paired
 with the row by visit, item and quantity so one pickup is one record whichever comes first. Rows 657, 3538 and 3599 keep their
-layout (quantity first). Outside Eureka the four rows are not read as loot. They are no longer kind 23.
+layout (quantity first). Outside Eureka, the Bozjan Southern Front and Zadnor the four rows are not read as loot. They are no longer kind 23.
 
 - **Kill link by packet (1232, 1233):** the ledger pairs the row with the item award packet (ActorControl 517, same row, same
   item) 6 ms or so before it. The award has its own kind 4 link: exactly one death packet in the 150 ms before is
@@ -478,6 +478,33 @@ layout (quantity first). Outside Eureka the four rows are not read as loot. They
   stays chat-only. In 904 of 904 recorded pickups the row came before the chat line, within 300 ms.
 - **Inventory check (debug only):** a row with a same-item bag gain (containers 0 to 3) within 500 ms is counted as confirmed in the
   Technical details line. Nothing is uploaded.
+
+### Bozjan Southern Front and Zadnor pickups (capture revision 23)
+
+The same four item rows are read in the Bozjan Southern Front (920) and Zadnor (975), with the same packet links as in Eureka,
+plus row 4576 for Bozjan Clusters. Delubrum Reginae and the Occult Crescent keep the chat route. Item records in the two zones
+wait in the same 1 s hold.
+
+- **Clusters:** row 4576 is `[quantity, item]` (quantity first), item 31135. Its chat line has no item link, so earlier builds
+  saved no cluster. Its award packet (ActorControl 517) is a1 4576, a2 quantity, a3 item; 1232 and 1233 have the item in a2.
+- **`lootSource`:** on every kind 9 record of the two zones: 0 not known, 1 an enemy, 2 a skirmish, 3 a critical engagement.
+  How sure an enemy is stays in the fields Eureka uses: `pktVerdict` 1 is exactly one death in the 150 ms before the award
+  (`defeatTrackId` names the enemy), 2 is several deaths (`pktCandidates`, and `pktOrderDeathSeq` for the one directly before the
+  award; no enemy is named). A skirmish is named by `fateRewardId`, from the one FATE end packet within 250 ms of the row.
+- **Critical engagement:** the player's own engagement sends director packet 109 sub 0x80000014 (director 0x8004001B or
+  0x80040021) with a number at its start and 0 at its end. An award with no death in its 150 ms and one such end in the 250 ms
+  before it is source 3. `encounterGapUs` is the time between the two, `encounterNumber` the number from the start (the same for
+  every run of one engagement), `encounterId` the engagement the game names as the player's own while it runs (the same id as
+  kind 12 `gameId`; absent when the game named none or two). In the recordings all 23 engagement awards came 0.3 to 88.9 ms
+  after the end.
+- **Nothing is guessed:** a death and an engagement end together, two skirmish ends in the span, or no packet give source 0.
+- **Link by time:** a record made from one of these rows no longer takes the single defeat within 5 s. A chat-only record keeps
+  that link and has source 0.
+- **Debug tab:** the "Bozja drops" line counts finished records by source since the plugin was loaded. Never uploaded.
+- Only the local player's own pickups are read. No field describes another player.
+
+In three recorded visits (148 pickups) every row gives one record: 90 one enemy, 12 several enemies at once, 23 skirmish, 23
+critical engagement, 0 not known. 49 of them are cluster pickups; the recording builds saved none.
 
 ## Packet ledger and kettle amounts
 
@@ -516,7 +543,9 @@ New nullable fields, omitted when absent:
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
-| `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233 only: the capture sequence of the death packet directly before the award packet, with no other death packet between them, inside the 150 ms ownership span; absent when there is none. Equal to `pktOwnerSeq` when the verdict is linked. In an area pull (several deaths, verdict 2) the owner stays absent and every death stays in `pktCandidates`; this field names the death the award follows in packet order. A capture sequence, never a runtime entity |
+| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | Kind 9 in the Bozjan Southern Front and Zadnor only; see [Bozjan Southern Front and Zadnor pickups](#bozjan-southern-front-and-zadnor-pickups-capture-revision-23) |
+| `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, so no cluster recorded means none seen |
+| `pktOrderDeathSeq` | Kind 9 from rows 1232, 1233 and 4576 only: the capture sequence of the death packet directly before the award packet, with no other death packet between them, inside the 150 ms ownership span; absent when there is none. Equal to `pktOwnerSeq` when the verdict is linked. In an area pull (several deaths, verdict 2) the owner stays absent and every death stays in `pktCandidates`; this field names the death the award follows in packet order. A capture sequence, never a runtime entity |
 | `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |
 | `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the same death's linked chain packet or the display ownership fallback described below |
 | `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |

@@ -15,7 +15,8 @@ internal sealed class LootIntake(LootPairing pairing)
     internal readonly record struct RowResult(bool Record, uint ItemId, uint Quantity, long? ChatOrdinal = null);
 
     /// <summary>
-    /// A loot LogMessage row. Null when the row is not loot for this zone (the new item rows count in Eureka only), so
+    /// A loot LogMessage row. Null when the row is not loot for this zone (<paramref name="inEureka"/>: the caller's
+    /// <see cref="LogNotices.ReadsRow"/> answer for a packet loot row, named for its first zone), so
     /// the caller carries on with its other handling.
     /// </summary>
     public RowResult? Row(Guid visit, uint row, Func<int, int?> parameter, bool inEureka, long monoMs)

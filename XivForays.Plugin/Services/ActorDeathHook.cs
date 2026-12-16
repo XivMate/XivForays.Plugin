@@ -112,14 +112,17 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         // Feed packets before the handler, which can raise a notice synchronously.
         try
         {
-            if (PacketLedger.AcceptsPacket(category, a1, a2))
+            if (PacketLedger.AcceptsPacket(category, a1, a2) || OwnEncounters.IsPacket(category, a1, a2))
             {
                 if (!framework.IsInFrameworkUpdateThread)
                     ledger.MarkGap("thread");
                 else if (sharing() && forays.IsInRecordableTerritory())
                 {
                     ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
-                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                    if (OwnEncounters.IsPacket(category, a1, a2))
+                        ledger.NoteEncounterPacket(tick, a3);
+                    else
+                        ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
                 }
             }
         }

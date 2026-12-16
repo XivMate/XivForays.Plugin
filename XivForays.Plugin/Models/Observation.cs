@@ -333,6 +333,25 @@ internal sealed record Observation
     /// <summary>Kind 9: a nearby-in-time completion that could explain the receipt.</summary>
     public uint? FateRewardCandidateId { get; init; }
 
+    /// <summary>
+    /// Kind 9 in the Bozjan Southern Front and Zadnor: what gave the item (<see cref="Core.LootSource"/>): 0 not known, 1 an enemy,
+    /// 2 a skirmish (<see cref="FateRewardId"/>), 3 a critical engagement. For an enemy <see cref="PktVerdict"/> says how sure:
+    /// 1 exactly one enemy, 2 one of several that died together. Absent in other zones.
+    /// </summary>
+    public byte? LootSource { get; init; }
+
+    /// <summary>Kind 9, <see cref="LootSource"/> 3: the critical engagement's id (as kind 12 <c>gameId</c>); absent when the game did not name one.</summary>
+    public uint? EncounterId { get; init; }
+
+    /// <summary>Kind 9, <see cref="LootSource"/> 3: the raw number the game sent when the player joined that engagement; the same for every run of it.</summary>
+    public uint? EncounterNumber { get; init; }
+
+    /// <summary>Kind 9, <see cref="LootSource"/> 3: microseconds from the end of the player's engagement to the item award packet.</summary>
+    public long? EncounterGapUs { get; init; }
+
+    /// <summary>Kind 14, Bozjan Southern Front and Zadnor: this build reads item and cluster pickups there, so none recorded means none seen.</summary>
+    public bool? BozjaLootRows { get; init; }
+
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }
 

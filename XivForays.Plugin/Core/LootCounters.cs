@@ -37,6 +37,28 @@ internal static class LootCounters
     /// <summary>A chat line whose pickup the item row had already recorded.</summary>
     public static void ChatPaired() => Interlocked.Increment(ref chatPaired);
 
+    private static long enemy, enemyGroup, skirmish, engagement, unknown, clusters;
+
+    /// <summary>A finished loot record of the Bozjan Southern Front or Zadnor: what gave it.</summary>
+    public static void BozjaRecord(Models.Observation record)
+    {
+        if (record.LootSource is not { } source)
+            return;
+        if (record.NoticeRow == LogNotices.ClusterRow)
+            Interlocked.Increment(ref clusters);
+        switch ((LootSource)source)
+        {
+            case LootSource.Enemy when record.PktVerdict == (byte)LinkVerdict.Linked: Interlocked.Increment(ref enemy); break;
+            case LootSource.Enemy: Interlocked.Increment(ref enemyGroup); break;
+            case LootSource.Skirmish: Interlocked.Increment(ref skirmish); break;
+            case LootSource.CriticalEngagement: Interlocked.Increment(ref engagement); break;
+            default: Interlocked.Increment(ref unknown); break;
+        }
+    }
+
+    public static string BozjaLine() => string.Create(CultureInfo.InvariantCulture,
+        $"Bozja drops: one enemy {Interlocked.Read(ref enemy)}, several enemies at once {Interlocked.Read(ref enemyGroup)}, skirmish {Interlocked.Read(ref skirmish)}, critical engagement {Interlocked.Read(ref engagement)}, not known {Interlocked.Read(ref unknown)} (cluster pickups {Interlocked.Read(ref clusters)})");
+
     public static void InventoryRow(uint item, long monoMs) { lock (inventoryGate) inventory.NoteRow(item, monoMs); }
     public static void InventoryGain(uint item, long monoMs) { lock (inventoryGate) inventory.NoteGain(item, monoMs); }
 

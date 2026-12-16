@@ -54,6 +54,9 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   EXP records when both reward packets link to that kill. Missing or grouped packet evidence keeps the previous
   chain value. Raw chain number and timer values accompany packet-supported corrections. A recent FATE finish
   is a possible source for an item. The player's reward window can confirm the item.
+- **Your own drops in the Bozjan Southern Front and Zadnor:** your item pickups (Forgotten Fragments, lockboxes, coins) and Bozjan
+  Clusters, with the amount and what gave them: an enemy, a skirmish, a critical engagement you were in, or not known. These come
+  from the game's own message ids and packet numbers. Only your own pickups are read, and nothing new about other players is kept.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
   build: when another player outside your party defeats a monster near you, the plugin notes that the kill

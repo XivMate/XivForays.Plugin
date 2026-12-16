@@ -53,6 +53,12 @@ internal static class ForayZones
     public static bool IsBozja(uint territory) =>
         territory is BozjanSouthernFront or Zadnor or DelubrumReginae or DelubrumReginaeSavage;
 
+    /// <summary>The two Bozja field zones: the Bozjan Southern Front and Zadnor (not Delubrum Reginae).</summary>
+    public static bool IsBozjaField(uint territory) => territory is BozjanSouthernFront or Zadnor;
+
+    /// <summary>Zones where item pickups are read from the game message rows and tied to their source by packets.</summary>
+    public static bool ReadsPacketLoot(uint territory) => IsEureka(territory) || IsBozjaField(territory);
+
     public static bool IsOccultCrescent(uint territory) => territory is SouthHorn or NorthHorn;
 
     /// <summary>

@@ -33,6 +33,7 @@ internal static class Heartbeat
         X = position.X,
         Y = position.Y,
         Z = position.Z,
+        BozjaLootRows = lootListening == true && ForayZones.IsBozjaField(context.TerritoryId) ? true : null,
         GameVersion = gameVersion,
         LootListening = lootListening,
         ZoneServerId = ZoneServer.For(context.TerritoryId)
