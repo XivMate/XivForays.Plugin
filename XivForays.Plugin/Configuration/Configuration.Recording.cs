@@ -32,6 +32,9 @@ public partial class Configuration
     [Newtonsoft.Json.JsonIgnore]
     public int BozjaOptOuts { get; private set; }
 
+    /// <summary>Include non-relic quests in new Bozja field snapshots. Off on fresh and older configurations.</summary>
+    public bool RecordFullBozjaJournal { get; set; }
+
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
     public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }
 

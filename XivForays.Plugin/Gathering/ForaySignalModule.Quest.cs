@@ -213,12 +213,29 @@ internal sealed partial class ForaySignalModule
         return observations.GetQuestContext(player.Position, steps == null ? null : QuestCapture.ActiveQuests(steps));
     }
 
-    // Called synchronously from the framework-thread notice handlers, independently of NPC quest tracking.
-    private static QuestStep[]? ReadJournalSteps()
+    // First eligible relic-only notice on the framework thread. Cache failures too.
+    private readonly Lazy<IReadOnlySet<uint>?> relicQuests = new(() =>
     {
         try
         {
-            return ReadQuestSteps(fullJournal: true);
+            if (!data.GetExcelSheet<JournalGenre>().TryGetRow(BozjaJournal.ResistanceWeaponsGenre, out _))
+                return null;
+            return BozjaJournal.RelicQuests(data.GetExcelSheet<Quest>()
+                .Select(row => (row.RowId, row.JournalGenre.RowId, row.SortKey)));
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    });
+
+    // Called synchronously from the framework-thread notice handlers, independently of NPC quest tracking.
+    private QuestStep[]? ReadJournalSteps()
+    {
+        try
+        {
+            var full = forayService.RecordFullBozjaJournal;
+            return BozjaJournal.Filter(ReadQuestSteps(fullJournal: true), full, full ? null : relicQuests.Value);
         }
         catch (Exception)
         {

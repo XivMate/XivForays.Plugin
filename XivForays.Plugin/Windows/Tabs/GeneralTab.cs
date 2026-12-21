@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Bindings.ImGui;
 using XivMate.DataGathering.Forays.Dalamud.Core;
@@ -26,6 +27,8 @@ internal class GeneralTab(
     /// <inheritdoc />
     public string TabTitle => "General";
 
+    private static readonly IReadOnlyList<string> BozjaJournalModes = ["Relic quests only", "Full journal"];
+
     /// <inheritdoc />
     public void Draw(Configuration.Configuration configuration)
     {
@@ -53,6 +56,19 @@ internal class GeneralTab(
             configuration.RecordBozja = recordBozja;
             changed = true;
         }
+
+        ImGui.Indent();
+        var journalMode = configuration.RecordFullBozjaJournal ? 1 : 0;
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.Combo("Bozja quests", ref journalMode, BozjaJournalModes))
+        {
+            configuration.RecordFullBozjaJournal = journalMode == 1;
+            changed = true;
+        }
+        ImGui.PushTextWrapPos();
+        ImGui.TextUnformatted("In the Southern Front and Zadnor, this adds quest numbers and steps to your pickups, your kills and party kills.");
+        ImGui.PopTextWrapPos();
+        ImGui.Unindent();
 
         var recordOccultCrescent = configuration.RecordOccultCrescent;
         if (ImGui.Checkbox("Occult Crescent##RecordOccultCrescent", ref recordOccultCrescent))

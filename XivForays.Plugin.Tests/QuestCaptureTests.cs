@@ -3,6 +3,7 @@ using System.Text.Json;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 using Xunit;
+using JsonConvert = Newtonsoft.Json.JsonConvert;
 using PluginConfiguration = XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration;
 
 namespace XivForays.Plugin.Tests;
@@ -155,6 +156,47 @@ public class QuestCaptureTests
         Assert.False(wire.RootElement.TryGetProperty("dialogueText", out _));
     }
 
+    [Fact]
+    public void BozjaRelicSelectorExcludesStoryWeekliesAndOtherWeaponGenres()
+    {
+        var ids = BozjaJournal.RelicQuests([
+            (65537, 91, 50), (65538, 91, 152), (65539, 91, 252), (65540, 91, 355),
+            (65541, 91, 101), (65542, 91, 212), (65543, 91, 312), (65544, 92, 50),
+            (65545, 91, 49), (65546, 91, 60), (65547, 91, 450)
+        ]);
+        Assert.NotNull(ids);
+        Assert.Equal(new uint[] { 65537, 65538, 65539, 65540 }, ids.Order());
+        Assert.Null(BozjaJournal.RelicQuests([]));
+        Assert.Null(BozjaJournal.RelicQuests([(65537, 91, 101)]));
+    }
+
+    [Fact]
+    public void RelicOnlyKeepsAcceptedStepsInSlotOrderAndDistinguishesUnknownFromEmpty()
+    {
+        var ids = new HashSet<uint> { 65537, 65538, 65539 };
+        QuestStep[] steps = [new(65539, 3), new(65540, 7), new(65537, 1)];
+        Assert.Equal(new[] { steps[0], steps[2] }, BozjaJournal.Filter(steps, false, ids));
+        Assert.Empty(BozjaJournal.Filter([steps[1]], false, ids)!);
+        Assert.Empty(BozjaJournal.Filter([], false, ids)!);
+        Assert.Null(BozjaJournal.Filter(null, false, ids));
+        Assert.Null(BozjaJournal.Filter(steps, false, null));
+        Assert.Null(BozjaJournal.Filter([], false, null));
+        Assert.Same(steps, BozjaJournal.Filter(steps, true, null));
+        Assert.Same(steps, BozjaJournal.Filter(steps, true, ids));
+        Assert.Null(BozjaJournal.Filter(null, true, ids));
+    }
+
+    [Fact]
+    public void FullBozjaJournalRequiresAnExplicitSavedChoice()
+    {
+        Assert.False(new PluginConfiguration().RecordFullBozjaJournal);
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>("""{"RecordBozja":true}""")!;
+        Assert.False(config.RecordFullBozjaJournal);
+        config.RecordFullBozjaJournal = true;
+        var saved = JsonConvert.SerializeObject(config);
+        Assert.True(JsonConvert.DeserializeObject<PluginConfiguration>(saved)!.RecordFullBozjaJournal);
+    }
+
     [Theory]
     [InlineData(920, 1)]
     [InlineData(920, 2)]
@@ -224,7 +266,7 @@ public class QuestCaptureTests
     [Fact]
     public void OutsideOptInDefaultsOffAndCountsEveryRealChange()
     {
-        var config = Newtonsoft.Json.JsonConvert.DeserializeObject<PluginConfiguration>("{}")!;
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>("{}")!;
         Assert.False(config.RecordQuestNpcsOutsideEureka);
         config.RecordQuestNpcsOutsideEureka = true;
         config.RecordQuestNpcsOutsideEureka = true;

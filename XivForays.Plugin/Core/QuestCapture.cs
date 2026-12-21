@@ -168,7 +168,7 @@ internal static class QuestCapture
     public static uint[][] ActiveQuests(IEnumerable<QuestStep> steps) => steps
         .Take(FieldworkRows.ActiveQuestLimit).Select(step => new uint[] { step.Id, step.Sequence }).ToArray();
 
-    /// <summary>Read the full journal only for eligible notices. The engagement on a pickup is decided separately at settlement.</summary>
+    /// <summary>Read the selected quests only for eligible notices. The engagement on a pickup is decided separately at settlement.</summary>
     public static Observation WithBozjaJournal(Observation record, Func<QuestStep[]?> readSteps, uint? encounterId = null)
     {
         var kill = record.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(record.DefeatBy);

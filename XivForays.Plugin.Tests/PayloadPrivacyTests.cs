@@ -10,6 +10,19 @@ namespace XivForays.Plugin.Tests;
 public class PayloadPrivacyTests
 {
     [Fact]
+    public void BozjaPickupOmitsUnrelatedQuestsAndUnknownJournal()
+    {
+        var pickup = new Observation { TerritoryId = 975, Kind = ObservationKind.Loot };
+        QuestStep[] steps = [new(65537, 2), new(65538, 3)];
+        JsonElement Wire(IReadOnlySet<uint>? ids) => JsonSerializer.SerializeToElement(
+            QuestCapture.WithBozjaJournal(pickup, () => BozjaJournal.Filter(steps, false, ids)), ObservationJson.Options);
+
+        Assert.Equal("[[65538,3]]", Wire(new HashSet<uint> { 65538 }).GetProperty("journalQuests").GetRawText());
+        Assert.Equal(0, Wire(new HashSet<uint> { 65539 }).GetProperty("journalQuests").GetArrayLength());
+        Assert.False(Wire(null).TryGetProperty("journalQuests", out _));
+    }
+
+    [Fact]
     public void BozjaJournalSendsOnlyNumericPairsAndDistinguishesEmptyFromUnreadable()
     {
         var kill = new Observation { TerritoryId = 920, Kind = ObservationKind.SelfDefeat, DefeatBy = 2 };

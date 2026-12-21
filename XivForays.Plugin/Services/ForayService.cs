@@ -74,6 +74,8 @@ public sealed class ForayService : IDisposable
     /// <summary>Rises each time Bozja is unticked.</summary>
     public int BozjaOptOuts => plugin.Configuration.BozjaOptOuts;
 
+    public bool RecordFullBozjaJournal => plugin.Configuration.RecordFullBozjaJournal;
+
     /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
     public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
 

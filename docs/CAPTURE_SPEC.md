@@ -486,10 +486,18 @@ of NPC quest recording. Delubrum Reginae (936 and 937), Eureka and the Occult Cr
 
 - **`journalQuests`** accompanies each own or party kill (kind 13, `defeatBy` 1 or 2) and each own pickup (kind 9).
   The framework thread reads every occupied `QuestManager.NormalQuests` slot in order at the defeat notice or the
-  first accepted pickup row or chat line. Pairing and later emission keep that snapshot. Each pair is
-  `[0x10000 | QuestId, Sequence]`, using the full Quest sheet number. The eight-entry limit on `activeQuests`
-  does not apply. A readable journal with no accepted normal quests gives `[]`. An unreadable journal gives
-  null in memory and the field is omitted on the wire.
+  first accepted pickup row or chat line. **Bozja quests** selects which entries to keep at that point.
+  Pairing and later emission keep that snapshot. Each pair is `[0x10000 | QuestId, Sequence]`, using the full
+  Quest sheet number. The eight-entry limit on `activeQuests` does not apply.
+  - **Relic quests only** is the default, including for older configurations. On the first eligible notice
+    in this mode the framework thread checks JournalGenre row 91 (Resistance Weapons) and caches the
+    `Quest.RowId` values with `Quest.JournalGenre.RowId == 91` and `Quest.SortKey` in 50 to 59, 150 to 159,
+    250 to 259 or 350 to 359. These groups cover weapon progression, including one-time steps. The genre
+    alone also covers field story and weekly quests. The check uses numeric fields in every client language.
+  - **Full journal** (`RecordFullBozjaJournal` enabled) keeps every accepted normal quest without a sheet lookup.
+  - A readable journal with no accepted quests in the selected scope gives `[]`. An unreadable journal gives
+    null in memory and omits the field on the wire. A missing sheet or genre, failed lookup or empty allowlist
+    gives the same unknown result in relic-only mode for the rest of the module's lifetime.
 - **`encounterId`** on the same kills is the player's current critical engagement (kind 12 `gameId`) when
   the existing run has one unambiguous id for this visit and recording version with no packet gap. Otherwise
   it is omitted. Kills by other players outside the party (`defeatBy` 3) carry neither field.

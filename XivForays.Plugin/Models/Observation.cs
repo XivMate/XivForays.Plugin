@@ -133,7 +133,7 @@ internal sealed record Observation
     public string? DialogueText { get; init; }
     public byte? DialogueChannel { get; init; }
     public uint[][]? ActiveQuests { get; init; }
-    /// <summary>Bozja field pickups and own or party kills: every accepted normal quest and sequence in slot order. Null if unreadable.</summary>
+    /// <summary>Bozja field pickups and own or party kills: selected accepted quests and steps in slot order. Null if unknown.</summary>
     public uint[][]? JournalQuests { get; init; }
     public uint? QuestId { get; init; }
     public byte? QuestSequence { get; init; }

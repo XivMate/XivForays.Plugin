@@ -58,11 +58,15 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   Clusters, with the amount and what gave them: an enemy, a skirmish, a critical engagement you were in, or not known. These come
   from the game's own message ids and packet numbers. Only your own pickups are read, and nothing new about other players is kept.
   Pickups still waiting when you turn sharing off or untick the area are dropped, not sent.
-- **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, each time you or
-  a party member defeats an enemy and each time you pick up an item, the plugin notes every accepted normal quest
-  in your journal. It saves only the quest number and step for each one. This lets us work out drop rates for items
-  that only drop while a quest is active. On those kills it also notes which critical engagement you are in when
-  known. Kills by players outside your party include neither detail.
+- **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
+  and kills by you or a party member include quest numbers and steps. Under **Bozja quests**, **Relic quests only**
+  is the default. It includes accepted Resistance weapon quests. The plugin uses the game's Quest sheet,
+  taking the weapon progression groups (`SortKey` 50 to 59, 150 to 159, 250 to 259 and 350 to 359) in the
+  Resistance Weapons genre (`JournalGenre` 91). This leaves out the field story and weekly quests. If the plugin
+  cannot build that list, it sends no quest details. Choose **Full journal** to include every accepted normal
+  quest. These steps help us work out drop rates for items that only drop while a quest is active. On those
+  kills the plugin also notes your current critical engagement when known. Kills by players outside your party
+  include neither detail.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
   build: when another player outside your party defeats a monster near you, the plugin notes that the kill
