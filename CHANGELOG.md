@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (capture revision 24)
+## Unreleased (capture revision 25)
+
+- In the Bozjan Southern Front and Zadnor, every recording heartbeat now includes the capture revision, even when loot listening is off.
+- Kills in those two areas now omit `outsiderTouched` when player attribution is unclear, including a zero-damage action after a party hit. Known NPC actions do not affect the answer. An outsider's Provoke still counts. Eureka is unchanged.
 
 - In the Bozjan Southern Front and Zadnor, your pickups and your own and party kills now include accepted Resistance weapon quest numbers and steps by default. Under **Bozja quests**, switch from **Relic quests only** to **Full journal** to include all accepted normal quests. These kills also include your current critical engagement when known.
 - In both areas, key item pickups keep their full item numbers when matching game messages, chat links and awards. They skip the inventory check.

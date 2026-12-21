@@ -161,17 +161,18 @@ internal sealed unsafe class ActionDamageHook : IDisposable
 
     // An outsider action needs a player at the root of the owner chain (the player, or a pet or chocobo that player owns).
     // An enemy acting on another enemy has no player root and is never an outsider touch.
-    private static bool PlayerRooted(uint source)
+    private static DamageSide TouchSide(uint source, DamageSide side)
     {
+        if (side != DamageSide.Other) return side;
         for (var depth = 0; depth < 4; depth++)
         {
             var obj = Find(source);
-            if (obj == null) return false;
-            if (obj->ObjectKind == ObjectKind.Pc) return true;
+            if (obj == null) return DamageSide.Unknown;
+            if (obj->ObjectKind == ObjectKind.Pc) return DamageSide.Other;
             source = obj->OwnerId;
-            if (source is 0 or 0xE0000000) return false;
+            if (source is 0 or 0xE0000000) return DamageSide.Npc;
         }
-        return false;
+        return DamageSide.Unknown;
     }
 
     private void Detour(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
@@ -188,7 +189,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
             {
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
-                var touchSide = side == DamageSide.Other && !PlayerRooted(source) ? DamageSide.Unknown : side;
+                var touchSide = TouchSide(source, side);
                 var count = Math.Min((int)header->NumTargets, 32);
                 for (var i = 0; i < count; i++)
                 {
@@ -235,15 +236,18 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             if (totals is { } t)
             {
                 // The claim at death (CombatTagger): an outsider holding it flags the kill, the same as an outsider killer.
-                var claimOutsider = false;
+                DamageSide? claim = null;
                 if (obj != null)
                 {
                     var raw = (ulong)((Character*)obj)->CombatTaggerId;
                     var tagger = (uint)raw;
                     // Only a normal object id (type byte 0, bits 32 to 39) has the entity id in its low 32 bits.
-                    claimOutsider = ((raw >> 32) & 0xFF) == 0 && tagger is not (0 or 0xE0000000) && Side(tagger) == DamageSide.Other && PlayerRooted(tagger);
+                    if (((raw >> 32) & 0xFF) == 0 && tagger is not (0 or 0xE0000000))
+                        claim = TouchSide(tagger, Side(tagger));
                 }
-                totals = t with { OutsiderKill = Side(killer) == DamageSide.Other, ClaimOutsider = claimOutsider };
+                var killerSide = Side(killer);
+                if (ForayZones.IsBozjaField(forays.TerritoryId)) killerSide = TouchSide(killer, killerSide);
+                totals = t.AtDeath(killerSide, claim);
             }
             deaths[nextDeath] = (seq, totals);
             nextDeath = (nextDeath + 1) % deaths.Length;
@@ -262,7 +266,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     {
         for (var i = 0; i < deaths.Length; i++)
             if (deaths[i].Seq == seq && deaths[i].Totals is { } t)
-                deaths[i].Totals = t with { OutsiderKill = true };
+                deaths[i].Totals = t with { Killer = DamageSide.Other };
     }
 
     private void Fault()

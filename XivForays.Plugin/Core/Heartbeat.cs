@@ -33,6 +33,7 @@ internal static class Heartbeat
         X = position.X,
         Y = position.Y,
         Z = position.Z,
+        CaptureRevision = ForayZones.IsBozjaField(context.TerritoryId) ? ContextRules.CaptureRevision : null,
         BozjaLootRows = lootListening == true && ForayZones.IsBozjaField(context.TerritoryId) ? true : null,
         GameVersion = gameVersion,
         LootListening = lootListening,

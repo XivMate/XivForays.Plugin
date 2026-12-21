@@ -328,7 +328,7 @@ choose an enemy. No defeat, loot, reward or chain link is changed by damage capt
 | --- | --- |
 | `dmgOwn`, `dmgParty`, `dmgOther`, `dmgUnknown` | Nonnegative integer damage, each clamped to the signed int maximum |
 | `dmgMaxHp` | Latest nonzero maximum HP read on a hit, clamped to the signed int maximum; absent if unknown. A changed maximum clears first-hit confidence |
-| `outsiderTouched` | True when any of: other damage is positive; any outsider action targeted the enemy (`outsiderActions` above 0, zero-damage actions such as Provoke, enmity actions, debuffs and status applies included); the death's resolved killer is other; the combat claim (CombatTagger) held by an outsider at death; the defeat/notice category is 3. An outsider is a player outside the party, or that player's pet or chocobo. Enemy sources never count. Heals count only when they target the enemy |
+| `outsiderTouched` | An outsider is a player outside the party or that player's pet or chocobo. Evidence includes any outsider action targeting the enemy (even Provoke, a debuff or a heal), an outsider killer or combat claim at death, or defeat or notice category 3. Outside the [revision 25 Bozja kill rules](#bozjan-southern-front-and-zadnor-loot-evidence-capture-revision-25), positive `dmgOther` or a killer classified as other also sets this flag, including NPC sources. |
 | `firstTouch` | Side of the first action seen on the enemy: 1 own, 2 party, 3 outsider, 0 unknown. Absent when no accumulator matched |
 | `outsiderActions` | Count of outsider actions on the enemy, each action once, zero-damage ones included. `dmgOther` is unchanged (damage only, and NPC sources still land there) |
 | `syncWindow` | Kinds 13 and 25 only. 1 when the kill fell while level synced (LogMessage row 618 to row 619, or the live level sync state), or within 60 s of the FATE level sync prompt (row 2070) shown while in a party; else 0. The window ends at row 619, when the live level sync state reads not synced (this outranks an open row 618), and on a zone change. **In Eureka the live level sync state is ignored** (from 0.0.0.23): it reads synced all the time there because of the zone's own job level sync, so only rows 618, 619 and the prompt decide, the same for kinds 13 and 25. It is not reliable in Eureka yet (a missed row 619 holds the window until the zone changes); use `playerElementalSynced`. A flag only, nothing is excluded in the plugin. Elemental sync zone-entry rows (9067) do not count |
@@ -479,6 +479,23 @@ layout (quantity first). Outside Eureka this section does not apply; for the Boz
 - **Inventory check (debug only):** a row with a same-item bag gain (containers 0 to 3) within 500 ms is counted as confirmed in the
   Technical details line. Nothing is uploaded.
 
+### Bozjan Southern Front and Zadnor loot evidence (capture revision 25)
+
+These rules apply only in the Bozjan Southern Front (920) and Zadnor (975).
+
+- Every kind 14 heartbeat includes the integer `captureRevision` from `ContextRules.CaptureRevision` on the row
+  alongside `observedAtMs`. It matches the batch revision even when `lootListening` is false or absent.
+  The revision identifies the capture rules. Check `lootListening` and `bozjaLootRows` separately for pickup coverage.
+  Eureka heartbeats keep their existing fields.
+- On kind 13 kills, omit `outsiderTouched` if any observed action, killer or reported combat claimant has unresolved
+  player attribution. This takes precedence over positive outsider evidence. The accumulator remembers unresolved
+  actions for that enemy even after a known first touch and even when the action dealt no damage.
+- With attribution resolved, an outsider action (including Provoke), killer, claim or defeat category sets
+  `outsiderTouched` to true. A matched accumulator with only own or party player touches gives explicit false.
+  Known NPC actions neither count as outsider actions nor make attribution unknown. Their damage stays in `dmgOther`.
+  Without matching totals, only defeat or notice category 3 can supply true. Otherwise the field is absent.
+  The unresolved state stays in memory. It adds no identity fields and does not change pickup or Eureka touch rules.
+
 ### Bozjan Southern Front and Zadnor journal and key items (capture revision 24)
 
 In the Bozjan Southern Front (920) and Zadnor (975), the Bozja recording option covers these fields independently
@@ -589,6 +606,7 @@ New nullable fields, omitted when absent:
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
 | `journalQuests`, `encounterId` | [Bozjan Southern Front and Zadnor journal and key items](#bozjan-southern-front-and-zadnor-journal-and-key-items-capture-revision-24) on own and party kills (kind 13), with `journalQuests` also on own pickups (kind 9) |
 | `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | Pickup source fields for kind 9 in the Bozjan Southern Front and Zadnor. See [Bozjan Southern Front and Zadnor pickups](#bozjan-southern-front-and-zadnor-pickups-capture-revision-23) |
+| `captureRevision` | Kind 14 in those two zones from revision 25, integer capture rules version on every heartbeat |
 | `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, so no cluster recorded means none seen |
 | `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233, and 4576 in the Bozjan Southern Front and Zadnor: the capture sequence of the death packet directly before the award packet, with no other death packet between them, inside the 150 ms ownership span; absent when there is none. Equal to `pktOwnerSeq` when the verdict is linked. In an area pull (several deaths, verdict 2) the owner stays absent and the deaths stay in `pktCandidates` (at most 8); this field names the death the award follows in packet order. A capture sequence, never a runtime entity |
 | `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |

@@ -987,4 +987,35 @@ public sealed class BozjaLootTests
         Assert.Null(Flag(Zadnor, false));
         Assert.Null(Flag(ForayZones.EurekaPagos, true));
     }
+
+    [Theory]
+    [InlineData(Southern)]
+    [InlineData(Zadnor)]
+    public void FieldHeartbeatCarriesTheRevisionEvenWhenNotListening(uint zone)
+    {
+        var context = new Observation { TerritoryId = zone, ObservedAtMs = 123 };
+        foreach (var listening in new bool?[] { true, false, null })
+        {
+            var heartbeat = Heartbeat.Create(context, default, lootListening: listening);
+            var row = JsonSerializer.SerializeToElement(heartbeat, ObservationJson.Options);
+            Assert.Equal(14, row.GetProperty("kind").GetInt32());
+            Assert.Equal(123, row.GetProperty("observedAtMs").GetInt64());
+            Assert.Equal(ContextRules.CaptureRevision, row.GetProperty("captureRevision").GetInt32());
+            Assert.Equal(listening == true, row.TryGetProperty("bozjaLootRows", out _));
+            Assert.Equal(listening.HasValue, row.TryGetProperty("lootListening", out var flag));
+            if (listening.HasValue) Assert.Equal(listening.Value, flag.GetBoolean());
+        }
+    }
+
+    [Theory]
+    [InlineData(ForayZones.EurekaPagos)]
+    [InlineData(ForayZones.DelubrumReginae)]
+    public void OtherHeartbeatsOmitBothBozjaFields(uint zone)
+    {
+        var heartbeat = Heartbeat.Create(new Observation { TerritoryId = zone }, default, lootListening: true);
+        var row = JsonSerializer.SerializeToElement(heartbeat, ObservationJson.Options);
+        Assert.False(row.TryGetProperty("captureRevision", out _));
+        Assert.False(row.TryGetProperty("bozjaLootRows", out _));
+        Assert.True(row.GetProperty("lootListening").GetBoolean());
+    }
 }

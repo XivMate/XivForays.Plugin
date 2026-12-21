@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
-internal enum DamageSide : byte { Own = 1, Party = 2, Other = 3, Unknown = 4 }
+internal enum DamageSide : byte { Own = 1, Party = 2, Other = 3, Unknown = 4, Npc = 5 }
 
 internal interface IDamageOwners
 {
@@ -16,9 +16,19 @@ internal interface IDamageOwners
 /// ClaimOutsider is set at death when an outsider holds the combat claim. Numbers only.
 /// </summary>
 internal readonly record struct DamageTotals(long Own, long Party, long Other, long Unknown, uint MaxHp, bool FirstHit,
-    bool OutsiderKill = false, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0)
+    DamageSide? Killer = null, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0,
+    bool UnresolvedTouch = false)
 {
-    public bool OutsiderTouched => Other > 0 || OutsiderKill || OutsiderActions > 0 || ClaimOutsider;
+    public bool OutsiderPlayerTouched => Killer == DamageSide.Other || OutsiderActions > 0 || ClaimOutsider;
+    public bool OutsiderTouched => Other > 0 || Killer == DamageSide.Npc || OutsiderPlayerTouched;
+
+    public DamageTotals AtDeath(DamageSide killer, DamageSide? claim) => this with
+    {
+        Killer = killer,
+        ClaimOutsider = claim == DamageSide.Other,
+        UnresolvedTouch = UnresolvedTouch || killer == DamageSide.Unknown || claim == DamageSide.Unknown
+    };
+
     public double? Coverage => MaxHp == 0 ? null : Math.Round(((double)Own + Party + Other + Unknown) / MaxHp, 3);
     public static int Clamp(long value) => (int)Math.Clamp(value, 0, int.MaxValue);
 }
@@ -95,7 +105,7 @@ internal sealed class DamageAccumulator(int capacity = 256)
             {
                 DamageSide.Own => t with { Own = Add(t.Own, amount) },
                 DamageSide.Party => t with { Party = Add(t.Party, amount) },
-                DamageSide.Other => t with { Other = Add(t.Other, amount) },
+                DamageSide.Other or DamageSide.Npc => t with { Other = Add(t.Other, amount) },
                 _ => t with { Unknown = Add(t.Unknown, amount) }
             };
         }
@@ -108,6 +118,7 @@ internal sealed class DamageAccumulator(int capacity = 256)
             totals = totals with { FirstTouch = counted switch { DamageSide.Own => (byte)1, DamageSide.Party => (byte)2,
                 DamageSide.Other => (byte)3, _ => (byte)0 } };
         touched.Totals = totals with { Touches = totals.Touches == int.MaxValue ? int.MaxValue : totals.Touches + 1,
+            UnresolvedTouch = totals.UnresolvedTouch || counted == DamageSide.Unknown,
             OutsiderActions = counted == DamageSide.Other && totals.OutsiderActions < int.MaxValue
                 ? totals.OutsiderActions + 1 : totals.OutsiderActions };
     }

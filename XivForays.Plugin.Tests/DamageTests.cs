@@ -20,7 +20,8 @@ public class DamageTests
         Hit(99, 0, false); Hit(0, 0, false);
         party[0] = 3;
         Hit(2, 0, true); Hit(3, 0, true);
-        Assert.Equal(new DamageTotals(20, 30, 30, 20, 100, true, OutsiderActions: 3, FirstTouch: 1, Touches: 10), damage.Find(100));
+        Assert.Equal(new DamageTotals(20, 30, 30, 20, 100, true, OutsiderActions: 3, FirstTouch: 1, Touches: 10,
+            UnresolvedTouch: true), damage.Find(100));
         Assert.Equal(1, damage.Find(100)!.Value.Coverage);
     }
 

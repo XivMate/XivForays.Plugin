@@ -58,6 +58,11 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   Clusters, with the amount and what gave them: an enemy, a skirmish, a critical engagement you were in, or not known. These come
   from the game's own message ids and packet numbers. Only your own pickups are read, and nothing new about other players is kept.
   Pickups still waiting when you turn sharing off or untick the area are dropped, not sent.
+  From capture revision 25, each recording check in these two areas includes the version of the recording rules
+  alongside the check for whether the plugin is listening for drops. If the plugin cannot tell whether someone who
+  acted on an enemy was in your party, it leaves the answer to “Did anyone outside the party take part?” blank
+  on that kill. This includes actions that deal no damage, even after a party hit. A known NPC action does not
+  affect the answer. No player names or identities are added.
 - **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
   and kills by you or a party member include quest numbers and steps. Under **Bozja quests**, **Relic quests only**
   is the default. It includes accepted Resistance weapon quests. The plugin uses the game's Quest sheet,

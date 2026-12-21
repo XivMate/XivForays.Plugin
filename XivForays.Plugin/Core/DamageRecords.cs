@@ -29,18 +29,28 @@ internal static class DamageRecords
         return null;
     }
 
+    private static bool? OutsiderTouched(Observation record, DamageTotals? totals, byte why)
+    {
+        var bozjaKill = record.Kind == ObservationKind.SelfDefeat && ForayZones.IsBozjaField(record.TerritoryId);
+        if (bozjaKill && totals is { UnresolvedTouch: true } or { Unknown: > 0 }) return null;
+        if (record.DefeatBy == 3 || record.NoticeDefeatBy == 3) return true;
+        if (totals is not { } t || why != 0) return null;
+        // Other damage includes NPCs. Only resolved players establish an outsider on a Bozja kill.
+        return bozjaKill ? t.OutsiderPlayerTouched : t.OutsiderTouched;
+    }
+
     public static Observation Apply(Observation record, DamageTotals? totals, byte why)
     {
         if (!Eligible(record)) return record;
+        var outsiderTouched = OutsiderTouched(record, totals, why);
         if (totals is not { } t || why != 0)
             return record with { DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,
-                FirstTouch = null, OutsiderActions = null,
-                OutsiderTouched = record.DefeatBy == 3 || record.NoticeDefeatBy == 3 ? true : null,
+                FirstTouch = null, OutsiderActions = null, OutsiderTouched = outsiderTouched,
                 DmgCoverage = null, DmgPath = 0, DmgPathWhy = why == 0 ? (byte)3 : why };
         return record with { DmgOwn = DamageTotals.Clamp(t.Own), DmgParty = DamageTotals.Clamp(t.Party),
             DmgOther = DamageTotals.Clamp(t.Other), DmgUnknown = DamageTotals.Clamp(t.Unknown),
             DmgMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), DmgCoverage = t.Coverage,
-            OutsiderTouched = t.OutsiderTouched || record.DefeatBy == 3 || record.NoticeDefeatBy == 3,
+            OutsiderTouched = outsiderTouched,
             FirstTouch = t.FirstTouch, OutsiderActions = t.OutsiderActions,
             DmgPath = t.FirstHit ? (byte)1 : (byte)0, DmgPathWhy = t.FirstHit ? (byte)0 : (byte)3 };
     }

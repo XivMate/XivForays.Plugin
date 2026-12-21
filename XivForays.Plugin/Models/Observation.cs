@@ -351,6 +351,9 @@ internal sealed record Observation
     /// <summary>Kind 9, <see cref="LootSource"/> 3: microseconds from the end of the player's engagement to the item award packet.</summary>
     public long? EncounterGapUs { get; init; }
 
+    /// <summary>Kind 14 in the Bozjan Southern Front and Zadnor carries the capture rules version independently of the batch.</summary>
+    public int? CaptureRevision { get; init; }
+
     /// <summary>Kind 14, Bozjan Southern Front and Zadnor: this build reads item and cluster pickups there, so none recorded means none seen.</summary>
     public bool? BozjaLootRows { get; init; }
 
