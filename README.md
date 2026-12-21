@@ -21,7 +21,7 @@ The URL becomes available once the maintainer publishes the first Friends releas
 
 ## Privacy: exactly what is sent
 
-Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (normal and Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. Kugane lockboxes and quest activity outside Eureka each require their own opt-in. The plugin sends the following while **Crowdsource data** is on and the relevant option is enabled.
+Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (normal and Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. Kugane lockboxes and quest activity in Kugane and Rhalgr's Reach each require their own opt-in. The plugin sends the following while **Crowdsource data** is on and the relevant option is enabled.
 
 | What | Fields |
 | --- | --- |
@@ -32,6 +32,7 @@ Sharing is off on a fresh install. The main recording areas are Eureka Anemos, P
 | Enemies near you | game NPC ID, a random per-enemy track ID, position, levels, element, mutated/adapted, in-combat, model ID and scale; when they appear, die in view, leave view, change, move 15+ yalms, and every 30 s. The legacy snapshot with the enemy's game-defined name is off by default since 0.0.0.13 |
 | FATEs | FATE ID, game-defined FATE name (legacy route), centre, radius, start time, progress, state |
 | Critical engagements (Bozja, Zadnor, Occult Crescent) | encounter ID, state, progress, start time, seconds left, marker position and radius |
+| Quest item drops in the Bozjan Southern Front and Zadnor | With Bozja recording on, your pickups (including key items) and your own and party kills include every accepted normal quest in your journal by number and step only. These kills also include your current critical engagement when known. |
 | Eurekan kettle light (Pagos, Pyros) | the game's message number for each light notice (grade, full, forge), the kettle value before and after when readable, the kill or FATE it followed (monster id, level, mutated/adapted, your chain, own or party kill as a category), your party size. Numbers only; the message text is not read |
 | FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists and the items you received (item ids and amounts), which listed items did not arrive, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
 | Coffers, bunnies, pots, carrots | game object ID, kind, grade when known, position |

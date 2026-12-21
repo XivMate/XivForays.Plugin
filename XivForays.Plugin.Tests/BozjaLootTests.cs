@@ -13,6 +13,7 @@ namespace XivForays.Plugin.Tests;
 public sealed class BozjaLootTests
 {
     private const uint Cluster = 31135, Fragment = 30889, Lockbox = 33797;
+    private const uint KeyItem = 2_003_094;
     private const uint Zadnor = ForayZones.Zadnor, Southern = ForayZones.BozjanSouthernFront;
     private const long Ms = 1000, Second = 1_000_000;
     private static readonly Guid Visit = Guid.Parse("11111111-2222-3333-4444-555555555555");
@@ -34,6 +35,7 @@ public sealed class BozjaLootTests
         public readonly List<Observation> Queue = [];
         public readonly HashSet<uint> NoTrack = [], LookupFails = [];
         public readonly List<(uint Item, uint Quantity)> Counted = [];
+        public QuestStep[]? Journal;
         public bool MayLeave = true;
         public int OptOuts;
         private long now;
@@ -94,11 +96,11 @@ public sealed class BozjaLootTests
         public void EngagementId(uint id) => pickups.EngagementId(visit, version, id);
         public void Gap() => pickups.Gap();
 
-        private Observation Bare(long us) => new()
+        private Observation Bare(long us) => QuestCapture.WithBozjaJournal(new Observation
         {
             Kind = ObservationKind.Loot, VisitId = visit, TerritoryId = territory, ObservedAtMs = us / 1000, NoticeMonoMs = us / 1000,
             NoticeOrdinal = ++ordinal
-        };
+        }, () => Journal);
 
         public void RawRow(long us, uint row, int p0, int p1)
         {
@@ -277,6 +279,81 @@ public sealed class BozjaLootTests
     }
 
     // ---- rows and zones ----
+
+    [Theory]
+    [InlineData(Southern, true)]
+    [InlineData(Zadnor, false)]
+    public void PickupKeepsTheFirstNoticesJournalThroughPairingAndTheHold(uint zone, bool chatFirst)
+    {
+        var rig = new Rig(zone) { Journal = [new QuestStep(65537, 2)] };
+        if (chatFirst) rig.Chat(Second, KeyItem, null);
+        else rig.Row(Second, 1233, KeyItem, 3);
+        rig.Journal[0] = new QuestStep(65537, 3);
+        if (chatFirst) rig.Row(Second + Ms, 1233, KeyItem, 3);
+        else Assert.Equal(LootIntake.ChatOutcome.Paired, rig.Chat(Second + Ms, KeyItem, 3));
+        rig.Journal = [];
+        var record = One(rig);
+        Assert.Equal(new uint[] { 65537, 2 }, Assert.Single(record.JournalQuests!));
+        Assert.Equal(KeyItem, record.GameId);
+        Assert.Equal(3u, record.Quantity);
+        Assert.Empty(rig.Counted);
+    }
+
+    [Theory]
+    [InlineData("You obtain a loathsome memory of the dying.", 1)]
+    [InlineData("You obtain 3 raw emotions.", 3)]
+    public void LinkedKeyItemChatKeepsTheFullIdAndQuantity(string text, uint quantity)
+    {
+        var route = new BozjaPickups(_ => { }, _ => null);
+        var result = route.Chat(Visit, true, [KeyItem], text, null, true, null, Second);
+        Assert.Equal(new LootIntake.ChatResult(LootIntake.ChatOutcome.Taken, KeyItem, quantity), result);
+        Assert.Equal(LootIntake.ChatOutcome.Refused, route.Chat(Visit, true, [], text, null, true, null, Second).Outcome);
+    }
+
+    [Theory]
+    [InlineData(3094u)]
+    [InlineData(1003094u)]
+    public void KeyItemNeverPairsWithItsOrdinaryOrHqCounterpart(uint ordinary)
+    {
+        var rig = new Rig();
+        rig.Death(Second, 7);
+        var award = rig.Award(Second + Ms, 1232, KeyItem, 1);
+        rig.Row(Second + 2 * Ms, 1232, KeyItem);
+        Assert.Equal(LootIntake.ChatOutcome.Taken, rig.Chat(Second + 3 * Ms, 3094));
+        Assert.Equal(LootIntake.ChatOutcome.Paired, rig.Chat(Second + 4 * Ms, KeyItem));
+        rig.Row(Second + 5 * Ms, 1232, ordinary);
+
+        var records = rig.Finish();
+        Assert.Equal(2, records.Count);
+        var key = records.Single(r => r.GameId == KeyItem);
+        Assert.Equal(award, key.PktSeq);
+        Assert.Equal(LootSource.Enemy, Source(key));
+        NotKnown(records.Single(r => r.GameId == ordinary));
+        Assert.Equal((3094u, 1u), Assert.Single(rig.Counted));
+    }
+
+    [Fact]
+    public void CurrentEngagementRequiresOneKnownIdInAnUnbrokenRun()
+    {
+        var route = new BozjaPickups(_ => { }, _ => null);
+        void Mark(long tick, uint number) => route.Packet(Visit, Zadnor, 1, tick, tick, 0, 109, 0x80040021, 0x80000014, number);
+        Mark(1, 4);
+        Assert.Null(route.CurrentEngagementId(Visit, 1));
+        route.EngagementId(Visit, 1, 71);
+        Assert.Equal(71u, route.CurrentEngagementId(Visit, 1));
+        Assert.Null(route.CurrentEngagementId(NextVisit, 1));
+        Assert.Null(route.CurrentEngagementId(Visit, 2));
+        route.EngagementId(Visit, 1, 72);
+        Assert.Null(route.CurrentEngagementId(Visit, 1));
+        Mark(2, 5);
+        route.EngagementId(Visit, 1, 73);
+        Mark(3, 0);
+        Assert.Null(route.CurrentEngagementId(Visit, 1));
+        Mark(4, 6);
+        route.EngagementId(Visit, 1, 74);
+        route.Gap();
+        Assert.Null(route.CurrentEngagementId(Visit, 1));
+    }
 
     [Fact]
     public void TheClusterRowIsQuantityFirstAndKnownOnlyToThisRoute()

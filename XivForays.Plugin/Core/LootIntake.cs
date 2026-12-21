@@ -53,15 +53,23 @@ internal sealed class LootIntake(LootPairing pairing)
     public ChatResult Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text,
         string? itemName, bool englishClient, string? ownName, long monoMs)
     {
+        var read = ReadChat(sourceIsLocal, itemLinks, text, itemName, englishClient, ownName);
+        if (read.Outcome != ChatOutcome.Taken ||
+            pairing.Records(LootPairing.Route.Fallback, visit, read.ItemId, read.Quantity, monoMs))
+            return read;
+        return read with { Outcome = ChatOutcome.Paired };
+    }
+
+    /// <summary>Shared text rules before each route pairs the pickup with a row.</summary>
+    public static ChatResult ReadChat(bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text,
+        string? itemName, bool englishClient, string? ownName)
+    {
         var refused = new ChatResult(ChatOutcome.Refused, 0, null);
         if (!sourceIsLocal)
             return refused;
         var lootText = OwnNameLoot.OwnLine(true, text, ownName) ?? text;
         if (LootChatNotice.Read(itemLinks, lootText, itemName, englishClient) is not { } found)
             return refused;
-        return new ChatResult(
-            pairing.Records(LootPairing.Route.Fallback, visit, found.ItemId, found.Quantity, monoMs)
-                ? ChatOutcome.Taken
-                : ChatOutcome.Paired, found.ItemId, found.Quantity);
+        return new ChatResult(ChatOutcome.Taken, found.ItemId, found.Quantity);
     }
 }

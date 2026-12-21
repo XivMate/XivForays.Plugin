@@ -155,6 +155,42 @@ public class QuestCaptureTests
         Assert.False(wire.RootElement.TryGetProperty("dialogueText", out _));
     }
 
+    [Theory]
+    [InlineData(920, 1)]
+    [InlineData(920, 2)]
+    [InlineData(975, 1)]
+    [InlineData(975, 2)]
+    public void BozjaKillsKeepEveryJournalSlotInOrder(uint zone, byte by)
+    {
+        var kill = new Observation { TerritoryId = zone, Kind = ObservationKind.SelfDefeat, DefeatBy = by };
+        var steps = Enumerable.Range(0, 12).Select(i => new QuestStep(0x10000u | (uint)(30 - i), (byte)i)).ToArray();
+        var record = QuestCapture.WithBozjaJournal(kill, () => steps, 71);
+        Assert.Equal(71u, record.EncounterId);
+        Assert.Equal(steps.Length, record.JournalQuests!.Length);
+        for (var i = 0; i < steps.Length; i++)
+            Assert.Equal(new uint[] { steps[i].Id, steps[i].Sequence }, record.JournalQuests[i]);
+        Assert.Null(record.ActiveQuests);
+    }
+
+    [Theory]
+    [InlineData(920, 3)]
+    [InlineData(975, 3)]
+    [InlineData(827, 1)]
+    [InlineData(936, 2)]
+    [InlineData(937, 1)]
+    [InlineData(1252, 1)]
+    [InlineData(1346, 2)]
+    public void ExcludedKillsNeverReadTheJournalOrAddAnEngagement(uint zone, byte by)
+    {
+        var kill = new Observation { TerritoryId = zone, Kind = ObservationKind.SelfDefeat, DefeatBy = by };
+        Assert.Same(kill, QuestCapture.WithBozjaJournal(kill, () => throw new InvalidOperationException(), 71));
+        if (!ForayZones.IsBozjaField(zone))
+        {
+            var pickup = new Observation { TerritoryId = zone, Kind = ObservationKind.Loot };
+            Assert.Same(pickup, QuestCapture.WithBozjaJournal(pickup, () => throw new InvalidOperationException()));
+        }
+    }
+
     [Fact]
     public void CutsceneEdgesKeepStartingEventAndMonotonicDuration()
     {

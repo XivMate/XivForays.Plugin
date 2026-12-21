@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased (capture revision 23)
+## Unreleased (capture revision 24)
 
+- In the Bozjan Southern Front and Zadnor, your pickups and your own and party kills now include the number and step of every accepted normal quest in your journal to help calculate quest item drop rates. These kills also include your current critical engagement when known.
+- In both areas, key item pickups keep their full item numbers when matching game messages, chat links and awards. They skip the inventory check.
 - Bozjan Southern Front and Zadnor: Bozjan Clusters are now recorded (message row 4576; no earlier build saved them), and Forgotten Fragments and other item pickups are read from the game's message rows.
 - Every item record in those two zones says what gave it (`lootSource`): an enemy, a skirmish, a critical engagement you were in, or not known. It is decided once, when the pickup is complete, from packets only. An enemy is named only when exactly one died right before the award, and nothing is tied to a kill by time alone there any more. The Debug tab (Technical details) counts them on a "Bozja drops" line.
 - Item loot (kind 9) in Eureka is now read from the game's own message rows 1232, 1233, 2071 and 2072 (item id and quantity), so it no longer depends on chat text, client language or the Name Display Type. The chat line stays as the fallback, paired so a pickup is one record. These four rows stop being kind 23 records.

@@ -390,6 +390,8 @@ internal sealed partial class ForaySignalModule(
             ChainNumber = kettleChain.Number,
             ChainAgeMs = kettleChain.AgeMs
         };
+        defeat = QuestCapture.WithBozjaJournal(defeat, ReadJournalSteps,
+            bozjaRoute?.CurrentEngagementId(context.VisitId, forayService.RecordingVersion));
         defeat = StampNotice(defeat, packetTick == null ? null : () => ledger.PairDefeat(packetTick.Value));
         RememberDefeatPacket(defeat);
         defeat = StampPacketChain(defeat);
@@ -765,13 +767,23 @@ internal sealed partial class ForaySignalModule(
             return;
         }
 
-        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2).Select(i => i.ItemId).ToArray();
+        var bozjaField = ForayZones.IsBozjaField(forayService.TerritoryId);
+        var items = SeString.Parse(message.Data.Span).Payloads.OfType<ItemPayload>().Take(2)
+            .Select(i => bozjaField && BozjaPickups.IsKeyItem(i.RawItemId) ? i.RawItemId : i.ItemId).ToArray();
         string? itemName = null;
-        if (items.Length == 1 && items[0] != 0 && data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
-            itemName = itemRow.Name.ExtractText();
+        if (items.Length == 1 && items[0] != 0)
+        {
+            if (bozjaField && BozjaPickups.IsKeyItem(items[0]))
+            {
+                if (data.GetExcelSheet<EventItem>().TryGetRow(items[0], out var keyItem))
+                    itemName = keyItem.Name.ExtractText();
+            }
+            else if (data.GetExcelSheet<Item>().TryGetRow(items[0] % 500_000, out var itemRow))
+                itemName = itemRow.Name.ExtractText();
+        }
         // "You obtain ..." or, when the chat shows the player's own name, "[own name form] obtains ..." (job 1432L).
         // The source tag, the text rules and the pairing with the item row are decided in LootIntake (job 1508P).
-        if (ForayZones.IsBozjaField(forayService.TerritoryId))
+        if (bozjaField)
         {
             RecordBozjaChat(chat.SourceKind == XivChatRelationKind.LocalPlayer, items, text, itemName,
                 data.Language == ClientLanguage.English, player.Name.TextValue, player.Position, now);

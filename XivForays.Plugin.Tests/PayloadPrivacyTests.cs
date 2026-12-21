@@ -10,6 +10,20 @@ namespace XivForays.Plugin.Tests;
 public class PayloadPrivacyTests
 {
     [Fact]
+    public void BozjaJournalSendsOnlyNumericPairsAndDistinguishesEmptyFromUnreadable()
+    {
+        var kill = new Observation { TerritoryId = 920, Kind = ObservationKind.SelfDefeat, DefeatBy = 2 };
+        JsonElement Wire(QuestStep[]? steps) => JsonSerializer.SerializeToElement(
+            QuestCapture.WithBozjaJournal(kill, () => steps), ObservationJson.Options);
+
+        Assert.False(Wire(null).TryGetProperty("journalQuests", out _));
+        Assert.Equal(0, Wire([]).GetProperty("journalQuests").GetArrayLength());
+        var read = Wire([new QuestStep(65537, 2, true, 1234)]);
+        Assert.Equal("[[65537,2]]", read.GetProperty("journalQuests").GetRawText());
+        Assert.False(read.TryGetProperty("questVariables", out _));
+    }
+
+    [Fact]
     public void DamageUploadsContainOnlySideTotalsAndNumericStatusWithoutRuntimeIdentity()
     {
         var accumulator = new DamageAccumulator();

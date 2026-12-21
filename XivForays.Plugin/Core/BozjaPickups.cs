@@ -14,7 +14,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <param name="emit">Takes a decided record.</param>
 /// <param name="enemyTrack">The enemy track of a dying entity; null or an exception when it cannot be looked up.</param>
 /// <param name="mayLeave">False once the player stopped sharing or unticked the area: what is held is then dropped, never sent.</param>
-/// <param name="count">Item, quantity and tick for the local inventory check, once per pickup.</param>
+/// <param name="count">Item, quantity and tick for the local inventory check, excluding key items.</param>
 /// <param name="optOuts">Rises each time the player unticks the area, also when it is ticked again at once.</param>
 internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> enemyTrack, Func<uint, bool>? mayLeave = null,
     Action<uint, uint, long>? count = null, Func<int>? optOuts = null)
@@ -137,6 +137,10 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         }
     }
 
+    /// <summary>Only the current uninterrupted run can supply the player's engagement at a kill.</summary>
+    public uint? CurrentEngagementId(Guid visit, int version) =>
+        runNumber != null && !runIdConflict && stretch == new Stretch(visit, version, gaps) ? runId : null;
+
     /// <summary>The engagement the game names as the player's own, sampled while one runs. Two different ids name none.</summary>
     public void EngagementId(Guid visit, int version, uint id)
     {
@@ -225,14 +229,14 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         {
             var counted = held[at].Record.Quantity ?? 1;
             if (quantity > counted)
-                count?.Invoke(itemId, quantity - counted, tickUs);
+                CountInventory(itemId, quantity - counted, tickUs);
             held[at] = new Pickup(held[at].Record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry);
             return false;
         }
         if (chatDue.Count == EvidenceCapacity)
             chatDue.RemoveAt(0);
         chatDue.Add(new ChatDue(record.VisitId, entry.Item, quantity, runUs));
-        count?.Invoke(itemId, quantity, tickUs);
+        CountInventory(itemId, quantity, tickUs);
         Hold(new Pickup(record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry), tickUs);
         return true;
     }
@@ -254,8 +258,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     public LootIntake.ChatResult Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text, string? itemName,
         bool englishClient, string? ownName, long nowUs)
     {
-        // The shared text rules, with an empty pairing: the pairing is this class's own.
-        var read = new LootIntake(new LootPairing()).Chat(visit, sourceIsLocal, itemLinks, text, itemName, englishClient, ownName, 0);
+        var read = LootIntake.ReadChat(sourceIsLocal, itemLinks, text, itemName, englishClient, ownName);
         if (read.Outcome != LootIntake.ChatOutcome.Taken)
             return read;
         Observe(nowUs);
@@ -270,7 +273,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
 
     public void TakeChat(Observation record, uint itemId, uint? quantity, long nowUs)
     {
-        count?.Invoke(itemId, quantity ?? 1, nowUs);
+        CountInventory(itemId, quantity ?? 1, nowUs);
         Hold(new Pickup(record with { GameId = itemId, Quantity = quantity }, nowUs, runUs, null), nowUs);
     }
 
@@ -447,7 +450,14 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     };
 
     private static bool Before(long earlier, long later, long span) => later - earlier >= 0 && later - earlier <= span;
-    private static uint BaseItem(uint item) => item % 500_000;
+    public static bool IsKeyItem(uint item) => item >= 2_000_000;
+    private static uint BaseItem(uint item) => IsKeyItem(item) ? item : item % 500_000;
+
+    private void CountInventory(uint item, uint quantity, long tickUs)
+    {
+        if (!IsKeyItem(item))
+            count?.Invoke(item, quantity, tickUs);
+    }
 
     // ---- the finished record ----
 

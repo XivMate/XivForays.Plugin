@@ -133,6 +133,8 @@ internal sealed record Observation
     public string? DialogueText { get; init; }
     public byte? DialogueChannel { get; init; }
     public uint[][]? ActiveQuests { get; init; }
+    /// <summary>Bozja field pickups and own or party kills: every accepted normal quest and sequence in slot order. Null if unreadable.</summary>
+    public uint[][]? JournalQuests { get; init; }
     public uint? QuestId { get; init; }
     public byte? QuestSequence { get; init; }
     public byte? QuestChange { get; init; }
@@ -340,7 +342,7 @@ internal sealed record Observation
     /// </summary>
     public byte? LootSource { get; init; }
 
-    /// <summary>Kind 9, <see cref="LootSource"/> 3: the critical engagement's id (as kind 12 <c>gameId</c>); absent when the game did not name one.</summary>
+    /// <summary>Bozja fields: the player's critical engagement at an own or party kill, or the source of a kind 9 engagement award. Same id as kind 12 <c>gameId</c>.</summary>
     public uint? EncounterId { get; init; }
 
     /// <summary>Kind 9, <see cref="LootSource"/> 3: the raw number the game sent when the player joined that engagement; the same for every run of it.</summary>

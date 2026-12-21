@@ -58,7 +58,7 @@ internal sealed partial class ForaySignalModule
         ObserverLog.Note((int)ObservationKind.Loot, row != null ? "logmessage" : "chat", row, itemId, quantity,
             ordinal: record.NoticeOrdinal);
 #endif
-        return record;
+        return QuestCapture.WithBozjaJournal(record, ReadJournalSteps);
     }
 
     private void DrainBozja()

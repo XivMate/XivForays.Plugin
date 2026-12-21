@@ -213,13 +213,28 @@ internal sealed partial class ForaySignalModule
         return observations.GetQuestContext(player.Position, steps == null ? null : QuestCapture.ActiveQuests(steps));
     }
 
-    private static unsafe QuestStep[]? ReadQuestSteps(bool includeCompletion = false)
+    // Called synchronously from the framework-thread notice handlers, independently of NPC quest tracking.
+    private static QuestStep[]? ReadJournalSteps()
+    {
+        try
+        {
+            return ReadQuestSteps(fullJournal: true);
+        }
+        catch (Exception)
+        {
+            // An unreadable journal must not cost the kill or pickup.
+            return null;
+        }
+    }
+
+    private static unsafe QuestStep[]? ReadQuestSteps(bool includeCompletion = false, bool fullJournal = false)
     {
         var manager = QuestManager.Instance();
         if (manager == null)
             return null;
 
-        var steps = new List<QuestStep>(includeCompletion ? manager->NormalQuests.Length : FieldworkRows.ActiveQuestLimit);
+        var limit = includeCompletion || fullJournal ? manager->NormalQuests.Length : FieldworkRows.ActiveQuestLimit;
+        var steps = new List<QuestStep>(limit);
         for (var i = 0; i < manager->NormalQuests.Length; i++)
         {
             var work = manager->NormalQuests[i];
@@ -227,9 +242,9 @@ internal sealed partial class ForaySignalModule
                 continue;
             var id = 0x10000u | work.QuestId; // Quest sheet row, from the normal quest entry ID.
             // Eureka story steps can advance the six variable bytes while the sequence stays put (job 1908Q).
-            var variables = QuestStep.Pack(work.Variables);
+            var variables = includeCompletion ? QuestStep.Pack(work.Variables) : 0;
             steps.Add(new QuestStep(id, work.Sequence, includeCompletion && QuestManager.IsQuestComplete(id), variables));
-            if (!includeCompletion && steps.Count == FieldworkRows.ActiveQuestLimit)
+            if (steps.Count == limit)
                 break;
         }
         return steps.ToArray();

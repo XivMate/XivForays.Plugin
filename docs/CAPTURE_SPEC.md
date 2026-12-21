@@ -479,6 +479,27 @@ layout (quantity first). Outside Eureka this section does not apply; for the Boz
 - **Inventory check (debug only):** a row with a same-item bag gain (containers 0 to 3) within 500 ms is counted as confirmed in the
   Technical details line. Nothing is uploaded.
 
+### Bozjan Southern Front and Zadnor journal and key items (capture revision 24)
+
+In the Bozjan Southern Front (920) and Zadnor (975), the Bozja recording option covers these fields independently
+of NPC quest recording. Delubrum Reginae (936 and 937), Eureka and the Occult Crescent are outside this scope.
+
+- **`journalQuests`** accompanies each own or party kill (kind 13, `defeatBy` 1 or 2) and each own pickup (kind 9).
+  The framework thread reads every occupied `QuestManager.NormalQuests` slot in order at the defeat notice or the
+  first accepted pickup row or chat line. Pairing and later emission keep that snapshot. Each pair is
+  `[0x10000 | QuestId, Sequence]`, using the full Quest sheet number. The eight-entry limit on `activeQuests`
+  does not apply. A readable journal with no accepted normal quests gives `[]`. An unreadable journal gives
+  null in memory and the field is omitted on the wire.
+- **`encounterId`** on the same kills is the player's current critical engagement (kind 12 `gameId`) when
+  the existing run has one unambiguous id for this visit and recording version with no packet gap. Otherwise
+  it is omitted. Kills by other players outside the party (`defeatBy` 3) carry neither field.
+- **Key items** keep their full EventItem number (at least 2,000,000) in `gameId`, row and chat pairing, and
+  award matching. The chat route uses the raw link number and looks up the name in EventItem for quantity parsing.
+  Key items skip the bag count check. Ordinary and HQ items retain their existing matching rules.
+- **Evidence gap:** synthetic checks cover the pickup rows below, linked loot chat and matching awards. The
+  actual relic item row numbers and parameter layouts, presence of an item link on the local loot line and
+  presence and layout of a matching ActorControl 517 award have not been verified. Text alone cannot identify a key item.
+
 ### Bozjan Southern Front and Zadnor pickups (capture revision 23)
 
 Own pickups in the Bozjan Southern Front (920) and Zadnor (975) have their own route (`Core/BozjaPickups.cs`), apart from the
@@ -558,7 +579,8 @@ New nullable fields, omitted when absent:
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
-| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | Kind 9 in the Bozjan Southern Front and Zadnor only; see [Bozjan Southern Front and Zadnor pickups](#bozjan-southern-front-and-zadnor-pickups-capture-revision-23) |
+| `journalQuests`, `encounterId` | [Bozjan Southern Front and Zadnor journal and key items](#bozjan-southern-front-and-zadnor-journal-and-key-items-capture-revision-24) on own and party kills (kind 13), with `journalQuests` also on own pickups (kind 9) |
+| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | Pickup source fields for kind 9 in the Bozjan Southern Front and Zadnor. See [Bozjan Southern Front and Zadnor pickups](#bozjan-southern-front-and-zadnor-pickups-capture-revision-23) |
 | `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, so no cluster recorded means none seen |
 | `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233, and 4576 in the Bozjan Southern Front and Zadnor: the capture sequence of the death packet directly before the award packet, with no other death packet between them, inside the 150 ms ownership span; absent when there is none. Equal to `pktOwnerSeq` when the verdict is linked. In an area pull (several deaths, verdict 2) the owner stays absent and the deaths stay in `pktCandidates` (at most 8); this field names the death the award follows in packet order. A capture sequence, never a runtime entity |
 | `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |

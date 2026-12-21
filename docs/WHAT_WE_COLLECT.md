@@ -54,10 +54,15 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   EXP records when both reward packets link to that kill. Missing or grouped packet evidence keeps the previous
   chain value. Raw chain number and timer values accompany packet-supported corrections. A recent FATE finish
   is a possible source for an item. The player's reward window can confirm the item.
-- **Your own drops in the Bozjan Southern Front and Zadnor:** your item pickups (Forgotten Fragments, lockboxes, coins) and Bozjan
+- **Your own drops in the Bozjan Southern Front and Zadnor:** your item pickups (including key items, Forgotten Fragments, lockboxes and coins) and Bozjan
   Clusters, with the amount and what gave them: an enemy, a skirmish, a critical engagement you were in, or not known. These come
   from the game's own message ids and packet numbers. Only your own pickups are read, and nothing new about other players is kept.
   Pickups still waiting when you turn sharing off or untick the area are dropped, not sent.
+- **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, each time you or
+  a party member defeats an enemy and each time you pick up an item, the plugin notes every accepted normal quest
+  in your journal. It saves only the quest number and step for each one. This lets us work out drop rates for items
+  that only drop while a quest is active. On those kills it also notes which critical engagement you are in when
+  known. Kills by players outside your party include neither detail.
 - **Your party's kills, as a category only:** when the game tells you a party member defeated a monster, the plugin
   records "a party member's kill" and which monster it was. It never records which party member. From the field work
   build: when another player outside your party defeats a monster near you, the plugin notes that the kill
@@ -107,7 +112,7 @@ Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occ
   category). Your name becomes `<player>` and other visible player names become `<other player>`, but a name nobody
   can see cannot be matched, so keep notes to route text and never type player names. If you type `<t>` the record
   also says whether the game replaced it before the plugin saw it.
-- **Quest activity outside Eureka, only if you tick it:** **Record quest activity outside Eureka** in the General tab
+- **Quest activity in Kugane and Rhalgr's Reach, only if you tick it:** **Record quest activity outside Eureka** in the General tab
   starts off and covers Kugane and Rhalgr's Reach. It sends the same quest activity and your position there, with
   time, visit, zone, map and active quest steps. There is no heartbeat in either zone. The Kugane lockbox setting
   controls its own records independently.
