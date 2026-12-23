@@ -141,6 +141,15 @@ internal static class PacketLootRecords
             ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = exp.Seq, PktTickUs = exp.TickUs } : notice;
 
     /// <summary>
+    /// A raw line that says a payout a second time takes the number of the award packet that the pickup record holds too, so the
+    /// two are never added up. Without such a packet it stays the only trace of that payout.
+    /// </summary>
+    public static Observation StampRepeatedPay(Observation notice, long tickUs, PacketLedger ledger) =>
+        notice.NoticeRow == LogNotices.RepeatedPayRow && ForayZones.IsOccultCrescent(notice.TerritoryId) &&
+        notice.NoticeParams is { } p && ledger.RepeatedPay(p, tickUs) is { } award
+            ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = award.Seq, PktTickUs = award.TickUs } : notice;
+
+    /// <summary>
     /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet can
     /// come from a kill, a FATE or an engagement, so it and a payout row only count when a coffer is proven.
     /// </summary>

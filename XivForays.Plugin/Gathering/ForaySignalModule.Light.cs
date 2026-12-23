@@ -131,26 +131,30 @@ internal sealed partial class ForaySignalModule
         Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
     }
 
-    private readonly Dictionary<uint, uint> logKinds = [];
+    private readonly Dictionary<uint, bool> rewardRows = [];
 
     /// <summary>
     /// A reward line that no other route reads, in every recorded zone: kept raw with its numbers, never thinned out and
     /// never given a source. Another player's line is not the recorder's reward.
     /// </summary>
-    private bool RecordUnlistedReward(global::Dalamud.Game.Chat.ILogMessage message, uint row, bool exchange)
+    private bool RecordUnlistedReward(global::Dalamud.Game.Chat.ILogMessage message, uint row, bool exchange, long tick)
     {
-        if (!logKinds.TryGetValue(row, out var kind))
-            logKinds[row] = kind = data.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>().TryGetRow(row, out var line) ? line.LogKind.RowId : 0;
-        if (!exchange && !LogNotices.IsRewardNotice(row, kind))
+        if (!rewardRows.TryGetValue(row, out var reward))
+            rewardRows[row] = reward = !EurekaQuests.NoticeRows.Contains(row) &&
+                data.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>(global::Dalamud.Game.ClientLanguage.English).TryGetRow(row, out var line) &&
+                LogNotices.IsRewardNotice(line.LogKind.RowId, line.Text.ExtractText());
+        if (!exchange && !reward)
             return false;
         if (message.SourceEntity is { IsPlayer: true } source && objects.LocalPlayer is { } player &&
             (source.HomeWorldId != player.HomeWorld.RowId || source.Name.ExtractText() != player.Name.TextValue))
             return false;
-        Emit(observations.GetContext() with
+        var notice = observations.GetContext() with
         {
             Kind = ObservationKind.Notice, NoticeRow = row,
             NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
-        });
+        };
+        ledger.Guard(() => notice = PacketLootRecords.StampRepeatedPay(notice, tick, ledger));
+        Emit(notice);
         return true;
     }
 

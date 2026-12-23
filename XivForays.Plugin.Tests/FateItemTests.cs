@@ -189,15 +189,75 @@ public sealed partial class OccultPayTests
     }
 
     [Theory]
-    [InlineData(751u, 62u, true)] // "You obtain", recorded [32165, 50], read by no other route
-    [InlineData(11395u, 62u, true)] // recorded in the Occult Crescent: [45043, 1000]
-    [InlineData(588u, 64u, true)]
-    [InlineData(589u, 64u, true)]
-    [InlineData(952u, 64u, false)] // an achievement
-    [InlineData(510u, 41u, false)]
-    [InlineData(2175u, 60u, false)]
-    public void ALineOfTheLootChannelIsKeptEvenWhenNoRouteKnowsIt(uint row, uint channel, bool kept) =>
-        Assert.Equal(kept, LogNotices.IsRewardNotice(row, channel));
+    [InlineData(62u, "", true)] // the loot channel, such as 751 [32165, 50] and 11395 [45043, 1000], both recorded and read by no route
+    [InlineData(57u, "You obtain .", true)] // 2010, recorded with key item 2003087
+    [InlineData(57u, " is added to your inventory.", true)]
+    [InlineData(57u, "You receive .", true)]
+    [InlineData(57u, " has been added to the Occult Record.", true)]
+    [InlineData(64u, "You gain 0 experience points.", true)] // 588
+    [InlineData(64u, "You earn the achievement “”!", false)]
+    [InlineData(60u, "An entry for this subject has already been added to the Occult Record.", false)]
+    [InlineData(60u, "You cannot carry any more .", false)]
+    [InlineData(66u, "You gain the effect of ", false)]
+    [InlineData(46u, " gain the effect of .", false)]
+    [InlineData(57u, "FATE discovered nearby!", false)]
+    public void AnyLineThatSaysThePlayerGotSomethingIsKept(uint channel, string template, bool kept) =>
+        Assert.Equal(kept, LogNotices.IsRewardNotice(channel, template));
+
+    [Theory]
+    [InlineData(ForayZones.SouthHorn)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void APayoutSaidTwiceCarriesOneAwardNumber(uint zone)
+    {
+        // Recorded on 23 Dec 2026 at 14:42:23, South Horn, a gold pot. The North Horn copy is made up.
+        var rig = new Rig(zone);
+        var award = rig.Packet(1031628852, 517, 4592, 1000, Silver);
+        Observation Line(int amount, long tick) => PacketLootRecords.StampRepeatedPay(new Observation
+        {
+            Kind = ObservationKind.Notice, VisitId = Visit, TerritoryId = zone, NoticeRow = 11395, NoticeParams = [(int)Silver, amount, 0, 0, 0]
+        }, tick, rig.Ledger);
+        var line = Line(1000, 1031656031);
+        rig.Row(1031656034, 4592, 1000, (int)Silver, 0, 0, 0);
+        var silver = Assert.Single(rig.Finish(1031656034));
+        Assert.Equal((1000u, (long?)award, (long?)award), (silver.Quantity!.Value, silver.PktSeq, line.PktSeq));
+        Assert.Null(Line(900, 1031656031).PktSeq);
+        Assert.Null(Line(1000, 1099999999).PktSeq);
+    }
+
+    [Fact]
+    public void TheNorthernEncounterStillNamesItsNotes()
+    {
+        // 23 Dec 2026, 15:54:20.
+        var rig = new Rig(ForayZones.NorthHorn);
+        Exp(rig, 1202897300, 720);
+        rig.Packet(1202897348, 517, 2164, 20, Tomestone);
+        rig.Packet(1202897461, 517, 4592, 200, 51975);
+        rig.Packet(1202897567, 517, 1232, 51983);
+        rig.Row(1202910730, 2164, 20, (int)Tomestone, 0, 0, 0);
+        rig.Row(1202911242, 4592, 200, 51975, 0, 0, 0);
+        rig.Row(1202911276, 1232, 51983, 0, 0, 0, 0);
+        rig.Linker.NoteEncounterEnd(Visit, 59, 1_203_473, true);
+        var loot = rig.Finish(1202911276);
+        Assert.Equal([(Tomestone, 20u), (51975u, 200u), (51983u, 1u)], loot.Select(o => (o.GameId!.Value, o.Quantity!.Value)));
+        Assert.All(loot, o => Assert.Equal(((byte?)LootSource.CriticalEngagement, (uint?)59), (o.LootSource, o.EncounterId)));
+    }
+
+    [Fact]
+    public void TheNorthernSilverCofferStillTakesAllThree()
+    {
+        // 23 Dec 2026, 16:09:29: 160, 16 and 160 gold.
+        var rig = new Rig(ForayZones.NorthHorn) { Coffer = 1073742751 };
+        rig.Packet(132469874, 517, 4592, 160, 51976);
+        rig.Packet(132476285, 517, 4592, 16, 51976);
+        rig.Packet(132476330, 517, 4592, 160, 51976);
+        rig.Row(132487734, 4592, 160, 51976, 0, 0, 0);
+        rig.Row(132509396, 4592, 16, 51976, 0, 0, 0);
+        rig.Row(132509536, 4592, 160, 51976, 0, 0, 0);
+        var loot = rig.Finish(132509536);
+        Assert.Equal([160u, 16u, 160u], loot.Select(o => o.Quantity!.Value));
+        Assert.Equal(3, loot.Select(o => o.PktSeq).Distinct().Count());
+        Assert.All(loot, o => Assert.Equal(((byte?)LootSource.Coffer, (ulong?)1073742751), (o.LootSource, o.ObjectId)));
+    }
 
     [Fact]
     public void RawParametersKeepTheirPlaceBesideOneThatIsNoNumber()

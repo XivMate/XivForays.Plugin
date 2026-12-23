@@ -247,7 +247,7 @@ internal sealed partial class ForaySignalModule(
 #endif
                 var fullContext = observations.GetContext();
                 rewardTracker.NoteInventoryFull(fullContext.VisitId, fullContext.ObservedAtMs);
-                RecordUnlistedReward(message, row, false);
+                RecordUnlistedReward(message, row, false, tick);
                 return;
             }
 
@@ -352,7 +352,7 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
-            if (RecordUnlistedReward(message, row, unknownExchange))
+            if (RecordUnlistedReward(message, row, unknownExchange, tick))
                 return;
 
             var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

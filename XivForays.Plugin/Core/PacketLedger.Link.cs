@@ -294,6 +294,15 @@ internal sealed partial class PacketLedger
         return Pair(row, null, tickUs) as LightPairing;
     }
 
+    /// <summary>The Occult Crescent award packet with this item and amount just before a notice, or null.</summary>
+    internal LedgerEntry? RepeatedPay(int[] parameters, long noticeUs)
+    {
+        lock (gate)
+            return path == PacketPath.On && parameters is [> 0 and var item, > 0 and var amount, ..]
+                ? entries.LastOrDefault(e => e.OccultPay && e.A2 == (uint)amount && e.A3 == (uint)item && Within(e.TickUs, noticeUs, PairUs))
+                : null;
+    }
+
     /// <summary>
     /// The message behind a phantom job EXP row (10953), when silver or tomestones were awarded right behind it and neither a
     /// death nor a paying FATE is near: an engagement's payout, if one ended. Null otherwise. Each message answers one row.

@@ -64,9 +64,22 @@ internal static class LogNotices
 
     /// <summary>
     /// The net under every reward (capture revision 47): a row that no other route took, but that the game prints in its loot
-    /// channel (LogMessage sheet, LogKind 62), or one of the two character EXP rows. Kept raw, so an unknown reward is never lost.
+    /// channel (LogMessage sheet, LogKind 62), or whose English template says that the player got something. The template is read
+    /// from the game's sheet on every client, never the printed line. Kept raw, so an unknown reward is never lost.
     /// </summary>
-    public static bool IsRewardNotice(uint rowId, uint logKind) => logKind == 62 || rowId is 588 or 589;
+    public static bool IsRewardNotice(uint logKind, string template) => logKind == 62 ||
+        logKind is not (>= 41 and <= 50 or 66) && GotSomething.IsMatch(template) && !NoReward.IsMatch(template);
+
+    // Battle and status kinds 41 to 50 and 66 are left out above: "gain the effect of" is no reward.
+    private static readonly Regex GotSomething = new(
+        @"\bYou (obtain(ed)?|receive|acquire|earn|gain|are granted)\b|\b(is|are) obtained\b|\badded to (your inventory|the Occult Record)\b",
+        RegexOptions.CultureInvariant);
+
+    private static readonly Regex NoReward = new(@"\b(achievement|unable|cannot|already)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>"[item] x[amount]", printed in the Occult Crescent beside row 4592 for the same silver or gold (recorded on a gold pot).</summary>
+    public const uint RepeatedPayRow = 11395;
 
     /// <summary>Up to six raw parameters. One that is no number reads as 0, so the numbers after it keep their place.</summary>
     public static int[] RawParameters(int count, Func<int, int?> parameter)
