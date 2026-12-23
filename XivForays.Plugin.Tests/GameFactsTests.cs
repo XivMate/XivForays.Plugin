@@ -11,16 +11,18 @@ public class GameFactsTests
     private readonly GameFacts facts = new(row => row is 1233 or 2164 or 5409);
     private int asked;
 
+    private Guid visit = Visit;
+
     private Observation Basis()
     {
         asked++;
-        return new() { ObservedAtMs = 5000, VisitId = Visit, TerritoryId = 920, MapId = 606, CaptureSession = 1, CaptureSeq = 2, CaptureTickUs = 3, ServerOffsetMs = -4 };
+        return new() { ObservedAtMs = 5000, VisitId = visit, TerritoryId = 920, MapId = 606, CaptureSession = 1, CaptureSeq = 2, CaptureTickUs = 3, ServerOffsetMs = -4 };
     }
 
     private Observation? Control(uint entity, uint category, uint[] values, uint target = 0, uint territory = 920, long now = 0) =>
-        facts.Control(Basis, territory, entity, Own, category, [.. values, .. new uint[6 - values.Length]], target, now);
+        facts.Control(Basis, visit, territory, entity, Own, category, [.. values, .. new uint[6 - values.Length]], target, now);
 
-    private List<Observation> Tick(long now, Guid? visit = null, PacketPath path = PacketPath.On) => facts.Tick(Basis, visit ?? Visit, path, PacketPathWhy.Gap, now);
+    private List<Observation> Tick(long now, Guid? at = null, PacketPath? path = PacketPath.On) => facts.Tick(Basis, at ?? visit, path, PacketPathWhy.Gap, now);
 
     private static void Is(GameFact fact, long[]? values, Observation? record)
     {
@@ -41,8 +43,8 @@ public class GameFactsTests
     [Fact]
     public void WithoutAnOwnNumberNothingIsOurs()
     {
-        Assert.Null(facts.Control(Basis, 920, 0, 0, 517, [1233, 1, 1, 0, 0, 0], 0, 0));
-        Assert.Null(facts.Control(Basis, 920, 0, 0, 3, [0, 21, 0, 0, 0, 0], Coffer, 0));
+        Assert.Null(facts.Control(Basis, Visit, 920, 0, 0, 517, [1233, 1, 1, 0, 0, 0], 0, 0));
+        Assert.Null(facts.Control(Basis, Visit, 920, 0, 0, 3, [0, 21, 0, 0, 0, 0], Coffer, 0));
     }
 
     [Fact]
@@ -81,8 +83,8 @@ public class GameFactsTests
         Tick(0);
         for (var i = 0; i < 5; i++) Assert.Null(Control(Other, 777, [Other, 42], now: 100));
         Assert.Null(Control(Coffer, 6, [Own])); // a death has its own record
-        facts.Line(Basis, 7300, 200);
-        facts.Line(Basis, 5409, 200); // can name a quest
+        facts.Line(Basis, Visit, 7300, 200);
+        facts.Line(Basis, Visit, 5409, 200); // can name a quest
         Assert.Equal(1, asked);
         Assert.Empty(Tick(100 + GameFacts.CountMs - 1));
         var counts = Assert.Single(Tick(100 + GameFacts.CountMs));
@@ -113,6 +115,47 @@ public class GameFactsTests
         Assert.Empty(Tick(2, path: PacketPath.Off));
         Is(GameFact.PathChanged, [1, 2], Assert.Single(Tick(3)));
         Is(GameFact.PathChanged, [0, 2], Assert.Single(Tick(4, Guid.NewGuid(), PacketPath.Off)));
+    }
+
+    [Fact]
+    public void ALoadingScreenSaysNothingAboutThePath()
+    {
+        Tick(0);
+        Is(GameFact.PathChanged, [0, 2], Assert.Single(Tick(1, path: PacketPath.Off)));
+        Assert.Empty(Tick(2, path: null));
+        Assert.Empty(Tick(3, path: PacketPath.Off));
+        Control(0, 777, [], now: 4);
+        Assert.Single(Tick(5, Guid.NewGuid(), null)); // the counts still leave
+    }
+
+    [Fact]
+    public void AVisitThatChangesBetweenTwoTicksTakesNoCountsOfTheOther()
+    {
+        Tick(0);
+        Control(0, 777, [], now: 10);
+        visit = Guid.NewGuid();
+        Control(0, 778, [], now: 20);
+        facts.Line(Basis, visit, 7300, 30);
+        var old = Assert.Single(Tick(40));
+        Assert.Equal((Visit, 10), (old.VisitId, old.UnreadForMs));
+        Assert.Equal([777, 1], Assert.Single(old.UnreadControls!));
+        Assert.Null(old.UnreadLines);
+        var next = Assert.Single(Tick(20 + GameFacts.CountMs));
+        Assert.Equal(visit, next.VisitId);
+        Assert.Equal([778, 1], Assert.Single(next.UnreadControls!));
+        Assert.Equal([7300, 1], Assert.Single(next.UnreadLines!));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANumberInASystemLineThatCouldBeSomebodysIsNotSent(bool on)
+    {
+        var path = on ? PacketPath.On : PacketPath.Off;
+        var line = Basis() with { Kind = ObservationKind.Notice, NoticeRow = 589, NoticeParams = [0, 0x0FFFFFFF, 0x10000000, unchecked((int)0x80000001), 12] };
+        Assert.Equal([0, 0x0FFFFFFF, -1, -1, 12], PacketStamp.AtEnqueue(line, path, PacketPathWhy.Gap).NoticeParams!);
+        Assert.Equal([1, 2], PacketStamp.AtEnqueue(line with { NoticeParams = [1, 2] }, path, PacketPathWhy.Gap).NoticeParams!);
+        Assert.Null(PacketStamp.AtEnqueue(line with { NoticeParams = null }, path, PacketPathWhy.Gap).NoticeParams);
     }
 
     [Fact]

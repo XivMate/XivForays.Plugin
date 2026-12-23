@@ -41,6 +41,7 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
 
     private readonly Dictionary<uint, int> controls = [];
     private readonly Dictionary<uint, int> lines = [];
+    private readonly List<Observation> finished = [];
     private Observation? counted;
     private long countedSinceMs;
     private (Guid Visit, PacketPath Path, PacketPathWhy Why)? path;
@@ -49,7 +50,7 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
     /// The fact in one control message, put on the given basis, or null. Then it is counted, unless it has a record elsewhere.
     /// The basis is asked for only when something is kept, so a message costs nothing else.
     /// </summary>
-    public Observation? Control(Func<Observation> basis, uint territory, uint entity, uint own, uint category, ReadOnlySpan<uint> a, uint target,
+    public Observation? Control(Func<Observation> basis, Guid visit, uint territory, uint entity, uint own, uint category, ReadOnlySpan<uint> a, uint target,
         long nowMs)
     {
         switch (category)
@@ -67,47 +68,74 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
             case 6 when DeathPackets.IsBattleNpc(entity): // kind 36
                 return null;
         }
-        Count(controls, category, basis, nowMs);
+        Count(controls, category, basis, visit, nowMs);
         return null;
     }
 
     /// <summary>A system line that no record holds.</summary>
-    public void Line(Func<Observation> basis, uint row, long nowMs)
+    public void Line(Func<Observation> basis, Guid visit, uint row, long nowMs)
     {
-        if (!EurekaQuests.NoticeRows.Contains(row)) Count(lines, row, basis, nowMs);
+        if (!EurekaQuests.NoticeRows.Contains(row)) Count(lines, row, basis, visit, nowMs);
     }
 
-    /// <summary>The counts of the last minute, and a change of the packet path. Of the visit they belong to.</summary>
-    public List<Observation> Tick(Func<Observation> basis, Guid visit, PacketPath state, PacketPathWhy why, long nowMs)
+    /// <summary>
+    /// The counts of the last minute, and a change of the packet path. Of the visit they belong to. The state is null while the zone
+    /// can't be recorded (a loading screen): then nothing is known about the path, and nothing is said.
+    /// </summary>
+    public List<Observation> Tick(Func<Observation> basis, Guid visit, PacketPath? state, PacketPathWhy why, long nowMs)
     {
-        var due = new List<Observation>();
         if (counted is { } first && (nowMs - countedSinceMs >= CountMs || first.VisitId != visit))
-        {
-            due.Add(first with
-            {
-                Fact = (byte)GameFact.Unread, UnreadForMs = Math.Max(0, nowMs - countedSinceMs),
-                UnreadControls = Pairs(controls), UnreadLines = Pairs(lines)
-            });
-            Clear();
-        }
-        var now = (visit, state, why);
+            Finish(first, nowMs);
+        var due = finished.ToList();
+        finished.Clear();
+        if (state is not { } known) return due;
+        var now = (visit, known, why);
         if (path == now) return due;
         var begins = path?.Visit != visit;
         path = now;
-        if (!begins || state != PacketPath.On)
-            due.Add(Fact(basis, GameFact.PathChanged, [(uint)state, (uint)why]));
+        if (!begins || known != PacketPath.On)
+            due.Add(Fact(basis, GameFact.PathChanged, [(uint)known, (uint)why]));
         return due;
     }
 
     public void Clear()
+    {
+        finished.Clear();
+        Restart();
+    }
+
+    private void Finish(Observation first, long nowMs)
+    {
+        finished.Add(first with
+        {
+            Fact = (byte)GameFact.Unread, UnreadForMs = Math.Max(0, nowMs - countedSinceMs),
+            UnreadControls = Pairs(controls), UnreadLines = Pairs(lines)
+        });
+        Restart();
+    }
+
+    private void Restart()
     {
         controls.Clear();
         lines.Clear();
         counted = null;
     }
 
-    private void Count(Dictionary<uint, int> counts, uint number, Func<Observation> basis, long nowMs)
+    /// <summary>
+    /// The numbers of a system line (kind 23) with every one that could be somebody's replaced by <see cref="Large"/>. As a signed
+    /// number the upper half of them is negative.
+    /// </summary>
+    public static Observation Masked(Observation record) =>
+        record is { Kind: ObservationKind.Notice, NoticeParams: { } numbers } && Array.Exists(numbers, IsLarge)
+            ? record with { NoticeParams = Array.ConvertAll(numbers, n => IsLarge(n) ? (int)Large : n) }
+            : record;
+
+    private static bool IsLarge(int number) => number < 0 || number >= FirstActorId;
+
+    private void Count(Dictionary<uint, int> counts, uint number, Func<Observation> basis, Guid visit, long nowMs)
     {
+        // The visit can change between two ticks when another copy of the plugin takes over.
+        if (counted is { } first && first.VisitId != visit) Finish(first, nowMs);
         if (counted is null)
             (counted, countedSinceMs) = (basis() with { Kind = ObservationKind.GameFact }, nowMs);
         if (counts.Count >= MaxCounted && !counts.ContainsKey(number)) number = 0;

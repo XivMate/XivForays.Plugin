@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
@@ -45,17 +44,12 @@ internal sealed partial class ForaySignalModule
     private Guid questVisit;
     private int questRecordingVersion;
     private long lastQuestPoll;
-    private Task<GameLines>? gameLines;
-    private CancellationTokenSource gameLinesStop = new();
+    // Off the game thread. Until it is done, no line is stored.
+    private readonly BackgroundLoad<GameLines> gameLines = new(stop => GameLinesReader.Load(data.GameData, stop),
+        ex => log.Warning($"Game text files could not be read ({ex.GetType().Name}). NPC speech is not recorded until a later try works."));
 
     private void StartQuestCapture()
     {
-        if (gameLinesStop.IsCancellationRequested)
-        {
-            gameLinesStop = new CancellationTokenSource();
-            if (gameLines is not { IsCompletedSuccessfully: true })
-                gameLines = null;
-        }
         chatGui.ChatMessage += OnQuestChat;
         addonLifecycle.RegisterListener(AddonEvent.PostSetup, InteractionAddons, OnQuestInteractionAddon);
         addonLifecycle.RegisterListener(AddonEvent.PostDraw, DialogueAddons, OnQuestDialogueAddon);
@@ -70,7 +64,7 @@ internal sealed partial class ForaySignalModule
 
     private void StopQuestCapture()
     {
-        StopStep(gameLinesStop.Cancel);
+        StopStep(gameLines.Stop);
         StopStep(() => framework.Update -= QuestTick);
         StopStep(() => chatGui.ChatMessage -= OnQuestChat);
         StopStep(() => addonLifecycle.UnregisterListener(OnQuestInteractionAddon, OnQuestDialogueAddon, ResetQuestDialogueLine));
@@ -110,13 +104,8 @@ internal sealed partial class ForaySignalModule
             ClearQuestScope();
             questVisit = forayService.VisitId;
             questRecordingVersion = forayService.RecordingVersion;
-            // Once per load, off the game thread. Until it is done, no line is stored.
-            if (gameLines == null)
-            {
-                var stop = gameLinesStop.Token;
-                gameLines = Task.Run(() => GameLinesReader.Load(data.GameData, stop));
-            }
         }
+        gameLines.Get(Environment.TickCount64); // starts it, and tries again when that is due
         return player;
     }
 
@@ -475,7 +464,7 @@ internal sealed partial class ForaySignalModule
             .Select(actor => actor.Name.TextValue).ToArray();
         if (string.Equals(speaker, localName, StringComparison.OrdinalIgnoreCase) ||
             otherNames.Contains(speaker, StringComparer.OrdinalIgnoreCase) ||
-            gameLines is not { IsCompletedSuccessfully: true, Result: var known } ||
+            gameLines.Get(Environment.TickCount64) is not { } known ||
             speaker.Length != 0 && !QuestCapture.KnownSpeaker(speaker, known.Speakers))
             return;
 

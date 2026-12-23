@@ -98,6 +98,10 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 57 changes three details of 56. A number of 0x10000000 or more in a kind 23 line could be an actor's and becomes
+-1, as in kind 37. A loading screen writes no path record. Counts of one visit never include messages of another. Reading the
+game's texts for kind 33 is also tried again after a failure (after 1, 2, 4 and up to 30 minutes), with one warning in the log.
+
 Capture revision 56 adds [kind 37](#what-the-game-said-kind-37), gives kind 36 `hitProof` and `enemyTrackId`, keeps the counter
 channel (LogMessage `LogKind` 64) raw in kind 23 where no other route reads a row, and stores the text of kind 33 only when the
 game's own files hold the line. No link rule changes and no field is removed or renamed.
@@ -891,12 +895,14 @@ an actor's number and becomes -1, except a director's step code (0x80000000 or 0
 | 3 director step | ActorControl 109 with a director id 0x8004xxxx. In Eureka step 4, about seven a minute, is only counted | content id, step code, numbers |
 | 4 coffer opened | ActorControl 413 (16, 32) | none; `objectId` is the coffer. Who opened it is not in it |
 | 5 object used | ActorControl 3 (0, 21) of the local player | none; `objectId` when it is an object of the zone |
-| 6 path changed | a change of the packet path within a visit, or a visit that begins with it off | `packetPath`, `packetPathWhy` |
+| 6 path changed | a change of the packet path within a visit, or a visit that begins with it off. Nothing during a loading screen, where the path is not known | `packetPath`, `packetPathWhy` |
 | 7 counts | every other ActorControl category and every LogMessage row that no record holds, once a minute | none; `unreadControls` and `unreadLines` as [number, count], `unreadForMs`. At most 64 different numbers each, the rest under 0 |
 
 An ActorControl 517 for another player is only counted under 517, without its row. Rows that can print a quest are left out.
 Not included, because nobody has decided on them: awards to other players, bag changes without a line, and a mark that joins the
 records of one party. Measured on 103 hours of recordings: 139 to 547 records and 36 to 140 KB an hour, depending on the zone. The
+kind 23 lines about EXP, mettle and ranks add at most about 5 records an hour in Bozja and 30 in the Horns for a player at the level
+cap (from 85 hours of play). A player who still gains class EXP gets about one more per kill, some 330 bytes each. The
 counts were made from recordings that hold only part of the unknown categories, so a live visit can have up to 60 count records an hour.
 
 ### Dev-only observer (local file, never uploaded, absent from release builds)

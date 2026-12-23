@@ -224,7 +224,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             if (Facts is { } facts && seq > 0 && framework.IsInFrameworkUpdateThread && sharing() && forays.IsInRecordableTerritory())
             {
                 ReadOnlySpan<uint> values = [a1, a2, a3, a4, a5, a6];
-                if (facts.Control(factBasis ??= () => FactBasis(), forays.TerritoryId, entity, GameFacts.NeedsOwn(category) ? Plugin.ObjectTable.LocalPlayer?.EntityId ?? 0 : 0,
+                if (facts.Control(factBasis ??= () => FactBasis(), forays.VisitId, forays.TerritoryId, entity, GameFacts.NeedsOwn(category) ? Plugin.ObjectTable.LocalPlayer?.EntityId ?? 0 : 0,
                         category, values,
                         target.ObjectId, Environment.TickCount64) is { } fact)
                     RecordFact?.Invoke(fact with { CaptureSeq = seq, CaptureTickUs = tick });

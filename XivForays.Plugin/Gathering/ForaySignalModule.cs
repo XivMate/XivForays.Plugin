@@ -384,7 +384,7 @@ internal sealed partial class ForaySignalModule(
 
             var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (!noticeNet.BeginFallback(forayService.TerritoryId, at) || !RecordNotice(row, NoticeParameters(message), at))
-                actorDeath.Facts?.Line(actorDeath.FactBasis, row, now);
+                actorDeath.Facts?.Line(actorDeath.FactBasis, forayService.VisitId, row, now);
         }
         catch (Exception ex)
         {
@@ -1271,7 +1271,7 @@ internal sealed partial class ForaySignalModule(
                 facts.Clear();
             var recorded = forayService.IsInRecordableTerritory();
             foreach (var fact in facts.Tick(actorDeath.FactBasis, forayService.VisitId,
-                         recorded ? ledger.PathState : PacketPath.On, ledger.Why, Environment.TickCount64))
+                         recorded ? ledger.PathState : null, ledger.Why, Environment.TickCount64))
                 observations.Record(fact);
         }
         catch (Exception ex)
