@@ -363,6 +363,8 @@ earlier builds. No North Horn recording was available.
   packet and 13 of 18 openings still had the coffer targeted; the others stay unknown. Kind 29 `receivedItems` also list
   silver and gold when the source is 4, never an item with an award packet, and a pickup that names a coffer goes to that
   coffer's record or to none. They repeat kind 9: do not add the two.
+- **Items of a kill (capture revision 44).** An Occult item with an award packet goes to a kill only when that packet links to
+  one death. With none or several in its span it is no longer given to the only defeat of the preceding 5 s.
 - **Pot and carrot coffers (capture revision 44).** Their items, silver and gold do have award packets, so the rule above
   leaves them out. The server then sends the coffer's opening (ActorControl 413, 16, 32), which names the coffer object:
   items, silver, gold, opening, all within 6.6 ms in the captured one. The combat logs show that opening in the same
@@ -428,7 +430,7 @@ uncertainty from competing objects, unrelated loot and objects leaving view.
 | `CofferPairBeforeMs`, `CofferPairAfterMs` | 2000 ms before to 10000 ms after the notice, inclusive. Assumed bounds, to verify in game. Wait through the window for first sightings of `ObjectKind.Treasure` with `treasureKind` 1. Give earlier notices first choice of the nearest unclaimed coffer. An object ID is claimed once per visit. |
 | `CofferPairMaxDistance` | 40 yalms in 3D at first sight using the player position from the same scan (capture revision 18; was 20). Assumed cutoff. A live silver coffer appeared 1365 ms after the notice and was opened 3.99 s later, which a 20 yalm bound can reject. A coffer served as an event object with a bunny coffer base id (2009530 to 2009532) is also offered to the matcher. In developer builds a rejected sighting writes one line with the distance to the game log. |
 | `CofferLootAfterMs`, `CofferGoneGraceMs` | 30000 ms from sighting, ending earlier at 3000 ms after disappearance when applicable. Both ends are inclusive. Assumed bounds, to verify in game. |
-| `CofferDefeatNearMs` | 3000 ms on either side of a loot notice, using kind 26's near-defeat rule. A defeat candidate or FATE reward link from kind 9 also excludes the loot. Kind 9 retains the five-second defeat lookback for candidate evidence and the existing FATE reward window. |
+| `CofferDefeatNearMs` | 3000 ms on either side of a loot notice, using kind 26's near-defeat rule. A defeat candidate or FATE reward link from kind 9 also excludes the loot. Kind 9 retains the five-second defeat lookback for candidate evidence and the existing FATE reward window. From capture revision 44 a defeat no longer excludes a pickup that names its coffer, a Eureka item whose award packet has no death and no FATE packet in its 150 ms span, or 10,000, 25,000 or 100,000 gil at most 50 ms behind such an item. |
 | `CofferClaimHoldMs` | 12000 ms. Hold loot evidence through the latest possible pairing decision for a coffer sighted by the time of the loot. If loot fits multiple paired coffers, use the most recent first sighting, with the earlier notice winning a tie. |
 | `CofferPendingCap`, `CofferSightCap`, `CofferEvidenceCap`, `CofferClaimedIdCap` | Keep at most 16 pending records, 64 recent sightings, 128 entries per defeat, buffered loot or per-coffer loot list, and 1024 claimed object IDs per visit. Pending overflow finalises the oldest as outcome 3. After the claim limit, further notices can still produce an unpaired record with an evidence-limit flag. |
 
