@@ -67,7 +67,7 @@ internal static class PacketLootRecords
     /// <summary>
     /// Occult Crescent: a pickup without an award packet, while the targeted object is a coffer in reach, came from that
     /// coffer. Recorded: no ordinary coffer's item had an award packet (a pot coffer's has one, see below). The packet path must be on, or a missing packet proves nothing.
-    /// A single award packet can still be missed without a gap being noticed, so a pickup shortly after a kill stays open.
+    /// A single award packet can still be missed without a gap being noticed, so a pickup shortly after an own or party kill stays open.
     /// Gil is never named: no recording shows what gives it here.
     /// </summary>
     public static Observation StampOccultCoffer(Observation record, ulong? cofferId, float distance, bool recentKill)

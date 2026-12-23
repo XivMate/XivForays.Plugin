@@ -70,7 +70,7 @@ public sealed partial class OccultPayTests
                 {
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
-                record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasDefeatCandidate(record));
+                record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasOwnDefeatCandidate(record));
                 Linker.Loot(PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger), null, Send);
             }
             else if (read is { ChatOrdinal: { } chat } late)
@@ -544,6 +544,36 @@ public sealed partial class OccultPayTests
         Assert.Equal(first, gold.Single(o => o.Quantity == 8).DefeatTrackId);
         var last = gold.Single(o => o.Quantity == 7);
         Assert.Equal((second, death), (last.DefeatTrackId!.Value, last.PktOwnerSeq!.Value));
+    }
+
+    // Recorded 23 Dec 2026: a field coffer opened 1.4 s and 70 ms after two strangers' kills some 50 yalms away.
+    [Theory]
+    [InlineData((byte)ObjectCategory.OtherPlayer, true)]
+    [InlineData((byte)ObjectCategory.Party, false)]
+    [InlineData((byte)ObjectCategory.Self, false)]
+    public void OnlyAnOwnOrPartyKillStandsAgainstACoffer(byte by, bool coffer)
+    {
+        var rig = new Rig { Coffer = 1073742972, CofferDistance = 1.2f };
+        rig.Packet(1002043648, 6, 0x10000002, 0x10000002, entity: Enemy);
+        rig.Defeat(1002048957, by: ObjectCategory.OtherPlayer);
+        rig.Packet(1003416578, 6, 0x10000003, 0x10000003, entity: Enemy + 1);
+        rig.Defeat(1003424863, by: (ObjectCategory)by);
+        rig.Row(1003494000, 1232, 48157, 0);
+        var item = Assert.Single(rig.Finish(1003494000));
+        Assert.Equal((byte)(coffer ? LootSource.Coffer : LootSource.NotKnown), item.LootSource);
+        Assert.Equal(coffer ? 1073742972UL : null, item.ObjectId);
+        Assert.Null(item.DefeatTrackId);
+    }
+
+    [Fact]
+    public void AStrangersKillWithAnAwardIsNeverACoffers()
+    {
+        var rig = new Rig { Coffer = 1073742972 };
+        rig.Packet(1_000_000, 6, 0x10000002, 0x10000002, entity: Enemy);
+        rig.Defeat(1_004_000, by: ObjectCategory.OtherPlayer);
+        rig.Packet(1_000_500, 517, 4592, 7, Gold);
+        rig.Row(1_005_000, 4592, 7, (int)Gold, 0, 0, 0);
+        Assert.Equal((byte)LootSource.Enemy, Assert.Single(rig.Finish(1_005_000)).LootSource);
     }
 
     [Fact]

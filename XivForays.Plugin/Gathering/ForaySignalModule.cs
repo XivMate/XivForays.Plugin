@@ -579,7 +579,7 @@ internal sealed partial class ForaySignalModule(
             itemId, quantity, ordinal: loot.NoticeOrdinal);
 #endif
         var hasDefeat = linker.HasDefeatCandidate(loot);
-        loot = StampOccultCoffer(loot, playerPosition, hasDefeat);
+        loot = StampOccultCoffer(loot, playerPosition, linker.HasOwnDefeatCandidate(loot));
         if (payout || noticeRow is { } itemRow && LogNotices.IsKillDropRow(itemRow))
             loot = StampPotCoffer(loot, playerPosition);
         linker.Loot(loot, fate, Emit);

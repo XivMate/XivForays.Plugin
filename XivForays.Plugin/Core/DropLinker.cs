@@ -504,6 +504,14 @@ internal sealed class DropLinker
 
     public bool HasDefeatCandidate(Observation record) => recentLootDefeats.Any(d => InWindow(d, record));
 
+    /// <summary>
+    /// A recent kill that is not known to be another player's. The kills of players outside the party go on all around a
+    /// coffer, so they do not stand against a pickup that the packets show without an award.
+    /// </summary>
+    public bool HasOwnDefeatCandidate(Observation record) =>
+        lootEvicted is { } lost && lost.Visit == record.VisitId && record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs ||
+        recentLootDefeats.Any(d => InWindow(d, record) && d.Record.DefeatBy != (byte)ObjectCategory.OtherPlayer);
+
     private static Observation? Resolve(Entry entry, Resolver resolve, bool final, long nowMs)
     {
 #if XIVFORAYS_DEV
