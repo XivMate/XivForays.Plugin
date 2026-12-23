@@ -12,7 +12,18 @@ What changes for you:
 - **Eureka.** Quest activity lists only the four Eureka quests.
 - **Enemy deaths near you** are recorded with the enemy type and whether you, your party or someone else made the kill, never who.
 - **Switching an area off** now also forgets what was seen there and was not sent yet. Switching it on again starts fresh.
-- **Collector overlay.** The game markers, map markers and window each have their own switch under General. If you had hidden the overlay, it may show again once. It now also works in South Horn and North Horn, showing what your own plugin sees.
+- **Collector overlay.** The game markers, map markers and window each have their own switch under General. If you had hidden the overlay, it may show again once. Spawn places now show in the Bozjan Southern Front, Zadnor, South Horn and North Horn too.
+- **After updating, the map overlay is off** unless you used the old one. Open `/xivforays config`, **General**, and tick **Enable Collector Map Overlay**. To see all known places, also tick **Confirmed** (off by default) and untick **Spawns now only** (on by default).
+
+**What it sends that 0.0.0.24 did not** (only while **Crowdsource data** is ticked; if it was on, it stays on after the update):
+
+- enemy deaths near you that the game tells your PC about, with the enemy type and whether you, your party or someone else made the kill;
+- the difference between your PC's clock and the game server's, how many party members are within 30 yalms, and how far away the farthest one is (one distance, never who or where);
+- mettle, the Bozja and Zadnor lockboxes you open and what came out of them, Challenge Log gil, and the fight a raid item came from;
+- in the Occult Crescent: silver, gold, tomestones, phantom job experience, knowledge points, coffer contents, and which of a fixed set of Occult Crescent quests you have open;
+- reward messages the plugin does not know yet, as numbers only.
+
+As in 0.0.0.24, what quest NPCs say in Eureka is recorded. Your own name and the names of players you can see are replaced, but the name of a player out of view can remain if an NPC says it. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 

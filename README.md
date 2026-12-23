@@ -6,18 +6,18 @@ An opt-in, passive Dalamud plugin that contributes world observations from Eurek
 ## Install in Dalamud
 
 1. With XIVLauncher and Dalamud running, open `/xlsettings` and select **Experimental**.
-2. Under **Custom Plugin Repositories**, add [the Friends repository URL](https://github.com/XivMate/XivForays/releases/latest/download/repo.json) by pasting this address, then save:
+2. Under **Custom Plugin Repositories**, add [the Friends repository URL](https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json) by pasting this address, then save:
 
    ```text
-   https://github.com/XivMate/XivForays/releases/latest/download/repo.json
+   https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json
    ```
 
-3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Use a Dalamud build that supports API 15 (version 0.0.0.18).
-4. Get your own API key from the maintainer or the [Forays site](https://web.xivforays.com/). Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Enable **Crowdsource data** in **General** when you want to contribute.
+3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.27 needs a Dalamud build that supports API 15.
+4. Get your own API key from the maintainer. Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Enable **Crowdsource data** in **General** when you want to contribute.
 
-To update, open `/xlplugins` and install the available update. Keep the same repository URL. If you previously loaded a developer copy or used an older repository entry for this plugin, remove that entry before installing from the Friends feed.
+To update, open `/xlplugins` and install the available update. Keep the same repository URL; the older `XivMate/XivForays` address still works too. If you previously loaded a developer copy or used an older repository entry for this plugin, remove that entry before installing from the Friends feed.
 
-The URL becomes available once the maintainer publishes the first Friends release. Dalamud needs to be able to open it without signing in. [Custom repository documentation](https://dalamud.dev/plugin-publishing/custom-repositories/)
+The map overlay can be off after an update: see [Collector overlay](#collector-overlay). [Custom repository documentation](https://dalamud.dev/plugin-publishing/custom-repositories/)
 
 ## Privacy: exactly what is sent
 
@@ -70,12 +70,12 @@ collector window is off and sharing is off. Choose any combination of the three 
 Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
 watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
 until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn
-shows as **Confirmed** after the next coverage update, which runs once a day. Bozja has no site map yet
-and the Occult Crescent has no spawn map yet, so confirmations there stay local for the visit.
+shows as **Confirmed** after the next coverage update. In Bozja, Zadnor and the Occult Crescent the spawn map is
+updated separately, so a confirmation there can stay local for the visit.
 
-The four Eureka fields have spawn maps. While a map is downloading, unavailable or empty, an active scan
+The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
-In the two Bozja fields, in the Occult Crescent and in Eureka without coverage, **Spawn point needed** means kill once and watch
+In any field without a loaded spawn map, **Spawn point needed** means kill once and watch
 the respawn. A lavender question mark or amber diamond marks the spot. Once confirmed, a teal check and
 **Drop data needed** ask for many kills for the drop rate. Hover on the map or read the window for the
 full instructions. Without a catalogue, window rows show observations only and cannot be picked.
@@ -85,7 +85,12 @@ where you saw enemies die. **Pending respawn only** hides live enemies. The stat
 There are no empty points to show until a spawn map is available. The helper skips Castrum Lacus Litore,
 the Dalriada, Delubrum Reginae, the Baldesion Arsenal and the Forked Tower.
 
-South Horn and North Horn have no spawn map yet, so they show only what your own plugin sees.
+In South Horn and North Horn, a spawn map that could not be checked lately is hidden. Until the next check works, only what
+your own plugin sees is shown.
+
+**To see all known spawn places on the area map:** tick **Enable Collector Map Overlay** and **Confirmed**, and untick
+**Spawns now only** below it. **Confirmed** starts off and **Spawns now only** starts on, because the overlay is made to show
+what still needs watching.
 
 Live markers, timers and local confirmations use the existing recording scan. They need **Crowdsource data**
 and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your
@@ -103,7 +108,8 @@ and deaths with an unknown killer at mapped points that still need a spawn check
 Advanced also has **Capture pass**.
 
 **Upgrading** keeps the displays your old settings used, including the window if it showed map or timer
-information. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
+information. If you never used the old overlay, all three displays stay off after the update: tick
+**Enable Collector Map Overlay** to see the spawn places. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
 If you had the master switch off, all three stay off. Your combat setting still applies.
 Overlay settings version 3 switches off the single-point watch and photo rings once and hides their
 checkbox. Your Pack watch distance and separate ring setting carry over. **Count kills from** starts at **Me and my party**.
