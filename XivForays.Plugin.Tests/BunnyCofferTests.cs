@@ -148,6 +148,89 @@ public class BunnyCofferTests
         Assert.Empty(record.ReceivedItems!);
     }
 
+    // Recorded in Pagos and Pyros, 12 and 13 Dec 2026: another player killed something shortly before or after the coffer was
+    // opened, and the coffer record came out empty. Times are milliseconds from the sighting.
+    [Theory]
+    [InlineData(2009532u, 1997L, new uint[] { 23347, 3, 23348, 3, 5718, 1, 1, 10_000 })]
+    [InlineData(2009532u, -3305L, new uint[] { 5718, 1, 1, 10_000 })]
+    [InlineData(2009532u, -1770L, new uint[] { 24008, 2, 5683, 2, 1, 10_000 })]
+    public void AnotherPlayersKillNearbyDoesNotEmptyTheCoffer(uint coffer, long defeatFromLoot, uint[] items)
+    {
+        const long opened = 7000;
+        var capture = new Capture();
+        capture.Found();
+        capture.Seen(baseId: coffer, grade: 1);
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Capture.Visit, ForayZones.EurekaPagos, 1);
+        if (defeatFromLoot < 0)
+        {
+            ledger.Add(1, (opened + defeatFromLoot) * 1000, 0x40000001, 6, 0x10000002, 0, 0, 0, 0, 0);
+            capture.Matcher.Defeat(opened + defeatFromLoot);
+        }
+        for (var i = 0; i < items.Length; i += 2)
+            if (items[i] != 1)
+                ledger.Add(10 + i, opened * 1000 - 6000 + i, 0x10000001, 517, items[i + 1] == 1 ? 1232u : 1233u, items[i],
+                    items[i + 1] == 1 ? 0 : items[i + 1], 0, 0, 0);
+        for (var i = 0; i < items.Length; i += 2)
+        {
+            var row = items[i] == 1 ? 1258u : items[i + 1] == 1 ? 1232u : 1233u;
+            var loot = new Observation
+            {
+                VisitId = Capture.Visit, TerritoryId = ForayZones.EurekaPagos, Kind = ObservationKind.Loot,
+                GameId = items[i], Quantity = items[i + 1], NoticeRow = row
+            };
+            if (row != 1258)
+                loot = PacketLootRecords.StampRow(loot, row, (int)items[i], opened * 1000, ledger, _ => null);
+            capture.Matcher.Loot(items[i], items[i + 1], opened, defeatFromLoot < 0, false, null,
+                PacketLootRecords.ProvenWithoutKill(loot));
+        }
+        if (defeatFromLoot > 0)
+            capture.Matcher.Defeat(opened + defeatFromLoot);
+        capture.Matcher.Gone(11, coffer, 14_000);
+        capture.Tick(30_000);
+
+        var record = Assert.Single(capture.Records);
+        Assert.Equal(BunnyCofferOutcome.Opened, record.CofferOutcome);
+        Assert.Equal(items.Chunk(2).Select(p => p.Select(v => (int)v).ToArray()), record.ReceivedItems);
+        Assert.True(HasFlag(record, CofferFlagDefeat));
+    }
+
+    [Theory]
+    [InlineData(94_000L, false)] // 12 Dec 2026 16:19:03: a kill 94 ms before the award stays a rival.
+    [InlineData(150_001L, true)]
+    public void AKillInTheAwardsOwnSpanProvesNothing(long deathBeforeUs, bool proven)
+    {
+        const long award = 5_000_000;
+        var ledger = new PacketLedger();
+        ledger.EnsureScope(Capture.Visit, ForayZones.EurekaPagos, 1);
+        ledger.Add(1, award - deathBeforeUs, 0x40000001, 6, 0x10000002, 0, 0, 0, 0, 0);
+        ledger.Add(2, award, 0x10000001, 517, 1232, 18020, 0, 0, 0, 0);
+        var loot = PacketLootRecords.StampRow(new Observation
+        {
+            VisitId = Capture.Visit, TerritoryId = ForayZones.EurekaPagos, Kind = ObservationKind.Loot,
+            GameId = 18020, Quantity = 1, NoticeRow = 1232
+        }, 1232, 18020, award + 12_787, ledger, _ => null);
+        Assert.Equal(proven, PacketLootRecords.ProvenWithoutKill(loot));
+        Assert.False(PacketLootRecords.ProvenWithoutKill(loot with { TerritoryId = 920 }));
+        Assert.False(PacketLootRecords.ProvenWithoutKill(loot with { PktSeq = null, PacketPath = 2, PktVerdict = null }));
+    }
+
+    [Theory]
+    [InlineData(1000u, 7000L)]   // Challenge log gil.
+    [InlineData(10_000u, 7051L)] // Not right behind the item.
+    public void OtherGilNearAKillStaysOutOfTheCoffer(uint amount, long at)
+    {
+        var capture = new Capture();
+        capture.Found();
+        capture.Seen();
+        capture.Matcher.Defeat(6000);
+        capture.Matcher.Loot(20, 1, 7000, true, false, null, true);
+        capture.Loot(at, 1, amount, defeat: true);
+        capture.Gone(12_000);
+        capture.Tick(30_000);
+        Assert.Equal([[20, 1]], Assert.Single(capture.Records).ReceivedItems);
+    }
+
     [Theory]
     [InlineData(4000)]
     [InlineData(10_000)]

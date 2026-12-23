@@ -33,6 +33,9 @@ internal static class FieldworkRows
     public const long CofferLootAfterMs = 30000, CofferGoneGraceMs = 3000;
     public const long CofferDefeatNearMs = ContainerDefeatNoticeMs;
 
+    /// <summary>A coffer's gil comes at most this long behind its last item (0 to 8 ms in the records of 19 to 23 Dec 2026).</summary>
+    public const long CofferGilAfterMs = 50;
+
     // A loot notice can precede a claim on a previously seen coffer. Allow the full time for that claim to settle.
     public const long CofferClaimHoldMs = CofferPairBeforeMs + CofferPairAfterMs;
     public const int CofferPendingCap = 16, CofferSightCap = 64, CofferEvidenceCap = 128, CofferClaimedIdCap = 1024;

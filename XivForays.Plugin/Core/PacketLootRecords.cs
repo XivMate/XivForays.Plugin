@@ -100,6 +100,15 @@ internal static class PacketLootRecords
     }
 
     /// <summary>
+    /// Eureka: the pickup has its own award packet and no enemy died and no FATE packet came in the ledger's span before it,
+    /// so it came from no kill. A defeat notice nearby then says nothing about it. A missing or shared packet proves nothing.
+    /// </summary>
+    public static bool ProvenWithoutKill(Observation loot) =>
+        ForayZones.IsEureka(loot.TerritoryId) && loot.NoticeRow is { } row && LogNotices.IsKillDropRow(row) &&
+        loot.PacketPath == (byte)PacketPath.On && loot.PktSeq != null && loot.PktAmbiguous == false &&
+        loot.PktVerdict == (byte)LinkVerdict.Open && loot.PktCandidates == null;
+
+    /// <summary>
     /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet can
     /// come from a kill, a FATE or an engagement, so it and a payout row only count when a coffer is proven.
     /// </summary>

@@ -586,7 +586,7 @@ internal sealed partial class ForaySignalModule(
         FollowBunnyScope(context, mono);
         if (PacketLootRecords.CanBeCofferContents(loot, payout))
             coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue,
-                loot.LootSource == (byte)LootSource.Coffer ? loot.ObjectId : null);
+                loot.LootSource == (byte)LootSource.Coffer ? loot.ObjectId : null, PacketLootRecords.ProvenWithoutKill(loot));
         return loot.NoticeOrdinal;
     }
 
