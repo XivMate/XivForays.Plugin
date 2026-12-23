@@ -195,6 +195,54 @@ public sealed partial class OccultPayTests
         NoneFromCoffer(loot);
     }
 
+    // Strangers' openings reach every player nearby (recorded 23 Dec, a silver pot coffer that paid the player nothing).
+    // The strangers' ticks are relative to the player's last award; his own opening is at 337.
+    [Theory]
+    [InlineData(false, new long[] { 100 }, false)] // a stranger's only
+    [InlineData(false, new long[] { 5_000, 200_000 }, false)]
+    [InlineData(true, new long[] { 100 }, false)] // a stranger's first, then his own
+    [InlineData(true, new long[] { 338 }, false)] // his own, then a stranger's at once
+    [InlineData(true, new long[] { -300_000, 60_000, 700_000 }, true)] // several within a second
+    public void AStrangersOpeningIsNeverTakenForHis(bool own, long[] strangers, bool named)
+    {
+        foreach (var pot in new[] { SilverPot, GoldPot })
+        {
+            var rig = new Rig { Coffer = PotEntity, CofferBase = pot };
+            const long last = 810030663;
+            foreach (var at in strangers.Where(at => at < 0))
+                rig.Opening(last + at, PotEntity + 1);
+            SilverPotPackets(rig, opening: false);
+            foreach (var at in strangers.Where(at => at is > 0 and < 337))
+                rig.Opening(last + at, PotEntity + 1);
+            if (own)
+                rig.Opening(last + 337, PotEntity);
+            foreach (var at in strangers.Where(at => at > 337))
+                rig.Opening(last + at, PotEntity + 2);
+            SilverPotRows(rig);
+            var loot = rig.Finish(810039390);
+            Assert.Equal(5, loot.Length);
+            Assert.DoesNotContain(loot, o => o.ObjectId is { } id && id != PotEntity);
+            if (named)
+                AllFromCoffer(loot, PotEntity);
+            else
+                NoneFromCoffer(loot);
+        }
+    }
+
+    [Fact]
+    public void AStrangersCofferThatOpensInFrontOfMeGivesMeNothing()
+    {
+        // Targeted, in reach and opened by its owner, while a kill of mine pays. No award of a coffer is in front of it.
+        var rig = new Rig { Coffer = PotEntity, CofferBase = SilverPot };
+        var death = rig.Packet(810030000, 6, Me, Me, entity: Enemy);
+        rig.Packet(810030300, 517, 4592, 7, Gold);
+        rig.Opening(810030663, PotEntity);
+        rig.Defeat(810034000);
+        rig.Row(810034200, 4592, 7, 45044, 0, 0, 0);
+        var gold = Assert.Single(rig.Finish(810034200));
+        Assert.Equal(((byte?)LootSource.Enemy, (long?)death, (ulong?)null), (gold.LootSource, gold.PktOwnerSeq, gold.ObjectId));
+    }
+
     [Fact]
     public void SomeoneElsesCofferOpeningInTheSameMomentLeavesMineOpen()
     {
