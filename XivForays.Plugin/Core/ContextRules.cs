@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 48;
+    public const int CaptureRevision = 49;
+    // 49: a Southern Front drop straight behind its death (2 ms, nothing between) of an enemy that the player or the party hit or
+    //     killed is linked also while a party member is away. Likely drops carry hitProof too.
     // 48: a reward names an enemy only when the player, the party or a pet of theirs hit that very enemy, or its death packet
     //     names one of them as the killer (hitProof). Everything else stays open with the death as a candidate.
     // 47: a FATE's own item lines (rows 2071, 2072) in the Occult Crescent name their FATE by its end packet, whatever died just

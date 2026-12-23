@@ -618,9 +618,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         if (result.LootSource != (byte)LootSource.Enemy || result.PktOwnerSeq is not { } owner ||
             deaths.FindLast(d => d.In == row.In && d.Seq == owner) is not { Proof: not HitProof.NotAsked } death)
             return result;
-        // The roster and the summon's owner read for this route name the killer as well as the hook does.
-        var proof = HitRule.Links(death.Proof) || !(death.Killer == death.Local && !death.Quiet || death.Membership == 1)
-            ? death.Proof : HitProof.Killer;
+        var proof = ProofOf(death);
         if (HitRule.Links(proof))
             return result with { HitProof = (byte)proof };
         return Open(result) with
@@ -631,6 +629,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             DropAnswer = result.DropAnswer == null ? null : (byte)DropRule.Answer.Open
         };
     }
+
+    // The roster and the summon's owner read for this route name the killer as well as the hook does.
+    private static HitProof ProofOf(Death death) =>
+        HitRule.Links(death.Proof) || !(death.Killer == death.Local && !death.Quiet || death.Membership == 1)
+            ? death.Proof : HitProof.Killer;
 
     private Observation FromSkirmish(Observation record, Row row, long nowUs)
     {
@@ -858,10 +861,13 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         // A missing or incomplete roster reading cannot show that everyone was near.
         var away = result.PartyTotal is not { } total || result.PartyWithin30 is not { } near || near < total - 1;
         var evidence = history.Select(d => new DropRule.Entry(d.Seq, d.TickUs, d.Killer == award.Recipient,
-                d.Enemy?.GameId ?? d.Base, 0))
+                d.Enemy?.GameId ?? d.Base, 0, HitRule.Links(ProofOf(d))))
             .Concat(awards.Where(a => a.In == row.In).Select(a =>
                 new DropRule.Entry(a.Seq, a.TickUs, a.Recipient == award.Recipient, null, a.Item)));
-        if (DropRule.Evaluate(evidence, award.Seq, away, DropTable.Embedded) is not { } rule)
+        var front = died.LastOrDefault(d => d.Seq < award.Seq);
+        var between = front != null && (skirmishes.Any(e => e.In == row.In && e.Seq > front.Seq && e.Seq < award.Seq) ||
+            engagements.Any(e => e.In == row.In && e.TickUs >= front.TickUs && e.TickUs <= award.TickUs));
+        if (DropRule.Evaluate(evidence, award.Seq, away, DropTable.Embedded, between) is not { } rule)
             return result;
         var open = result with { DropAnswer = (byte)DropRule.Answer.Open };
         if (rule.DeathSeq is not { } owner)
@@ -875,7 +881,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             death.LinkedTrack is { } linked && linked != track || death.Local is { } local && award.Recipient != local)
             return open;
         if (rule.Answer != DropRule.Answer.Linked)
-            return result with { DropAnswer = (byte)rule.Answer, PktOrderDeathSeq = death.Seq };
+            return result with
+            {
+                DropAnswer = (byte)rule.Answer, PktOrderDeathSeq = death.Seq,
+                HitProof = ProofOf(death) is not HitProof.NotAsked and var proof ? (byte)proof : null
+            };
         death.Awarded = true;
         var notice = death.Quiet && died is [var only] && only == death ? NoticeOf(result, row, award, death) : null;
         var kind = notice != null

@@ -8,6 +8,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// Drop rule version 2 (job 2027R, frozen 22 Dec 2026) for the Bozjan Southern Front. A direct port of its reference
 /// scorer: change neither alone. It reads only deaths and rewards, their packet order and time, the killer and whether a
 /// party member was away. The item gives the sort only and never chooses between kills.
+/// Capture revision 49 adds one certainty to step 6 and changes no other answer: an award straight behind its death.
 /// </summary>
 internal static class DropRule
 {
@@ -27,8 +28,9 @@ internal static class DropRule
 
     public enum Sort : byte { None, Fragment, Memory, Cluster }
 
-    /// <summary>A death (<see cref="Item"/> 0) or a reward. Own: the recorder's kill, or a reward to the recorder.</summary>
-    public readonly record struct Entry(long Seq, long TickUs, bool Own, uint? Enemy, uint Item)
+    /// <summary>A death (<see cref="Item"/> 0) or a reward. Own: the recorder's kill, or a reward to the recorder.
+    /// Hit: the recorder or the party hit or killed this enemy.</summary>
+    public readonly record struct Entry(long Seq, long TickUs, bool Own, uint? Enemy, uint Item, bool Hit = false)
     {
         public bool IsDeath => Item == 0;
     }
@@ -38,6 +40,10 @@ internal static class DropRule
     /// <summary>A reward straight behind its death, or behind that death's previous reward.</summary>
     public const long StepUs = 12_000;
     public const long LateUs = 100_000;
+    /// <summary>An award this soon behind its death, with nothing between, is that death's also while a member is away. Of 841
+    /// fragments and clusters within 12 ms of a death (832 within this span) none spoke against that enemy. One award came
+    /// 59 ms behind a death that was not its own, so the span stays short.</summary>
+    public const long DirectUs = 2_000;
     public const long PayoutUs = 20_000;
     private const int LookBack = 60;
 
@@ -53,7 +59,9 @@ internal static class DropRule
         item is >= 30884 and <= 30899 and not 30892 ? Sort.Fragment : Sort.None;
 
     /// <summary>The answer for one reward of the recorder, or null when the evidence does not hold it.</summary>
-    public static Result? Evaluate(IEnumerable<Entry> evidence, long awardSeq, bool memberAway, DropTable table)
+    /// <param name="eventBetween">A skirmish or an engagement ended between the last death and the award.</param>
+    public static Result? Evaluate(IEnumerable<Entry> evidence, long awardSeq, bool memberAway, DropTable table,
+        bool eventBetween = false)
     {
         var all = evidence.OrderBy(e => e.Seq).ToArray();
         var payout = Payouts(all);
@@ -139,7 +147,14 @@ internal static class DropRule
             return new(answers[target]!.Value, null);
         // 6. Sure or likely.
         bool Proof(int i) => links[i] == owner && Of(i) == Sort.Fragment && Always(owner);
-        var sure = !memberAway || Proof(target) ||
+        // Nothing between: no other death, no other item block of anybody, no event end.
+        bool Direct()
+        {
+            var at = Array.FindIndex(all, e => e.Seq == awardSeq);
+            return !eventBetween && at > 0 && all[at - 1] is { IsDeath: true, Hit: true } death && death.Seq == events[owner].Seq &&
+                   all[at].TickUs - death.TickUs is >= 0 and <= DirectUs;
+        }
+        var sure = !memberAway || Proof(target) || Direct() ||
             Of(target) == Sort.Memory && Enumerable.Range(owner, target - owner).Any(Proof);
         return new(sure ? Answer.Linked : Answer.Likely, events[owner].Seq);
     }

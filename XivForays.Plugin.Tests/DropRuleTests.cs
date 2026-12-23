@@ -117,6 +117,46 @@ public sealed class DropRuleTests
         Check(DropRule.Answer.Linked, 1, 3, true, Death(1, 0, Matamata), Reward(2, 300, Skill), Reward(3, 600, Memory));
     }
 
+    private static DropRule.Entry HitDeath(long seq, long us, uint? enemy, bool own = true) => Death(seq, us, enemy, own) with { Hit = true };
+
+    // Capture revision 49.
+    [Fact]
+    public void Step6StraightBehindAnEnemyThatWasHitIsCertainWhileAMemberIsAway()
+    {
+        Check(DropRule.Answer.Linked, 1, 2, true, HitDeath(1, 0, Legion), Reward(2, 2_000, Cluster));
+        Check(DropRule.Answer.Likely, 1, 2, true, HitDeath(1, 0, Legion), Reward(2, 2_001, Cluster));
+        Check(DropRule.Answer.Linked, 1, 2, true, HitDeath(1, 0, Tormentor, own: false), Reward(2, 300, Memory));
+        // Nobody of the party hit it, or somebody's item came in between.
+        Check(DropRule.Answer.Likely, 1, 2, true, Death(1, 0, Legion), Reward(2, 300, Cluster));
+        Check(DropRule.Answer.Likely, 1, 3, true, HitDeath(1, 0, Legion), Reward(2, 200, 12345, own: false), Reward(3, 300, Cluster));
+        // A second item stands behind the first one's block.
+        DropRule.Entry[] both = [HitDeath(1, 0, Tormentor), Reward(2, 300, Awakening), Reward(3, 600, Memory)];
+        Check(DropRule.Answer.Linked, 1, 2, true, both);
+        Check(DropRule.Answer.Likely, 1, 3, true, both);
+        Assert.Equal(new DropRule.Result(DropRule.Answer.Likely, 1),
+            DropRule.Evaluate([HitDeath(1, 0, Legion), Reward(3, 300, Cluster)], 3, true, DropTable.Embedded, eventBetween: true));
+    }
+
+    [Fact]
+    public void Step6DoesNotDecideBetweenTwoDeathsThatStandTogether()
+    {
+        // Recorded 23 Dec 2026, 17:29:01: each item in front of the next death, 0.33 ms apart.
+        DropRule.Entry[] closed = [HitDeath(1, 0, Tormentor), Reward(2, 200, Awakening), HitDeath(3, 330, Tormentor), Reward(4, 530, Awakening)];
+        Check(DropRule.Answer.Linked, 1, 2, true, closed);
+        Check(DropRule.Answer.Linked, 3, 4, true, closed);
+        Check(DropRule.Answer.Open, null, 3, true, HitDeath(1, 0, Tormentor), HitDeath(2, 330, Tormentor), Reward(3, 530, Awakening));
+    }
+
+    // 22 Dec 2026: the kill had paid its own Care, then Support came 59 ms behind it from a kill out of sight.
+    [Fact]
+    public void TheLateItemOfAKillOutOfSightStaysOpen() =>
+        Check(DropRule.Answer.OutOfSight, null, 3, true, HitDeath(1, 0, 11845), Reward(2, 500, Care), Reward(3, 59_586, 30890));
+
+    // 23 Dec 2026, 17:28:55: an own kill of a kind that always pays, 58.8 ms before its item.
+    [Fact]
+    public void TheLateItemOfAnOwnSurePayerKeepsItsLink() =>
+        Check(DropRule.Answer.Linked, 1, 2, true, HitDeath(1, 0, 11815), Reward(2, 58_780, 30885));
+
     [Fact]
     public void OtherPlayersRewardsAndOtherItemsAreNotAnswered()
     {
@@ -133,7 +173,7 @@ public sealed class DropRuleTests
 
     private static Observation Pickup(uint item, uint enemy, uint killer = Local, long gap = 300, byte? total = 2,
         byte? near = 1, uint zone = Front, bool seen = true, uint[]? quests = null, PacketPath path = PacketPath.On,
-        Func<Observation, Observation>? change = null, uint? owner = null)
+        Func<Observation, Observation>? change = null, uint? owner = null, HitProof proof = HitProof.NotAsked)
     {
         const uint entity = 0x40000001;
         var cache = new SeenEnemyCache();
@@ -146,7 +186,7 @@ public sealed class DropRuleTests
         const long death = 3_000_000;
         route.Follow(Visit, 1, 1_000_000);
         for (var us = 1_100_000L; us <= death; us += 100_000) route.Drain(us);
-        route.Packet(Visit, zone, 1, 10, death, entity, 6, killer, killer, 0);
+        route.Packet(Visit, zone, 1, 10, death, entity, 6, killer, killer, 0, null, proof);
         var next = death + 100_000;
         for (; next < death + gap; next += 100_000) route.Drain(next);
         var cluster = item == Cluster;
@@ -211,9 +251,31 @@ public sealed class DropRuleTests
     [InlineData(null, null)]
     public void LikelyIsNeverALinkButNamesItsDeath(byte? total, byte? near)
     {
-        var loot = Pickup(Cluster, Legion, total: total, near: near);
+        var loot = Pickup(Cluster, Legion, gap: 2_001, total: total, near: near, proof: HitProof.Hit);
         AssertNoLink(loot, DropRule.Answer.Likely);
+        Assert.Equal((byte?)HitProof.Hit, loot.HitProof);
         Assert.Equal(10L, loot.PktOrderDeathSeq);
+    }
+
+    // Six items of 23 Dec 2026, 17:17:59 to 17:18:12, party away: 0.29 to 0.48 ms behind own kills, only "likely" up to revision 48.
+    [Theory]
+    [InlineData(Awakening, 11833u, 479)]
+    [InlineData(Awakening, 11834u, 305)]
+    [InlineData(31574u, 11834u, 339)]
+    [InlineData(Awakening, 11834u, 368)]
+    [InlineData(Awakening, 11834u, 297)]
+    [InlineData(Awakening, 11833u, 260)]
+    public void AnItemStraightBehindAnOwnOrPartyKillIsLinkedWhileThePartyIsAway(uint item, uint enemy, long gap)
+    {
+        foreach (var killer in new[] { Local, Partner })
+        {
+            var loot = Pickup(item, enemy, killer, gap, total: 7, near: 0, proof: HitProof.Killer);
+            Assert.Equal(((byte?)DropRule.Answer.Linked, (long?)10, LinkRule.V4, (byte?)HitProof.Killer),
+                (loot.DropAnswer, loot.PktOwnerSeq, loot.LinkRule, loot.HitProof));
+        }
+        // A stranger finished it: only a hit of the player or the party makes it theirs.
+        Assert.Equal(10L, Pickup(item, enemy, Outsider, gap, total: 7, near: 0, proof: HitProof.Hit).PktOwnerSeq);
+        AssertNoLink(Pickup(item, enemy, Outsider, gap, total: 7, near: 0, proof: HitProof.NotOurs), DropRule.Answer.Likely);
     }
 
     [Fact]
@@ -251,7 +313,7 @@ public sealed class DropRuleTests
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { DropAnswer = (byte)DropRule.Answer.Likely }), DropRule.Answer.Likely);
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkRule = LinkRule.V3 }), null);
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkKind = (byte)LinkRule.Kind.Other }), null);
-        AssertNoLink(Pickup(Cluster, Legion, total: 3, change: o => o with { LootSource = (byte)LootSource.Enemy, LinkRule = LinkRule.V4 }),
+        AssertNoLink(Pickup(Cluster, Legion, gap: 2_001, total: 3, change: o => o with { LootSource = (byte)LootSource.Enemy, LinkRule = LinkRule.V4 }),
             DropRule.Answer.Likely);
     }
 }
