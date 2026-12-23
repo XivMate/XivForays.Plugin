@@ -67,6 +67,24 @@ internal static class DelubrumLoot
 {
     // An award that waited for its line longer than the pairing allows still shows that no coffer paid.
     private const long AwardUs = 5_000_000;
+    // Mettle is paid with the end of the fight, not from its coffer. Recorded: 0.06 ms behind it.
+    private const long MettleUs = 1_000_000;
+
+    /// <summary>A mettle gain: a kind 23 record of its own, of the fight won within the second before it, else without a source.</summary>
+    public static Observation Mettle(Observation context, uint amount, int[][]? buffs, long tickUs, DelubrumFights fights)
+    {
+        var raw = context with
+        {
+            Kind = ObservationKind.Notice, NoticeRow = LogNotices.MettleRow, NoticeParams = [0, checked((int)amount), 0]
+        };
+        return fights.Last(context.VisitId) is { } fight && tickUs - fight.TickUs is >= 0 and <= MettleUs
+            ? raw with
+            {
+                MettleGain = amount, MettleBuffs = buffs, LootSource = (byte)LootSource.Fight,
+                FightPlaceId = fight.Place, FightEndAgeMs = (tickUs - fight.TickUs) / 1000
+            }
+            : raw;
+    }
 
     public static Observation Stamp(Observation record, uint? row, long? tickUs, PacketLedger ledger, DelubrumFights fights,
         Func<Observation, Guid?> ownerTrack)

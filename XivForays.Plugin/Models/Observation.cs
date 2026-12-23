@@ -745,7 +745,7 @@ internal sealed record Observation
     /// <summary>
     /// Kind 9, Bozja field: the mettle gain chat row (log row 9635, amount in its second parameter) that arrived with the
     /// completion this pickup is credited to. Carried by the first pickup of that skirmish or critical engagement block only.
-    /// Kind 23, row 9635: the gain of an engagement that paid no item.
+    /// Kind 23, row 9635: the gain of an engagement that paid no item, or of a fight in Delubrum Reginae.
     /// </summary>
     public uint? MettleGain { get; init; }
 
@@ -918,9 +918,9 @@ internal sealed record Observation
     public byte? PartyTotal { get; init; }
     /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
     public int? PartyFarthest { get; init; }
-    /// <summary>Kind 9, Delubrum Reginae, with <see cref="LootSource"/> 6: PlaceName row of the arena whose fight paid.</summary>
+    /// <summary>Kinds 9 and 23, Delubrum Reginae, with <see cref="LootSource"/> 6: PlaceName row of the arena whose fight paid.</summary>
     public uint? FightPlaceId { get; init; }
-    /// <summary>With <see cref="FightPlaceId"/>: milliseconds from the end of that fight to the item.</summary>
+    /// <summary>With <see cref="FightPlaceId"/>: milliseconds from the end of that fight to the item or mettle.</summary>
     public long? FightEndAgeMs { get; init; }
     /// <summary>Kinds 9, 13 and 36: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
     public int? ServerOffsetMs { get; init; }

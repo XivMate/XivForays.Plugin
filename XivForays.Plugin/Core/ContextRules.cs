@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 52;
+    public const int CaptureRevision = 54;
+    // 54: a mettle gain in Delubrum Reginae is a kind 23 record of row 9635, with the fight that ended straight before it.
+    //     53 was a test build on 52 with one more field; this build does not have that field.
     // 52: items of Delubrum Reginae are never tied to a kill by time. A coffer's items name the fight won last (lootSource 6,
     //     fightPlaceId), an item with an award packet its enemy only straight behind the death, the rest stay open (lootSource 0).
     // 51: pickups, defeats and death packets carry serverOffsetMs, pickups and defeats partyFarthest.

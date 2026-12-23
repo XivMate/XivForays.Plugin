@@ -81,7 +81,7 @@ public partial class PayloadPrivacyTests
                 "noticeParams[] gainType gainSource gainFateRank gainFateGapMs gainAmount gainAtLeast gainKillGapMs gainYieldBefore gainBarBefore " +
                 "gainYieldAfter gainBarAfter gainElementalLevelBefore gainEffectiveLevelBefore gainSyncedBefore gainExperienceBefore " +
                 "gainExperienceNeededBefore gainElementalLevelAfter gainEffectiveLevelAfter gainSyncedAfter gainExperienceAfter gainExperienceNeededAfter",
-            ObservationKind.Notice => "noticeRow noticeParams[]",
+            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs",
             ObservationKind.FateReward => FateFields + "activeRelicQuests[] outcome outcomeInferred durationSeconds fateLevel playerClassJobId playerJobLevel groupSize " +
                 "rewardRank rewardMedalRaw rewardWindowSeen rewardEndSeen insideFateRadius windowAfterEndMs rewardExperience rewardElementalExperience mettleBuffs[][] " +
                 "rewardExperienceFlags rewardCurrency rewardItems[][] rewardExtraItems[][] receivedItems[][] notReceived[][] currencyPaid[][] " +
@@ -126,7 +126,7 @@ public partial class PayloadPrivacyTests
 
     private static string[] Names(string fields) => fields.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-    private static void AssertReviewed(Observation observation)
+    internal static void AssertReviewed(Observation observation)
     {
         var wire = JsonSerializer.SerializeToElement(observation, ObservationJson.Options);
         Assert.Empty(Paths(wire).Except(Names(Reviewed(observation.Kind))));

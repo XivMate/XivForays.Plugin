@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 54 stores the [mettle of Delubrum Reginae](#delubrum-reginae-capture-revision-52), which was not recorded
+before. Nothing else changes. Revision 53 was a test build on 52 with one more field, which 54 does not have.
+
 Capture revision 52 changes [Delubrum Reginae](#delubrum-reginae-capture-revision-52) (936, 937) only: an item is never tied to a
 kill by the time since it.
 
@@ -650,6 +653,12 @@ the coffer that each fight leaves. From revision 52 every pickup there carries `
   allows it. No such packet has been recorded there yet.
 - **0, open**, for everything else: chat-only copies, other rows, an award packet without such a death, no fight won, or no
   packets read.
+
+**Mettle (revision 54):** every mettle gain (LogMessage 9635) in 936 and 937 is a kind 23 record of row 9635, with the amount
+second in `noticeParams`. When a fight was won at most 1 s before it, by the same rule as above, the record also has `mettleGain`,
+`mettleBuffs`, `lootSource=6`, `fightPlaceId` and `fightEndAgeMs`. Any other gain is kept without a source. The two gains looked at,
+19 and 23 December (630,000 each), came with the end of the Queen's fight, 0.06 ms behind row 2014 in the recording of the 19th. Mettle
+lost on a defeat (row 9607) is not recorded.
 
 Arenas: 3611 Trinity Seeker, 3613 Dahu, 3614 the Queen's Guard, 3615 Bozjan Phantom, 3616 Trinity Avowed, 3619 the Queen, in Savage
 also 3612 and 3618. Checked on 254 visits in the ACT logs: 1,252 of 1,255 groups of items came while no arena was sealed, none after an arena

@@ -283,6 +283,12 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            if (delubrum && LogNotices.Mettle(row, Int) is { } runMettle)
+            {
+                Emit(DelubrumLoot.Mettle(observations.GetContext(), runMettle, MettleBuffsNow(), tick, actorDeath.Fights));
+                return;
+            }
+
             if (field && LogNotices.Mettle(row, Int) is { } mettle)
             {
                 PrepareExpScope();

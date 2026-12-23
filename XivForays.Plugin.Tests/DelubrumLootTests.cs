@@ -136,6 +136,56 @@ public sealed class DelubrumLootTests
     public void OnlyTheFinishedStepIsAWin(uint category, uint a1, uint a2, uint a4, bool win) =>
         Assert.Equal(win, DelubrumFights.IsWin(category, a1, a2, a4));
 
+    // 19 Dec 2026: the Queen's arena opened at 15329919743, the mark came 8 ms before, the mettle 56 us behind.
+    [Theory]
+    [InlineData(56, 0)]
+    [InlineData(1_000_000, 1000)]
+    public void MettleIsStoredWithTheFightThatJustEnded(long behindUs, long ageMs)
+    {
+        const uint queen = 3619;
+        const long end = 15_329_919_743;
+        var rig = new Rig();
+        rig.Fight(queen, end - 600_000_000, end);
+        var record = Mettle(rig, end + behindUs, 630_000);
+        Assert.Equal((ObservationKind.Notice, (uint?)9635, (uint?)630_000, (byte?)LootSource.Fight, (uint?)queen, (long?)ageMs),
+            (record.Kind, record.NoticeRow, record.MettleGain, record.LootSource, record.FightPlaceId, record.FightEndAgeMs));
+        Assert.Equal([0, 630_000, 0], record.NoticeParams!);
+        Assert.Equal([[2345, 1, 60]], record.MettleBuffs!);
+        // The coffer opened afterwards still belongs to the same fight.
+        IsFight(rig.Item(end + 12_000_000), queen, 12_000);
+    }
+
+    [Fact]
+    public void MettleWithoutAWonFightStraightBeforeItIsKeptWithoutASource()
+    {
+        var rig = new Rig();
+        NoSource(Mettle(rig, 1_000_000));
+        rig.Fight(Seeker, 2_000_000, 300_000_000);
+        NoSource(Mettle(rig, 299_999_999));
+        NoSource(Mettle(rig, 301_000_001));
+        rig.Fight(Dahu, 400_000_000, 500_000_000, won: false);
+        NoSource(Mettle(rig, 500_000_056));
+
+        static void NoSource(Observation record)
+        {
+            Assert.Equal((ObservationKind.Notice, (uint?)9635), (record.Kind, record.NoticeRow));
+            Assert.Equal([0, 5_000, 0], record.NoticeParams!);
+            Assert.Null(record.MettleGain);
+            Assert.Null(record.LootSource);
+            Assert.Null(record.FightPlaceId);
+        }
+    }
+
+    private static Observation Mettle(Rig rig, long us, uint amount = 5_000)
+    {
+        var record = PacketStamp.AtEnqueue(DelubrumLoot.Mettle(new Observation
+        {
+            VisitId = Visit, TerritoryId = ForayZones.DelubrumReginae, ObservedAtMs = us / 1000
+        }, amount, [[2345, 1, 60]], us, rig.Fights), PacketPath.On, default);
+        PayloadPrivacyTests.AssertReviewed(record);
+        return record;
+    }
+
     [Fact]
     public void OtherZonesKeepTheirRoute()
     {

@@ -88,6 +88,7 @@ A request already on its way cannot be recalled.
   is a possible source for an item. The player's reward window can confirm the item.
 - **Your items in Delubrum Reginae** name the fight whose coffer they came from: the arena's number and the time since the fight
   ended. An item that fits no fight and no kill stays without a source.
+- **Your mettle in Delubrum Reginae** is recorded with its amount, your mettle buffs and the fight that paid it.
 - **Your drops in the Bozjan Southern Front and Zadnor** include fragments, coins, clusters,
   lockboxes and key items. We keep the game's item number and the amount when supplied.
   We keep nearby packet numbers as clues. The plugin checks the last unused enemy death before
