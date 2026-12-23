@@ -182,13 +182,23 @@ internal static class PacketLootRecords
     }
 
     /// <summary>
-    /// Eureka: the pickup has its own award packet and no enemy died and no FATE packet came in the ledger's span before it,
-    /// so it came from no kill. A defeat notice nearby then says nothing about it. A missing or shared packet proves nothing.
+    /// Eureka, Bozja and Zadnor: gil that the Challenge Log paid names its entry. It is never a kill's and never a coffer's, so the
+    /// caller sends it on at once. A raw line and its award packet are needed; without them the source stays open.
+    /// </summary>
+    public static Observation StampChallenge(Observation record, long tickUs, PacketLedger ledger) =>
+        record.NoticeRow == LogNotices.GilRow && record.Quantity is > 0 and var gil && !ForayZones.IsOccultCrescent(record.TerritoryId) &&
+        ledger.ChallengeOf(gil, tickUs) is { } entry
+            ? record with { LootSource = (byte)LootSource.ChallengeLog, ChallengeLogEntry = entry } : record;
+
+    /// <summary>
+    /// Eureka: the pickup has its own award packet and no enemy died and no FATE packet came in the ledger's span before it, or
+    /// only one that neither the player nor the party hit, so it came from no kill. A defeat notice nearby then says nothing about it. A missing or shared packet proves nothing.
     /// </summary>
     public static bool ProvenWithoutKill(Observation loot) =>
         ForayZones.IsEureka(loot.TerritoryId) && loot.NoticeRow is { } row && LogNotices.IsKillDropRow(row) &&
         loot.PacketPath == (byte)PacketPath.On && loot.PktSeq != null && loot.PktAmbiguous == false &&
-        loot.PktVerdict == (byte)LinkVerdict.Open && loot.PktCandidates == null;
+        loot.PktVerdict == (byte)LinkVerdict.Open &&
+        (loot.PktCandidates == null || loot.PktCandidates.Length == 1 && loot.HitProof == (byte)HitProof.NotOurs);
 
     /// <summary>A phantom job EXP notice with its message, when it was paid with an event's silver or tomestones.</summary>
     public static Observation StampJobExp(Observation notice, long tickUs, PacketLedger ledger) =>

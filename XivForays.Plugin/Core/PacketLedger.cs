@@ -46,6 +46,8 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal bool Gap { get; init; }
     /// <summary>An Occult Crescent payout packet (517), which gives the amount before the item.</summary>
     internal bool OccultPay { get; init; }
+    /// <summary>A Eureka item award (517, rows 1232 and 1233). It goes to the death straight before it.</summary>
+    internal bool ByOrder { get; init; }
     /// <summary>A death packet: whether this enemy can have paid the player.</summary>
     internal HitProof Proof { get; init; }
     /// <summary>The item of an award packet 517.</summary>
@@ -80,6 +82,8 @@ internal sealed partial class PacketLedger
     private readonly List<(long Seq, long TickUs, uint Entity)> openings = [];
     private readonly List<(long TickUs, uint Object, bool Own)> openers = [];
     private readonly List<JobExp> jobExp = [];
+    private readonly List<(long Seq, long TickUs, uint Entry, uint Gil)> challenges = [];
+    private readonly HashSet<long> gilTaken = [];
 
     /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
     public const int FateEndCapacity = 64;
@@ -150,6 +154,8 @@ internal sealed partial class PacketLedger
         openings.Clear();
         openers.Clear();
         jobExp.Clear();
+        challenges.Clear();
+        gilTaken.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
         ClearReconciliation();
@@ -215,6 +221,21 @@ internal sealed partial class PacketLedger
         jobExp.Add(new JobExp(seq, tickUs, job, amount, bonus));
     });
 
+    /// <summary>
+    /// The server's Challenge Log reward: entry number, 0, gil. The gil's own award (517, row 1258) follows straight behind it.
+    /// Both can stand between a death and that kill's item (recorded: 4 of 4), so they never end or join a kill's items.
+    /// </summary>
+    public static bool IsChallenge(uint category, uint territory) =>
+        category == 523 && (ForayZones.IsEureka(territory) || ForayZones.IsBozjaField(territory));
+
+    public void NoteChallenge(long seq, long tickUs, uint entry, uint gil) => Guard(() =>
+    {
+        if (path != PacketPath.On || entry == 0 || gil == 0) return;
+        challenges.RemoveAll(c => OlderThan(tickUs, c.TickUs, KeepUs));
+        if (challenges.Count == 64) challenges.RemoveAt(0);
+        challenges.Add((seq, tickUs, entry, gil));
+    });
+
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
 
     private bool AcceptsRow(uint row) =>
@@ -227,7 +248,8 @@ internal sealed partial class PacketLedger
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6)
         {
             Entity = entity, Proof = proof,
-            OccultPay = category == 517 && LogNotices.IsOccultPayRow(a1) && ForayZones.IsOccultCrescent(territory)
+            OccultPay = category == 517 && LogNotices.IsOccultPayRow(a1) && ForayZones.IsOccultCrescent(territory),
+            ByOrder = category == 517 && LogNotices.IsKillDropRow(a1) && ForayZones.IsEureka(territory)
         };
         if (category == 2357) NoteFateEnd(tickUs, a1);
         Append(entry);

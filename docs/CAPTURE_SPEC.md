@@ -859,6 +859,20 @@ layout (quantity first). The four item rows are no longer kind 23. The packet ru
   (verdict 2) and never guessed; kind 4 does not consume the death, so several award lines of one kill (a crystal and a logogram)
   all link to it. The twin director packet (109 sub 1) gets no link and no record. The record carries the `pkt*` link fields chain
   and EXP records carry, and `pktOrderDeathSeq`. An unlinked record keeps the open link of earlier revisions.
+- **Order rule (Eureka, revision 50):** with several deaths in the span the award goes to the death straight before it
+  (`pktVerdict` 1, `pktOwnerSeq`; `pktCandidates` still lists all of them) when it comes at most 2 ms behind that death or behind
+  that death's previous item, no FATE pays out in between, and the hit check does not rule the enemy out. A death that already
+  has its item behind it no longer competes. One without an item keeps the award open (verdict 2) when it died within 12 ms of
+  that death, and keeps a second item open. With one death in the span a first item may come late, as before (recorded: up to
+  125 ms). A further item more than 2 ms behind the last one stays open: once, in Bozja, such an item was from a kill the game
+  did not send. In the recordings since 1 Dec 2026 this links 81 more items; none is lost and none changes its enemy.
+- **Challenge Log gil (Eureka, Bozja and Zadnor, revision 50):** the server names the entry in ActorControl 523 (entry, 0, gil) and
+  sends the gil's award (517, row 1258) behind it (62 of 62 in recordings, at most 11 ms). Both can stand between a death and that
+  kill's item. The row 1258 pickup then has `lootSource` 5 and `challengeLogEntry`, no kill candidates, and is never listed as a
+  bunny coffer's contents. Two awards of the same amount with different sources, or a missing 523, leave the source open. No
+  recording shows one in Bozja or Zadnor. The Occult Crescent keeps its own rules.
+- **A stranger's kill in front of a coffer's item (Eureka, revision 50):** a sole candidate with `hitProof` 4 (hit by neither the
+  player nor the party) no longer keeps the item out of the bunny coffer's record.
 - **FATE id by packet (2071, 2072):** FATE rewards send no award packet. The FATE is the one distinct FATE id of the FATE end
   packets (2357) of the same visit within 250 ms before or after the row, decided when the record leaves the 1 s burst hold. The
   2357 packets are kept in a small separate list (the last 30 s, at most 64) that a visit or territory change does not clear. One
@@ -1155,7 +1169,7 @@ New nullable fields, omitted when absent:
 | Fields | Meaning |
 | --- | --- |
 | `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds, plus ambiguity at pairing. Kind 13 can reference a death. Kind 36 carries the death itself and omits pairing ambiguity. |
-| `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
+| `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first. In Eureka from revision 50, verdict 1 can come with several candidates. |
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
 | `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
 | `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. |
@@ -1164,7 +1178,7 @@ New nullable fields, omitted when absent:
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
 | `activeRelicQuests` | [Open relic quest IDs](#quest-context) on own and party defeat notices and local pickups. The only quest field on these records from revision 27. Older rows can also contain `journalQuests` with steps. |
-| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | See [Bozja field pickups](#bozja-field-attribution) and [Occult Crescent loot](#defeat-exp-chain-and-loot-notice-linking). Only source 3 carries `encounterId`. The number and gap fields are historical. |
+| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | See [Bozja field pickups](#bozja-field-attribution) and [Occult Crescent loot](#defeat-exp-chain-and-loot-notice-linking). Only source 3 carries `encounterId`. The number and gap fields are historical. Source 5 (revision 50) is gil from the Challenge Log entry `challengeLogEntry`, see [Eureka loot by packet](#defeat-exp-chain-and-loot-notice-linking). |
 | `captureRevision` | Kind 14 in those two zones from revision 25, integer capture rules version on every heartbeat |
 | `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, without a guarantee of row delivery |
 | `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233, plus 4576 in the Bozjan Southern Front and Zadnor and, from revision 40, the Occult Crescent payout rows. Capture sequence of the last death before the award in packet order, absent when there is none in the 150 ms diagnostic span. From revision 34 Bozja field awards skip deaths used for earlier pickups. A Bozja field link can also supply this sequence from up to 2 seconds earlier. Equal to `pktOwnerSeq` when linked. For verdict 2 the owner stays absent and `pktCandidates` retains up to 8 deaths. A capture sequence, never a runtime entity |

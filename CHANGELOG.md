@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.27 (capture revision 49; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+## 0.0.0.27 (capture revision 50; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
 
 What changes for you:
 
@@ -16,9 +16,11 @@ What changes for you:
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 
-### Details: added last (capture revision 41 to 48)
+### Details: added last (capture revision 41 to 50)
 
 - A drop names an enemy only when you, your party or a pet of yours hit that very enemy, its own attack came back to it, or the game names one of you as its killer. Any other kill near the drop is kept as a candidate, and the record says why (capture revision 48).
+- In Eureka, when several enemies die within a moment, each drop now goes to the enemy that died straight before it. Until now those drops stayed open. Checked against recordings: 81 more drops named, none lost (capture revision 50).
+- Gil from the Challenge Log in Eureka, Bozja and Zadnor now says so, with the number of the entry. It no longer counts as a possible kill reward or as part of a bunny coffer (capture revision 50).
 - Zadnor fragments, memories and clusters follow the same rule as in the Southern Front. An item that comes long after a kill no longer goes to that kill (capture revision 49).
 - Southern Front and Zadnor drops now name their enemy also while party members are away, when the item comes straight behind the death (at most 2 ms, nothing between) of an enemy that you or your party hit or killed. Until now those stayed at "likely" (capture revision 49).
 - Coffers in the Occult Crescent no longer need to be your target when the items come. In the game that failed for several coffers in a row, and their contents stayed without a source. A pot or carrot coffer is now known by the game's own message that you opened it. For other coffers the game sends no such message: the plugin names the only one in reach, and leaves it open when two are in reach, a stranger stands at it, or a kill, a FATE or an encounter could have paid. The record says why. Checked against recordings only (capture revision 48).

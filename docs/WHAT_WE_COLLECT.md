@@ -72,6 +72,8 @@ A request already on its way cannot be recalled.
   A pickup also carries a number for why the enemy that died could have given it: hit by you or your party, hurt by its
   own attack, defeated by one of you, or none of these. Never who.
   In Eureka it can match a drop to one death or a reward to one FATE using game packets.
+  When several enemies die together, a drop goes to the one that died straight before it.
+  Gil that a Challenge Log entry paid in Eureka, Bozja or Zadnor carries the number of that entry.
   It can include the order of the death packet (`pktOrderDeathSeq`), a number local to this recording.
   Chains and kill notices now require numbered game messages. If one is missing, the plugin
   can still see an enemy die or a chain timer run, but can miss who made the kill or the chain number.

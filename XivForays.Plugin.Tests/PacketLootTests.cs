@@ -273,12 +273,13 @@ public class PacketLootTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void AoeAwardsWithSeveralDeathsAreGroupedWithEveryCandidateAndTheOrderOwner(int session)
+    public void AoeAwardsWithSeveralDeathsNameTheDeathStraightBeforeThem(int session)
     {
         var events = session == 1 ? Session1 : Session2;
         var rig = new Rig();
         var order = new List<(long Ms, bool Death, long Seq, uint Ordinal)>();
         var grouped = 0;
+        var linked = 0;
         foreach (var e in events)
         {
             switch (e.Kind)
@@ -292,8 +293,9 @@ public class PacketLootTests
                     if (link == null) break; // trimmed
                     if (span.Length >= 2)
                     {
-                        Assert.Equal(LinkVerdict.GroupedSeveralDeaths, link.Verdict);
-                        Assert.Null(link.OwnerDeathSeq);
+                        // The order rule links it or leaves it with all of them. It never names another death.
+                        if (link.Verdict == LinkVerdict.Linked) { Assert.Equal(link.OrderDeathSeq, link.OwnerDeathSeq); linked++; }
+                        else { Assert.Equal(LinkVerdict.GroupedSeveralDeaths, link.Verdict); Assert.Null(link.OwnerDeathSeq); }
                         Assert.Equal(span.Select(d => d.Seq).Take(8).OrderBy(x => x), link.CandidateDeathSeqs.OrderBy(x => x));
                         Assert.Equal(order.Last(o => o.Death).Seq, link.OrderDeathSeq);
                         grouped++;
@@ -306,7 +308,7 @@ public class PacketLootTests
                 case K.FateEnd: rig.FateEnd(e.Ms, e.A); break;
             }
         }
-        Assert.True(grouped >= (session == 1 ? 20 : 6), $"checked {grouped} grouped awards");
+        Assert.True(grouped >= (session == 1 ? 20 : 6) && linked > grouped / 2, $"checked {grouped} awards, {linked} linked");
     }
 
     [Fact]
@@ -1308,5 +1310,5 @@ public class PacketLootTests
     // ---- capture revision ----
 
     [Fact]
-    public void CaptureRevisionIsFortyNine() => Assert.Equal(49, ContextRules.CaptureRevision);
+    public void CaptureRevisionIsFifty() => Assert.Equal(50, ContextRules.CaptureRevision);
 }

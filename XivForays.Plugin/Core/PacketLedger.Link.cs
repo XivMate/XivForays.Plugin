@@ -69,6 +69,13 @@ internal sealed partial class PacketLedger
         // and the death stays listed as its candidate. Chain, EXP and light keep their own rules.
         var proof = kind == 4 && deaths.Length == 1 ? deaths[0].Proof : HitProof.NotAsked;
         if (verdict == LinkVerdict.Linked && !HitRule.Links(proof)) verdict = LinkVerdict.Open;
+        var owner = verdict == LinkVerdict.Linked ? deaths[0] : null;
+        if (packet.ByOrder && deaths.Length > 0)
+        {
+            owner = OwnerByOrder(packet, deaths);
+            if (owner != null) { verdict = LinkVerdict.Linked; proof = owner.Proof; }
+            else if (verdict == LinkVerdict.Linked) verdict = LinkVerdict.Open;
+        }
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
         // Kind 4 (item award 517 of a kill drop): exactly one death in the span owns it even when a FATE broadcast (2353, 2357)
         // is also in the span (the FATE packets stay listed); chain, EXP and kettle awards keep GroupedDeathAndFate.
@@ -81,11 +88,63 @@ internal sealed partial class PacketLedger
             if (prior != null && deaths.Any(d => d.Seq == prior.Seq)) orderDeath = prior.Seq;
         }
         links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
-            verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(),
+            owner?.Seq, deaths.Take(8).Select(e => e.Seq).ToArray(),
             fates.Select(f => f.Seq).ToArray(), false)
-        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates, OrderDeathSeq = orderDeath, Proof = proof };
+        { OwnerDeathEntity = owner?.Entity, Fates = fates, OrderDeathSeq = orderDeath, Proof = proof };
         // Kind 4 never consumes a death: several award lines of one kill (crystal, logogram) all link to it.
         if (verdict == LinkVerdict.Linked && kind != 4) consumed.Add((deaths[0].Seq, kind));
+    }
+
+    /// <summary>
+    /// Eureka: an item belongs to the death straight before it, also when others died in the same moment. Those in front that
+    /// already have their item behind them are out. One without an item keeps this open when it stands together with this death
+    /// (12 ms), and keeps a second item behind this death open.
+    /// A first item may come late (recorded: up to 125 ms) when only one enemy died. A further one behind a finished kill must
+    /// follow at once, or it is from a kill the game did not send. Gil and other messages in between do not count.
+    /// </summary>
+    private LedgerEntry? OwnerByOrder(LedgerEntry award, LedgerEntry[] deaths)
+    {
+        var death = deaths.LastOrDefault(d => d.Seq < award.Seq);
+        if (death == null || !HitRule.Links(death.Proof)) return null;
+        var awards = entries.Where(e => e.ByOrder && e.Seq < award.Seq).ToArray();
+        var last = awards.Where(e => e.Seq > death.Seq).MaxBy(e => e.Seq);
+        var direct = Within((last ?? death).TickUs, award.TickUs, DropRule.DirectUs);
+        if (deaths.Length == 1) return last == null || direct ? death : null;
+        if (!direct || entries.Any(e => PaysOut((ushort)e.Category, e.A2) && e.Seq > death.Seq && e.Seq < award.Seq)) return null;
+        for (var i = 0; i < deaths.Length && deaths[i].Seq != death.Seq; i++)
+        {
+            var next = deaths[i + 1].Seq;
+            if (!awards.Any(e => e.Seq > deaths[i].Seq && e.Seq < next) &&
+                (last != null || Within(deaths[i].TickUs, death.TickUs, DropRule.StepUs)))
+                return null;
+        }
+        return death;
+    }
+
+    /// <summary>
+    /// The Challenge Log entry that paid a gil line (row 1258), or null. Each gil award answers one line, in order. Two unanswered
+    /// awards of the same amount with different sources leave it open. The entry's message names the amount and stands before the
+    /// gil (recorded: 62 of 62, at most 11 ms).
+    /// </summary>
+    internal uint? ChallengeOf(uint gil, long noticeUs)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || challenges.Count == 0) return null;
+            var same = entries.Where(e => e.Category == 517 && e.A1 == LogNotices.GilRow && e.A2 == gil && !gilTaken.Contains(e.Seq) &&
+                Within(e.TickUs, noticeUs, PairUs)).OrderBy(e => e.Seq).ToArray();
+            if (same.Length == 0) return null;
+            gilTaken.Add(same[0].Seq);
+            var entry = same.Select(EntryOf).ToArray();
+            return entry.Any(e => e == null) ? null : entry[0];
+        }
+    }
+
+    private uint? EntryOf(LedgerEntry gil)
+    {
+        var named = challenges.Where(c => c.Seq < gil.Seq && Within(c.TickUs, gil.TickUs, DropRule.LateUs)).OrderBy(c => c.Seq).ToArray();
+        return named is [.., var (seq, _, entry, amount)] && amount == gil.A2 &&
+               !entries.Any(e => e.Category == 517 && e.A1 == LogNotices.GilRow && e.Seq > seq && e.Seq < gil.Seq) ? entry : null;
     }
 
     public PacketLink? LinkOf(long packetSeq)

@@ -32,6 +32,7 @@ internal static class DebugSummary
             LootSource.Skirmish => "from a skirmish",
             LootSource.CriticalEngagement => "from a critical engagement",
             LootSource.Coffer => "from a coffer",
+            LootSource.ChallengeLog => "from the Challenge Log",
             LootSource.Enemy when enemy != null => $"from {enemy}",
             _ => "source not known"
         };

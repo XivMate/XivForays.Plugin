@@ -373,9 +373,12 @@ internal sealed record Observation
 
     /// <summary>
     /// Bozja field or Occult Crescent pickup source, and kind 23 when an engagement paid it (3). 0 unknown, 1 enemy, 2 skirmish or FATE,
-    /// 3 critical engagement, 4 coffer (Occult Crescent only). Absent in other zones.
+    /// 3 critical engagement, 4 coffer (Occult Crescent only), 5 Challenge Log (gil in Eureka, Bozja and Zadnor). Otherwise absent in Eureka.
     /// </summary>
     public byte? LootSource { get; init; }
+
+    /// <summary>Kind 9, <see cref="LootSource"/> 5: the number of the Challenge Log entry that paid this gil.</summary>
+    public uint? ChallengeLogEntry { get; init; }
 
     /// <summary>Source of a kind 9 engagement award, or of its phantom job EXP or mettle in kind 23. Same id as kind 12 <c>gameId</c>.</summary>
     public uint? EncounterId { get; init; }

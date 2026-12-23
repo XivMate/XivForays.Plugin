@@ -526,6 +526,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     internal static Observation AtEnqueue(Observation record)
     {
         var clean = WithoutOwner(record);
+        if (record is { NoticeRow: LogNotices.GilRow, ChallengeLogEntry: > 0 })
+            return clean with { LootSource = (byte)LootSource.ChallengeLog };
         if (record.NoticeRow is 2071 or 2072 && record.LootSource == (byte)LootSource.Skirmish &&
             record.FateRewardId is > 0 && record.PktAmbiguous == false && record.PktFateIds is [var fate] &&
             fate == record.FateRewardId && record.PktSeq == null && record.PktOrderDeathSeq == null &&

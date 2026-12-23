@@ -91,7 +91,8 @@ internal static class LogNotices
     }
 
     /// <summary>"You obtain [amount] gil.": lnum1 = amount (loot notice, kind 62).</summary>
-    public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { 1258, 1605 };
+    public const uint GilRow = 1258;
+    public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { GilRow, 1605 };
 
     public static readonly IReadOnlySet<uint> CofferFoundRows = new HashSet<uint>
     {

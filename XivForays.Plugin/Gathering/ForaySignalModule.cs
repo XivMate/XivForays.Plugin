@@ -568,6 +568,12 @@ internal sealed partial class ForaySignalModule(
             ChainAgeMs = chain.AgeMs
         };
         loot = OccultQuests.Stamp(WithNoticeSnapshot(loot), () => ReadQuestSteps());
+        // The Challenge Log pays in the middle of a kill's items or a coffer's: no kill, no coffer.
+        if (rowTickUs is { } gilTick && PacketLootRecords.StampChallenge(loot, gilTick, ledger) is { ChallengeLogEntry: not null } challenge)
+        {
+            Emit(challenge);
+            return challenge.NoticeOrdinal;
+        }
         // Item rows (job 1508P): the kill drop rows pair with their award packet; every packet row keeps its own tick.
         var payout = false;
         if (ForayZones.IsOccultCrescent(context.TerritoryId))

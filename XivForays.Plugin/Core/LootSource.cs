@@ -9,5 +9,8 @@ internal enum LootSource : byte
     CriticalEngagement = 3,
 
     /// <summary>Occult Crescent only: taken from the coffer in <c>objectId</c>.</summary>
-    Coffer = 4
+    Coffer = 4,
+
+    /// <summary>Eureka, Bozja and Zadnor gil: paid by the Challenge Log entry in <c>challengeLogEntry</c>.</summary>
+    ChallengeLog = 5
 }

@@ -164,7 +164,7 @@ internal sealed partial class ForaySignalModule
         PrepareExpScope();
         bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tickUs);
         LootCounters.RowTaken();
-        bozja.TakeRow(BozjaRecord(itemId, quantity, row, mono), row, itemId, quantity, tickUs, party: FieldParty(),
+        bozja.TakeRow(PacketLootRecords.StampChallenge(BozjaRecord(itemId, quantity, row, mono), tickUs, ledger), row, itemId, quantity, tickUs, party: FieldParty(),
             buffs: MettleBuffsNow());
     }
 

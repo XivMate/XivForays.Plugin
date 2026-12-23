@@ -211,6 +211,9 @@ public class BunnyCofferTests
             GameId = 18020, Quantity = 1, NoticeRow = 1232
         }, 1232, 18020, award + 12_787, ledger, _ => null);
         Assert.Equal(proven, PacketLootRecords.ProvenWithoutKill(loot));
+        // The hit check says it was a stranger's: it paid the player nothing.
+        if (!proven) Assert.True(PacketLootRecords.ProvenWithoutKill(loot with { PktVerdict = (byte)LinkVerdict.Open, HitProof = (byte)HitProof.NotOurs }));
+        Assert.False(PacketLootRecords.ProvenWithoutKill(loot with { PktVerdict = (byte)LinkVerdict.Open, PktCandidates = [1], HitProof = (byte)HitProof.SeenLate }));
         Assert.False(PacketLootRecords.ProvenWithoutKill(loot with { TerritoryId = 920 }));
         Assert.False(PacketLootRecords.ProvenWithoutKill(loot with { PktSeq = null, PacketPath = 2, PktVerdict = null }));
     }
