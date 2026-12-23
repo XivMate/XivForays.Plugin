@@ -49,7 +49,7 @@ internal static class PacketStamp
     public static Observation AtEnqueue(Observation record, PacketPath path, PacketPathWhy why)
     {
         // The packet itself is direct evidence even when the notice linker has a gap.
-        if (record.Kind == ObservationKind.DeathPacket)
+        if (record.Kind is ObservationKind.DeathPacket or ObservationKind.GameFact)
             return record;
         if (path != PacketPath.On && record.Kind == ObservationKind.Notice && record.PktSeq != null)
             record = record with { LootSource = null, EncounterId = null };

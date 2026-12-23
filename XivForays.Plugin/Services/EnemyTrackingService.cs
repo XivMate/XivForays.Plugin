@@ -434,7 +434,7 @@ public sealed class EnemyTrackingService(
     // Called before the original ActorControl handler. An absent target or roster still
     // leaves a joinable packet. Never substitute a cached position for packet distance.
     internal Observation DeathPacket(long seq, long tick, uint entity, uint killer, uint secondField,
-        IPartyList party)
+        IPartyList party, HitProof proof)
     {
         var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var visit = forayService.VisitId;
@@ -464,7 +464,8 @@ public sealed class EnemyTrackingService(
             catch (Exception) { /* Leave it unresolved. */ }
         }
         return DeathPackets.Create(visit, forayService.TerritoryId, forayService.CurrentMapId,
-            at, seq, tick, gameId, by, origin, target, second) with { ServerOffsetMs = GameClock.ServerOffsetMs() };
+            at, seq, tick, gameId, by, origin, target, second, proof,
+            SeenActor(visit, entity) is { } seenAs && seenAs.GameId == gameId ? seenAs.Track : null) with { ServerOffsetMs = GameClock.ServerOffsetMs() };
     }
 
     /// <summary>The player behind a summoned creature, or null. The death record and the pickup route both use this.</summary>

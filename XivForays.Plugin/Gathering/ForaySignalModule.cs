@@ -130,6 +130,7 @@ internal sealed partial class ForaySignalModule(
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(SignalTick, StreamRates.SignalScanMs);
             scheduler.ScheduleOnFrameworkThread(ResolveTick, DefeatResolveMs);
+            actorDeath.Facts = new GameFacts(IsAwardRow);
             framework.Update += checklist.EndFrame;
         }
         else
@@ -142,6 +143,7 @@ internal sealed partial class ForaySignalModule(
             StopStep(() => addonLifecycle.UnregisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon));
             StopStep(() => addonLifecycle.UnregisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon));
             StopStep(StopQuestCapture);
+            actorDeath.Facts = null;
             rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
             forayService.ClearChatFilters();
@@ -183,7 +185,15 @@ internal sealed partial class ForaySignalModule(
     private void OnLogMessage(ILogMessage message)
     {
         if (message != null)
+        {
+#if XIVFORAYS_DEV
+            var meter = HookMeter.Start();
+#endif
             NoticeGate.Log(message.LogMessageId, message, ReadLogMessage);
+#if XIVFORAYS_DEV
+            HookMeter.Stop("line", meter);
+#endif
+        }
     }
 
     private void ReadLogMessage(ILogMessage message, uint row)
@@ -373,8 +383,8 @@ internal sealed partial class ForaySignalModule(
                 return;
 
             var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (noticeNet.BeginFallback(forayService.TerritoryId, at))
-                RecordNotice(row, NoticeParameters(message), at);
+            if (!noticeNet.BeginFallback(forayService.TerritoryId, at) || !RecordNotice(row, NoticeParameters(message), at))
+                actorDeath.Facts?.Line(actorDeath.FactBasis, row, now);
         }
         catch (Exception ex)
         {
@@ -631,6 +641,9 @@ internal sealed partial class ForaySignalModule(
     /// <summary>The raid coffers in reach right now. A coffer that the sampling has not met yet is first seen here.</summary>
     private List<(ulong Id, uint BaseId)> RaidCoffersNear(Vector3 playerPosition)
     {
+#if XIVFORAYS_DEV
+        var meter = HookMeter.Start();
+#endif
         var near = new List<(ulong, uint)>();
         foreach (var obj in objects)
         {
@@ -640,6 +653,9 @@ internal sealed partial class ForaySignalModule(
             if (Vector3.Distance(obj.Position, playerPosition) <= CoffersInReach.Reach)
                 near.Add((obj.GameObjectId, obj.BaseId));
         }
+#if XIVFORAYS_DEV
+        HookMeter.Stop("object scan for a raid pickup", meter);
+#endif
         return near;
     }
 
@@ -1142,6 +1158,7 @@ internal sealed partial class ForaySignalModule(
         }
         PrepareLedgerScope();
         ledger.Guard(() => ledger.Settle(CaptureKey.TickUs()));
+        TickFacts();
         if (Enabled)
         {
             try
@@ -1240,6 +1257,26 @@ internal sealed partial class ForaySignalModule(
         catch (Exception ex)
         {
             log.Warning($"Foray signal sampling failed ({ex.GetType().Name}).");
+        }
+    }
+
+    /// <summary>Kind 37: the counts and the state of the packet path. Also where nothing is recorded, so a visit's last counts leave.</summary>
+    private void TickFacts()
+    {
+        if (!Enabled || actorDeath.Facts is not { } facts)
+            return;
+        try
+        {
+            if (ForayZones.IsUnticked(forayService.TerritoryId, forayService.IsContentEnabled))
+                facts.Clear();
+            var recorded = forayService.IsInRecordableTerritory();
+            foreach (var fact in facts.Tick(actorDeath.FactBasis, forayService.VisitId,
+                         recorded ? ledger.PathState : PacketPath.On, ledger.Why, Environment.TickCount64))
+                observations.Record(fact);
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Game message counts failed ({ex.GetType().Name}).");
         }
     }
 

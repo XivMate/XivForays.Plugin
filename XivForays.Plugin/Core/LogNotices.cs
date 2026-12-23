@@ -67,7 +67,8 @@ internal static class LogNotices
     /// channel (LogMessage sheet, LogKind 62), or whose English template says that the player got something. The template is read
     /// from the game's sheet on every client, never the printed line. Kept raw, so an unknown reward is never lost.
     /// </summary>
-    public static bool IsRewardNotice(uint logKind, string template) => logKind == 62 ||
+    // Kind 64 is the channel of the counters: mettle won and lost, ranks, levels, EXP.
+    public static bool IsRewardNotice(uint logKind, string template) => logKind == 62 || logKind == 64 && !NoReward.IsMatch(template) ||
         logKind is not (>= 41 and <= 50 or 66) && GotSomething.IsMatch(template) && !NoReward.IsMatch(template);
 
     // Battle and status kinds 41 to 50 and 66 are left out above: "gain the effect of" is no reward.
@@ -246,6 +247,9 @@ internal static partial class EnglishNotices
     public static bool IsCannotCarry(string text) =>
         text.StartsWith(CannotCarryPrefix, StringComparison.Ordinal) &&
         !text.Contains("Attempt abandoned", StringComparison.Ordinal);
+
+    /// <summary>The rows of that text that name something a reward could have been.</summary>
+    public static bool IsCappedRow(uint row) => row is 1958 or 2173 or 2175 or 3539 or 4512 or 4575 or 4577;
 
     public static string? CannotCarryName(string text)
     {

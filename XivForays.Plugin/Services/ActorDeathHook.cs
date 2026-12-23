@@ -17,7 +17,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly IPluginLog log;
     private readonly PacketLedger ledger;
     private readonly ActionDamageHook damage;
-    private readonly Func<long, long, uint, uint, uint, Observation> recordDeath;
+    private readonly Func<long, long, uint, uint, uint, HitProof, Observation> recordDeath;
     private bool deathUploadWarned;
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
@@ -30,6 +30,11 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 
     /// <summary>The pickup route of the Bozjan Southern Front and Zadnor: its own evidence, apart from the ledger.</summary>
     internal BozjaPickups? Bozja { get; set; }
+    /// <summary>What the game said, kept as it came (kind 37). Set while recording is on.</summary>
+    internal GameFacts? Facts { get; set; }
+    internal Action<Observation>? RecordFact { get; init; }
+    private bool factsWarned;
+    private Func<Observation>? factBasis;
     internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
     private readonly DeathCount deaths = new();
@@ -79,7 +84,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
         Func<bool> sharing, IPluginLog log, PacketLedger ledger, ActionDamageHook damage,
-        Func<long, long, uint, uint, uint, Observation> recordDeath)
+        Func<long, long, uint, uint, uint, HitProof, Observation> recordDeath)
     {
         this.framework = framework;
         this.forays = forays;
@@ -106,6 +111,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private void Detour(uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
+#if XIVFORAYS_DEV
+        var meter = HookMeter.Start();
+#endif
         long seq = 0, tick = 0;
         Observation? deathPacket = null;
         var proof = HitProof.NoCapture;
@@ -173,7 +181,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                     ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6, proof);
                     if (category == 6 && seq > 0)
                     {
-                        try { deathPacket = recordDeath(seq, tick, entity, a1, a2); }
+                        try { deathPacket = recordDeath(seq, tick, entity, a1, a2, proof); }
                         catch (Exception)
                         {
                             if (!deathUploadWarned)
@@ -211,6 +219,24 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             }
         }
         catch (Exception) { Bozja?.Gap(); }
+        try
+        {
+            if (Facts is { } facts && seq > 0 && framework.IsInFrameworkUpdateThread && sharing() && forays.IsInRecordableTerritory())
+            {
+                ReadOnlySpan<uint> values = [a1, a2, a3, a4, a5, a6];
+                if (facts.Control(factBasis ??= () => FactBasis(), forays.TerritoryId, entity, Plugin.ObjectTable.LocalPlayer?.EntityId ?? 0, category, values,
+                        target.ObjectId, Environment.TickCount64) is { } fact)
+                    RecordFact?.Invoke(fact with { CaptureSeq = seq, CaptureTickUs = tick });
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!factsWarned)
+            {
+                factsWarned = true;
+                Warn($"A game message could not be kept ({ex.GetType().Name}).");
+            }
+        }
         // The original handler can trigger a notice synchronously. Make its death evidence available first.
         if (ActorDeath.Parse(category, entity, a1) is { } death)
         {
@@ -239,6 +265,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 }
             }
         }
+#if XIVFORAYS_DEV
+        HookMeter.Stop("control", meter);
+#endif
         original(entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded);
 #if XIVFORAYS_DEV
         if (Observed is { } observers)
@@ -253,6 +282,13 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             }
 #endif
     }
+
+    internal Observation FactBasis() => new()
+    {
+        ObservedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), VisitId = forays.VisitId, TerritoryId = forays.TerritoryId,
+        MapId = forays.CurrentMapId, CaptureSession = CaptureKey.SessionId, CaptureSeq = CaptureKey.Next(),
+        CaptureTickUs = CaptureKey.TickUs(), ServerOffsetMs = GameClock.ServerOffsetMs()
+    };
 
     private void Warn(string message)
     {

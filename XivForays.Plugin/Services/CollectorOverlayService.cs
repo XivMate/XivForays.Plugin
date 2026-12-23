@@ -1471,6 +1471,9 @@ internal sealed class CollectorOverlayService : IDisposable
         {
             list.PopClipRect();
         }
+#if XIVFORAYS_DEV
+        DrawnOnMap = drawn;
+#endif
         diagnostics.FinishMap(drawn, LiveOnly && enemies.OverlayFaulted ? "scan error" : mapEmptyReason);
         SetMapLine(drawn, mapPointCount, gap, aligned);
 
@@ -1564,6 +1567,11 @@ internal sealed class CollectorOverlayService : IDisposable
     private float mapSheetOffsetY;
     private float mapSheetSizeFactor;
     private int mapOpenFrames;
+
+#if XIVFORAYS_DEV
+    /// <summary>Markers on the area map in the last draw, for the developer timing.</summary>
+    internal int DrawnOnMap { get; set; }
+#endif
 
     /// <summary>The map line of the window, rebuilt only when a number changes (drawn below 0: a state code).</summary>
     private void SetMapLine(int drawn, int total, int gap, bool aligned = false)

@@ -78,7 +78,10 @@ internal enum ObservationKind
     Dialogue = 33,
     QuestState = 34,
     Cutscene = 35,
-    DeathPacket = 36
+    DeathPacket = 36,
+
+    /// <summary>One thing the game said, as it came, or how often messages came that no record holds (<see cref="Core.GameFacts"/>).</summary>
+    GameFact = 37
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -291,6 +294,7 @@ internal sealed record Observation
     public byte? DeathPacketSecondBy { get; init; }
 
     /// <summary>
+    /// Kind 36: whether this enemy can have paid the player at all, in the codes below. Elsewhere:
     /// Whether the one dead enemy in question can have paid this reward: 1 the player, the party or a pet of theirs hit it,
     /// 2 its own attack on one of them came back to it, 3 its death packet (or the defeat line, without packets) names one of them
     /// as the killer. The rest leave the reward open, with the death as a candidate: 4 only others hit it, 5 its fight had begun before it was seen, 6 the party
@@ -648,6 +652,21 @@ internal sealed record Observation
     /// <summary>Kinds 22 and 23: at most 6 LogMessage integer parameters. Kind 30: at most 4.</summary>
     public int[]? NoticeParams { get; init; }
 
+    /// <summary>Kind 37: which fact (<see cref="Core.GameFact"/>).</summary>
+    public byte? Fact { get; init; }
+
+    /// <summary>Kind 37: the numbers of that message, zeros at the end left out, -1 for one that could be an actor's number.</summary>
+    public long[]? FactValues { get; init; }
+
+    /// <summary>Kind 37, fact 7: [[ActorControl category, how often]].</summary>
+    public int[][]? UnreadControls { get; init; }
+
+    /// <summary>Kind 37, fact 7: [[LogMessage row, how often]].</summary>
+    public int[][]? UnreadLines { get; init; }
+
+    /// <summary>Kind 37, fact 7: the counts are of this long, from observedAtMs on.</summary>
+    public long? UnreadForMs { get; init; }
+
     /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
     public byte? GainSource { get; init; }
 
@@ -925,7 +944,7 @@ internal sealed record Observation
     public uint? FightPlaceId { get; init; }
     /// <summary>With <see cref="FightPlaceId"/>: milliseconds from the end of that fight to the item or mettle.</summary>
     public long? FightEndAgeMs { get; init; }
-    /// <summary>Kinds 9, 13 and 36: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
+    /// <summary>Kinds 9, 13, 36 and 37: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
     public int? ServerOffsetMs { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }

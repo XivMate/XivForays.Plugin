@@ -15,7 +15,8 @@ internal static class DeathPackets
 
     // Construct a fresh row so neither an actor identifier nor a notice link can be copied.
     public static Observation Create(Guid visit, uint territory, uint map, long observedAtMs, long seq, long tickUs,
-        uint? gameId, ObjectCategory killer, Vector3? player, Vector3? enemy, ObjectCategory? second = null)
+        uint? gameId, ObjectCategory killer, Vector3? player, Vector3? enemy, ObjectCategory? second = null,
+        HitProof proof = HitProof.NotAsked, Guid? track = null)
     {
         var distance = player is { } origin && enemy is { } target ? Vector3.Distance(origin, target) : float.NaN;
         return new Observation
@@ -31,6 +32,7 @@ internal static class DeathPackets
                 ObjectCategory.Self or ObjectCategory.Party or ObjectCategory.OtherPlayer => (byte)second,
                 _ => (byte)ObjectCategory.None
             },
+            HitProof = proof == HitProof.NotAsked ? null : (byte)proof, EnemyTrackId = track,
             DeathDistance = float.IsFinite(distance) ? distance : null
         };
     }

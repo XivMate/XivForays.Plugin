@@ -33,8 +33,14 @@ internal sealed partial class ForaySignalModule
         try
         {
             by = BozjaCategory(source, player);
+#if XIVFORAYS_DEV
+            var meter = HookMeter.Start();
+#endif
             using var scan = enemies.NewDefeatScan();
             var choice = scan.Choose(nameId, context.ObservedAtMs);
+#if XIVFORAYS_DEV
+            HookMeter.Stop("object scan for a defeat line", meter);
+#endif
             visible = choice?.Candidates ?? 0;
             if (choice is { Candidates: 1, Match: EnemyMatch.WeakNameOnly } named)
                 candidate = enemies.FieldCandidate(context.VisitId, named.Target);

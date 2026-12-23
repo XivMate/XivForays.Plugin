@@ -242,7 +242,7 @@ internal sealed class DeathTracker
                    $"exp={sample.Exp?.ToString() ?? "-"} statuses=[{string.Join(",", sample.StatusIds)}] " +
                    $"whileDead=[{string.Join(",", statusesWhileDead)}] raise={raise} " +
                    $"before={levelBefore?.ToString() ?? "-"}/{expBefore?.ToString() ?? "-"}";
-        if (finished != null)
+        if (finished is not null)
             line += $" | record ko={finished.KoAtMs} revive={finished.ReviveAtMs?.ToString() ?? "-"} raise={finished.RaiseSeen} " +
                     $"before={finished.DeathLevelBefore?.ToString() ?? "-"}/{finished.DeathExpBefore?.ToString() ?? "-"} " +
                     $"after={finished.DeathLevelAfter?.ToString() ?? "-"}/{finished.DeathExpAfter?.ToString() ?? "-"} " +

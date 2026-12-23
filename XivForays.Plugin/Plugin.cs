@@ -260,7 +260,11 @@ public sealed class Plugin : IDalamudPlugin
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
         lifetime.OnStop(provider.Dispose);
-        var memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        var memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m)
+#if XIVFORAYS_DEV
+            , Core.HookMeter.Take
+#endif
+        );
         lifetime.OnStop(memoryReport.Dispose);
         memoryReport.Start();
     }
@@ -370,13 +374,13 @@ public sealed class Plugin : IDalamudPlugin
             var observations = sp.GetRequiredService<ObservationService>();
             return new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
                 () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), sp.GetRequiredService<ActionDamageHook>(),
-                (seq, tick, target, killer, second) =>
+                (seq, tick, target, killer, second, proof) =>
                 {
-                    var packet = enemies.DeathPacket(seq, tick, target, killer, second, PartyList);
+                    var packet = enemies.DeathPacket(seq, tick, target, killer, second, PartyList, proof);
                     observations.Record(packet);
                     return packet;
                 })
-            { SnapshotProvider = enemies.SnapshotEnemyState };
+            { SnapshotProvider = enemies.SnapshotEnemyState, RecordFact = observations.Record };
         });
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
@@ -531,7 +535,18 @@ public sealed class Plugin : IDalamudPlugin
         if (IsDisposed) // A settings change can fail while restarting modules inside the draw callback.
             return;
         RefreshUploadScope();
+#if XIVFORAYS_DEV
+        CollectorOverlay.DrawnOnMap = 0;
+        var meter = Core.HookMeter.Start();
+#endif
         drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
+#if XIVFORAYS_DEV
+        Core.HookMeter.Stop(CollectorOverlay.DrawnOnMap switch
+        {
+            0 => "overlay, no map markers", <= 100 => "overlay, to 100 map markers", <= 400 => "overlay, to 400 map markers",
+            _ => "overlay, over 400 map markers"
+        }, meter);
+#endif
     }
 
     public void ToggleConfigUI() => ConfigWindow.Toggle();

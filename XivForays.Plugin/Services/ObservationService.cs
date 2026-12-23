@@ -262,8 +262,14 @@ internal sealed class ObservationService(
             batcher.Enqueue(queued);
         }
 
+#if XIVFORAYS_DEV
+        var meter = HookMeter.Start();
+#endif
         lock (gate)
         {
+#if XIVFORAYS_DEV
+            HookMeter.Stop("record lock wait", meter);
+#endif
             if (!uploader.Enabled || !api.Scope.Allows(observation))
                 return false;
 

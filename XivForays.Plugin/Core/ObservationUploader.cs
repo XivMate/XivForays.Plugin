@@ -205,7 +205,13 @@ internal sealed class ObservationUploader(ObservationBatcher batcher, UnsentQueu
                 CheckOwner();
                 if (takenBack != null || allowed != lastScope || key != batcher.Owner)
                     return;
+#if XIVFORAYS_DEV
+                var meter = HookMeter.Start();
+#endif
                 batch = batcher.Next();
+#if XIVFORAYS_DEV
+                HookMeter.Stop("packing under the record lock", meter);
+#endif
                 if (batch == null)
                     return;
                 recordedUnder = batcher.SendingOwner;
@@ -234,7 +240,14 @@ internal sealed class ObservationUploader(ObservationBatcher batcher, UnsentQueu
             if (!enabled || cancellation.IsCancellationRequested || round != generation || key != batcher.Owner ||
                 allowed != lastScope || takenBack != null) // the body was made before a switch was changed
                 return null;
+#if XIVFORAYS_DEV
+            var meter = HookMeter.Start();
+            try { return UploadPolicy.Send(() => send(body, key, cancellation), cancellation); }
+            finally { HookMeter.Stop("starting a request under the record lock", meter); }
+#else
             return UploadPolicy.Send(() => send(body, key, cancellation), cancellation);
+#endif
+
         }
     }
 

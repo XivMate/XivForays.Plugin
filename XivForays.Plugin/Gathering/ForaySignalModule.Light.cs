@@ -118,20 +118,34 @@ internal sealed partial class ForaySignalModule
     }
 
     /// <summary>Kind 23: an unmatched LogMessage row with its integer parameters (numbers only), throttled and deduped.</summary>
-    private void RecordNotice(uint row, int[] parameters, long now)
+    private bool RecordNotice(uint row, int[] parameters, long now)
     {
         if (!noticeNet.Accept(row, parameters, now))
-            return;
+            return false;
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
-            return;
+            return false;
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
 #endif
         Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
+        return true;
     }
 
+    /// <summary>The game's own award to the player: a reward line, an exchange, or one that did not fit any more.</summary>
+    private bool IsAwardRow(uint row) =>
+        IsRewardRow(row) || LogNotices.IsExchange(row) || InventoryFullRows.IsFull(row) || EnglishNotices.IsCappedRow(row);
+
     private readonly Dictionary<uint, bool> rewardRows = [];
+
+    private bool IsRewardRow(uint row)
+    {
+        if (!rewardRows.TryGetValue(row, out var reward))
+            rewardRows[row] = reward = !EurekaQuests.NoticeRows.Contains(row) &&
+                data.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>(global::Dalamud.Game.ClientLanguage.English).TryGetRow(row, out var line) &&
+                LogNotices.IsRewardNotice(line.LogKind.RowId, line.Text.ExtractText());
+        return reward;
+    }
 
     /// <summary>
     /// A reward line that no other route reads, in every recorded zone: kept raw with its numbers, never thinned out and
@@ -139,11 +153,7 @@ internal sealed partial class ForaySignalModule
     /// </summary>
     private bool RecordUnlistedReward(global::Dalamud.Game.Chat.ILogMessage message, uint row, bool exchange, long tick)
     {
-        if (!rewardRows.TryGetValue(row, out var reward))
-            rewardRows[row] = reward = !EurekaQuests.NoticeRows.Contains(row) &&
-                data.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>(global::Dalamud.Game.ClientLanguage.English).TryGetRow(row, out var line) &&
-                LogNotices.IsRewardNotice(line.LogKind.RowId, line.Text.ExtractText());
-        if (!exchange && !reward)
+        if (!exchange && !IsRewardRow(row))
             return false;
         if (message.SourceEntity is { IsPlayer: true } source && objects.LocalPlayer is { } player &&
             (source.HomeWorldId != player.HomeWorld.RowId || source.Name.ExtractText() != player.Name.TextValue))

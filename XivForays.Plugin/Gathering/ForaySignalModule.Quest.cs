@@ -23,6 +23,7 @@ using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
+using XivMate.DataGathering.Forays.Dalamud.Services;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
@@ -113,7 +114,7 @@ internal sealed partial class ForaySignalModule
             if (gameLines == null)
             {
                 var stop = gameLinesStop.Token;
-                gameLines = Task.Run(() => GameLines.Load(data.GameData, stop));
+                gameLines = Task.Run(() => GameLinesReader.Load(data.GameData, stop));
             }
         }
         return player;

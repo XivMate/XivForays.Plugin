@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -16,22 +17,22 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 internal sealed class HttpCoverageFetcher : ICoverageFetcher, IDisposable
 {
     private readonly HttpClient client;
+    private readonly TimeSpan limit;
 
-    public HttpCoverageFetcher(string version)
+    public HttpCoverageFetcher(string version) : this(version, new SocketsHttpHandler
     {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            Credentials = null,
-            UseProxy = true,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli | DecompressionMethods.Deflate
-        };
-        client = new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromSeconds(15),
-            MaxResponseContentBufferSize = CoverageParser.MaxBytes
-        };
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        Credentials = null,
+        UseProxy = true,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Brotli | DecompressionMethods.Deflate
+    }, TimeSpan.FromSeconds(15)) { }
+
+    internal HttpCoverageFetcher(string version, HttpMessageHandler handler, TimeSpan limit)
+    {
+        this.limit = limit;
+        // The client's own time limit ends when the headers arrive. Get counts the whole answer instead.
+        client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("XivForays/" + version);
     }
 
@@ -43,9 +44,11 @@ internal sealed class HttpCoverageFetcher : ICoverageFetcher, IDisposable
         else if (!string.IsNullOrEmpty(lastModified) && DateTimeOffset.TryParse(lastModified, out var since))
             request.Headers.IfModifiedSince = since;
 
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        time.CancelAfter(limit);
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, time.Token)
                 .ConfigureAwait(false);
             var status = (int)response.StatusCode;
             var newTag = response.Headers.ETag?.ToString();
@@ -54,10 +57,11 @@ internal sealed class HttpCoverageFetcher : ICoverageFetcher, IDisposable
                 return new CoverageResponse(status, null, newTag, modified);
             if (response.Content.Headers.ContentLength is > CoverageParser.MaxBytes)
                 return new CoverageResponse(413, null, null, null);
-            var body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            return new CoverageResponse(status, body, newTag, modified);
+            return await ReadBounded(response.Content, time.Token).ConfigureAwait(false) is { } body
+                ? new CoverageResponse(status, body, newTag, modified)
+                : new CoverageResponse(413, null, null, null);
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new CoverageResponse(0, null, null, null);
         }
@@ -65,6 +69,21 @@ internal sealed class HttpCoverageFetcher : ICoverageFetcher, IDisposable
         {
             return new CoverageResponse(0, null, null, null);
         }
+    }
+
+    // A packed answer, or one without a length, shows its size only while it is read. Null when it is over the limit.
+    private static async Task<byte[]?> ReadBounded(HttpContent content, CancellationToken cancellationToken)
+    {
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var body = new MemoryStream();
+        var buffer = new byte[81920];
+        while (await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false) is > 0 and var read)
+        {
+            if (body.Length + read > CoverageParser.MaxBytes)
+                return null;
+            body.Write(buffer, 0, read);
+        }
+        return body.ToArray();
     }
 
     public void Dispose() => client.Dispose();

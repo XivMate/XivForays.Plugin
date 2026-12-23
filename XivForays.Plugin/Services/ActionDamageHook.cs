@@ -191,6 +191,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         long seq = 0, tick = 0;
         try { seq = ObserverSeq.Next(); tick = CaptureKey.TickUs(); }
         catch (Exception) { }
+        var meter = HookMeter.Start();
 #endif
         try
         {
@@ -230,6 +231,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         }
         catch (Exception) { Fault(); }
 #if XIVFORAYS_DEV
+        HookMeter.Stop("action", meter);
         try { Observed?.Invoke(seq, tick, source, caster, position, header, effects, targets); }
         catch (Exception)
         {

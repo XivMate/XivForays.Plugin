@@ -19,7 +19,11 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 55;
+    public const int CaptureRevision = 56;
+    // 56: kind 37 holds what the game said as it came: own award messages, FATE messages, director steps, coffers opened, objects
+    //     used, changes of the packet path, and counts of messages that no record holds. Death packets carry hitProof and
+    //     enemyTrackId. Mettle lost, ranks, levels and EXP lines are kept raw (kind 23) where no other record reads them.
+    //     NPC speech (kind 33) has its text only when the game's own files hold that line.
     // 55: one rule for the coffers of Castrum Lacus Litore, the Dalriada and Delubrum Reginae: an item without an award packet
     //     names the won fight whose coffer is in reach (lootSource 6, fightPlaceId, objectId or cofferCandidates). Mettle at a won end too.
     // 54: a mettle gain in Delubrum Reginae is a kind 23 record of row 9635, with the fight that ended straight before it.

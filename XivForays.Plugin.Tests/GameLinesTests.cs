@@ -1,6 +1,7 @@
 #if HAS_LUMINA
 using Lumina;
 using Lumina.Data;
+using XivMate.DataGathering.Forays.Dalamud.Services;
 #endif
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
@@ -60,11 +61,11 @@ public class GameLinesTests
             path = @"C:\Program Files (x86)\Steam\steamapps\common\FINAL FANTASY XIV Online\game\sqpack";
         Skip.If(!Directory.Exists(path), "No local game install (set XIV_SQPACK).");
         using var game = new GameData(path, new LuminaOptions { PanicOnSheetChecksumMismatch = false, DefaultExcelLanguage = language });
-        var lines = GameLines.Load(game, CancellationToken.None);
+        var lines = GameLinesReader.Load(game, CancellationToken.None);
         Assert.InRange(lines.Count, 60_000, 200_000);
         Assert.InRange(lines.Speakers.Count, 10_000, 200_000);
         Assert.Null(lines.Storable("Aria Testa", Own));
-        Assert.Throws<OperationCanceledException>(() => GameLines.Load(game, new CancellationToken(true)));
+        Assert.Throws<OperationCanceledException>(() => GameLinesReader.Load(game, new CancellationToken(true)));
     }
 #endif
 }
