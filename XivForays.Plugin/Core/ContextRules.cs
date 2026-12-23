@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 43;
+    public const int CaptureRevision = 44;
+    // 44: items, silver and gold of an Occult Crescent pot or carrot coffer name it (lootSource 4 with objectId, beside their
+    //     award packet) and are in its kind 29 record.
     // 43: Bozja lockboxes, kind 26 place 3 (was 38 on its own branch). Contains 40, 41 and 42.
     // 42: Occult Crescent engagement payouts up to 1.5 s from the end seen, FATE items, coffer pickups (lootSource 4 with objectId),
     //     no source when two things could have paid, knowledge and phantom EXP out of notReceived and currencyPaid,

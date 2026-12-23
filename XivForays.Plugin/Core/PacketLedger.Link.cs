@@ -285,6 +285,37 @@ internal sealed partial class PacketLedger
         return Pair(row, null, tickUs) as LightPairing;
     }
 
+    /// <summary>The awards of a pot coffer and its opening lie this close together (recorded: up to 6.6 ms).</summary>
+    internal const long CofferBlockUs = 20_000;
+
+    /// <summary>
+    /// The object whose opening closes the award block this packet is in: items, silver, gold, then the opening. Null when it
+    /// is in no such block, so a kill's gold in front of it is not. <c>Only</c> is false when another payout or another
+    /// opened object lies in the same span.
+    /// </summary>
+    internal (uint Entity, bool Only, uint Amount)? CofferBlockOf(long packetSeq)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || entries.FirstOrDefault(e => e.Seq == packetSeq && e.Category == 517) is not { } award)
+                return null;
+            foreach (var opening in openings.OrderBy(o => o.Seq))
+            {
+                if (opening.Seq < award.Seq || !Within(award.TickUs, opening.TickUs, CofferBlockUs)) continue;
+                var pays = entries.Where(e => e.OccultPay && e.Seq < opening.Seq && Within(e.TickUs, opening.TickUs, CofferBlockUs))
+                    .OrderBy(e => e.Seq).ToArray();
+                if (pays.Length < 2 || !OccultRewards.IsGold(pays[^1].A3) || OccultRewards.IsGold(pays[^2].A3)) continue;
+                var silver = pays[^2];
+                if (award.Seq != silver.Seq && award.Seq != pays[^1].Seq && !(award.A1 is 1232 or 1233 && award.Seq < silver.Seq))
+                    continue;
+                return (opening.Entity, pays.Length == 2 && openings.All(o =>
+                    o.Entity == opening.Entity || Math.Abs((decimal)o.TickUs - opening.TickUs) > CofferBlockUs),
+                    award.OccultPay ? award.A2 : award.A1 == 1233 ? award.A3 : 1);
+            }
+            return null;
+        }
+    }
+
     public UnmatchedNotice[] UnmatchedNotices { get { lock (gate) return unmatchedNotices.ToArray(); } }
 }
 

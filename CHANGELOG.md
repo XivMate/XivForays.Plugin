@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.27 (capture revision 43; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+## 0.0.0.27 (capture revision 44; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
 
 What changes for you:
 
@@ -16,8 +16,9 @@ What changes for you:
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 
-### Details: added last (capture revision 41 to 43)
+### Details: added last (capture revision 41 to 44)
 
+- In the Occult Crescent, the items, silver and gold of a pot or carrot coffer now name that coffer. Before, only its gil was kept with it. When a kill, a FATE or another coffer pays in the same moment, they stay without a source. Checked against recordings only (capture revision 44).
 - Opening a Southern Front or Zadnor lockbox is recorded, with what came out, under the same setting as the rest of the Bozja records. Kugane still has its own setting. An opening that gives another lockbox is left out, so the rates have a small bias. Not yet tested in game.
 - In the Occult Crescent, payouts and items from a critical engagement now name the engagement when its end is seen up to 1.5 seconds before or after the payout, also when you had just killed something. Before, late ones stayed without a source. Checked against recordings only.
 - In the Occult Crescent, a pickup taken from a coffer now says so and names the coffer it came from. Pot coffer records also list the silver and gold. Not yet tested in game.

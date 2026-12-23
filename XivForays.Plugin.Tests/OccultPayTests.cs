@@ -8,7 +8,7 @@ namespace XivForays.Plugin.Tests;
 /// Occult Crescent payouts and award order. Ticks, rows, items, amounts and FATE ids are numbers recorded in South Horn on
 /// 21 and 22 Dec 2026. Actor ids, tracks and visits are fixtures.
 /// </summary>
-public sealed class OccultPayTests
+public sealed partial class OccultPayTests
 {
     private static readonly Guid Visit = new(1, 0, 0, new byte[8]);
     private static readonly Guid Track = new(2, 0, 0, new byte[8]);
@@ -25,6 +25,7 @@ public sealed class OccultPayTests
         private long seq, ordinal;
         public ulong? Coffer { get; init; }
         public float CofferDistance { get; init; } = 2f;
+        public uint CofferBase { get; init; }
 
         public Rig(uint zone = ForayZones.SouthHorn)
         {
@@ -43,6 +44,12 @@ public sealed class OccultPayTests
             VisitId = Visit, TerritoryId = zone, ObservedAtMs = us / 1000, NoticeMonoMs = us / 1000,
             NoticeOrdinal = ++ordinal, NoticeRow = row
         };
+
+        public void Opening(long us, uint entity)
+        {
+            Assert.True(PacketLedger.IsOpening(413, 16, 32));
+            Ledger.NoteOpening(++seq, us, entity);
+        }
 
         public void Defeat(long us)
         {
@@ -63,7 +70,8 @@ public sealed class OccultPayTests
                 {
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
-                Linker.Loot(PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasDefeatCandidate(record)), null, Send);
+                record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasDefeatCandidate(record));
+                Linker.Loot(PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger), null, Send);
             }
             else if (read is { ChatOrdinal: { } chat } late)
                 Assert.True(Linker.RevisePickup(Visit, chat, row, late.ItemId, late.Quantity,

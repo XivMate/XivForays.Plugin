@@ -359,10 +359,19 @@ earlier builds. No North Horn recording was available.
 - **Coffer pickups (capture revision 42).** `lootSource=4` with `objectId`, the coffer's kind 11 ID. Needs an item or
   payout row without an award packet while the packet path is on, and a coffer within 10 yalms as the current target at
   the row, and 5 s without a defeat. Gil never gets it. An item or payout row without an award packet while the path is on
-  is never credited to a kill, FATE or engagement: all 146 recorded items within 5 s of a kill had one. In the recordings no coffer item had an award
+  is never credited to a kill, FATE or engagement: all 146 recorded items within 5 s of a kill had one. In the recordings no ordinary coffer's item had an award
   packet and 13 of 18 openings still had the coffer targeted; the others stay unknown. Kind 29 `receivedItems` also list
   silver and gold when the source is 4, never an item with an award packet, and a pickup that names a coffer goes to that
   coffer's record or to none. They repeat kind 9: do not add the two.
+- **Pot and carrot coffers (capture revision 44).** Their items, silver and gold do have award packets, so the rule above
+  leaves them out. The server then sends the coffer's opening (ActorControl 413, 16, 32), which names the coffer object:
+  items, silver, gold, opening, all within 6.6 ms in the captured one. The combat logs show that opening in the same
+  message as the coffer's gil for 62 of 62 coffers in both Horns. Such a pickup takes `lootSource=4` and `objectId` when the opening
+  follows within 20 ms, the opened object is the current target within 10 yalms and is a pot or carrot coffer, no other
+  object opens and no other payout lies in those 20 ms, and the award's 150 ms span holds no death and no paying FATE.
+  Its packet fields stay. A pickup of such a block that misses one of these keeps `lootSource=0` and goes to no kill, FATE
+  or engagement. A kill's gold awarded before or after the block is not part of it. Kind 29 lists the pickups that name
+  its coffer, and the gil, which still gets no source.
 - **EXP in the FATE window (capture revision 42).** Items 45041 (knowledge) and 45042 (phantom job EXP) stay in
   `rewardItems` but are left out of `notReceived` and `currencyPaid`: their flag byte changes from window to window. Rows 10952 and
   10953 (kind 23) prove the gain.

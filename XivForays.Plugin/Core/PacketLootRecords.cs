@@ -66,7 +66,7 @@ internal static class PacketLootRecords
 
     /// <summary>
     /// Occult Crescent: a pickup without an award packet, while the targeted object is a coffer in reach, came from that
-    /// coffer. Recorded: no coffer item had an award packet. The packet path must be on, or a missing packet proves nothing.
+    /// coffer. Recorded: no ordinary coffer's item had an award packet (a pot coffer's has one, see below). The packet path must be on, or a missing packet proves nothing.
     /// A single award packet can still be missed without a gap being noticed, so a pickup shortly after a kill stays open.
     /// Gil is never named: no recording shows what gives it here.
     /// </summary>
@@ -80,8 +80,28 @@ internal static class PacketLootRecords
     }
 
     /// <summary>
-    /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet came
-    /// from a kill, a FATE or an engagement, and a payout row only counts when a coffer is proven.
+    /// Occult Crescent pot and carrot coffers: their items, silver and gold do have award packets, and the coffer's own opening
+    /// packet follows them. The pickup is tied to the coffer only when that packet names it, it is the player's target in
+    /// reach, and the award names no kill and no paying FATE. Any doubt leaves the source open, so that no kill, FATE or
+    /// engagement takes it either.
+    /// </summary>
+    public static Observation StampPotCoffer(Observation record, ulong? cofferId, uint cofferBase, float distance, PacketLedger ledger)
+    {
+        if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.PacketPath != (byte)PacketPath.On || record.PktSeq is not { } seq ||
+            ledger.CofferBlockOf(seq) is not { } block)
+            return record;
+        var mine = cofferId == block.Entity && FieldworkRows.EventCofferGrade(cofferBase) != null && distance <= CofferReach;
+        // Another payout of the same item can already be waiting for its row. The amount tells the two apart, items have none.
+        var paired = record.Quantity == block.Amount &&
+                     (record.PktAmbiguous != true || record.NoticeRow is { } row && LogNotices.IsOccultPayRow(row));
+        return mine && block.Only && paired && OccultRewards.IsLoneAward(record)
+            ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = block.Entity }
+            : record with { CofferUnclear = true };
+    }
+
+    /// <summary>
+    /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet can
+    /// come from a kill, a FATE or an engagement, so it and a payout row only count when a coffer is proven.
     /// </summary>
     public static bool CanBeCofferContents(Observation loot, bool payout) =>
         !ForayZones.IsOccultCrescent(loot.TerritoryId) || loot.LootSource == (byte)LootSource.Coffer || !payout && loot.PktSeq == null;

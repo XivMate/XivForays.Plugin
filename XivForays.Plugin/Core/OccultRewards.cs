@@ -24,7 +24,7 @@ internal sealed class OccultRewards
     private const int Capacity = 64;
     private const uint Poetics = 28;
     // Kills give gold in both Horns, as two different items: the South's piece and the North's obol (item sheet).
-    private static bool IsGold(uint? item) => item is 45044 or 51976;
+    internal static bool IsGold(uint? item) => item is 45044 or 51976;
 
     private readonly record struct End(uint Id, long AtMs, bool WasBattle);
     private readonly List<End> fates = [];
@@ -85,7 +85,7 @@ internal sealed class OccultRewards
           categories.Zip(states).Any(f => PacketLedger.PaysOut(f.First, f.Second)));
 
     /// <summary>
-    /// The packets were read and none awarded this row. A kill's drop always has an award packet and a coffer's never has,
+    /// The packets were read and none awarded this row. A kill's drop always has an award packet and an ordinary coffer's never,
     /// so the time since a kill is no proof here.
     /// </summary>
     public static bool IsUnawarded(Observation open) => open.PktSeq == null &&
@@ -102,7 +102,7 @@ internal sealed class OccultRewards
     public void NoteAward(Observation open)
     {
         Follow(open.VisitId);
-        if (!IsEventPay(open) || open.PktTickUs is not { } tick)
+        if (open.CofferUnclear || !IsEventPay(open) || open.PktTickUs is not { } tick)
             return;
         if (eventAwards.Count == Capacity)
             eventAwards.RemoveAt(0);
@@ -135,7 +135,7 @@ internal sealed class OccultRewards
     // killsKnown: false when several or missing defeats rule out any answer that rests on the kill notices.
     public Observation Decide(Observation open, long? defeatPacketSeq = null, bool killsKnown = true)
     {
-        if (open.LootSource == (byte)LootSource.Coffer)
+        if (open.LootSource == (byte)LootSource.Coffer || open.CofferUnclear)
             return open;
         var at = open.ObservedAtMs;
         if (visit != open.VisitId || at - HoldMs(open) <= lostThroughMs ||

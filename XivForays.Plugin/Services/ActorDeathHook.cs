@@ -121,6 +121,12 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         // Feed packets before the handler, which can raise a notice synchronously.
         try
         {
+            if (PacketLedger.IsOpening(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
+                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
+            {
+                ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+                ledger.NoteOpening(seq, tick, entity);
+            }
             // Use the same victim gate for reward candidates and their wire join targets.
             if (PacketLedger.AcceptsPacket(category, a1, a2) && (category != 6 || DeathPackets.IsBattleNpc(entity)))
             {

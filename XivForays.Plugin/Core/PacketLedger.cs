@@ -73,6 +73,7 @@ internal sealed partial class PacketLedger
     private PacketPath path = PacketPath.On;
     private PacketPathWhy why;
     private readonly List<(Guid Visit, long TickUs, uint Id)> fateEnds = [];
+    private readonly List<(long Seq, long TickUs, uint Entity)> openings = [];
 
     /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
     public const int FateEndCapacity = 64;
@@ -140,6 +141,7 @@ internal sealed partial class PacketLedger
     {
         if (entries.Count > 0) SettleCore(newestTick, true, reason);
         entries.Clear();
+        openings.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
         ClearReconciliation();
@@ -168,6 +170,17 @@ internal sealed partial class PacketLedger
     /// </summary>
     public static bool AcceptsNotice(uint row, bool inEureka, bool inOccult = false) =>
         inOccult && LogNotices.IsOccultPayRow(row) || AcceptsNotice(row) && (inEureka || inOccult || row is not (1232 or 1233));
+
+    /// <summary>The server's message that an object plays its opening, which names the object. Kept beside the journal.</summary>
+    public static bool IsOpening(uint category, uint a1, uint a2) => category == 413 && a1 == 16 && a2 == 32;
+
+    public void NoteOpening(long seq, long tickUs, uint entity) => Guard(() =>
+    {
+        if (path != PacketPath.On) return;
+        openings.RemoveAll(o => OlderThan(tickUs, o.TickUs, KeepUs));
+        if (openings.Count == 64) openings.RemoveAt(0);
+        openings.Add((seq, tickUs, entity));
+    });
 
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
 

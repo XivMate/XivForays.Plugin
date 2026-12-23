@@ -112,8 +112,8 @@ internal sealed class BunnyCofferMatcher
     /// <param name="cofferId">The coffer the pickup itself names (kind 9, source 4). It then goes to that coffer or to none.</param>
     public void Loot(uint itemId, uint quantity, long at, bool hasDefeatLink, bool hasFateRewardLink, ulong? cofferId = null)
     {
-        if (itemId == 0 || quantity == 0 || hasDefeatLink || hasFateRewardLink ||
-            defeats.Count > 0 && at - defeats[^1] is >= 0 and <= CofferDefeatNearMs)
+        if (itemId == 0 || quantity == 0 || cofferId == null && (hasDefeatLink || hasFateRewardLink ||
+            defeats.Count > 0 && at - defeats[^1] is >= 0 and <= CofferDefeatNearMs))
             return;
 
         // Keep even a pre-notice loot line when a recent sighting could still be claimed.
@@ -131,7 +131,7 @@ internal sealed class BunnyCofferMatcher
 
     public void Defeat(long at)
     {
-        loot.RemoveAll(n => at - n.At is >= 0 and <= CofferDefeatNearMs);
+        loot.RemoveAll(n => n.CofferId == null && at - n.At is >= 0 and <= CofferDefeatNearMs);
         foreach (var entry in pending)
             if (entry.Sighting is { } sighting && sighting.AcceptsLoot(at))
                 entry.Flags |= CofferFlagDefeat;
