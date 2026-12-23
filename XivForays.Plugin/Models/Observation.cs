@@ -460,11 +460,15 @@ internal sealed record Observation
 
     /// <summary>Runtime only: a coffer's opening follows this award, but nothing proves the pickup is the coffer's. Its source stays open. Never serialized.</summary>
     /// <summary>
-    /// Kind 9, Occult Crescent, a pickup in front of a pot or carrot coffer's opening. Named after the coffer: 1 the game says
-    /// that the player used it, 2 it was their target in reach. Left open: 3 somebody else used it, 4 nothing shows the player
-    /// at it, 5 another opening or payout in the same moment, 6 the line fits several awards, 7 a kill or FATE can have paid it.
+    /// Kind 9, Occult Crescent. Named after a coffer: 1 the game says that the player used it (pot and carrot coffers), 2 it is
+    /// the only field coffer in reach and nothing else can have paid. Left open: 3 somebody else used it or stands at it,
+    /// 4 nothing shows the player at a coffer, 5 another opening or payout in the same moment, 6 the line fits several awards,
+    /// 7 a kill, FATE or engagement can have paid it, 8 several coffers are in reach.
     /// </summary>
     public byte? CofferProof { get; init; }
+
+    /// <summary>Kind 9, Occult Crescent, left open: the runtime ids of the coffers it can have come from, nearest first, up to 8.</summary>
+    public ulong[]? CofferCandidates { get; init; }
 
     [JsonIgnore] internal bool CofferUnclear { get; init; }
 

@@ -27,7 +27,15 @@ public sealed partial class OccultPayTests
         public float CofferDistance { get; init; } = 2f;
         public uint CofferBase { get; init; }
         public uint? FateCandidate { get; init; }
-        /// <summary>The base id of the objects around, by entity id. The target needs none.</summary>
+        /// <summary>More field coffers around, by their distance from the player along x.</summary>
+        public Dictionary<ulong, float> MoreCoffers { get; } = [];
+        /// <summary>Where strangers stand, along the same line.</summary>
+        public List<float> Strangers { get; } = [];
+        private CoffersInReach InReach => CoffersInReach.At(default,
+            MoreCoffers.Concat(Coffer is { } id && CofferBase == 0 ? new[] { KeyValuePair.Create(id, CofferDistance) } : [])
+                .Select(c => (c.Key, new System.Numerics.Vector3(c.Value, 0, 0))),
+            Strangers.Select(x => new System.Numerics.Vector3(x, 0, 0)));
+        /// <summary>The base id of the objects around, by entity id.</summary>
         public Dictionary<uint, uint> Objects { get; } = [];
 
         public Rig(uint zone = ForayZones.SouthHorn)
@@ -51,10 +59,12 @@ public sealed partial class OccultPayTests
 
         public long NextSeq() => ++seq;
 
-        public void Opening(long us, uint entity)
+        /// <param name="by">Whose use message comes with it: his own for his coffer unless said otherwise.</param>
+        public void Opening(long us, uint entity, bool? by = null, bool message = true)
         {
             Assert.True(PacketLedger.IsOpening(413, 16, 32));
             Ledger.NoteOpening(++seq, us, entity);
+            if (message) Use(us + 250, entity, by ?? entity == Coffer);
         }
 
         public void Use(long us, uint entity, bool own = true)
@@ -82,11 +92,10 @@ public sealed partial class OccultPayTests
                 {
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
-                record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasOwnDefeatCandidate(record));
-                record = PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger,
-                    entity => Objects.TryGetValue(entity, out var id) ? id : null);
-                if (CofferBase == 0)
-                    record = PacketLootRecords.StampFieldCoffer(record, Coffer, CofferDistance, Ledger);
+                record = PacketLootRecords.StampOccultCoffer(record, InReach, Linker.HasOwnDefeatCandidate(record));
+                record = PacketLootRecords.StampPotCoffer(record, Ledger,
+                    entity => Objects.TryGetValue(entity, out var id) ? id : entity == Coffer && CofferBase != 0 ? CofferBase : null);
+                record = PacketLootRecords.StampFieldCoffer(record, InReach, Ledger);
                 Linker.Loot(record, FateCandidate, Send);
             }
             else if (read is { ChatOrdinal: { } chat } late)
@@ -408,7 +417,7 @@ public sealed partial class OccultPayTests
         var gil = PacketLootRecords.StampOccultCoffer(new Observation
         {
             Kind = ObservationKind.Loot, TerritoryId = zone, GameId = FieldworkRows.GilItemId, Quantity = 30_000, NoticeRow = 1258
-        }, 1073765485, 2f, false);
+        }, CoffersInReach.At(default, [(1073765485, default)], []), false);
         Assert.Null(gil.LootSource);
     }
 

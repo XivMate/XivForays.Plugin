@@ -363,7 +363,7 @@ internal sealed partial class PacketLedger
     }
 
     /// <summary>
-    /// Who can have paid an award while a field coffer is the player's target in reach. The server names no object for a
+    /// Who can have paid an award while a field coffer is in reach. The server names no object for a
     /// field coffer, so everything else that pays must be ruled out. The amount is the award's own.
     /// </summary>
     internal (FieldAward Payer, uint Amount)? FieldAwardOf(long packetSeq)

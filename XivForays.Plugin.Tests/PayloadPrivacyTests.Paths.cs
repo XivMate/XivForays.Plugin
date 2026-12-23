@@ -54,7 +54,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.FateStarted or ObservationKind.FateUpdated or ObservationKind.FateDisappeared => FateFields,
             ObservationKind.FateEnded => FateFields + "outcome outcomeInferred durationSeconds",
             ObservationKind.Loot => Recorder + Notice + Link + Packet + "gameId objectId quantity activeRelicQuests[] lootKillChainNumber lootChainTierCrossed " +
-                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof dropAnswer",
+                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof cofferCandidates[] dropAnswer",
             ObservationKind.Chain => Notice + Link + Packet + "chainEvent chainEndCause chainSecondsLeft gameId",
             ObservationKind.Treasure => "gameId objectId treasureKind treasureGrade x y z",
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",

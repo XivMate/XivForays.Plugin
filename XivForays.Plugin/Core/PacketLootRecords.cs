@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using System.Linq;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -9,23 +11,51 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// from packets (the award packet 517, the death packets, the FATE end packet 2357), never from text or from time alone.
 /// Dependency-free: the plugin module supplies only the enemy lookup.
 /// </summary>
-/// <summary>Why a pickup with an opening packet behind it names that pot or carrot coffer, or does not.</summary>
+/// <summary>Why an Occult Crescent pickup names a coffer, or does not.</summary>
 internal enum CofferProof : byte
 {
-    /// <summary>The game says that the player used this coffer.</summary>
+    /// <summary>A pot or carrot coffer: the game says that the player used it.</summary>
     Used = 1,
-    /// <summary>No such message, but the coffer is the player's target in reach.</summary>
-    Target = 2,
-    /// <summary>Open: somebody else used it.</summary>
+    /// <summary>A field coffer, which no message names: the only one in reach, and nothing else can have paid.</summary>
+    OnlyOne = 2,
+    /// <summary>Open: somebody else used the coffer, or a player from outside the party stands at it.</summary>
     Stranger = 3,
-    /// <summary>Open: neither the message nor the target shows the player at it, or it can't be read as such a coffer.</summary>
+    /// <summary>Open: nothing shows the player at a coffer.</summary>
     NotSeen = 4,
     /// <summary>Open: another opening or payout in the same moment.</summary>
     Mixed = 5,
     /// <summary>Open: the line fits several awards, or its amount is another.</summary>
     Unpaired = 6,
-    /// <summary>Open: a kill or a FATE can have paid it.</summary>
-    OtherPayer = 7
+    /// <summary>Open: a kill, a FATE or an engagement can have paid it.</summary>
+    OtherPayer = 7,
+    /// <summary>Open: several coffers are in reach.</summary>
+    Several = 8
+}
+
+/// <summary>
+/// The field coffers around the player at a pickup line. The player's target is not part of it: the game can have dropped it, or
+/// never have had it, when the line comes.
+/// </summary>
+internal readonly record struct CoffersInReach(ulong[]? Ids, bool StrangerBeside)
+{
+    /// <summary>The player must stand this close to the coffer (yalms).</summary>
+    public const float Reach = 10f;
+
+    /// <summary>A player from outside the party this close to the coffer can be the one who opens it (yalms).</summary>
+    public const float Beside = 5f;
+
+    public static CoffersInReach At(Vector3 player, IEnumerable<(ulong Id, Vector3 Position)> coffers, IEnumerable<Vector3> strangers)
+    {
+        var near = coffers.Where(c => c.Id != 0 && Vector3.Distance(c.Position, player) <= Reach)
+            .OrderBy(c => Vector3.Distance(c.Position, player)).Take(8).ToArray();
+        return new CoffersInReach(near.Select(c => c.Id).ToArray(),
+            near.Length > 0 && strangers.Any(s => near.Any(c => Vector3.Distance(c.Position, s) <= Beside)));
+    }
+
+    public bool Any => Ids is { Length: > 0 };
+
+    public CofferProof Proof => !Any ? CofferProof.NotSeen : Ids!.Length > 1 ? CofferProof.Several :
+        StrangerBeside ? CofferProof.Stranger : CofferProof.OnlyOne;
 }
 
 internal static class PacketLootRecords
@@ -85,71 +115,70 @@ internal static class PacketLootRecords
         }) ? result : PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why, ledger);
     }
 
-    /// <summary>The player must stand this close to the targeted coffer (yalms).</summary>
-    public const float CofferReach = 10f;
+    private static Observation Refuse(Observation record, CofferProof why, ulong[]? candidates) => record with
+    {
+        CofferUnclear = true, CofferProof = (byte)why, CofferCandidates = candidates is { Length: > 0 } ? candidates : null
+    };
 
     /// <summary>
-    /// Occult Crescent: a pickup without an award packet, while the targeted object is a coffer in reach, came from that
-    /// coffer. Recorded: no ordinary coffer's item had an award packet (a pot coffer's has one, see below). The packet path must be on, or a missing packet proves nothing.
-    /// A single award packet can still be missed without a gap being noticed, so a pickup shortly after an own or party kill stays open.
-    /// Gil is never named: no recording shows what gives it here.
+    /// Occult Crescent: a pickup without an award packet came from a coffer. Recorded: no ordinary coffer's item had an award
+    /// packet (a pot coffer's has one, see below), every kill's and event's had. It names the only field coffer in reach; the
+    /// ends of FATEs and engagements near it are checked after the hold. The packet path must be on, or a missing packet proves
+    /// nothing. A single award packet can still be missed without a gap being noticed, so a pickup shortly after an own or
+    /// party kill stays open. Gil is never named: no recording shows what gives it here.
     /// </summary>
-    public static Observation StampOccultCoffer(Observation record, ulong? cofferId, float distance, bool recentKill)
+    public static Observation StampOccultCoffer(Observation record, CoffersInReach coffers, bool recentKill)
     {
-        if (recentKill || !ForayZones.IsOccultCrescent(record.TerritoryId) || cofferId is not { } id || id == 0 || !(distance <= CofferReach) ||
-            record.NoticeRow is not { } row)
+        if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.NoticeRow is not { } row ||
+            !LogNotices.IsKillDropRow(row) && !LogNotices.IsOccultPayRow(row) || !OccultRewards.IsUnawarded(record))
             return record;
-        var unawarded = (LogNotices.IsKillDropRow(row) || LogNotices.IsOccultPayRow(row)) && OccultRewards.IsUnawarded(record);
-        return unawarded ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = id } : record;
+        var proof = recentKill && coffers.Any ? CofferProof.OtherPayer : coffers.Proof;
+        return proof == CofferProof.OnlyOne ? record with { FieldCoffer = coffers.Ids![0] } : Refuse(record, proof, coffers.Ids);
     }
 
     /// <summary>
     /// Occult Crescent pot and carrot coffers: their items, silver and gold do have award packets, and the coffer's own opening
-    /// packet follows them. The pickup is tied to the coffer only when that packet names it, the game says that the player used it
-    /// (or, without that message, it is their target in reach), and the award names no kill and no paying FATE. Any doubt leaves
-    /// the source open, so that no kill, FATE or engagement takes it either. The target alone is not enough to ask for: the
-    /// game can drop it before the pickup lines come.
+    /// packet follows them. The pickup is tied to the coffer only when that packet names it, the game says that the player used
+    /// it, and the award names no kill and no paying FATE. Any doubt leaves the source open, so that no kill, FATE or engagement
+    /// takes it either.
     /// </summary>
     /// <param name="baseOf">The base id of a loaded object by its entity id, null when it can't be read.</param>
-    public static Observation StampPotCoffer(Observation record, ulong? cofferId, uint cofferBase, float distance, PacketLedger ledger,
-        Func<uint, uint?> baseOf)
+    public static Observation StampPotCoffer(Observation record, PacketLedger ledger, Func<uint, uint?> baseOf)
     {
         if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.PacketPath != (byte)PacketPath.On || record.PktSeq is not { } seq ||
             ledger.CofferBlockOf(seq) is not { } block)
             return record;
-        var used = block.Own == true && baseOf(block.Entity) is { } usedBase && FieldworkRows.EventCofferGrade(usedBase) != null;
-        var targeted = block.Own != false && cofferId == block.Entity && FieldworkRows.EventCofferGrade(cofferBase) != null &&
-                       distance <= CofferReach;
         // Another payout of the same item can already be waiting for its row. The amount tells the two apart, items have none.
         var paired = record.Quantity == block.Amount &&
                      (record.PktAmbiguous != true || record.NoticeRow is { } row && LogNotices.IsOccultPayRow(row));
-        var proof = block.Own == false ? CofferProof.Stranger : !used && !targeted ? CofferProof.NotSeen :
+        var proof = block.Own == false ? CofferProof.Stranger :
+            block.Own == null || baseOf(block.Entity) is not { } id || FieldworkRows.EventCofferGrade(id) == null ? CofferProof.NotSeen :
             !block.Only ? CofferProof.Mixed : !paired ? CofferProof.Unpaired :
-            !OccultRewards.IsLoneAward(record) ? CofferProof.OtherPayer : used ? CofferProof.Used : CofferProof.Target;
-        return proof <= CofferProof.Target
+            !OccultRewards.IsLoneAward(record) ? CofferProof.OtherPayer : CofferProof.Used;
+        return proof == CofferProof.Used
             ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = block.Entity, CofferProof = (byte)proof }
-            : record with { CofferUnclear = true, CofferProof = (byte)proof };
+            : Refuse(record, proof, [block.Entity]);
     }
 
     /// <summary>
     /// Occult Crescent field coffers whose reward comes with an award packet (recorded: obols in the North Horn). No packet
-    /// names the coffer. It must be the player's target in reach, and the packets must show nothing else that pays: no death,
+    /// names the coffer. It must be the only one in reach, and the packets must show nothing else that pays: no death,
     /// no paying FATE, no sign of an event payout, no other coffer's opening. The ends near it are checked after the hold.
     /// A doubt leaves the source open for everybody.
     /// </summary>
-    public static Observation StampFieldCoffer(Observation record, ulong? cofferId, float distance, PacketLedger ledger)
+    public static Observation StampFieldCoffer(Observation record, CoffersInReach coffers, PacketLedger ledger)
     {
         if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.PacketPath != (byte)PacketPath.On || record.PktSeq is not { } seq ||
             record.LootSource == (byte)LootSource.Coffer || record.CofferUnclear || record.NoticeRow is not { } row ||
             ledger.FieldAwardOf(seq) is not { } award)
             return record;
-        if (cofferId is null or 0 || !(distance <= CofferReach) || award.Payer == FieldAward.Event || row is 2164 or 2165 ||
+        if (!coffers.Any || award.Payer == FieldAward.Event || row is 2164 or 2165 ||
             award.Payer == FieldAward.Kill && record.Quantity == award.Amount)
             return record;
         var paired = record.Quantity == award.Amount && (record.PktAmbiguous != true || LogNotices.IsOccultPayRow(row));
-        return award.Payer == FieldAward.Coffer && paired && OccultRewards.IsLoneAward(record)
-            ? record with { FieldCoffer = cofferId }
-            : record with { CofferUnclear = true };
+        var proof = award.Payer != FieldAward.Coffer || !OccultRewards.IsLoneAward(record) ? CofferProof.OtherPayer :
+            !paired ? CofferProof.Unpaired : coffers.Proof;
+        return proof == CofferProof.OnlyOne ? record with { FieldCoffer = coffers.Ids![0] } : Refuse(record, proof, coffers.Ids);
     }
 
     /// <summary>

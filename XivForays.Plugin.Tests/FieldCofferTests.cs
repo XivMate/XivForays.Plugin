@@ -11,8 +11,8 @@ public sealed partial class OccultPayTests
     private const ulong FieldEntity = 1073742755;
     private const long FieldAt = 900_000_000;
 
-    private static Rig Field(uint zone = ForayZones.NorthHorn, float distance = 1.4f, bool target = true) =>
-        new(zone) { Coffer = target ? FieldEntity : null, CofferDistance = distance };
+    private static Rig Field(uint zone = ForayZones.NorthHorn, float distance = 1.4f, bool coffer = true) =>
+        new(zone) { Coffer = coffer ? FieldEntity : null, CofferDistance = distance };
 
     private static (uint Silver, uint Gold) Money(uint zone) => zone == ForayZones.NorthHorn ? (51975u, 51976u) : (45043u, 45044u);
 
@@ -69,7 +69,7 @@ public sealed partial class OccultPayTests
 
     [Theory]
     [InlineData("far")]
-    [InlineData("no target")]
+    [InlineData("no coffer")]
     [InlineData("gap")]
     [InlineData("another coffer opens")]
     [InlineData("encounter end before")]
@@ -79,7 +79,7 @@ public sealed partial class OccultPayTests
     [InlineData("death 60 ms before")]
     public void AnyDoubtLeavesTheFieldCofferOpenAndGivesItToNobody(string doubt)
     {
-        var rig = Field(distance: doubt == "far" ? 10.1f : 1.4f, target: doubt != "no target");
+        var rig = Field(distance: doubt == "far" ? 10.1f : 1.4f, coffer: doubt != "no coffer");
         if (doubt == "death 60 ms before")
         {
             rig.Packet(FieldAt - 60_000, 6, Me, Me, entity: Enemy);
@@ -107,11 +107,11 @@ public sealed partial class OccultPayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ACofferRightAfterAnEngagementsPayoutIsNotTheEngagements(bool targeted)
+    public void ACofferRightAfterAnEngagementsPayoutIsNotTheEngagements(bool near)
     {
         foreach (var gapUs in new[] { 3_000L, 60_000L, 900_000L })
         {
-            var rig = Field(target: targeted);
+            var rig = Field(coffer: near);
             var pay = FieldAt - gapUs - 11_400;
             Exp(rig, pay, 480);
             rig.Packet(pay + 3_623, 517, 2164, 20, 48);
@@ -137,7 +137,7 @@ public sealed partial class OccultPayTests
     }
 
     [Fact]
-    public void AnEngagementsPayoutWithACofferTargetedStaysTheEngagements()
+    public void AnEngagementsPayoutWithACofferInReachStaysTheEngagements()
     {
         var rig = Field();
         Exp(rig, FieldAt, 480);
@@ -152,7 +152,7 @@ public sealed partial class OccultPayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)] // a mastered job: no EXP message, only the FATE's own broadcast in front
-    public void AFatesPayoutWithACofferTargetedStaysTheFates(bool exp)
+    public void AFatesPayoutWithACofferInReachStaysTheFates(bool exp)
     {
         var rig = Field();
         rig.Packet(FieldAt - 340, 2353, 2072, 7);
@@ -213,9 +213,9 @@ public sealed partial class OccultPayTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TheNorthsEncounterAndFatePayoutsKeepTheirSource(bool targeted)
+    public void TheNorthsEncounterAndFatePayoutsKeepTheirSource(bool near)
     {
-        var rig = Field(target: targeted);
+        var rig = Field(coffer: near);
         Exp(rig, FieldAt, 720, 50);
         rig.Packet(FieldAt + 3_623, 517, 2164, 20, 48);
         rig.Packet(FieldAt + 3_683, 517, 2175, 49);

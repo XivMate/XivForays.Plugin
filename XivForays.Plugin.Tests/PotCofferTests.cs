@@ -58,8 +58,7 @@ public sealed partial class OccultPayTests
         AllFromCoffer(loot, PotEntity);
     }
 
-    // The gold pot coffer of the same day, opening, use message and ticks as captured. No target is given: the captures only
-    // sample it once a frame, which does not show it at the lines.
+    // The gold pot coffer of the same day, opening, use message and ticks as captured. The rule asks for no target.
     [Theory]
     [InlineData(ForayZones.SouthHorn, 45043u, 45044u, 2014741u)]
     [InlineData(ForayZones.NorthHorn, 51975u, 51976u, 2014741u)] // the North's silver ID is a fixture
@@ -77,7 +76,7 @@ public sealed partial class OccultPayTests
         rig.Packet(1031628852, 517, 4592, 1000, silver);
         rig.Packet(1031628890, 517, 11395, gold, 1600);
         rig.Packet(1031628925, 517, 4592, 1600, gold);
-        rig.Opening(1031629270, 1073751406);
+        rig.Opening(1031629270, 1073751406, message: false);
         rig.Use(1031629789, 1073751406);
         rig.Row(1031637638, 1232, 41771, 0);
         rig.Row(1031655776, 1233, 41772, 4);
@@ -90,12 +89,12 @@ public sealed partial class OccultPayTests
     }
 
     // North Horn, 23 Dec 2026 at 16:53:30, on the build before this rule: every pickup was recorded and none named the coffer.
-    // Zone, coffer, items, amounts, award and line ticks are the stored records'. Neither the target nor the packets behind the
-    // awards were stored: the opening is in the combat log, its tick and the use message are placed as captured at 14:42:23.
-    private static Observation[] NorthPot(Action<Rig> use, ulong? target = null, uint? coffer = 2014743)
+    // Zone, coffer, items, amounts, award and line ticks are the stored records'. The packets behind the awards were
+    // not stored: the opening is in the combat log, its tick and the use message are placed as captured at 14:42:23.
+    private static Observation[] NorthPot(Action<Rig> use, uint? coffer = 2014743)
     {
         const uint entity = 1073756708;
-        var rig = new Rig(ForayZones.NorthHorn) { Coffer = target, CofferBase = target == null ? 0 : 2014743u, CofferDistance = 0.9f };
+        var rig = new Rig(ForayZones.NorthHorn);
         if (coffer is { } id)
             rig.Objects[entity] = id;
         rig.Packet(2773939062, 517, 1232, 41771);
@@ -103,7 +102,7 @@ public sealed partial class OccultPayTests
         rig.Packet(2773939681, 517, 1232, 41760);
         rig.Packet(2773939712, 517, 4592, 100, 51975);
         rig.Packet(2773939748, 517, 4592, 160, 51976);
-        rig.Opening(2773940093, entity);
+        rig.Opening(2773940093, entity, message: false);
         use(rig);
         rig.Row(2773947589, 1232, 41771, 0);
         rig.Row(2773950464, 1232, 41772, 0);
@@ -124,18 +123,9 @@ public sealed partial class OccultPayTests
         Assert.All(loot, o => Assert.Equal((byte)CofferProof.Used, o.CofferProof));
     }
 
-    [Fact]
-    public void WithoutTheUseMessageTheTargetStillNamesIt()
-    {
-        var loot = NorthPot(_ => { }, 1073756708);
-        AllFromCoffer(loot, 1073756708);
-        Assert.All(loot, o => Assert.Equal((byte)CofferProof.Target, o.CofferProof));
-    }
-
     [Theory]
     [InlineData("nothing", CofferProof.NotSeen)] // as the game of 16:53:30 looked to the build before
     [InlineData("stranger", CofferProof.Stranger)]
-    [InlineData("stranger, targeted", CofferProof.Stranger)]
     [InlineData("another object", CofferProof.NotSeen)]
     [InlineData("long before", CofferProof.NotSeen)]
     [InlineData("gone", CofferProof.NotSeen)]
@@ -147,7 +137,7 @@ public sealed partial class OccultPayTests
             if (doubt == "nothing") return;
             rig.Use(doubt == "long before" ? 2773740000 : 2773940612, doubt == "another object" ? 1073756709u : 1073756708u,
                 !doubt.StartsWith("stranger"));
-        }, doubt == "stranger, targeted" ? 1073756708ul : null, doubt == "gone" ? null : doubt == "ordinary coffer" ? 1830u : 2014743u);
+        }, doubt == "gone" ? null : doubt == "ordinary coffer" ? 1830u : 2014743u);
         NoneFromCoffer(loot);
         Assert.All(loot, o => Assert.Equal((byte)(CofferProof)why, o.CofferProof));
     }
@@ -230,7 +220,7 @@ public sealed partial class OccultPayTests
     [InlineData(5_000)]
     public void TwoCoffersInQuickSuccessionNeverMix(long gapUs)
     {
-        // Only the targeted one can be named. When the two blocks overlap, neither is.
+        // Only the one he used can be named. When the two blocks overlap, neither is.
         const uint second = PotEntity + 1;
         var rig = new Rig { Coffer = second, CofferBase = SilverPot };
         SilverPotPackets(rig);
@@ -247,11 +237,10 @@ public sealed partial class OccultPayTests
     }
 
     [Theory]
-    [InlineData(PotEntity + 1, 2014742u, 2f, true)] // someone else's coffer opens, mine is only targeted
-    [InlineData(PotEntity, 2014742u, 10.1f, true)]
+    [InlineData(PotEntity + 1, 2014742u, 2f, true)] // someone else's coffer opens, mine only stands there
     [InlineData(PotEntity, 1830u, 2f, true)] // an ordinary coffer never pays silver and gold
     [InlineData(PotEntity, 2014742u, 2f, false)] // no opening packet: time alone proves nothing
-    public void WithoutTheCoffersOwnPacketTargetAndReachNothingIsNamed(uint opened, uint coffer, float distance, bool opening)
+    public void WithoutTheCoffersOwnPacketNothingIsNamed(uint opened, uint coffer, float distance, bool opening)
     {
         var rig = new Rig { Coffer = PotEntity, CofferBase = coffer, CofferDistance = distance };
         SilverPotPackets(rig, 0, opened, opening);
@@ -298,11 +287,11 @@ public sealed partial class OccultPayTests
     [Fact]
     public void AStrangersCofferThatOpensInFrontOfMeGivesMeNothing()
     {
-        // Targeted, in reach and opened by its owner, while a kill of mine pays. No award of a coffer is in front of it.
+        // In reach and opened by its owner, while a kill of mine pays. No award of a coffer is in front of it.
         var rig = new Rig { Coffer = PotEntity, CofferBase = SilverPot };
         var death = rig.Packet(810030000, 6, Me, Me, entity: Enemy);
         rig.Packet(810030300, 517, 4592, 7, Gold);
-        rig.Opening(810030663, PotEntity);
+        rig.Opening(810030663, PotEntity, by: false);
         rig.Defeat(810034000);
         rig.Row(810034200, 4592, 7, 45044, 0, 0, 0);
         var gold = Assert.Single(rig.Finish(810034200));

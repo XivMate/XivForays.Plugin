@@ -92,11 +92,11 @@ internal sealed class OccultRewards
         open.PacketPath == (byte)PacketPath.Degraded && open.PacketPathWhy == (byte)PacketPathWhy.Unpaired;
 
     /// <summary>A receipt that several or missing kills cannot decide: an award without a death, or a FATE's reward line.</summary>
-    public static bool WaitsForEvent(Observation open) => IsDeathless(open) ||
+    public static bool WaitsForEvent(Observation open) => IsDeathless(open) || open.FieldCoffer != null ||
         open.NoticeRow is { } row && LogNotices.IsFateRewardRow(row);
 
     /// <summary>How long a receipt waits for an end that is seen after it.</summary>
-    public static long HoldMs(Observation open) => IsDeathless(open) ? EncounterSpanMs : SpanMs;
+    public static long HoldMs(Observation open) => IsDeathless(open) || open.FieldCoffer != null ? EncounterSpanMs : SpanMs;
 
     // Kills give gold but never silver or tomestones, so a lone award of those is an event payout.
     private static bool IsEventPay(Observation open) => IsLoneAward(open) && open.EventMarked != false && open.FieldCoffer == null &&
@@ -154,8 +154,9 @@ internal sealed class OccultRewards
         bool Near(End end) => Math.Abs(at - end.AtMs) <= EncounterSpanMs;
         return visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.FateRewardCandidateId != null ||
                fates.Exists(Near) || encounters.Exists(Near)
-            ? open : open with
+            ? open with { CofferProof = (byte)CofferProof.OtherPayer, CofferCandidates = [coffer] } : open with
             {
+                CofferProof = (byte)CofferProof.OnlyOne,
                 LootSource = (byte)LootSource.Coffer, ObjectId = coffer, ExpLinkMethod = null, ExpLinkCandidates = null,
                 ExpLinkCandidateOrdinals = null
             };

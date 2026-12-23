@@ -64,9 +64,11 @@ A request already on its way cannot be recalled.
   From capture revision 40 it also records there your silver, gold and tomestone payouts, your phantom job experience and
   knowledge points, and an item refused because you cannot carry more. Payouts and drops carry the game's own order
   number when the game sends one. This part has not been tested in game yet.
-  From capture revision 42, a pickup there can also say that it came from a coffer, with the number of that coffer. The
-  plugin looks at the object you have targeted at that moment and keeps it only when it is a coffer. For a pot or carrot coffer it uses
-  the game's own message that you opened it. When it cannot tell what gave a pickup, it says so, with the reason as a number.
+  From capture revision 42, a pickup there can also say that it came from a coffer, with the number of that coffer. It does
+  not look at your target. For a pot or carrot coffer it uses the game's own message that you opened it. For other coffers it
+  checks that exactly one is in reach and whether a player from outside your party stands at it (only a yes or no, never who).
+  When it cannot tell what gave a pickup, it says so, with the reason as a number and
+  the coffers it could have been.
   A pickup also carries a number for why the enemy that died could have given it: hit by you or your party, hurt by its
   own attack, defeated by one of you, or none of these. Never who.
   In Eureka it can match a drop to one death or a reward to one FATE using game packets.

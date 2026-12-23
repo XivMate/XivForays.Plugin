@@ -7,6 +7,7 @@ using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Chat;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
@@ -582,9 +583,12 @@ internal sealed partial class ForaySignalModule(
             itemId, quantity, ordinal: loot.NoticeOrdinal);
 #endif
         var hasDefeat = linker.HasDefeatCandidate(loot);
-        loot = StampOccultCoffer(loot, playerPosition, linker.HasOwnDefeatCandidate(loot));
-        if (payout || noticeRow is { } itemRow && LogNotices.IsKillDropRow(itemRow))
-            loot = StampAwardedCoffer(loot, playerPosition);
+        if (ForayZones.IsOccultCrescent(loot.TerritoryId) && (payout || noticeRow is { } itemRow && LogNotices.IsKillDropRow(itemRow)))
+        {
+            var near = CoffersNear(playerPosition);
+            loot = PacketLootRecords.StampOccultCoffer(loot, near, linker.HasOwnDefeatCandidate(loot));
+            loot = StampAwardedCoffer(loot, near);
+        }
         linker.Loot(loot, fate, Emit);
         FollowBunnyScope(context, mono);
         if (PacketLootRecords.CanBeCofferContents(loot, payout))
@@ -593,21 +597,26 @@ internal sealed partial class ForaySignalModule(
         return loot.NoticeOrdinal;
     }
 
-    private Observation StampOccultCoffer(Observation loot, Vector3 playerPosition, bool recentKill) =>
-        ForayZones.IsOccultCrescent(loot.TerritoryId) && targets.Target is { BaseId: not 0 } target &&
-        ClassifyTreasure(target).Kind == 1
-            ? PacketLootRecords.StampOccultCoffer(loot, target.GameObjectId, Vector3.Distance(target.Position, playerPosition), recentKill)
-            : loot;
+    private Observation StampAwardedCoffer(Observation loot, CoffersInReach coffers) =>
+        PacketLootRecords.StampFieldCoffer(
+            PacketLootRecords.StampPotCoffer(loot, ledger, entity => objects.SearchByEntityId(entity)?.BaseId), coffers, ledger);
 
-    private Observation StampAwardedCoffer(Observation loot, Vector3 playerPosition)
+    /// <summary>The field coffers in reach right now. Nobody is identified: only where players from outside the party stand.</summary>
+    private CoffersInReach CoffersNear(Vector3 playerPosition)
     {
-        var target = ForayZones.IsOccultCrescent(loot.TerritoryId) ? targets.Target : null;
-        var distance = target == null ? float.MaxValue : Vector3.Distance(target.Position, playerPosition);
-        loot = PacketLootRecords.StampPotCoffer(loot, target?.GameObjectId, target?.BaseId ?? 0, distance, ledger,
-            entity => objects.SearchByEntityId(entity)?.BaseId);
-        return target is { BaseId: not 0 } && ClassifyTreasure(target).Kind == 1
-            ? PacketLootRecords.StampFieldCoffer(loot, target.GameObjectId, distance, ledger)
-            : loot;
+        var coffers = new List<(ulong, Vector3)>();
+        foreach (var obj in objects)
+            if (obj.ObjectKind == ObjectKind.Treasure && obj.BaseId != 0)
+                coffers.Add((obj.GameObjectId, obj.Position));
+        var found = CoffersInReach.At(playerPosition, coffers, []);
+        if (!found.Any)
+            return found;
+        var strangers = new List<Vector3>();
+        foreach (var obj in objects)
+            if (obj is IPlayerCharacter other && other.EntityId != objects.LocalPlayer?.EntityId &&
+                !partyList.Any(member => member.EntityId == other.EntityId))
+                strangers.Add(other.Position);
+        return CoffersInReach.At(playerPosition, coffers, strangers);
     }
 
     private List<FateSnapshot> CurrentFates(uint territory)

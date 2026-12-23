@@ -357,8 +357,8 @@ earlier builds. No North Horn recording was available.
   paying FATE in its span takes `lootSource=2`, `fateRewardId`, and joins that FATE's `receivedItems`. Assumed: no
   recording holds one.
 - **Coffer pickups (capture revision 42).** `lootSource=4` with `objectId`, the coffer's kind 11 ID. Needs an item or
-  payout row without an award packet while the packet path is on, and a coffer within 10 yalms as the current target at
-  the row, and 5 s without an own or party defeat (capture revision 44; any defeat before). Gil never gets it. An item or payout row without an award packet while the path is on
+  payout row without an award packet while the packet path is on, exactly one field coffer in reach (capture revision 48, see
+  below), and 5 s without an own or party defeat (capture revision 44; any defeat before). Gil never gets it. An item or payout row without an award packet while the path is on
   is never credited to a kill, FATE or engagement: all 146 recorded items within 5 s of a kill had one. In the recordings no ordinary coffer's item had an award
   packet and 13 of 18 openings still had the coffer targeted; the others stay unknown. Kind 29 `receivedItems` also list
   silver and gold when the source is 4, never an item with an award packet, and a pickup that names a coffer goes to that
@@ -374,17 +374,25 @@ earlier builds. No North Horn recording was available.
   Its packet fields stay. A pickup of such a block that misses one of these keeps `lootSource=0` and goes to no kill, FATE
   or engagement. A kill's gold awarded before or after the block is not part of it. Kind 29 lists the pickups that name
   its coffer, and the gil, which still gets no source.
-- **Who opened the coffer (capture revision 48).** ActorControl 3 with values 0 and 21 has the player as its entity and the used
-  object as its target. In the captures since 1 Dec 2026 it came with 168 of 168 own openings that gave loot, at most 58 ms
-  after the opening and 167 times before the first item line, and it named another player for all 40 strangers' openings
-  that carried it. A message that names only somebody else refuses the coffer. Without any message the current target within
-  10 yalms still counts, as before. A pickup on 23 Dec 2026 showed that the target alone is not enough: nothing else was
-  missing, and no pickup named the coffer. `cofferProof` keeps the reason: 1 used by the player, 2 target, and left open:
-  3 used by somebody else, 4 neither seen (or the object is no such coffer or cannot be read), 5 another opening or payout in
-  the same moment, 6 the line fits several awards, 7 a kill or FATE can have paid.
+- **Coffers no longer need the target (capture revision 48).** Up to revision 47 the coffer had to be the player's target at the
+  pickup line. On 23 Dec 2026 five coffers in a row stayed without a source (one pot, three bronze, one silver), with every
+  other condition met; the target itself was not stored. It is no longer read.
+  - *Pot and carrot coffers:* ActorControl 3 with values 0 and 21 has the player as its entity and the used object as its
+    target. In the captures since 1 Dec 2026 it came with 168 of 168 own openings that gave loot (nearly all Eureka bunny
+    coffers; one pot coffer, no carrot coffer), at most 58 ms from the opening. In 167 it came before the first item line; in the
+    other one that pickup would stay open. It named another player for all 40 strangers' openings that carried it. Only a
+    message that names the player names the coffer.
+  - *Field coffers:* the captures hold no opening and no use message for one. A pickup takes the coffer when it is the only field
+    coffer within 10 yalms, no player from outside the party stands within 5 yalms of it, and no FATE or engagement end lies
+    within 1.5 s either side. All eight field coffers recorded on 23 Dec 2026 were 1.4 to 3.3 yalms away, and no second one was
+    nearer than 78. This is by exclusion, not a message that names the coffer.
+  - `cofferProof` keeps the reason: 1 used by the player, 2 the only one in reach, and left open: 3 used by somebody else or a
+    stranger stands at it, 4 nothing shows the player at a coffer, 5 another opening or payout in the same moment, 6 the line fits
+    several awards, 7 a kill, FATE or engagement can have paid, 8 several in reach. `cofferCandidates` lists the coffers in
+    question when the source stays open.
 - **Field coffers with award packets (capture revision 46).** Recorded on 23 Dec 2026 in the North Horn: a silver field coffer
   paid 160, 160 and 100 obols with award packets. No packet names a field coffer. A pickup takes `lootSource=4` and
-  `objectId` when a field coffer is the current target within 10 yalms at the row and nothing else can have paid: silver or
+  `objectId` when exactly one field coffer is in reach at the row (capture revision 48, see below) and nothing else can have paid: silver or
   gold is awarded within 20 ms, no death and no paying FATE in the 150 ms before, no phantom job EXP, tomestones or object
   opening within 20 ms, and no FATE or engagement end within 1.5 s either side. If one of these fails, the source stays
   open for everybody. An awarded item without silver or gold beside it stays open too. A kill's own gold (at most 5 ms after its
@@ -1148,7 +1156,7 @@ New nullable fields, omitted when absent:
 | `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
 | `dropAnswer` | Kind 9, Southern Front fragments, memories and clusters from revision 41: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. |
 | `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
-| `cofferProof` | Kind 9, Occult Crescent, from revision 48: why a pot or carrot coffer was named (1, 2) or not (3 to 7). |
+| `cofferProof`, `cofferCandidates` | Kind 9, Occult Crescent, from revision 48: why a coffer was named (1, 2) or not (3 to 8), and the coffers it can have been when the source stays open. |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
 | `activeRelicQuests` | [Open relic quest IDs](#quest-context) on own and party defeat notices and local pickups. The only quest field on these records from revision 27. Older rows can also contain `journalQuests` with steps. |
