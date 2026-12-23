@@ -36,6 +36,9 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
     /// <summary>Different message numbers counted a minute. Any further ones share number 0.</summary>
     public const int MaxCounted = 64;
 
+    /// <summary>The message kinds that are kept only for the player.</summary>
+    public static bool NeedsOwn(uint category) => category is 517 or 3;
+
     private readonly Dictionary<uint, int> controls = [];
     private readonly Dictionary<uint, int> lines = [];
     private Observation? counted;
