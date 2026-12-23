@@ -75,5 +75,6 @@ Fallback when neither saw a FATE start: two or more deaths (kind 3) of the same 
 both visits, or two or more respawn appearances (kind 1 with `respawn`) of the same `layoutId` within 2 s.
 
 Once visits are matched, records are deduplicated per instance by (`layoutId`, kind, time within 2 s) for enemies and
-by (`gameId`, `startedAt`) for FATEs and CEs. Server-side clock offsets are taken from kind 19 (`eorzeaTime`,
-`frameworkUtc` vs `observedAtMs`) before comparing times.
+by (`gameId`, `startedAt`) for FATEs and CEs. Before comparing times, line up the clocks with
+`serverOffsetMs` (kinds 9, 13 and 36, from revision 51) or, for older records, kind 19 `eorzeaTime` against `observedAtMs`.
+`frameworkUtc` cannot do it: it is the PC's own clock.

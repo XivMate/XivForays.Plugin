@@ -19,7 +19,7 @@ public class DropLinkingTests
 
     private static Observation Context(long at, Guid? visit = null) => new()
     {
-        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = ForayZones.DelubrumReginae
+        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 1 // The linker alone, without any zone's own rules.
     };
 
     private static Observation Defeat(long at, byte by = 1, Guid? visit = null) =>
@@ -722,5 +722,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(51, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(52, ContextRules.CaptureRevision);
 }

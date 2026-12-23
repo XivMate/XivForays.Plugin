@@ -33,6 +33,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
     private readonly DeathCount deaths = new();
+    internal DelubrumFights Fights { get; } = new();
     /// <summary>Enemy death packets seen in this visit. Null while the hook is not installed.</summary>
     public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
@@ -126,8 +127,11 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsInRecordableTerritory())
                 deaths.Seen(forays.VisitId);
+            if (DelubrumFights.IsWin(category, a1, a2, a4) && ForayZones.IsDelubrum(forays.TerritoryId) && sharing() &&
+                forays.IsInRecordableTerritory())
+                Fights.Won(forays.VisitId, tick);
         }
-        catch (Exception) { /* The count alone is wrong then, and it is only ever compared. */ }
+        catch (Exception) { /* The count is only ever compared, and an unseen win leaves its items open. */ }
         // Who hit it, before the death enters any evidence.
         if (ActorDeath.Parse(category, entity, a1) != null)
             proof = damage.Death(seq, entity, a1, a2);

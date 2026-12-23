@@ -46,7 +46,7 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal bool Gap { get; init; }
     /// <summary>An Occult Crescent payout packet (517), which gives the amount before the item.</summary>
     internal bool OccultPay { get; init; }
-    /// <summary>A Eureka item award (517, rows 1232 and 1233). It goes to the death straight before it.</summary>
+    /// <summary>A Eureka or Delubrum Reginae item award (517, rows 1232 and 1233). It goes to the death straight before it.</summary>
     internal bool ByOrder { get; init; }
     /// <summary>A death packet: whether this enemy can have paid the player.</summary>
     internal HitProof Proof { get; init; }
@@ -249,7 +249,7 @@ internal sealed partial class PacketLedger
         {
             Entity = entity, Proof = proof,
             OccultPay = category == 517 && LogNotices.IsOccultPayRow(a1) && ForayZones.IsOccultCrescent(territory),
-            ByOrder = category == 517 && LogNotices.IsKillDropRow(a1) && ForayZones.IsEureka(territory)
+            ByOrder = category == 517 && LogNotices.IsKillDropRow(a1) && (ForayZones.IsEureka(territory) || ForayZones.IsDelubrum(territory))
         };
         if (category == 2357) NoteFateEnd(tickUs, a1);
         Append(entry);

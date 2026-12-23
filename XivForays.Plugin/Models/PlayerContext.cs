@@ -20,7 +20,7 @@ internal sealed record PlayerContext
     /// <summary>Framework.ClientTime.EorzeaTime (server-synced ET seconds): with observedAtMs it gives the clock offset.</summary>
     public long? EorzeaTime { get; init; }
 
-    /// <summary>Framework.UtcTime.Timestamp (server-synced Unix seconds).</summary>
+    /// <summary>Framework.UtcTime.Timestamp: this PC's own clock, Unix seconds. Not the server's, see Core.ServerClock.</summary>
     public long? FrameworkUtc { get; init; }
 
     /// <summary>The active public content director's start timestamp: the same for every capturer in this instance.</summary>

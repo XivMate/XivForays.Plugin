@@ -250,7 +250,7 @@ public sealed class OccultRewardsTests
     [Theory]
     [InlineData(ForayZones.EurekaAnemos, true)]
     [InlineData(ForayZones.BozjanSouthernFront, false)]
-    [InlineData(ForayZones.DelubrumReginae, false)]
+    [InlineData(ForayZones.DelubrumReginae, true)] // From revision 52.
     public void OtherTerritoriesKeepTheirExistingDropLinkerPath(uint territory, bool open)
     {
         Defeat(At - 100, territory);
@@ -264,8 +264,6 @@ public sealed class OccultRewardsTests
     [Theory]
     [InlineData(ForayZones.SouthHorn)]
     [InlineData(ForayZones.NorthHorn)]
-    [InlineData(ForayZones.DelubrumReginae)]
-    [InlineData(ForayZones.DelubrumReginaeSavage)]
     public void NumericPickupWithoutChatUsesTheExistingEnemyLink(uint territory)
     {
         var intake = new LootIntake(new LootPairing());

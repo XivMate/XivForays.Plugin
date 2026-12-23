@@ -232,6 +232,9 @@ internal sealed partial class ForaySignalModule(
                 syncWindow.Note(row, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), partyList.Length > 1);
             }
             PrepareLedgerScope();
+            var delubrum = ForayZones.IsDelubrum(forayService.TerritoryId);
+            if (delubrum && row is DelubrumFights.SealedRow or DelubrumFights.UnsealedRow)
+                actorDeath.Fights.Row(forayService.VisitId, row, (uint)Math.Max(0, Int(0) ?? 0), tick);
             var field = ForayZones.IsBozjaField(forayService.TerritoryId);
             if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
                 PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
@@ -306,7 +309,7 @@ internal sealed partial class ForaySignalModule(
                 {
                     if (itemRow)
                         LootCounters.RowTaken();
-                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now, eureka || occult ? tick : null);
+                    RecordLoot(loot.ItemId, loot.Quantity, row, player.Position, now, eureka || occult || delubrum ? tick : null);
                 }
                 else if (itemRow)
                 {
@@ -585,6 +588,8 @@ internal sealed partial class ForaySignalModule(
             if (noticeRow is { } occultRow && rowTickUs is { } occultTick)
                 loot = PacketLootRecords.StampOccultRow(loot, occultRow, checked((int)itemId), occultTick, ledger);
         }
+        else if (ForayZones.IsDelubrum(context.TerritoryId))
+            loot = DelubrumLoot.Stamp(loot, noticeRow, rowTickUs, ledger, actorDeath.Fights, LootOwnerTrack);
         else if (noticeRow is { } packetRow && rowTickUs is { } rowTick && LogNotices.IsPacketLootRow(packetRow))
             loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger, LootOwnerTrack);
 #if XIVFORAYS_DEV

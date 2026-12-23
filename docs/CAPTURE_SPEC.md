@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 52 changes [Delubrum Reginae](#delubrum-reginae-capture-revision-52) (936, 937) only: an item is never tied to a
+kill by the time since it.
+
 Capture revision 51 adds numbers for lining up the records of two players in one instance. No rule changes.
 
 - `serverOffsetMs` (kinds 9, 13 and 36): milliseconds to add to `observedAtMs` to get the server's time. It comes from the
@@ -634,6 +637,25 @@ From capture revision 10, `rewardElementalExperience` reads four bytes at byte o
 
 In dev builds, the local `fate-rewards.log` window line includes the amount as `elementalExp`. The first accepted read also adds a `raw fate=<id> base=112 w=<space separated uint values>` line. The 62 unsigned 32-bit words cover byte offsets 112 to 359, with elemental EXP at word index 9 (counting from 0). Offsets 280 to 287 hold a pointer and are represented by two zero words without reading those bytes. The dump excludes the name bytes, is never sent, and is absent from release builds.
 
+### Delubrum Reginae (capture revision 52)
+
+Until revision 51 an item in 936 and 937 went to the only kill of the last 5 s. Those links prove nothing: the items come from
+the coffer that each fight leaves. From revision 52 every pickup there carries `lootSource`:
+
+- **6, a fight's coffer**, with `fightPlaceId` (PlaceName row of the arena) and `fightEndAgeMs`. Needs an item row (1232, 1233)
+  without an award packet (ActorControl 517) of that item in the 5 s before it, and a fight won since the last arena was sealed.
+  Won means the director message ActorControl 109, 0x80000016 (step, 1) within 1 s of LogMessage 2014 (place), "no longer
+  sealed". Row 2013 seals the next arena and ends the claim. There is no time limit, because the player opens the coffer.
+- **1, an enemy**, only when the item has an award packet at most 2 ms behind the death straight before it and `hitProof`
+  allows it. No such packet has been recorded there yet.
+- **0, open**, for everything else: chat-only copies, other rows, an award packet without such a death, no fight won, or no
+  packets read.
+
+Arenas: 3611 Trinity Seeker, 3613 Dahu, 3614 the Queen's Guard, 3615 Bozjan Phantom, 3616 Trinity Avowed, 3619 the Queen, in Savage
+also 3612 and 3618. Checked on 254 visits in the ACT logs: 1,252 of 1,255 groups of items came while no arena was sealed, none after an arena
+opened without the win message, and in the normal mode each arena paid the same coins every time (3, 1, 3, 1, 3, 5 and 4). In
+the one run recorded with packets, 19 December, no item had an award packet.
+
 ### Defeat, EXP, chain and loot notice linking
 
 In Occult Crescent, kind 9 loot uses `lootSource=1` for one defeat in the preceding 5 s with no competing event.
@@ -642,9 +664,8 @@ One critical engagement end alone after battle gives `lootSource=3` and `encount
 Missing, competing or incomplete evidence, gil and poetics give `lootSource=0` with an open link and the observed defeat count.
 Silver, gold and tomestone payouts follow [their own rule](#occult-crescent-payouts-and-award-order-capture-revision-40) for kills and FATEs.
 From revision 31, rows 1232 and 1233 cannot claim a FATE. Rows 2071 and 2072 can only claim an
-uncontested FATE end. They cannot be linked to an enemy or a critical engagement. Delubrum
-keeps its existing defeat window for ordinary items and leaves FATE rows open. Neither route
-uses the Eureka packet ownership rule. A matching row replaces a pending chat copy's item,
+uncontested FATE end. They cannot be linked to an enemy or a critical engagement. The Occult Crescent
+does not use the Eureka packet ownership rule. A matching row replaces a pending chat copy's item,
 quantity and row number during the Occult end window or while an enemy is resolving. A copy
 already sent cannot be revised. Different known quantities do not pair. Verify callback order
 and delivery with each filter setting before using these data for drop rates.
