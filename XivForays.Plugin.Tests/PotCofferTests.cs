@@ -139,6 +139,27 @@ public sealed partial class OccultPayTests
     }
 
     [Theory]
+    [InlineData(1_000_000, true)]
+    [InlineData(100_000, false)]
+    public void TwoKillsJustBeforeTheCofferTakeNothingOfIt(long beforeUs, bool named)
+    {
+        var rig = new Rig { Coffer = PotEntity, CofferBase = SilverPot };
+        rig.Packet(807_000_000, 6, Me, Me, entity: Enemy);
+        rig.Defeat(807_004_000);
+        rig.Packet(810029659 - beforeUs, 6, Me, Me, entity: Enemy + 1);
+        rig.Defeat(810029659 - beforeUs + 4_000, new Guid(4, 0, 0, new byte[8]));
+        SilverPotPackets(rig);
+        SilverPotRows(rig);
+        var loot = rig.Finish(810039390);
+        Assert.Equal(5, loot.Length);
+        Assert.All(loot, o => Assert.Null(o.DefeatTrackId));
+        if (named)
+            AllFromCoffer(loot, PotEntity);
+        else
+            NoneFromCoffer(loot);
+    }
+
+    [Theory]
     [InlineData(60_000)]
     [InlineData(5_000)]
     public void TwoCoffersInQuickSuccessionNeverMix(long gapUs)

@@ -21,7 +21,8 @@ internal static class ContextRules
     /// </summary>
     public const int CaptureRevision = 44;
     // 44: items, silver and gold of an Occult Crescent pot or carrot coffer name it (lootSource 4 with objectId, beside their
-    //     award packet) and are in its kind 29 record.
+    //     award packet) and are in its kind 29 record. After several kills in 5 s the award packet's one death names
+    //     the kill, and only own or party kills stand against a coffer pickup without an award.
     // 43: Bozja lockboxes, kind 26 place 3 (was 38 on its own branch). Contains 40, 41 and 42.
     // 42: Occult Crescent engagement payouts up to 1.5 s from the end seen, FATE items, coffer pickups (lootSource 4 with objectId),
     //     no source when two things could have paid, knowledge and phantom EXP out of notReceived and currencyPaid,

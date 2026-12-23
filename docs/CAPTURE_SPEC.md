@@ -341,7 +341,7 @@ earlier builds. No North Horn recording was available.
   one taken from a coffer, has no `pktSeq` (`packetPath` 2, `packetPathWhy` unpaired). FATE reward lines 2071 and 2072
   and chat-only records have none either. No enemy track is taken from the packets.
 - **Source of a payout.** Gold gives `lootSource=1` only when the award packet links to one death and that is
-  the death of the only defeat in the preceding 5 s. They give `lootSource=2` and `fateRewardId` when exactly one FATE
+  the death of the only defeat in the preceding 5 s, or of exactly one of several (capture revision 44). They give `lootSource=2` and `fateRewardId` when exactly one FATE
   pays out in the span (packet 2353 with state 7, or 2357) and no death is in it. Silver and tomestones never go to a
   kill (capture revision 42). Two paying FATEs, another FATE's end within 250 ms or an engagement's
   end within 1.5 s leave the payout open (capture revision 42). Otherwise the end rules in
@@ -358,7 +358,7 @@ earlier builds. No North Horn recording was available.
   recording holds one.
 - **Coffer pickups (capture revision 42).** `lootSource=4` with `objectId`, the coffer's kind 11 ID. Needs an item or
   payout row without an award packet while the packet path is on, and a coffer within 10 yalms as the current target at
-  the row, and 5 s without a defeat. Gil never gets it. An item or payout row without an award packet while the path is on
+  the row, and 5 s without an own or party defeat (capture revision 44; any defeat before). Gil never gets it. An item or payout row without an award packet while the path is on
   is never credited to a kill, FATE or engagement: all 146 recorded items within 5 s of a kill had one. In the recordings no ordinary coffer's item had an award
   packet and 13 of 18 openings still had the coffer targeted; the others stay unknown. Kind 29 `receivedItems` also list
   silver and gold when the source is 4, never an item with an award packet, and a pickup that names a coffer goes to that
