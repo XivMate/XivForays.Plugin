@@ -479,7 +479,7 @@ internal static class ElementalExp
             ExpFateCandidateIds = classification is { Candidates.Length: > 0 } ? classification.Candidates : null,
             ExpFateCandidatesTruncated = classification?.Truncated == true ? (byte)1 : null,
             ExpKillCandidateTrackId = candidate?.EnemyTrackId,
-            ExpKillCandidateAgeMs = candidate == null ? null : (uint)(pending.NoticeMs - candidate.ObservedAtMs),
+            ExpKillCandidateAgeMs = candidate is null ? null : (uint)(pending.NoticeMs - candidate.ObservedAtMs),
             ExpKillCandidateBy = candidate?.DefeatBy,
             ExpFlags = Flags(pending.Context.TerritoryId, pending.Row, amount, before, after, ownLevel, pending.ChainNumber, situation,
                 pending.Context.PlayerElementalSynced, shared, pending.Early)

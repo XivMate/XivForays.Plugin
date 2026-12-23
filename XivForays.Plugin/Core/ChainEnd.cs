@@ -46,7 +46,7 @@ internal sealed class ChainEndDetector
     public Guid VisitId { get; private set; }
 
     /// <summary>True while a chain is followed (a running timer sample or a chain notice, no end yet).</summary>
-    public bool Running => lastEvidence != null;
+    public bool Running => lastEvidence is not null;
 
     /// <summary>The raw values of the last end produced (dev debug line).</summary>
     public ChainEndTrace? LastTrace { get; private set; }
@@ -70,7 +70,7 @@ internal sealed class ChainEndDetector
             return moved;
         }
 
-        if (moved != null || lastEvidence is not { } last)
+        if (moved is not null || lastEvidence is not { } last)
             return moved;
         // After a notice alone the timer may not show the chain yet: wait for the notice's own expiry.
         if (!timerSeen && now < (expiryMs ?? last.ObservedAtMs + FieldworkRows.ChainNoticeGraceMs))
@@ -90,7 +90,7 @@ internal sealed class ChainEndDetector
         // The followed chain ended before this notice when the number restarts (a lower number, or #1 after #1), or,
         // for a chain known only from the timer (no notice number to compare), when its estimated expiry has passed.
         // A numbered chain is not closed on the estimate alone: a refresh notice can arrive a moment after it.
-        if (ended == null && lastEvidence != null &&
+        if (ended is null && lastEvidence is not null &&
             (number is { } previous
                 ? chainNumber < previous || chainNumber == 1 && previous == 1
                 : expiryMs is { } expiry && expiry <= now))

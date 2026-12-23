@@ -428,9 +428,9 @@ internal sealed class DropLinker
             var entry = pending[i];
             var final = nowMs - entry.Record.ObservedAtMs >= ResolveMs;
             var found = Resolve(entry, resolve, final, nowMs);
-            if (found == null && !final)
+            if (found is null && !final)
                 continue;
-            if (found != null)
+            if (found is not null)
                 entry.Record = found;
             Complete(entry, emit);
             pending.RemoveAt(i--);

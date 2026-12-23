@@ -93,7 +93,7 @@ internal sealed class FateLifecycle
     /// <summary>Left the zone/instance (visit changed): FateDisappeared for every tracked FATE, in the old context.</summary>
     public void LeaveVisit(long nowMs, Action<Observation> emit)
     {
-        if (lastContext != null)
+        if (lastContext is not null)
         {
             var context = lastContext with { ObservedAtMs = nowMs };
             foreach (var fate in fates.Values)

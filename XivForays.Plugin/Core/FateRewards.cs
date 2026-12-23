@@ -219,7 +219,7 @@ internal sealed class FateRewardTracker
     /// reward period). The reward window is read by polling only then; otherwise only the game's own addon events read it.
     /// </summary>
     public bool WantsWindowRead(long nowMs) =>
-        pending.Values.Any(p => p.End != null && p.InsideRadius == true && p.Window == null && nowMs < Due(p));
+        pending.Values.Any(p => p.End is not null && p.InsideRadius == true && p.Window == null && nowMs < Due(p));
 
     /// <summary>
     /// A loot record that can be a FATE reward item excludes gil, loot linked to a kill and the kill and coffer item rows
@@ -556,7 +556,7 @@ internal sealed class FateRewardTracker
             Y = end?.Y,
             Z = end?.Z,
             Radius = end?.Radius,
-            RewardEndSeen = end != null,
+            RewardEndSeen = end is not null,
             InsideFateRadius = p.InsideRadius,
             RewardWindowSeen = window != null,
             WindowAfterEndMs = p.WindowMs is { } w && p.EndMs is { } e ? (int)Math.Clamp(w - e, int.MinValue, int.MaxValue) : null,
