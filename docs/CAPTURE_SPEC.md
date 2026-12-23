@@ -382,6 +382,12 @@ earlier builds. No North Horn recording was available.
 - **Raw notices (kind 23).** Rows 10953 (phantom job EXP: job, amount, bonus percent), 10952 (knowledge points: second
   value amount, third bonus percent) and 2175 ("cannot carry any more": item, nothing received) keep their numbers in
   `noticeParams`. For a FATE, the 10953 amount is the same EXP the window lists as item 45042. Count one of them.
+- **Phantom job EXP of an engagement (capture revision 45).** Its server message (ActorControl 109, second value 3) carries
+  the same job, amount and bonus as row 10953, one for each of the 32 recorded rows. The notice takes `lootSource=3`,
+  `encounterId`, `pktSeq` and `pktTickUs` when silver or tomestones were awarded within 20 ms after that message, no death
+  lies in the 150 ms before it, no paying FATE near it, and exactly one engagement ended within 1.5 s either side, after
+  battle, with no FATE end in that time. Otherwise it is recorded as before. A FATE's and a kill's never name anything here.
+  Knowledge points (row 10952) are unchanged: no recording holds one.
 
 ### Occult Crescent collector capture (capture revision 39)
 
@@ -1021,6 +1027,10 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   same recording scope. From revision 41 the item must also be in the engagement's reward block: its run of
   1232 and 1233 awards, each at most 20 ms after the one before, holds a lockbox (31357, 33797) or coin (31351,
   33886, 33796), or a mettle row 9635 is within 20 ms of the item row. A mettle cap therefore changes nothing.
+  An engagement that pays mettle and no item (capture revision 45) is a kind 23 record of row 9635 with `mettleGain`,
+  `mettleBuffs`, `lootSource=3` and `encounterId`: exactly one engagement ended within one second either side, after
+  battle, no skirmish end and no other mettle in that time and no item row beside it. Any other mettle without an item is
+  still not recorded. No recording holds such an engagement.
   Up to revision 40 the end alone was enough, so a party member's distant kill could be credited to it. Processing
   removes those. Set
   `encounterId` to the kind 12 `gameId`. The defeat link and packet verdict stay open (5).

@@ -50,6 +50,8 @@ internal static class PacketStamp
         // The packet itself is direct evidence even when the notice linker has a gap.
         if (record.Kind == ObservationKind.DeathPacket)
             return record;
+        if (path != PacketPath.On && record.Kind == ObservationKind.Notice && record.PktSeq != null)
+            record = record with { LootSource = null, EncounterId = null };
         record = path == PacketPath.On
             ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null }
             : Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why };

@@ -45,6 +45,8 @@ public sealed partial class OccultPayTests
             NoticeOrdinal = ++ordinal, NoticeRow = row
         };
 
+        public long NextSeq() => ++seq;
+
         public void Opening(long us, uint entity)
         {
             Assert.True(PacketLedger.IsOpening(413, 16, 32));

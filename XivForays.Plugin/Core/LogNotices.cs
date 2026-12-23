@@ -53,6 +53,8 @@ internal static class LogNotices
     /// EXP [job, amount, bonus percent], 10952 knowledge points [?, amount, bonus percent] and 2175 "You cannot carry any
     /// more [item]", a payout refused at the cap.
     /// </summary>
+    public const uint JobExpRow = 10953;
+
     public static bool IsOccultNoticeRow(uint rowId) => rowId is 10952 or 10953 or 2175;
 
     /// <summary>The item and amount of an Occult Crescent payout row. The caller checks the zone.</summary>

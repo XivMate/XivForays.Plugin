@@ -135,4 +135,51 @@ public sealed class BozjaRewardBlockReplayTests
         Assert.Null(only.FateRewardId);
         Assert.Equal((byte)LootSource.NotKnown, only.LootSource);
     }
+
+    private static Observation Edge(byte state, uint id) => new()
+        { VisitId = Visit, TerritoryId = 920, Kind = ObservationKind.CriticalEncounter, State = state, GameId = id };
+
+    // Made up: no recorded engagement paid mettle without an item.
+    [Theory]
+    [InlineData("alone", true)]
+    [InlineData("item", false)]
+    [InlineData("two ends", false)]
+    [InlineData("no end", false)]
+    [InlineData("no battle", false)]
+    [InlineData("skirmish", false)]
+    [InlineData("two gains", false)]
+    [InlineData("gap", false)]
+    public void AnEngagementThatPaysOnlyMettleIsRecordedOnce(string beside, bool recorded)
+    {
+        var sent = new List<Observation>();
+        var route = Route(sent, new PacketLedger());
+        clock = 0;
+        Step(route, At);
+        route.NoteMettle(15000, At, [], Record());
+        if (beside == "item")
+            route.TakeRow(Record(), 1233, 31357, 2, At);
+        if (beside == "two gains")
+            route.NoteMettle(6000, At + 500_000, [], Record());
+        if (beside == "skirmish")
+            route.Packet(Visit, 920, 1, 9, At + 60_000, 0, 2357, 1603, 0, 0);
+        if (beside == "gap")
+            route.Gap();
+        if (beside != "no end")
+            route.NoteEncounterEnd(Edge(0, 1), Edge((byte)(beside == "no battle" ? 2 : 3), 1), 1, At + 22_000);
+        if (beside == "two ends")
+            route.NoteEncounterEnd(Edge(0, 2), Edge(3, 2), 1, At + 300_000);
+        Drain(route);
+        Drain(route);
+        var gains = sent.Where(o => o.Kind == ObservationKind.Notice).ToArray();
+        if (!recorded)
+        {
+            Assert.Empty(gains);
+            return;
+        }
+        var gain = Assert.Single(gains);
+        Assert.Equal((9635u, 15000u, (byte)LootSource.CriticalEngagement, 1u),
+            (gain.NoticeRow!.Value, gain.MettleGain!.Value, gain.LootSource!.Value, gain.EncounterId!.Value));
+        Assert.Equal([0, 15000, 0], gain.NoticeParams);
+        Assert.Empty(gain.MettleBuffs!);
+    }
 }

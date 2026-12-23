@@ -131,12 +131,26 @@ internal sealed class OccultRewards
         return only;
     }
 
+    // Phantom job EXP awarded with an event payout, no death and no paying FATE near (PacketLedger.EventJobExp).
+    private Observation DecideNotice(Observation open)
+    {
+        var at = open.ObservedAtMs;
+        if (visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.PktSeq == null ||
+            fates.Exists(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs))
+            return open;
+        return encounters.FindAll(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs) is [{ Id: > 0, WasBattle: true } battle]
+            ? open with { LootSource = (byte)LootSource.CriticalEngagement, EncounterId = battle.Id }
+            : open;
+    }
+
     // The caller pins defeats at receipt and waits for the forward half of the end window.
     // killsKnown: false when several or missing defeats rule out any answer that rests on the kill notices.
     public Observation Decide(Observation open, long? defeatPacketSeq = null, bool killsKnown = true)
     {
         if (open.LootSource == (byte)LootSource.Coffer || open.CofferUnclear)
             return open;
+        if (open.Kind == ObservationKind.Notice)
+            return DecideNotice(open);
         var at = open.ObservedAtMs;
         if (visit != open.VisitId || at - HoldMs(open) <= lostThroughMs ||
             open.GameId is null or 0 or FieldworkRows.GilItemId or Poetics)

@@ -135,7 +135,7 @@ internal sealed partial class ForaySignalModule
     /// Occult Crescent job EXP, knowledge and "cannot carry any more" rows as they came. Never thinned out: two equal
     /// payouts are two records.
     /// </summary>
-    private void RecordOccultNotice(uint row, int[] parameters)
+    private void RecordOccultNotice(uint row, int[] parameters, long tick)
     {
         var context = observations.GetContext();
         if (!ForayZones.IsOccultCrescent(context.TerritoryId))
@@ -143,7 +143,12 @@ internal sealed partial class ForaySignalModule
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
 #endif
-        Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
+        var notice = context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters };
+        ledger.Guard(() => notice = PacketLootRecords.StampJobExp(notice, tick, ledger));
+        if (notice.PktSeq != null)
+            linker.EventNotice(notice, Emit);
+        else
+            Emit(notice);
     }
 
     /// <summary>A light LogMessage row: remembered now, finished about 1 s later (<see cref="GainTick"/>).</summary>

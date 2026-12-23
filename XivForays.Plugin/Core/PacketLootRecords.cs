@@ -108,6 +108,12 @@ internal static class PacketLootRecords
         loot.PacketPath == (byte)PacketPath.On && loot.PktSeq != null && loot.PktAmbiguous == false &&
         loot.PktVerdict == (byte)LinkVerdict.Open && loot.PktCandidates == null;
 
+    /// <summary>A phantom job EXP notice with its message, when it was paid with an event's silver or tomestones.</summary>
+    public static Observation StampJobExp(Observation notice, long tickUs, PacketLedger ledger) =>
+        notice.NoticeRow == LogNotices.JobExpRow && ForayZones.IsOccultCrescent(notice.TerritoryId) &&
+        notice.NoticeParams is { } p && ledger.EventJobExp(p, tickUs) is { } exp
+            ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = exp.Seq, PktTickUs = exp.TickUs } : notice;
+
     /// <summary>
     /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet can
     /// come from a kill, a FATE or an engagement, so it and a payout row only count when a coffer is proven.

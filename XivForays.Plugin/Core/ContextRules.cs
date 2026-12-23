@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 44;
+    public const int CaptureRevision = 45;
+    // 45: an engagement's phantom job EXP (kind 23, row 10953) names it, lootSource 3 with encounterId. A Bozja engagement
+    //     that pays mettle and no item is a kind 23 record of row 9635.
     // 44: items, silver and gold of an Occult Crescent pot or carrot coffer name it (lootSource 4 with objectId, beside their
     //     award packet) and are in its kind 29 record. After several kills in 5 s the award packet's one death names
     //     the kill, an item whose award names no single death goes to

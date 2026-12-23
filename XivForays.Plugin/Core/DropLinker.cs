@@ -294,6 +294,18 @@ internal sealed class DropLinker
         }.Annotate(record), defeat, emit);
     }
 
+    /// <summary>An event's phantom job EXP waits for the engagement's end like the silver paid with it.</summary>
+    public void EventNotice(Observation record, Action<Observation> emit)
+    {
+        occult.Follow(record.VisitId);
+        if (occultLoot.Count == MaxHeld)
+        {
+            emit(occultLoot[0].Open);
+            occultLoot.RemoveAt(0);
+        }
+        occultLoot.Add((record, null, false));
+    }
+
     private static Entry? PacketOwner(Observation record, Entry[] candidates)
     {
         if (record.PacketPath != (byte)PacketPath.On || record.PktVerdict != (byte)LinkVerdict.Linked ||

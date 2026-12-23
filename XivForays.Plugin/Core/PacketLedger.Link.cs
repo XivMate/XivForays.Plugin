@@ -16,6 +16,12 @@ internal sealed record DeathRewards(ChainReward? Chain, ExpReward? Exp, long? Ke
 internal sealed record UnmatchedNotice(long Seq, uint Row, long TickUs);
 internal sealed record LedgerFate(long Seq, long TickUs, ushort Category, uint Id, uint State);
 
+/// <summary>One phantom job EXP message of the Occult Crescent.</summary>
+internal sealed record JobExp(long Seq, long TickUs, uint Job, uint Amount, uint Bonus)
+{
+    internal bool Taken { get; set; }
+}
+
 internal sealed partial class PacketLedger
 {
     internal const long OwnershipUs = 150_000, DefeatPairUs = 60_000;
@@ -283,6 +289,28 @@ internal sealed partial class PacketLedger
         lock (gate) row = entries.FirstOrDefault(e => e.NoticeRow is >= 9020 and <= 9027 &&
             e.TickUs == tickUs && !delivered.Contains(e))?.NoticeRow ?? 9020;
         return Pair(row, null, tickUs) as LightPairing;
+    }
+
+    /// <summary>
+    /// The message behind a phantom job EXP row (10953), when silver or tomestones were awarded right behind it and neither a
+    /// death nor a paying FATE is near: an engagement's payout, if one ended. Null otherwise. Each message answers one row.
+    /// </summary>
+    internal JobExp? EventJobExp(int[] parameters, long noticeUs)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || parameters is not [> 0 and var job, > 0 and var amount, >= 0 and var bonus, ..]) return null;
+            var same = jobExp.Where(e => !e.Taken && e.Job == job && e.Amount == amount && e.Bonus == bonus &&
+                Within(e.TickUs, noticeUs, PairUs)).OrderBy(e => e.Seq).ToArray();
+            if (same.Length == 0) return null;
+            var exp = same[0];
+            exp.Taken = true;
+            var paid = entries.Any(e => e.OccultPay && !OccultRewards.IsGold(e.A3) && e.Seq > exp.Seq &&
+                Within(exp.TickUs, e.TickUs, OccultRewards.AwardBlockUs));
+            var other = entries.Any(e => (e.Category == 6 || PaysOut((ushort)e.Category, e.A2)) &&
+                (Within(e.TickUs, exp.TickUs, OwnershipUs) || Within(exp.TickUs, e.TickUs, OccultRewards.AwardBlockUs) && e.Category != 6));
+            return same.Length == 1 && paid && !other ? exp : null;
+        }
     }
 
     /// <summary>The awards of a pot coffer and its opening lie this close together (recorded: up to 6.6 ms).</summary>

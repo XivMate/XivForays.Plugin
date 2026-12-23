@@ -74,6 +74,7 @@ internal sealed partial class PacketLedger
     private PacketPathWhy why;
     private readonly List<(Guid Visit, long TickUs, uint Id)> fateEnds = [];
     private readonly List<(long Seq, long TickUs, uint Entity)> openings = [];
+    private readonly List<JobExp> jobExp = [];
 
     /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
     public const int FateEndCapacity = 64;
@@ -142,6 +143,7 @@ internal sealed partial class PacketLedger
         if (entries.Count > 0) SettleCore(newestTick, true, reason);
         entries.Clear();
         openings.Clear();
+        jobExp.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
         ClearReconciliation();
@@ -180,6 +182,17 @@ internal sealed partial class PacketLedger
         openings.RemoveAll(o => OlderThan(tickUs, o.TickUs, KeepUs));
         if (openings.Count == 64) openings.RemoveAt(0);
         openings.Add((seq, tickUs, entity));
+    });
+
+    /// <summary>The server's phantom job EXP message: job, amount, bonus percent. Row 10953 repeats the three numbers.</summary>
+    public static bool IsJobExp(uint category, uint a1, uint a2) => category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 == 3;
+
+    public void NoteJobExp(long seq, long tickUs, uint job, uint amount, uint bonus) => Guard(() =>
+    {
+        if (path != PacketPath.On) return;
+        jobExp.RemoveAll(e => OlderThan(tickUs, e.TickUs, KeepUs));
+        if (jobExp.Count == 64) jobExp.RemoveAt(0);
+        jobExp.Add(new JobExp(seq, tickUs, job, amount, bonus));
     });
 
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;

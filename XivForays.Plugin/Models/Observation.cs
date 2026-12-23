@@ -364,12 +364,12 @@ internal sealed record Observation
     public uint? FateRewardCandidateId { get; init; }
 
     /// <summary>
-    /// Bozja field or Occult Crescent pickup source. 0 unknown, 1 enemy, 2 skirmish or FATE,
+    /// Bozja field or Occult Crescent pickup source, and kind 23 when an engagement paid it (3). 0 unknown, 1 enemy, 2 skirmish or FATE,
     /// 3 critical engagement, 4 coffer (Occult Crescent only). Absent in other zones.
     /// </summary>
     public byte? LootSource { get; init; }
 
-    /// <summary>Source of a kind 9 engagement award. Same id as kind 12 <c>gameId</c>.</summary>
+    /// <summary>Source of a kind 9 engagement award, or of its phantom job EXP or mettle in kind 23. Same id as kind 12 <c>gameId</c>.</summary>
     public uint? EncounterId { get; init; }
 
     /// <summary>Kind 9, <see cref="LootSource"/> 3: the raw number the game sent when the player joined that engagement; the same for every run of it.</summary>
@@ -714,6 +714,7 @@ internal sealed record Observation
     /// <summary>
     /// Kind 9, Bozja field: the mettle gain chat row (log row 9635, amount in its second parameter) that arrived with the
     /// completion this pickup is credited to. Carried by the first pickup of that skirmish or critical engagement block only.
+    /// Kind 23, row 9635: the gain of an engagement that paid no item.
     /// </summary>
     public uint? MettleGain { get; init; }
 

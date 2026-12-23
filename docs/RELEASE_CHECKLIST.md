@@ -6,7 +6,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
 2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.27</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 44` (0.0.0.27). Bump both whenever capture logic changes.
+   `CaptureRevision = 45` (0.0.0.27). Bump both whenever capture logic changes.
    The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
    is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
    build unless `-p:XivForaysDev=false` is given.

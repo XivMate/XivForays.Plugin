@@ -283,7 +283,7 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
-                bozja.NoteMettle(mettle, tick, MettleBuffsNow());
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
                 return;
             }
 
@@ -348,7 +348,7 @@ internal sealed partial class ForaySignalModule(
 
             if (LogNotices.IsOccultNoticeRow(row) && ForayZones.IsOccultCrescent(forayService.TerritoryId))
             {
-                RecordOccultNotice(row, NoticeParameters(message));
+                RecordOccultNotice(row, NoticeParameters(message), tick);
                 return;
             }
 

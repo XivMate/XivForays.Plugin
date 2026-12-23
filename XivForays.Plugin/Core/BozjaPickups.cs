@@ -95,8 +95,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         public bool Broken;
     }
     private readonly Queue<(Stretch In, long TickUs, BozjaDefeats.Pending Defeat)> waiting = [];
-    private sealed class Mettle(Stretch in_, long tickUs, uint amount, int[][]? buffs)
+    private sealed class Mettle(Stretch in_, long tickUs, uint amount, int[][]? buffs, Observation? context, long sinceUs)
     {
+        public Observation? Context { get; } = context;
+        public long SinceUs { get; } = sinceUs;
+        public bool Settled { get; set; }
         public int[][]? Buffs { get; } = buffs;
         public Stretch In { get; } = in_;
         public long TickUs { get; } = tickUs;
@@ -361,11 +364,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     }
 
     /// <summary>The mettle gain row of a skirmish or critical engagement completion.</summary>
-    public void NoteMettle(uint amount, long tickUs, int[][]? buffs = null)
+    public void NoteMettle(uint amount, long tickUs, int[][]? buffs = null, Observation? context = null)
     {
         Observe(tickUs);
         var now = Touch(scope?.Visit ?? Guid.Empty, scope?.Version ?? 0, tickUs);
-        Add(mettles, new Mettle(now, tickUs, amount, buffs));
+        Add(mettles, new Mettle(now, tickUs, amount, buffs, context?.VisitId == now.Visit ? context : null, sinceUs));
     }
 
     public void TakeChat(Observation record, uint itemId, uint? quantity, long nowUs)
@@ -418,6 +421,34 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         Observe(nowUs);
         Send(p => p.Row == null ? runUs - p.RunUs > PairUs : nowUs - p.HeldUs > RowHoldUs, nowUs);
         receipts.RemoveAll(r => runUs - r.RunUs > 3 * PairUs);
+        SendMettle(nowUs);
+    }
+
+    // An engagement can pay mettle and no item. Its gain is then a record of its own (kind 23), on the terms of an item: one
+    // end after battle within a second, nothing else ending. Runs after every pickup that could still take the mettle.
+    private void SendMettle(long nowUs)
+    {
+        foreach (var mettle in mettles.Where(m => !m.Settled && nowUs - m.TickUs > RowHoldUs + EndUs).ToArray())
+        {
+            mettle.Settled = true;
+            if (mettle.Used || mettle.Context is not { } context || mettle.In != stretch ||
+                mettle.In.Gaps != System.Threading.Volatile.Read(ref gaps) || mayLeave?.Invoke(context.TerritoryId) == false ||
+                mettle.TickUs - RowHoldUs < mettle.SinceUs || mettle.TickUs - RowHoldUs <= lostUs || lastStallUs > mettle.TickUs)
+                continue;
+            bool Near(Stretch s, long tickUs, long spanUs) => s == mettle.In && Math.Abs(tickUs - mettle.TickUs) <= spanUs;
+            // An item beside it, credited or not, already tells of this payout.
+            if (rows.Any(r => Near(r.In, r.TickUs, EndUs) && r.Id is 1232 or 1233 or 2071 or 2072) ||
+                mettles.Any(m => m != mettle && Near(m.In, m.TickUs, RowHoldUs)) ||
+                skirmishes.Any(e => Near(e.In, e.TickUs, RowHoldUs)) ||
+                engagements.Where(e => Near(e.In, e.TickUs, RowHoldUs)).Take(2).ToArray() is not [{ WasBattle: true } end])
+                continue;
+            emit(context with
+            {
+                Kind = ObservationKind.Notice, NoticeRow = LogNotices.MettleRow, NoticeParams = [0, checked((int)mettle.Amount), 0],
+                MettleGain = mettle.Amount, MettleBuffs = mettle.Buffs,
+                LootSource = (byte)LootSource.CriticalEngagement, EncounterId = end.Id
+            });
+        }
     }
 
     private void Hold(Pickup pickup)
