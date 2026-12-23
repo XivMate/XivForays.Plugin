@@ -494,7 +494,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         if (pickup.Row == null && (RedundantLine(pickup, CallbackPairUs) ||
             RedundantLine(pickup, DelayedCallbackUs) || RedundantLine(pickup, PairUs)))
             return;
-        var result = forced ? Open(pickup.Record) : WithMettle(Decide(pickup, nowUs), pickup);
+        var result = RaidLoot.Apply(forced ? Open(pickup.Record) : WithMettle(Decide(pickup, nowUs), pickup), pickup.Record.RaidPay);
         if (pickup.Defeat is { } open) emit(open.Notice);
         emit(result);
     }
@@ -526,6 +526,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     internal static Observation AtEnqueue(Observation record)
     {
         var clean = WithoutOwner(record);
+        // A raid coffer's item. The packets must still be read, or a missing award packet proves nothing.
+        if (record is { LootSource: (byte)LootSource.Fight, FightPlaceId: > 0, NoticeRow: 1232 or 1233, PktSeq: null } &&
+            record.PacketPath is null or (byte)PacketPath.On)
+            return clean with { LootSource = record.LootSource };
+        clean = clean with { FightPlaceId = null, FightEndAgeMs = null, ObjectId = null, CofferCandidates = null };
         if (record is { NoticeRow: LogNotices.GilRow, ChallengeLogEntry: > 0 })
             return clean with { LootSource = (byte)LootSource.ChallengeLog };
         if (record.NoticeRow is 2071 or 2072 && record.LootSource == (byte)LootSource.Skirmish &&

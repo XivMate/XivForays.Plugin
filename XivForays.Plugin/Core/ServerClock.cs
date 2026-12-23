@@ -4,7 +4,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
 /// The server's clock against this PC's. The game keeps Eorzea time in step with the server, and one Eorzea second is
-/// 7/144 of a real one, so it gives the difference to about 50 ms. Framework.UtcTime cannot: it is the PC's own clock.
+/// 7/144 of a real one, so the value moves in steps of about 50 ms. It lags the server's
+/// packets by about half a second (measured on one PC), so it lines up two PCs to about a second and orders nothing. Framework.UtcTime cannot: it is the PC's own clock.
 /// </summary>
 internal static class ServerClock
 {

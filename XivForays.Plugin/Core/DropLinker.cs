@@ -239,7 +239,7 @@ internal sealed class DropLinker
     /// <summary>A loot notice, with a candidate when a FATE has recently finished.</summary>
     public void Loot(Observation record, uint? fateCandidate, Action<Observation> emit)
     {
-        // Settled at the row (DelubrumLoot). The time since a kill says nothing there.
+        // Settled at the row (RaidLoot). The time since a kill says nothing there.
         if (ForayZones.IsDelubrum(record.TerritoryId))
         {
             emit(record with { ExpLinkMethod = (byte)ExpLinkMethod.Open });

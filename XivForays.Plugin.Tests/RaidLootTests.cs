@@ -4,8 +4,8 @@ using Xunit;
 
 namespace XivForays.Plugin.Tests;
 
-/// <summary>Capture revision 52: items of Delubrum Reginae go to the fight won last, never to a kill by time.</summary>
-public sealed class DelubrumLootTests
+/// <summary>Capture revisions 52 to 55: a raid coffer's items go to the fight that was won last when the coffer appeared, never to a kill by time.</summary>
+public sealed class RaidLootTests
 {
     private const uint Coin = 32179, Seeker = 3611, Dahu = 3613, Guard = 3614;
     private static readonly Guid Visit = Guid.NewGuid();
@@ -14,25 +14,33 @@ public sealed class DelubrumLootTests
     private sealed class Rig
     {
         public readonly PacketLedger Ledger = new();
-        public readonly DelubrumFights Fights = new();
+        public readonly RaidFights Fights = new();
         private readonly uint zone;
         private long seq;
+        private ulong coffer;
+        public (ulong Id, uint BaseId)[] Near = [];
         public Rig(uint zone = ForayZones.DelubrumReginae) { this.zone = zone; Ledger.EnsureScope(Visit, zone, 1); }
         public void Death(long us, HitProof proof = HitProof.Killer) =>
             Ledger.Add(++seq, us, 0x40000000 + (uint)seq, 6, 16, 0, 0, 0, 0, 0, proof);
         public void Award(long us, uint item = Coin, uint row = 1232) => Ledger.Add(++seq, us, 16, 517, row, item, 1, 0, 0, 0);
         public void Fight(uint place, long sealedUs, long endUs, bool won = true)
         {
-            Fights.Row(Visit, DelubrumFights.SealedRow, place, sealedUs);
+            Fights.Row(Visit, RaidFights.SealedRow, place, 1, sealedUs);
             if (won) Fights.Won(Visit, endUs - 9_000);
-            Fights.Row(Visit, DelubrumFights.UnsealedRow, place, endUs);
+            Fights.Row(Visit, RaidFights.UnsealedRow, place, 1, endUs);
+            if (won) Near = [Coffer(endUs + 500_000)];
+        }
+        public (ulong Id, uint BaseId) Coffer(long seenUs, uint map = 1)
+        {
+            Fights.Seen(Visit, ++coffer, 1300, map, seenUs);
+            return (coffer, 1300);
         }
         public Observation Item(long us, uint? row = 1232, uint item = Coin)
         {
-            var record = DelubrumLoot.Stamp(new Observation
+            var record = RaidLoot.Stamp(new Observation
             {
                 VisitId = Visit, TerritoryId = zone, Kind = ObservationKind.Loot, GameId = item, NoticeRow = row, ObservedAtMs = us / 1000
-            }, row, us, Ledger, Fights, _ => Track);
+            }, row, us, Ledger, Fights, Near, _ => Track);
             Observation? sent = null;
             new DropLinker().Loot(record, null, o => sent = o);
             return PacketLootRecords.AtEmit(sent!, Ledger);
@@ -86,11 +94,19 @@ public sealed class DelubrumLootTests
         rig.Death(900_000);
         IsOpen(rig.Item(1_000_000));
         rig.Fight(Seeker, 2_000_000, 300_000_000);
-        rig.Fights.Row(Visit, DelubrumFights.SealedRow, Dahu, 350_000_000);
+        var seeker = rig.Near;
+        rig.Fights.Row(Visit, RaidFights.SealedRow, Dahu, 1, 350_000_000);
+        rig.Near = [rig.Coffer(351_000_000)];
         IsOpen(rig.Item(351_000_000));
         // The arena opens without the mark of a win: a wipe.
-        rig.Fights.Row(Visit, DelubrumFights.UnsealedRow, Dahu, 400_000_000);
+        rig.Fights.Row(Visit, RaidFights.UnsealedRow, Dahu, 1, 400_000_000);
+        rig.Near = [rig.Coffer(400_500_000)];
         IsOpen(rig.Item(401_000_000));
+        rig.Near = [];
+        IsOpen(rig.Item(402_000_000));
+        // The older coffer still names its own fight.
+        rig.Near = seeker;
+        IsFight(rig.Item(403_000_000), Seeker, 103_000);
         Assert.Null(rig.Fights.Last(Guid.NewGuid()));
     }
 
@@ -133,8 +149,11 @@ public sealed class DelubrumLootTests
     [InlineData(109u, 0x8004001Eu, 0x80000015u, 1u, false)]
     [InlineData(109u, 0x8004001Eu, 0x80000016u, 0u, false)]
     [InlineData(6u, 0x8004001Eu, 0x80000016u, 1u, false)]
+    [InlineData(109u, 0x80040021u, 7u, 0u, true)] // The Dalriada, 16 and 23 Dec 2026, and Castrum Lacus Litore, 20 Dec.
+    [InlineData(109u, 0x80040021u, 7u, 2u, false)] // Progress inside a step.
+    [InlineData(109u, 0x80040021u, 0x80000014u, 0u, false)]
     public void OnlyTheFinishedStepIsAWin(uint category, uint a1, uint a2, uint a4, bool win) =>
-        Assert.Equal(win, DelubrumFights.IsWin(category, a1, a2, a4));
+        Assert.Equal(win, RaidFights.IsWin(category, a1, a2, a4));
 
     // 19 Dec 2026: the Queen's arena opened at 15329919743, the mark came 8 ms before, the mettle 56 us behind.
     [Theory]
@@ -178,7 +197,7 @@ public sealed class DelubrumLootTests
 
     private static Observation Mettle(Rig rig, long us, uint amount = 5_000)
     {
-        var record = PacketStamp.AtEnqueue(DelubrumLoot.Mettle(new Observation
+        var record = PacketStamp.AtEnqueue(RaidLoot.Mettle(new Observation
         {
             VisitId = Visit, TerritoryId = ForayZones.DelubrumReginae, ObservedAtMs = us / 1000
         }, amount, [[2345, 1, 60]], us, rig.Fights), PacketPath.On, default);
@@ -190,6 +209,84 @@ public sealed class DelubrumLootTests
     public void OtherZonesKeepTheirRoute()
     {
         foreach (var zone in ForayZones.All)
+        {
             Assert.Equal(zone is 936 or 937, ForayZones.IsDelubrum(zone));
+            Assert.Equal(zone is 936 or 937, ForayZones.IsRaid(zone, 1));
+            // Hydatos 520 to 527 is the Baldesion Arsenal, 968 and 1136 are towers.
+            foreach (var map in new uint[] { 606, 616, 665, 672, 674, 675, 520, 968, 1136 })
+                Assert.Equal(zone is 936 or 937 || zone == 920 && map == 616 || zone == 975 && map is >= 672 and <= 675,
+                    ForayZones.IsRaid(zone, map));
+        }
+    }
+
+    // 23 Dec 2026, the Dalriada: two arenas open together, their three coffers are first seen on the next map, 36 s later.
+    [Fact]
+    public void TheDalriadaNamesItsFights()
+    {
+        const uint flagship = 3675, dock = 3676, magitek = 3678;
+        var rig = new Rig(ForayZones.Zadnor);
+        rig.Fights.Row(Visit, RaidFights.SealedRow, dock, 672, 44_884_000);
+        rig.Fights.Row(Visit, RaidFights.SealedRow, flagship, 672, 44_884_020);
+        rig.Fights.Won(Visit, 261_797_000);
+        rig.Fights.Row(Visit, RaidFights.UnsealedRow, dock, 672, 261_809_000);
+        rig.Fights.Row(Visit, RaidFights.UnsealedRow, flagship, 672, 261_809_100);
+        rig.Near = [rig.Coffer(297_422_000, 674), rig.Coffer(297_422_000, 674), rig.Coffer(297_422_000, 674)];
+        var first = Field(rig, 345_795_000, 33778, 1233);
+        IsFight(first, flagship, 83_986);
+        Assert.Null(first.ObjectId);
+        Assert.Equal(3, first.CofferCandidates!.Length);
+
+        rig.Fights.Row(Visit, RaidFights.SealedRow, magitek, 674, 380_966_000);
+        rig.Fights.Row(Visit, RaidFights.UnsealedRow, magitek, 674, 578_133_000);
+        rig.Fights.Won(Visit, 578_169_000); // Up to 36 ms behind the row, as in Castrum.
+        var old = rig.Near;
+        rig.Near = [rig.Coffer(578_212_000, 674)];
+        var second = Field(rig, 593_695_000, 33796, 1232);
+        IsFight(second, magitek, 15_562);
+        Assert.Equal(rig.Near[0].Id, second.ObjectId);
+        // Coffers of two fights in reach say nothing.
+        rig.Near = [.. old, .. rig.Near];
+        Assert.Null(RaidLoot.Pay(Visit, 33796, 1232, 594_000_000, rig.Ledger, rig.Fights, rig.Near));
+        // First seen long after the end on the same map: it can be an older one.
+        rig.Near = [rig.Coffer(700_000_000, 674)];
+        Assert.Null(RaidLoot.Pay(Visit, 33796, 1232, 701_000_000, rig.Ledger, rig.Fights, rig.Near));
+    }
+
+    [Fact]
+    public void AnAwardPacketOrUnreadPacketsLeaveAFieldRaidItemToTheFieldRoute()
+    {
+        var rig = new Rig(ForayZones.BozjanSouthernFront);
+        rig.Fight(3546, 1_000_000, 100_000_000);
+        rig.Award(105_000_000, 31351, 1233);
+        Assert.Null(RaidLoot.Pay(Visit, 31351, 1233, 105_001_000, rig.Ledger, rig.Fights, rig.Near));
+        Assert.NotNull(RaidLoot.Pay(Visit, 30894, 1233, 105_001_000, rig.Ledger, rig.Fights, rig.Near));
+        rig.Ledger.Disable("test");
+        Assert.Null(RaidLoot.Pay(Visit, 30894, 1233, 105_001_000, rig.Ledger, rig.Fights, rig.Near));
+
+        var sent = new Observation
+        {
+            TerritoryId = ForayZones.BozjanSouthernFront, Kind = ObservationKind.Loot, NoticeRow = 1233, GameId = 30894,
+            LootSource = (byte)LootSource.Fight, FightPlaceId = 3546, FightEndAgeMs = 5_000, ObjectId = 1
+        };
+        Assert.Equal((uint?)3546, PacketStamp.AtEnqueue(sent, PacketPath.On, default).FightPlaceId);
+        IsOpen(PacketStamp.AtEnqueue(sent, PacketPath.Off, PacketPathWhy.Gap));
+        IsOpen(PacketStamp.AtEnqueue(sent with { PktSeq = 5 }, PacketPath.On, default));
+    }
+
+    // Through the field route: held for a second, decided, checked at the queue.
+    private static Observation Field(Rig rig, long us, uint item, uint row)
+    {
+        Observation? sent = null;
+        var route = new BozjaPickups(o => sent = o);
+        route.Follow(Visit, 1, us - 5_000_000);
+        route.TakeRow(new Observation
+        {
+            VisitId = Visit, TerritoryId = ForayZones.Zadnor, MapId = 674, Kind = ObservationKind.Loot, GameId = item,
+            RaidPay = RaidLoot.Pay(Visit, item, row, us, rig.Ledger, rig.Fights, rig.Near)
+        }, row, item, 1, us);
+        for (var i = 1; i <= 5; i++) route.Drain(us + i * 500_000);
+        var record = PacketStamp.AtEnqueue(sent!, PacketPath.On, default);
+        PayloadPrivacyTests.AssertReviewed(record);
+        return record;
     }
 }

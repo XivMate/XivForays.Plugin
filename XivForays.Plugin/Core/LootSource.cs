@@ -14,6 +14,6 @@ internal enum LootSource : byte
     /// <summary>Eureka, Bozja and Zadnor gil: paid by the Challenge Log entry in <c>challengeLogEntry</c>.</summary>
     ChallengeLog = 5,
 
-    /// <summary>Delubrum Reginae only: from the coffer of the fight in <c>fightPlaceId</c>.</summary>
+    /// <summary>Delubrum Reginae, Castrum Lacus Litore and the Dalriada: from a coffer of the fight in <c>fightPlaceId</c>.</summary>
     Fight = 6
 }

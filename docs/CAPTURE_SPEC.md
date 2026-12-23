@@ -98,10 +98,13 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
-Capture revision 54 stores the [mettle of Delubrum Reginae](#delubrum-reginae-capture-revision-52), which was not recorded
+Capture revision 55 gives the items of Castrum Lacus Litore and the Dalriada [the fight whose coffer paid them](#raid-rewards-capture-revisions-52-to-55),
+and Delubrum Reginae follows the same rule. The two field zones outside those raids, Eureka and the Occult Crescent are unchanged.
+
+Capture revision 54 stores the [mettle of Delubrum Reginae](#raid-rewards-capture-revisions-52-to-55), which was not recorded
 before. Nothing else changes. Revision 53 was a test build on 52 with one more field, which 54 does not have.
 
-Capture revision 52 changes [Delubrum Reginae](#delubrum-reginae-capture-revision-52) (936, 937) only: an item is never tied to a
+Capture revision 52 changes [Delubrum Reginae](#raid-rewards-capture-revisions-52-to-55) (936, 937) only: an item is never tied to a
 kill by the time since it.
 
 Capture revision 51 adds numbers for lining up the records of two players in one instance. No rule changes.
@@ -646,30 +649,43 @@ From capture revision 10, `rewardElementalExperience` reads four bytes at byte o
 
 In dev builds, the local `fate-rewards.log` window line includes the amount as `elementalExp`. The first accepted read also adds a `raw fate=<id> base=112 w=<space separated uint values>` line. The 62 unsigned 32-bit words cover byte offsets 112 to 359, with elemental EXP at word index 9 (counting from 0). Offsets 280 to 287 hold a pointer and are represented by two zero words without reading those bytes. The dump excludes the name bytes, is never sent, and is absent from release builds.
 
-### Delubrum Reginae (capture revision 52)
+### Raid rewards (capture revisions 52 to 55)
 
-Until revision 51 an item in 936 and 937 went to the only kill of the last 5 s. Those links prove nothing: the items come from
-the coffer that each fight leaves. From revision 52 every pickup there carries `lootSource`:
+One rule for Castrum Lacus Litore (920, map 616), the Dalriada (975, maps 672 to 675) and Delubrum Reginae (936, 937). The items
+come from the coffers that a won fight leaves, never from the kill that happens to be near in time.
 
-- **6, a fight's coffer**, with `fightPlaceId` (PlaceName row of the arena) and `fightEndAgeMs`. Needs an item row (1232, 1233)
-  without an award packet (ActorControl 517) of that item in the 5 s before it, and a fight won since the last arena was sealed.
-  Won means the director message ActorControl 109, 0x80000016 (step, 1) within 1 s of LogMessage 2014 (place), "no longer
-  sealed". Row 2013 seals the next arena and ends the claim. There is no time limit, because the player opens the coffer.
-- **1, an enemy**, only when the item has an award packet at most 2 ms behind the death straight before it and `hitProof`
-  allows it. No such packet has been recorded there yet.
-- **0, open**, for everything else: chat-only copies, other rows, an award packet without such a death, no fight won, or no
-  packets read.
+- **6, a raid coffer:** `lootSource=6` with `fightPlaceId` (PlaceName row of the arena), `fightEndAgeMs`, and the coffer: `objectId`
+  when one is in reach, `cofferCandidates` when several are. The coffer's kind 11 record has the same `objectId`. All of this must hold:
+  1. The item row is 1232 or 1233, the packets are read, and no award packet (ActorControl 517) of the item came in the 5 s before it.
+     A kill's item has one. In the recorder files of 23 December all 66 items outside the raids had one, and the 8 from raid
+     coffers had none: the server sends message 773 with the item instead, straight behind the opening of the coffer (message 256).
+     The plugin does not read those two messages, so the missing 517 stands in for them.
+  2. At least one coffer stands within 10 yalms, and every coffer in reach belongs to the same fight.
+  3. A coffer belongs to the fight won last when it was first seen: before the next arena was sealed, and within 30 s of the end or
+     on another map than the end. It keeps that fight however late it is opened.
+  4. A fight ends with LogMessage 2014 (place), "no longer sealed". It was won if a director message ActorControl 109 marks the step as
+     done within 1 s: 0x80000016 (step, 1) in Delubrum, 7 (step, 0) in the other two. Without the mark it was a wipe.
+- **1, an enemy:** in Delubrum only straight behind the enemy's death, at most 2 ms, with `hitProof`. In the other two the rules of the
+  field apply to items with an award packet. No such packet has been recorded in a raid.
+- **0, open:** everything else.
 
-**Mettle (revision 54):** every mettle gain (LogMessage 9635) in 936 and 937 is a kind 23 record of row 9635, with the amount
-second in `noticeParams`. When a fight was won at most 1 s before it, by the same rule as above, the record also has `mettleGain`,
-`mettleBuffs`, `lootSource=6`, `fightPlaceId` and `fightEndAgeMs`. Any other gain is kept without a source. The two gains looked at,
-19 and 23 December (630,000 each), came with the end of the Queen's fight, 0.06 ms behind row 2014 in the recording of the 19th. Mettle
-lost on a defeat (row 9607) is not recorded.
+**Mettle:** a gain (LogMessage 9635) at most 1 s behind a won end is a kind 23 record of row 9635 with `mettleGain`, `mettleBuffs`,
+`lootSource=6`, `fightPlaceId` and `fightEndAgeMs`. Any other gain in Delubrum is kept without a source, and in the other two it takes the
+field's route. Mettle lost on a defeat (row 9607) is not recorded.
 
-Arenas: 3611 Trinity Seeker, 3613 Dahu, 3614 the Queen's Guard, 3615 Bozjan Phantom, 3616 Trinity Avowed, 3619 the Queen, in Savage
-also 3612 and 3618. Checked on 254 visits in the ACT logs: 1,252 of 1,255 groups of items came while no arena was sealed, none after an arena
-opened without the win message, and in the normal mode each arena paid the same coins every time (3, 1, 3, 1, 3, 5 and 4). In
-the one run recorded with packets, 19 December, no item had an award packet.
+| Raid | Arenas (`fightPlaceId`) | Real capture |
+|---|---|---|
+| Castrum Lacus Litore | 3544 with 3545 (sent as 3544), 3541 (no coffer), 3546, 3547 | 20 Dec, one run with a wipe, 13 items |
+| The Dalriada | 3675 with 3676 (sent as 3675), 3678, 3679 (no coffer), 3680, 3681 | 16 Dec, one run, 9 items; 23 Dec, 6 items |
+| Delubrum Reginae | 3611, 3613, 3614, 3615, 3616, 3619 | 19 Dec, one run, 6 items |
+| Delubrum Reginae (Savage) | also 3612, 3618 | none: same rows in the ACT logs, the win mark is assumed to be the same |
+| The Baldesion Arsenal | 2895 with 2896, 2897, 2898, 2899 (ACT only) | none: Eureka's rules apply unchanged |
+| The Forked Tower | 5491 to 5494 (ACT only, one run of the Tower of Magic) | none: the Horns' rules apply unchanged |
+
+Replayed, all 34 captured items name their fight. The logs of 16 to 20 December have no player position, so there the coffers around the
+newest one count as in reach. In the ACT logs 59 fights ended in a wipe, and no item followed any of them. Twice the 10 coins of Castrum's
+first coffer were taken after the next fight, which is why the coffer decides and not the last fight. The Baldesion Arsenal also has
+coffers that no fight left, so a won fight alone would prove nothing there.
 
 ### Defeat, EXP, chain and loot notice linking
 

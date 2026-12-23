@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 54;
+    public const int CaptureRevision = 55;
+    // 55: one rule for the coffers of Castrum Lacus Litore, the Dalriada and Delubrum Reginae: an item without an award packet
+    //     names the won fight whose coffer is in reach (lootSource 6, fightPlaceId, objectId or cofferCandidates). Mettle at a won end too.
     // 54: a mettle gain in Delubrum Reginae is a kind 23 record of row 9635, with the fight that ended straight before it.
     //     53 was a test build on 52 with one more field; this build does not have that field.
     // 52: items of Delubrum Reginae are never tied to a kill by time. A coffer's items name the fight won last (lootSource 6,

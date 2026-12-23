@@ -233,8 +233,9 @@ internal sealed partial class ForaySignalModule(
             }
             PrepareLedgerScope();
             var delubrum = ForayZones.IsDelubrum(forayService.TerritoryId);
-            if (delubrum && row is DelubrumFights.SealedRow or DelubrumFights.UnsealedRow)
-                actorDeath.Fights.Row(forayService.VisitId, row, (uint)Math.Max(0, Int(0) ?? 0), tick);
+            var raid = ForayZones.IsRaid(forayService.TerritoryId, forayService.CurrentMapId);
+            if (raid && row is RaidFights.SealedRow or RaidFights.UnsealedRow)
+                actorDeath.Fights.Row(forayService.VisitId, row, (uint)Math.Max(0, Int(0) ?? 0), forayService.CurrentMapId, tick);
             var field = ForayZones.IsBozjaField(forayService.TerritoryId);
             if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
                 PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
@@ -285,7 +286,13 @@ internal sealed partial class ForaySignalModule(
 
             if (delubrum && LogNotices.Mettle(row, Int) is { } runMettle)
             {
-                Emit(DelubrumLoot.Mettle(observations.GetContext(), runMettle, MettleBuffsNow(), tick, actorDeath.Fights));
+                Emit(RaidLoot.Mettle(observations.GetContext(), runMettle, MettleBuffsNow(), tick, actorDeath.Fights));
+                return;
+            }
+            if (raid && field && LogNotices.Mettle(row, Int) is { } raidMettle &&
+                RaidLoot.WonMettle(observations.GetContext(), raidMettle, MettleBuffsNow(), tick, actorDeath.Fights) is { } wonMettle)
+            {
+                Emit(wonMettle);
                 return;
             }
 
@@ -595,7 +602,7 @@ internal sealed partial class ForaySignalModule(
                 loot = PacketLootRecords.StampOccultRow(loot, occultRow, checked((int)itemId), occultTick, ledger);
         }
         else if (ForayZones.IsDelubrum(context.TerritoryId))
-            loot = DelubrumLoot.Stamp(loot, noticeRow, rowTickUs, ledger, actorDeath.Fights, LootOwnerTrack);
+            loot = RaidLoot.Stamp(loot, noticeRow, rowTickUs, ledger, actorDeath.Fights, RaidCoffersNear(playerPosition), LootOwnerTrack);
         else if (noticeRow is { } packetRow && rowTickUs is { } rowTick && LogNotices.IsPacketLootRow(packetRow))
             loot = PacketLootRecords.StampRow(loot, packetRow, checked((int)itemId), rowTick, ledger, LootOwnerTrack);
 #if XIVFORAYS_DEV
@@ -620,6 +627,21 @@ internal sealed partial class ForaySignalModule(
     private Observation StampAwardedCoffer(Observation loot, CoffersInReach coffers) =>
         PacketLootRecords.StampFieldCoffer(
             PacketLootRecords.StampPotCoffer(loot, ledger, entity => objects.SearchByEntityId(entity)?.BaseId), coffers, ledger);
+
+    /// <summary>The raid coffers in reach right now. A coffer that the sampling has not met yet is first seen here.</summary>
+    private List<(ulong Id, uint BaseId)> RaidCoffersNear(Vector3 playerPosition)
+    {
+        var near = new List<(ulong, uint)>();
+        foreach (var obj in objects)
+        {
+            if (obj.ObjectKind != ObjectKind.Treasure || obj.BaseId == 0)
+                continue;
+            actorDeath.Fights.Seen(forayService.VisitId, obj.GameObjectId, obj.BaseId, forayService.CurrentMapId, CaptureKey.TickUs());
+            if (Vector3.Distance(obj.Position, playerPosition) <= CoffersInReach.Reach)
+                near.Add((obj.GameObjectId, obj.BaseId));
+        }
+        return near;
+    }
 
     /// <summary>The field coffers in reach right now. Nobody is identified: only where players from outside the party stand.</summary>
     private CoffersInReach CoffersNear(Vector3 playerPosition)
@@ -1244,6 +1266,7 @@ internal sealed partial class ForaySignalModule(
     private void SampleTreasure(Observation context, Vector3 playerPosition, long mono)
     {
         FollowBunnyScope(context, mono);
+        var raid = ForayZones.IsRaid(context.TerritoryId, context.MapId);
         var current = treasureSpare;
         current.Clear();
         foreach (var obj in objects)
@@ -1257,6 +1280,8 @@ internal sealed partial class ForaySignalModule(
 
             var position = obj.Position;
             var id = obj.GameObjectId;
+            if (raid && obj.ObjectKind == ObjectKind.Treasure)
+                actorDeath.Fights.Seen(context.VisitId, id, obj.BaseId, context.MapId, CaptureKey.TickUs());
             var sample = new TreasureSample(id, obj.BaseId, kind, grade, position);
             var hadPrevious = treasures.TryGetValue(id, out var previous);
             var bunnyGrade = FieldworkRows.BunnyCofferGrade(obj.BaseId);

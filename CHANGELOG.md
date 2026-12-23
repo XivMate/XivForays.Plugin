@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.27 (capture revision 54; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+## 0.0.0.27 (capture revision 55; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
 
 What changes for you:
 
@@ -16,10 +16,10 @@ What changes for you:
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 
-### Details: added last (capture revision 41 to 54)
+### Details: added last (capture revision 41 to 55)
 
-- Mettle paid at the end of a Delubrum Reginae run is now recorded, with the fight that paid it (capture revision 54).
-- In Delubrum Reginae, normal and Savage, items now name the fight whose coffer they came from. Until now they could go to an enemy that happened to die a moment before. Items that fit neither stay without a source (capture revision 52).
+- In Castrum Lacus Litore, the Dalriada and Delubrum Reginae, items now name the fight whose coffer they came from. Until now they had no source, or in Delubrum could go to an enemy that happened to die a moment before. Items that fit neither stay without a source (capture revisions 52 to 55).
+- Mettle paid at the end of a fight in these three raids is now recorded with that fight (capture revisions 54 and 55).
 - Defeats, pickups and enemy deaths now carry the difference between your PC's clock and the server's, and defeats and pickups the distance to your farthest party member. This lets the records of two players who were in the same place be lined up later. Which drop goes to which enemy has not changed (capture revision 51).
 - A drop names an enemy only when you, your party or a pet of yours hit that very enemy, its own attack came back to it, or the game names one of you as its killer. Any other kill near the drop is kept as a candidate, and the record says why (capture revision 48).
 - In Eureka, when several enemies die within a moment, each drop now goes to the enemy that died straight before it. Until now those drops stayed open. Checked against recordings: 81 more drops named, none lost (capture revision 50).

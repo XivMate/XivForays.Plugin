@@ -55,6 +55,13 @@ internal static class ForayZones
 
     public static bool IsDelubrum(uint territory) => territory is DelubrumReginae or DelubrumReginaeSavage;
 
+    /// <summary>
+    /// The raids whose rewards follow <see cref="RaidLoot"/>: Delubrum Reginae, Castrum Lacus Litore (map 616) and the Dalriada
+    /// (672 to 675). Not the Baldesion Arsenal or the Forked Tower.
+    /// </summary>
+    public static bool IsRaid(uint territory, uint? mapId) =>
+        IsDelubrum(territory) || territory == BozjanSouthernFront && mapId == 616 || territory == Zadnor && mapId is >= 672 and <= 675;
+
     /// <summary>The two Bozja field zones: the Bozjan Southern Front and Zadnor (not Delubrum Reginae).</summary>
     public static bool IsBozjaField(uint territory) => territory is BozjanSouthernFront or Zadnor;
 

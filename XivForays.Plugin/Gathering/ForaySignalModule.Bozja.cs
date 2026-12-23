@@ -164,7 +164,13 @@ internal sealed partial class ForaySignalModule
         PrepareExpScope();
         bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tickUs);
         LootCounters.RowTaken();
-        bozja.TakeRow(PacketLootRecords.StampChallenge(BozjaRecord(itemId, quantity, row, mono), tickUs, ledger), row, itemId, quantity, tickUs, party: FieldParty(),
+        var record = PacketLootRecords.StampChallenge(BozjaRecord(itemId, quantity, row, mono), tickUs, ledger);
+        if (ForayZones.IsRaid(record.TerritoryId, record.MapId) && objects.LocalPlayer is { } player)
+            record = record with
+            {
+                RaidPay = RaidLoot.Pay(record.VisitId, itemId, row, tickUs, ledger, actorDeath.Fights, RaidCoffersNear(player.Position))
+            };
+        bozja.TakeRow(record, row, itemId, quantity, tickUs, party: FieldParty(),
             buffs: MettleBuffsNow());
     }
 

@@ -473,10 +473,13 @@ internal sealed record Observation
     /// </summary>
     public byte? CofferProof { get; init; }
 
-    /// <summary>Kind 9, Occult Crescent, left open: the runtime ids of the coffers it can have come from, nearest first, up to 8.</summary>
+    /// <summary>Kind 9, Occult Crescent, left open: the runtime ids of the coffers it can have come from, nearest first, up to 8. With <see cref="LootSource"/> 6: the coffers of that fight in reach, when more than one.</summary>
     public ulong[]? CofferCandidates { get; init; }
 
     [JsonIgnore] internal bool CofferUnclear { get; init; }
+
+    /// <summary>Kind 9 in Castrum Lacus Litore and the Dalriada, not sent: what the coffers in reach paid, decided at the line.</summary>
+    [JsonIgnore] internal Core.RaidPay? RaidPay { get; init; }
 
     /// <summary>Kind 9 in the Occult Crescent, not sent: the field coffer that paid this, if no FATE or engagement ends near it.</summary>
     [JsonIgnore] internal ulong? FieldCoffer { get; init; }
@@ -745,7 +748,7 @@ internal sealed record Observation
     /// <summary>
     /// Kind 9, Bozja field: the mettle gain chat row (log row 9635, amount in its second parameter) that arrived with the
     /// completion this pickup is credited to. Carried by the first pickup of that skirmish or critical engagement block only.
-    /// Kind 23, row 9635: the gain of an engagement that paid no item, or of a fight in Delubrum Reginae.
+    /// Kind 23, row 9635: the gain of an engagement that paid no item, or of a won raid fight.
     /// </summary>
     public uint? MettleGain { get; init; }
 
@@ -918,7 +921,7 @@ internal sealed record Observation
     public byte? PartyTotal { get; init; }
     /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
     public int? PartyFarthest { get; init; }
-    /// <summary>Kinds 9 and 23, Delubrum Reginae, with <see cref="LootSource"/> 6: PlaceName row of the arena whose fight paid.</summary>
+    /// <summary>Kinds 9 and 23, Castrum Lacus Litore, the Dalriada and Delubrum Reginae, with <see cref="LootSource"/> 6: PlaceName row of the arena whose fight paid, the lowest when two arenas are one fight.</summary>
     public uint? FightPlaceId { get; init; }
     /// <summary>With <see cref="FightPlaceId"/>: milliseconds from the end of that fight to the item or mettle.</summary>
     public long? FightEndAgeMs { get; init; }
