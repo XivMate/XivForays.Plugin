@@ -576,6 +576,35 @@ public sealed partial class OccultPayTests
         Assert.Equal((byte)LootSource.Enemy, Assert.Single(rig.Finish(1_005_000)).LootSource);
     }
 
+    // Recorded 22 Dec 2026: an engagement's paste came 778 ms after a kill. Every recorded kill gold came within 1 ms of its
+    // death. Here the engagement's own payout lines and end are left out.
+    [Fact]
+    public void AnAwardWithNoDeathInFrontIsNotTheLastKills()
+    {
+        var rig = new Rig();
+        rig.Packet(1313361676, 6, Me, Me, entity: Enemy);
+        rig.Defeat(1313365676);
+        rig.Packet(1314139676, 517, 1233, Paste, 5);
+        rig.Row(1314155813, 1233, (int)Paste, 5);
+        var paste = Assert.Single(rig.Finish(1314155813));
+        Assert.Equal((byte)LootSource.NotKnown, paste.LootSource);
+        Assert.Null(paste.DefeatTrackId);
+    }
+
+    [Fact]
+    public void AnItemAfterTwoDeathsAtOnceIsNotGivenToTheOnlyKillWithANotice()
+    {
+        var rig = new Rig();
+        rig.Packet(1_000_000, 6, Me, Me, entity: Enemy);
+        rig.Packet(1_000_200, 6, 0x10000002, 0x10000002, entity: Enemy + 1);
+        rig.Defeat(1_004_000);
+        rig.Packet(1_005_000, 517, 1232, 47738);
+        rig.Row(1_009_000, 1232, 47738, 0);
+        var item = Assert.Single(rig.Finish(1_009_000));
+        Assert.Equal((byte)LootSource.NotKnown, item.LootSource);
+        Assert.Null(item.DefeatTrackId);
+    }
+
     [Fact]
     public void GoldAfterTwoDeathsAtOnceStaysOpen()
     {
@@ -636,8 +665,8 @@ public sealed partial class OccultPayTests
         var rig = new Rig();
         for (var i = 0; i < kills; i++)
         {
-            rig.Packet(1_000_000 + i * 200_000, 6, Me, Me, entity: Enemy + (uint)i);
-            rig.Defeat(1_004_000 + i * 200_000);
+            rig.Packet(1_299_000 - (kills - 1 - i) * 200_000, 6, Me, Me, entity: Enemy + (uint)i);
+            rig.Defeat(1_299_400 - (kills - 1 - i) * 200_000);
         }
         var award = rig.Packet(1_300_000, 517, 1233, Paste, 5);
         rig.Chat(1_305_000, Paste, 5);

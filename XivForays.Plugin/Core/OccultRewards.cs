@@ -194,7 +194,9 @@ internal sealed class OccultRewards
                          (IsEventPay(open) || eventAwards.Exists(a => Math.Abs(a.TickUs - tick) <= AwardBlockUs));
         if ((noKill || eventAward) && !fateInSpan && !(pay && IsGold(open.GameId)) && ce is [{ Id: > 0, WasBattle: true } battle])
             return open with { LootSource = (byte)LootSource.CriticalEngagement, EncounterId = battle.Id };
-        if (killsKnown && open.ExpLinkCandidates == 1 && ce.Count == 0 && !pay && !eventAward &&
+        // A kill's award always has that kill's death directly in front. Without one, or with several, no kill is proven.
+        var ownerless = open.PktSeq != null && open.PktOwnerSeq == null;
+        if (killsKnown && open.ExpLinkCandidates == 1 && ce.Count == 0 && !pay && !eventAward && !ownerless &&
             !(open.PktOwnerSeq is { } death && defeatPacketSeq is { } known && death != known))
             return open with { LootSource = (byte)LootSource.Enemy, ExpLinkMethod = (byte)ExpLinkMethod.SoleCandidate };
         return open;
