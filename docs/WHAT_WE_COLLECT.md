@@ -102,7 +102,7 @@ A request already on its way cannot be recalled.
   chat copy. A local loot line without a clear matching game notice stays separate and marked as coming
   from chat. We exclude it from drop totals. No chat text leaves your PC.
   Turning off sharing or unticking the area drops pickups still waiting to be sent.
-- **How sure a Southern Front drop is:** for fragments, memories and clusters the plugin adds one number: linked to a kill,
+- **How sure a Southern Front or Zadnor drop is:** for fragments, memories and clusters the plugin adds one number: linked to a kill,
   likely, open, out of sight, or part of an engagement reward. It works this out on your PC from the order and
   time of deaths and rewards, and whether your party was near. Only "linked" names the enemy, and it can also
   say the kill was another player's or that the game named no killer.

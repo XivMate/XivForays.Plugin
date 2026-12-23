@@ -23,7 +23,7 @@ public sealed class BozjaLinkReplayTests
     private static readonly Replay Nepenthes = new(11802, 9520, 2675, 7, 2, 3,
         2776, 305157359, 2791, 306943714, 2793, 306944146, 2794, 306965367, 5, 2795, 306977517, 1232, 30886, Other);
 
-    // Zadnor keeps link-v3, which these tests describe. The Southern Front uses the drop rule (DropRuleTests).
+    // These tests describe link-v3, which other items keep, so Zadnor is set back to it here. The drop rule: DropRuleTests.
     private static (Observation Kill, Observation Loot) Run(Replay r, uint zone = 975, long[]? earlierDeathsUs = null,
         bool duplicateAward = false, bool alliance = false, bool claimed = false, DamageTotals? hits = null,
         bool gap = false, bool joinedParty = false, bool competingEnd = false, uint recipient = Local,
@@ -36,7 +36,7 @@ public sealed class BozjaLinkReplayTests
         {
             beforeEnqueue?.Invoke(o);
             sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why));
-        });
+        }, olderRuleZone: 975);
         var died = new Observation
         {
             Kind = ObservationKind.EnemyDied, VisitId = Visit, TerritoryId = zone, GameId = r.Base,
@@ -194,7 +194,7 @@ public sealed class BozjaLinkReplayTests
         var ledger = new PacketLedger();
         ledger.EnsureScope(Visit, 920, 1);
         var sent = new List<Observation>();
-        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why)));
+        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why)), olderRuleZone: 975);
         var context = new Observation { VisitId = Visit, TerritoryId = 920, Kind = ObservationKind.Loot };
         route.Follow(Visit, 1, 195841828);
         void Packet(long seq, long us, uint entity, uint category, uint a1, uint a2 = 0, uint a3 = 0)
@@ -386,7 +386,7 @@ public sealed class BozjaLinkReplayTests
     public void InterveningPartyDeathOutsideDiagnosticsBlocksAnAcceptedKill()
     {
         var sent = new List<Observation>();
-        var route = new BozjaPickups(o => sent.Add(BozjaPickups.AtEnqueue(o)));
+        var route = new BozjaPickups(o => sent.Add(BozjaPickups.AtEnqueue(o)), olderRuleZone: 975);
         route.Follow(Visit, 1, 0);
         route.Packet(Visit, 975, 1, 1, 1_000_000, Entity, 6, Local, 0, 0);
         route.NoteDefeat(new Observation
@@ -512,7 +512,7 @@ public sealed class BozjaLinkReplayTests
         var ledger = new PacketLedger();
         ledger.EnsureScope(Visit, 920, 1);
         var sent = new List<Observation>();
-        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why)));
+        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why)), olderRuleZone: 975);
         route.Follow(Visit, 1, 0);
         var previous = battle ? Battle : Battle with { State = 2 };
         if (endOffset is < 0) route.NoteEncounterEnd(End, previous, version, at + endOffset.Value);

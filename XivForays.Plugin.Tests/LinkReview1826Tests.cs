@@ -8,7 +8,7 @@ namespace XivForays.Plugin.Tests;
 // Packet ticks, sequences, items and quantities marked "real" come from observer-20261222.6 (zone 920).
 public sealed class LinkReview1826Tests
 {
-    // Zadnor keeps link-v3, which these tests describe. The Southern Front uses the drop rule (DropRuleTests).
+    // These tests describe link-v3, which other items keep, so Zadnor is set back to it here. The drop rule: DropRuleTests.
     private const uint Zone = 975, Local = 16, Partner = 17;
     private const uint Irregular = 11869, Sprite = 11849, Nimrod = 11801;
     private const uint Support = 30890, Care = 30888, Cluster = 31135;
@@ -26,7 +26,7 @@ public sealed class LinkReview1826Tests
         {
             cache.Reset(Visit);
             route = new BozjaPickups(o => Sent.Add(BozjaPickups.AtEnqueue(o)), fieldParty: () => party,
-                seenActor: cache.SeenActor);
+                seenActor: cache.SeenActor, olderRuleZone: 975);
             now = start - 2_000_000;
             route.Follow(Visit, 1, now);
         }

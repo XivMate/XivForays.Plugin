@@ -7,7 +7,7 @@ namespace XivForays.Plugin.Tests;
 
 public sealed class BozjaPackLinkTests
 {
-    // Zadnor keeps link-v3, which these tests describe. The Southern Front uses the drop rule (DropRuleTests).
+    // These tests describe link-v3, which other items keep, so Zadnor is set back to it here. The drop rule: DropRuleTests.
     private const uint Zone = 975, Local = 16, Other = 17, Base = 11803, Name = 9521, Item = 30886;
     private const uint Slasher = 11799, Nimrod = 11801, SlasherName = 9517, NimrodName = 9519;
     private const uint Memory = 31573, Cluster = 31135;
@@ -35,7 +35,7 @@ public sealed class BozjaPackLinkTests
             if (size > 0)
                 party = new BozjaParty(Local, size, Enumerable.Range((int)Local, size).Select(i => (uint)i));
             route = new BozjaPickups(o => Sent.Add(PacketStamp.AtEnqueue(o, ledger.PathState, ledger.Why)),
-                fieldParty: () => party, seenActor: cache.SeenActor);
+                fieldParty: () => party, seenActor: cache.SeenActor, olderRuleZone: 975);
             route.Follow(Visit, 1, 0);
         }
 

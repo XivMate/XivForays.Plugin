@@ -1005,9 +1005,9 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   2072, never those two. Processing can restore such own awards from `pktOrderDeathSeq`, `pktCandidates` and the
   death's kind 36 record.
   Neither rule adds damage or chain fields.
-- **Drop rule version 2** (`link-v4`, revision 41) decides Southern Front (920) fragments (30884 to 30899 without 30892),
+- **Drop rule version 2** (`link-v4`, revision 41) decides Southern Front (920) and, from revision 49, Zadnor (975) fragments (30884 to 30899 without 30892, 33768 to 33776),
   memories (31573 to 31575) and clusters. The maintainer has not signed it off yet. It is a port of the frozen
-  2027R rule and its scorer. Zadnor and all other items keep `link-v3`, described under **Enemy**.
+  2027R rule and its scorer. All other items, and Zadnor up to revision 48, keep `link-v3`, described under **Enemy**.
   - Input: battle NPC deaths and 517 awards in packet order, their hook ticks, the enemy type, the killer entity
     (compared in memory only), `partyTotal` and `partyWithin30`. All of it exists in a release build. The item gives only the sort. It
     never chooses between kills. An enemy type pays fragments or, for the 4th Legion, clusters. An unseen type can pay either.
@@ -1158,7 +1158,7 @@ New nullable fields, omitted when absent:
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
 | `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
-| `dropAnswer` | Kind 9, Southern Front fragments, memories and clusters from revision 41: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. |
+| `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. |
 | `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
 | `cofferProof`, `cofferCandidates` | Kind 9, Occult Crescent, from revision 48: why a coffer was named (1, 2) or not (3 to 8), and the coffers it can have been when the source stays open. |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |

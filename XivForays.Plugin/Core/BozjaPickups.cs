@@ -12,7 +12,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? mayLeave = null,
     Action<uint, uint, long>? count = null, Func<int>? optOuts = null, Func<long, bool>? reserveDeath = null,
     Func<BozjaParty?>? fieldParty = null, Func<Guid, uint, (uint GameId, uint TypeId, Guid Track)?>? seenActor = null,
-    Func<uint, uint?>? ownerOf = null)
+    Func<uint, uint?>? ownerOf = null, uint olderRuleZone = 0)
 {
     /// <summary>
     /// "You obtain ..." for Bozjan Clusters: quantity first, item second, in the row and in its award packet. The chat line has no
@@ -20,8 +20,6 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     /// </summary>
     public const uint ClusterRow = 4576;
     public const uint ClusterItem = 31135;
-
-    private const uint SouthernFront = 920;
 
     /// <summary>A row-made pickup waits this long after its row.</summary>
     public const long RowHoldUs = 1_000_000;
@@ -802,8 +800,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         // Skirmish items arrive on rows 2071 and 2072. An end anywhere in the zone says nothing about a kill drop on
         // 1232 or 1233 (job 2017K). It still blocks clusters, which no table can vote on, and the CE route.
         var skirmishEnd = skirmishes.Any(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= EndUs);
-        // Southern Front fragments, memories and clusters. Everything else keeps link-v3.
-        var ruled = record.TerritoryId == SouthernFront && DropRule.SortOf(row.Item) != DropRule.Sort.None;
+        // Fragments, memories and clusters of both fields. Everything else keeps link-v3, and so does a zone set back to it.
+        var ruled = record.TerritoryId != olderRuleZone && DropRule.SortOf(row.Item) != DropRule.Sort.None;
         if (paired == null || row.Id == ClusterRow && row.Item != ClusterItem ||
             lastStallUs > row.TickUs || row.TickUs - RowHoldUs < row.SinceUs || row.TickUs - RowHoldUs <= lostUs ||
             skirmishEnd && row.Id == ClusterRow && !ruled)

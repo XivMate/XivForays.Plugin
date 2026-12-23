@@ -68,7 +68,7 @@ public sealed class BozjaMatamataReplayTests
         var cache = new SeenEnemyCache();
         cache.Reset(Visit);
         BozjaPickups route = null!;
-        route = new BozjaPickups(Enqueue, reserveDeath: bound.Add, fieldParty: () => party, seenActor: cache.SeenActor);
+        route = new BozjaPickups(Enqueue, reserveDeath: bound.Add, fieldParty: () => party, seenActor: cache.SeenActor, olderRuleZone: 975);
         var start = Math.Max(0, pack[0].DeathUs - 2_000_000);
         route.Follow(Visit, 1, start);
         void Enqueue(Observation record)
@@ -213,7 +213,7 @@ public sealed class BozjaMatamataReplayTests
     private static readonly BozjaParty Together = new(Local, 2, [Local, Partner]);
     private static readonly Guid PartyTrack = new(23, 0, 0, new byte[8]);
 
-    // Zadnor keeps link-v3, which these tests describe. The Southern Front uses the drop rule (DropRuleTests).
+    // These tests describe link-v3, which other items keep, so Zadnor is set back to it here. The drop rule: DropRuleTests.
     private static Observation PartyReward(BozjaParty? atDeath, long gap = 300, uint item = Skill,
         bool intervening = false, bool seen = true, uint recipient = Local, bool cluster = false,
         uint baseId = Base, uint[]? activeRelicQuests = null)
@@ -234,7 +234,7 @@ public sealed class BozjaMatamataReplayTests
                 Assert.Null(PacketStamp.AtEnqueue(o, PacketPath.Degraded, PacketPathWhy.Gap).LinkKind);
             }
             sent.Add(PacketStamp.AtEnqueue(o, PacketPath.On, PacketPathWhy.None));
-        }, fieldParty: () => roster, seenActor: cache.SeenActor);
+        }, fieldParty: () => roster, seenActor: cache.SeenActor, olderRuleZone: 975);
         route.Follow(Visit, 1, 0);
         route.Packet(Visit, 975, 1, 1, death, entity, 6, Partner, 0, 0);
         // Reverse membership and reuse the entity before the award. Neither can change the death.
@@ -386,7 +386,7 @@ public sealed class BozjaMatamataReplayTests
     {
         var sent = new List<Observation>();
         var changes = 0;
-        var route = new BozjaPickups(sent.Add, optOuts: () => changes, reserveDeath: _ => true);
+        var route = new BozjaPickups(sent.Add, optOuts: () => changes, reserveDeath: _ => true, olderRuleZone: 975);
         var party = new BozjaParty(Local, 2, [Local, Partner]);
         var death = new LedgerDeath(1, 1_000_000) { Entity = 0x40000001, KillerEntity = Local };
         var open = BozjaDefeats.Notice(Context, 1, 1, () => []) with { GameId = Base };
@@ -420,7 +420,7 @@ public sealed class BozjaMatamataReplayTests
     public void EqualRowsFollowedByTwoDelayedCopiesSendOnlyTheRows(bool flush)
     {
         var sent = new List<Observation>();
-        var route = new BozjaPickups(sent.Add);
+        var route = new BozjaPickups(sent.Add, olderRuleZone: 975);
         var receipt = Context with { Kind = ObservationKind.Loot };
         route.Follow(Visit, 1, 0);
         route.TakeRow(receipt, 1232, Skill, 1, 0);
@@ -472,7 +472,7 @@ public sealed class BozjaMatamataReplayTests
     public void DelayedChatStillRequiresUniquenessInBothDirections(bool extraRow)
     {
         var sent = new List<Observation>();
-        var route = new BozjaPickups(sent.Add);
+        var route = new BozjaPickups(sent.Add, olderRuleZone: 975);
         var receipt = Context with { Kind = ObservationKind.Loot };
         route.Follow(Visit, 1, 0);
         route.TakeRow(receipt, 1232, Skill, 1, 0);

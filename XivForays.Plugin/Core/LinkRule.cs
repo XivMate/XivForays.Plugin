@@ -12,7 +12,7 @@ internal static class LinkRule
     public const string V1 = "link-v1";
     public const string V2 = "link-v2";
     public const string V3 = "link-v3";
-    /// <summary>Southern Front fragments, memories and clusters: <see cref="DropRule"/> chose the kill.</summary>
+    /// <summary>Fragments, memories and clusters of the Bozja fields: <see cref="DropRule"/> chose the kill.</summary>
     public const string V4 = "link-v4";
     public const long CeilingUs = 2_000_000;
 

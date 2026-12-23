@@ -297,12 +297,38 @@ public sealed class DropRuleTests
     }
 
     [Fact]
-    public void ZadnorAndOtherItemsKeepTheOlderRule()
+    public void OtherItemsKeepTheOlderRule()
     {
-        var zadnor = Pickup(Skill, Matamata, Partner, zone: 975, gap: 500_000);
-        Assert.Equal(LinkRule.V3, zadnor.LinkRule);
-        Assert.Null(zadnor.DropAnswer);
         Assert.Null(Pickup(Lockbox, Matamata).DropAnswer);
+        Assert.Null(Pickup(Lockbox, 12932, zone: 975).DropAnswer);
+    }
+
+    // The Zadnor clusters of 23 Dec 2026, 00:01:41 to 00:25:04, with the friend away in all but the last.
+    [Theory]
+    [InlineData(12940u, 480, Local, (byte)0)]
+    [InlineData(12937u, 232, Local, (byte)0)]
+    [InlineData(12941u, 575, Local, (byte)0)]
+    [InlineData(12937u, 495, Local, (byte)0)]
+    [InlineData(12940u, 483, Local, (byte)0)]
+    [InlineData(12940u, 329, Partner, (byte)1)]
+    public void AZadnorClusterStraightBehindItsKillIsLinked(uint enemy, long gap, uint killer, byte near)
+    {
+        var loot = Pickup(Cluster, enemy, killer, gap, total: 2, near: near, zone: 975, proof: HitProof.Killer);
+        Assert.Equal(((byte?)DropRule.Answer.Linked, (long?)10, LinkRule.V4), (loot.DropAnswer, loot.PktOwnerSeq, loot.LinkRule));
+    }
+
+    // Two of them came long after an own kill, while the friend fought elsewhere. link-v3 had tied them to that kill.
+    [Theory]
+    [InlineData(637_485)]
+    [InlineData(820_185)]
+    public void AZadnorClusterLongAfterAKillIsNotThatKills(long gap) =>
+        AssertNoLink(Pickup(Cluster, 12932, gap: gap, total: 2, near: 0, zone: 975, proof: HitProof.Killer), DropRule.Answer.OutOfSight);
+
+    [Fact]
+    public void AZadnorFragmentIsAFragment()
+    {
+        Assert.Equal(10L, Pickup(33768, 12920, total: 2, near: 0, zone: 975, proof: HitProof.Hit).PktOwnerSeq);
+        AssertNoLink(Pickup(33768, 12932, zone: 975), DropRule.Answer.OutOfSight);
     }
 
     [Fact]

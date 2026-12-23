@@ -22,7 +22,7 @@ public sealed class SummonKillTests
         var gone = false;
         var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, PacketPath.On, PacketPathWhy.None)),
             fieldParty: () => Party, seenActor: cache.SeenActor,
-            ownerOf: id => id == Summon && !gone ? owner : null);
+            ownerOf: id => id == Summon && !gone ? owner : null, olderRuleZone: 975);
         const long death = 3_000_000;
         route.Follow(Visit, 1, 1_000_000);
         for (var us = 1_100_000L; us <= death; us += 100_000) route.Drain(us);

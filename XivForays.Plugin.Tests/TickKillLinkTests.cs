@@ -30,7 +30,7 @@ public sealed class TickKillLinkTests
             this.zone = zone;
             cache.Reset(Visit);
             route = new BozjaPickups(o => Sent.Add(PacketStamp.AtEnqueue(o, PacketPath.On, PacketPathWhy.None)),
-                fieldParty: () => party, seenActor: cache.SeenActor);
+                fieldParty: () => party, seenActor: cache.SeenActor, olderRuleZone: 975);
             now = start - 2_000_000;
             route.Follow(Visit, 1, now);
         }

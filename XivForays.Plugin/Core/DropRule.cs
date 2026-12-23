@@ -5,7 +5,7 @@ using System.Linq;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// Drop rule version 2 (job 2027R, frozen 22 Dec 2026) for the Bozjan Southern Front. A direct port of its reference
+/// Drop rule version 2 (job 2027R, frozen 22 Dec 2026) for the Bozjan Southern Front, from capture revision 49 also for Zadnor. A direct port of its reference
 /// scorer: change neither alone. It reads only deaths and rewards, their packet order and time, the killer and whether a
 /// party member was away. The item gives the sort only and never chooses between kills.
 /// Capture revision 49 adds one certainty to step 6 and changes no other answer: an award straight behind its death.
@@ -56,7 +56,7 @@ internal static class DropRule
     public static Sort SortOf(uint item) =>
         item == BozjaPickups.ClusterItem ? Sort.Cluster :
         DropTable.MemoryItems.Contains(item) ? Sort.Memory :
-        item is >= 30884 and <= 30899 and not 30892 ? Sort.Fragment : Sort.None;
+        item is >= 30884 and <= 30899 and not 30892 or >= 33768 and <= 33776 ? Sort.Fragment : Sort.None;
 
     /// <summary>The answer for one reward of the recorder, or null when the evidence does not hold it.</summary>
     /// <param name="eventBetween">A skirmish or an engagement ended between the last death and the award.</param>
