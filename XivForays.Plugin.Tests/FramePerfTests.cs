@@ -35,6 +35,7 @@ public class FramePerfTests
         Assert.Equal("NameProbe.Run", HandlerTimer.NameOf(a));
     }
 
+#if XIVFORAYS_DEV
     [Fact]
     public void Appends_land_in_order_on_a_worker_thread()
     {
@@ -54,6 +55,28 @@ public class FramePerfTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void RotationCountsUtf8BytesAndRecreatesTheHeader()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            LineAppender.Write(path, "é", "H", 4);
+            LineAppender.Write(path, "12", "H", 4);
+            Assert.Equal("Hé", File.ReadAllText(path + ".1"));
+            Assert.Equal("H12", File.ReadAllText(path));
+            LineAppender.Write(path, "34", "H", 4);
+            Assert.Equal("H12", File.ReadAllText(path + ".1"));
+            Assert.Equal("H34", File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".1");
+        }
+    }
+#endif
 
     private sealed class NameProbe
     {

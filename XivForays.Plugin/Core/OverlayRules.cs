@@ -8,6 +8,37 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 // Collector overlay (0.0.0.16) rules, dependency-free so they can be unit tested. Read-only helpers: nothing here
 // changes what is captured or sent.
 
+/// <summary>Share condition results for one tick, including frames drawn before the next update.</summary>
+internal sealed class SpawnConditions
+{
+    private readonly Dictionary<string, ConditionState> states = new(StringComparer.Ordinal);
+    private string? weather;
+    private bool night;
+    private ICollection<uint>? activeFates;
+
+    public void Refresh(string? currentWeather, bool isNight, ICollection<uint> fates)
+    {
+        states.Clear();
+        weather = currentWeather;
+        night = isNight;
+        activeFates = fates;
+    }
+
+    public bool Shows(bool filter, CoveragePoint point, bool picked) =>
+        !filter || picked || Evaluate(point) != ConditionState.Unavailable;
+
+    public ConditionState Evaluate(CoveragePoint point)
+    {
+        if (!states.TryGetValue(point.Condition, out var state))
+        {
+            state = ConditionCheck.Evaluate(point.Condition, weather, night, activeFates);
+            if (states.Count < 256)
+                states[point.Condition] = state;
+        }
+        return state;
+    }
+}
+
 /// <summary>Distances and times of the collector overlay.</summary>
 internal static class OverlayRates
 {
@@ -32,7 +63,7 @@ internal static class OverlayRates
     /// <summary>A death timer is forgotten this long after the death (the capture matcher keeps deaths 30 min).</summary>
     public const long DeathKeepMs = 10 * 60 * 1000;
 
-    /// <summary>"Confirmed locally" is shown this long, then a small "upload pending" qualifier remains.</summary>
+    /// <summary>"Confirmed locally" is shown this long, then the window keeps the upload status.</summary>
     public const long ConfirmFlashMs = 3000;
 
     public const float DefaultDisplayYalms = 100f;
@@ -498,19 +529,68 @@ internal static class OverlayVisibility
     public static bool Suppressed(bool inGpose, bool inCutscene) => inGpose || inCutscene;
 }
 
-/// <summary>Where the collector overlay has a point catalogue: the four Eureka field maps only.</summary>
+/// <summary>Field maps where the collector can run with or without a catalogue.</summary>
 internal static class OverlayZones
 {
     /// <summary>The Baldesion Arsenal: map layers 520-527 of Hydatos (territory 827).</summary>
     public static bool IsBaldesionArsenal(uint territory, uint mapId) =>
         territory == ForayZones.EurekaHydatos && mapId is >= 520 and <= 527;
 
-    /// <summary>
-    /// True on the field map of Anemos, Pagos, Pyros or Hydatos. Never inside the Baldesion Arsenal (it shares
-    /// territory 827) and never in Bozja, Zadnor or the Occult Crescent (no coverage file there).
-    /// </summary>
-    public static bool IsSupportedFieldMap(uint territory, uint mapId) =>
-        CoverageFeed.ZoneName(territory) != null && mapId != 0 && !IsBaldesionArsenal(territory, mapId);
+    /// <summary>The South Horn field map (territory 1252).</summary>
+    public const uint SouthHornMap = 967;
+
+    public static bool IsSupportedFieldMap(uint territory, uint mapId) => territory switch
+    {
+        ForayZones.BozjanSouthernFront => mapId == 606,
+        ForayZones.Zadnor => mapId == 665,
+#if XIVFORAYS_DEV
+        ForayZones.SouthHorn => mapId == SouthHornMap,
+#endif
+        _ => ForayZones.IsEureka(territory) && mapId != 0 && !IsBaldesionArsenal(territory, mapId)
+    };
+}
+
+/// <summary>One shared warning budget for the framework tick and all draw passes.</summary>
+internal sealed class OverlayErrorLimiter
+{
+    private long nextWriteMs;
+    private int suppressed;
+
+    public bool ShouldWrite(long nowMs, out int skipped)
+    {
+        skipped = suppressed;
+        if (nowMs < nextWriteMs)
+        {
+            suppressed++;
+            return false;
+        }
+
+        suppressed = 0;
+        nextWriteMs = nowMs + 10_000;
+        return true;
+    }
+}
+
+/// <summary>Reserve the next retry before accessing a sheet, so thrown lookups also back off.</summary>
+internal sealed class MapSheetRetry
+{
+    private long nextTryMs;
+    private int delayMs = 1000;
+
+    public void Reset()
+    {
+        nextTryMs = 0;
+        delayMs = 1000;
+    }
+
+    public bool TryStart(long nowMs)
+    {
+        if (nowMs < nextTryMs)
+            return false;
+        nextTryMs = nowMs + delayMs;
+        delayMs = Math.Min(30_000, delayMs * 2);
+        return true;
+    }
 }
 
 /// <summary>

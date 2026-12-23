@@ -1,6 +1,13 @@
 # Language-free loot capture
 
-## Goal
+## Current scope
+
+From capture revision 31 all recorded forays accept personal item rows. Only Eureka uses the
+packet links described here. Occult Crescent and Delubrum Reginae take the same IDs and amounts
+but keep separate source rules. The two Bozja fields use their own intake. See the
+[capture specification](CAPTURE_SPEC.md#defeat-exp-chain-and-loot-notice-linking).
+
+## Eureka goal
 
 Item loot (kind 9) and FATE reward items (kind 24 `receivedItems`) come from game ids and numbers only: no chat text,
 no names, any client language, any Name Display Type. The chat line stays as the fallback, paired so nothing counts
@@ -14,8 +21,8 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 - Parameters (item first): 1232 `[item, 0]` quantity 1; 1233 `[item, quantity]`; 2071 `[item]` quantity 1; 2072
   `[item, quantity]`. The game's LogMessage sheet: 1232 and 1233 "You obtain ... (Limited-time bonus
   activated!)", LogKind 62, second person only (the player's own pickups). 2071/2072 are the FATE reward rows.
-- The plugin today knows only rows 657, 3538, 3599 as loot (never seen for items), so these four rows land in the kind
-  23 notice net and the item comes only from the chat line.
+- Before revision 23 the plugin knew only rows 657, 3538, 3599 as loot (never seen for items), so these four rows landed in the kind
+  23 notice net and the item came only from the chat line.
 - The rows carry ids and numbers only, so client language and Name Display Type do not change them; only the chat line
   route depends on text. Whether they still arrive with the loot channel hidden in every chat tab is not yet tested.
 - Kill drops also send ActorControl 517 (a1 = the same row 1232/1233, a2 item) about 6 ms before the row, and a director
@@ -30,8 +37,7 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 1. **Rows as the primary route.** `LogNotices.LootRows` gains 1232, 1233, 2071, 2072 with a per-row parameter layout
    (item first; a missing or 0 quantity reads as 1); 657/3538/3599 keep their layout. They go through the existing
    structured path in `OnLogMessage` and `LootPairing` (Structured vs chat Fallback, by visit, item and quantity), so a
-   pickup is one record whichever path comes first. Eureka recordable zones only; the Bozjan Southern Front and Zadnor have their own route, see CAPTURE_SPEC.md "Bozjan Southern Front and Zadnor pickups"; the kill drop
-   rows 1232 and 1233 also enter the ledger as notices in Eureka only.
+   pickup is one record whichever path comes first. Eureka and, from capture revision 40, the Occult Crescent also pass the kill drop rows 1232 and 1233 to the ledger as notices.
 2. **Kill link by packet.** The ledger pairs the row to its 517 (same row, same item, within the pair window) through
    the existing notice pairing (`IsPairable`, `Matches` in `PacketLedger.Link.cs`). The 517 joins `RewardKind` as kind 4,
    so `ComputeLink` gives it a link: exactly one death packet in the 150 ms before = Linked to that death, also when a FATE
@@ -85,7 +91,7 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 5. **Inventory check (diagnostic only).** Where Dalamud's inventory change event is already subscribed (Eureka, kind
    26), a loot row with a same-item bag gain within 500 ms counts as confirmed. Debug line only, nothing uploaded.
 6. **Debug.** Technical details adds `Loot rows: taken T, paired with chat P, confirmed by inventory C of N, row after chat, record gone G`, beside the
-   existing loot chat line. T and P count the four item rows only (not gil, not rows 657, 3538, 3599).
+   existing loot chat line. Outside the two Bozja fields T and P count only the four item rows. Field receipts also increase T, including gil.
 
 ## Upload changes
 
@@ -97,8 +103,7 @@ twice. Every item is tied to its kill or FATE by packets (dying enemy, FATE id),
 
 ## Not in scope
 
-Tomestones (row 2164 `[quantity, item]`), row 4592, Bozja and Occult (chat as today until their rows are checked),
-HQ flags. Whether the rows still fire with loot hidden in every chat tab is untested (field test in the result).
+Tomestones (row 2164 `[quantity, item]`), row 4592 and HQ flags. Whether the rows still fire with loot hidden in every chat tab is untested (field test in the result).
 
 ## As built
 

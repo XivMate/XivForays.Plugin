@@ -25,7 +25,7 @@ public sealed class Release0023Tests
             var text = english
                 ? quantity == 1 ? $"You obtain a {name}." : $"You obtain {quantity:N0} {name}s."
                 : string.Format(template, quantity, name);
-            if (LootChatNotice.Read([item], text, name, english) is { } read &&
+            if (LootChatNotice.Read([item], text, name) is { } read &&
                 pairing.Records(LootPairing.Route.Fallback, Guid.Empty, read.ItemId, read.Quantity, now))
                 records.Add((read.ItemId, read.Quantity ?? 1));
         }
@@ -75,13 +75,11 @@ public sealed class Release0023Tests
         Assert.Null(LootChatNotice.Read([21801u], text, "Foo"));
 
     [Fact]
-    public void EnglishClientKeepsTheExactOldRule()
+    public void LinkedFallbackUsesOneRuleAcrossLanguages()
     {
-        // 0.0.0.21: the text must start "You obtain "; a line of another shape with one link is refused on an English client.
-        Assert.Null(LootChatNotice.Read([21801u], "Your Foo is ready.", "Foo", englishClient: true));
-        Assert.Null(LootChatNotice.Read([21801u], "Vous obtenez Foo.", "Foo", englishClient: true));
-        Assert.Equal((21801u, (uint?)3), LootChatNotice.Read([21801u], "You obtain 3 Foos.", "Foo", englishClient: true));
-        Assert.NotNull(LootChatNotice.Read([21801u], "Vous obtenez Foo.", "Foo", englishClient: false));
+        Assert.Null(LootChatNotice.Read([21801u], "Your Foo is ready.", "Foo"));
+        Assert.Equal((21801u, (uint?)3), LootChatNotice.Read([21801u], "You obtain 3 Foos.", "Foo"));
+        Assert.Equal((21801u, (uint?)1), LootChatNotice.Read([21801u], "Vous obtenez Foo.", "Foo"));
     }
 
     [Fact]

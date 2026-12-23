@@ -23,7 +23,8 @@ internal static class FieldworkRows
     public const uint OccultBunnyFirstRow = 10990, OccultBunnyLastRow = 10996;
     public const int CarrotNoticeMaxParams = 4;
     // Reuse the notice dedupe window. ASSUMPTION, verify the callbacks pair in this order or its reverse.
-    public const long BunnyNoticePairMs = NoticePairing.TokenMs;
+    public const long BunnyNoticePairMs = 3000;
+    public const int BunnyNoticeCapacity = 64;
 
     // Seen live: the coffer appeared 2 s after row 9002, and matched-by-time loot followed 4 to 7 s after sighting.
     // ASSUMPTIONS, verify in game: the sighting, distance, loot and disappearance grace limits.
@@ -47,8 +48,19 @@ internal static class FieldworkRows
         BunnyBronzeCoffer => 1,
         BunnySilverCoffer => 2,
         BunnyGoldCoffer => 3,
+        OccultGoldCoffer => 3,
+        OccultSilverCoffer => 2,
+        OccultBronzeCoffer => 1,
         _ => null
     };
+
+    /// <summary>The event object coffers a South Horn pot hunt reveals (EObjName "gold", "silver" and "bronze coffer").</summary>
+    public const uint OccultGoldCoffer = 2014741, OccultSilverCoffer = 2014742, OccultBronzeCoffer = 2014743;
+
+    /// <summary>The Occult Crescent carrot event object. The game names it only "destination".</summary>
+    public const uint OccultCarrot = 2010139;
+
+    public static byte? EventCofferGrade(uint id) => id == 2012936 ? (byte)3 : BunnyCofferGrade(id);
 
     public const uint GilItemId = 1;
 
@@ -126,7 +138,7 @@ internal static class FieldworkRows
     public const float ChainEndedAtSeconds = 0f;
 
     /// <summary>
-    /// Chain end (P2): after a chain notice with no known length (the maximum notice or the English fallback before
+    /// Chain end (P2): after a chain notice with no known length (the maximum notice or a missing seconds parameter before
     /// any timer sample), a stopped timer counts as the end only this long after the notice, so a timer that has not
     /// caught up with the notice yet is not read as an end. ASSUMPTION, verify in game: the timer shows a new chain
     /// within 2 s of its notice.
@@ -158,8 +170,8 @@ internal static class FieldworkRows
     // Kind 26 container opened (field work P4, job 0056C). The pure matching is Core/ContainerOpen.cs.
 
     /// <summary>
-    /// The Eureka lockboxes, by Item sheet row id (game data, BestiaryGeneration analysis/gamedata/Item.csv; checked
-    /// against the sheet by XivForays.Plugin.Tests/ContainerOpenTests.cs when Lumina and a game install are present).
+    /// Eureka and Bozja lockboxes by Item sheet row id. ContainerOpenTests checks them against the sheet
+    /// when Lumina and a game install are present.
     /// The names are comments for readers only; the plugin never uses them.
     /// </summary>
     public static readonly IReadOnlySet<uint> Lockboxes = new HashSet<uint>
@@ -170,7 +182,9 @@ internal static class FieldworkRows
         24141, // Pyros lockbox
         24142, // heat-warped lockbox
         24848, // Hydatos lockbox
-        24849  // moisture-warped lockbox
+        24849, // moisture-warped lockbox
+        31357, // southern front lockbox
+        33797  // Zadnor lockbox
     };
 
     public static bool IsLockbox(uint itemId) => Lockboxes.Contains(itemId);
@@ -188,11 +202,11 @@ internal static class FieldworkRows
 
     public const int QuestRepeatMs = 5000;
     public const int QuestPollMs = 1000;
-    public const int ActiveQuestLimit = 8;
+    public const int ActiveQuestLimit = 30; // the whole journal (30 slots), never just the HUD-tracked ones
     public const int DialogueTextLimit = 300;
 
-    /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane.</summary>
-    public const byte PlaceEureka = 1, PlaceKugane = 2;
+    /// <summary>Kind 26 <c>place</c>: 1 a Eureka zone, 2 Kugane, 3 a Bozja zone.</summary>
+    public const byte PlaceEureka = 1, PlaceKugane = 2, PlaceBozja = 3;
 
     /// <summary>Kind 26 <c>containerKind</c>: 1 a lockbox (inventory count drop).</summary>
     public const byte ContainerLockbox = 1;

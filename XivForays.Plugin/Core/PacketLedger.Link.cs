@@ -34,7 +34,12 @@ internal sealed partial class PacketLedger
     private static int RewardKind(LedgerEntry e) => e.NoticeRow != null ? 0 :
         e.Category == 12 && e.A1 > 0 ? 1 : e.Category == 109 && e.A2 == 0x80000010 ? 2 :
         e.Category == 109 && e.A2 == 6 && (e.A5 is 1 or 2 or 3 || e.Kettle?.Kind == AmountKind.Full) ? 3 :
-        e.Category == 517 && e.A1 is 1232 or 1233 ? 4 : 0;
+        e.Category == 517 && e.A1 is 1232 or 1233 || e.OccultPay ? 4 : 0;
+    /// <summary>
+    /// A FATE paying out: its broadcast 2353 with state 7, just before every Occult Crescent payout, or its end 2357, which
+    /// comes before or after the payout.
+    /// </summary>
+    internal static bool PaysOut(ushort category, uint state) => category == 2357 || category == 2353 && state == 7;
     private static PacketLink Copy(PacketLink link) => link with
     {
         CandidateDeathSeqs = (long[])link.CandidateDeathSeqs.Clone(), FateSeqs = (long[])link.FateSeqs.Clone(),
@@ -49,11 +54,12 @@ internal sealed partial class PacketLedger
         var fates = entries.Where(e => e.Category is 2353 or 2357 && Within(e.TickUs, packet.TickUs, OwnershipUs))
             .OrderBy(e => e.Seq).Select(e => new LedgerFate(e.Seq, e.TickUs, (ushort)e.Category, e.A1, e.A2)).ToArray();
         var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
-            (fates.Length == 0 || kind == 4 ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
+            (fates.Length == 0 || kind == 4 && !(packet.OccultPay && fates.Any(f => PaysOut(f.Category, f.State))) ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
         // Kind 4 (item award 517 of a kill drop): exactly one death in the span owns it even when a FATE broadcast (2353, 2357)
         // is also in the span (the FATE packets stay listed); chain, EXP and kettle awards keep GroupedDeathAndFate.
+        // An Occult Crescent payout can come from the FATE itself, so a FATE paying out in the span leaves it grouped.
         // The death packet directly before it in capture order, if it is in the span.
         long? orderDeath = null;
         if (kind == 4)
@@ -78,6 +84,47 @@ internal sealed partial class PacketLedger
         {
             var e = entries.FirstOrDefault(e => e.Seq == seq && e.Category == 6);
             return e == null ? null : new LedgerDeath(e.Seq, e.TickUs) { Entity = e.Entity, KillerEntity = e.A1 };
+        }
+    }
+
+    // Do not use PairDefeat here. It consumes in order and can hide a second death.
+    internal LedgerDeath? SoleFieldDeath(Guid currentVisit, uint zone, int recordingVersion, long noticeUs)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || visit != currentVisit || territory != zone || version != recordingVersion ||
+                !ForayZones.IsBozjaField(zone) || newestTick > noticeUs ||
+                entries.Count == Capacity && Within(entries[0].TickUs, noticeUs, DefeatPairUs))
+                return null;
+            LedgerEntry? only = null;
+            foreach (var entry in entries)
+            {
+                if (entry.Category != 6 || !Within(entry.TickUs, noticeUs, DefeatPairUs)) continue;
+                if (only != null) return null;
+                only = entry;
+            }
+            return only == null ? null : new LedgerDeath(only.Seq, only.TickUs)
+                { Entity = only.Entity, KillerEntity = only.A1 };
+        }
+    }
+
+    // Read every nearby battle NPC death without consuming any packet or choosing a track.
+    internal IReadOnlyList<LedgerDeath>? FieldDeathsNear(Guid currentVisit, uint zone, int recordingVersion, long noticeUs)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || visit != currentVisit || territory != zone || version != recordingVersion ||
+                !ForayZones.IsBozjaField(zone) || newestTick > noticeUs ||
+                entries.Count == Capacity && Within(entries[0].TickUs, noticeUs, DefeatPairUs))
+                return null;
+
+            var deaths = new List<LedgerDeath>();
+            foreach (var entry in entries)
+            {
+                if (entry.Category == 6 && entry.Entity >> 28 == 4 && Within(entry.TickUs, noticeUs, DefeatPairUs))
+                    deaths.Add(new LedgerDeath(entry.Seq, entry.TickUs) { Entity = entry.Entity, KillerEntity = entry.A1 });
+            }
+            return deaths;
         }
     }
 
@@ -136,7 +183,7 @@ internal sealed partial class PacketLedger
         }
     }
 
-    private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743 or 1232 or 1233;
+    private static bool IsPairable(uint row) => row is 557 or 549 or 9051 or >= 9020 and <= 9027 or 3743 or 1232 or 1233 || LogNotices.IsOccultPayRow(row);
     private static uint BaseItem(uint item) => item % 500_000;
     private static bool Matches(LedgerEntry p, uint row, int? discriminator) => row switch
     {
@@ -146,11 +193,13 @@ internal sealed partial class PacketLedger
         3743 => p.Kettle != null && p.A5 == 255,
         >= 9020 and <= 9027 => RewardKind(p) == 3,
         1232 or 1233 => RewardKind(p) == 4 && p.A1 == row && discriminator is > 0 && BaseItem(p.A2) == BaseItem((uint)discriminator.Value),
+        4592 or 4593 or 2164 or 2165 => p.OccultPay && p.A1 == row && discriminator is > 0 && p.A3 == (uint)discriminator.Value,
         _ => false
     };
     private static int? Discriminator(LedgerEntry n) => n.NoticeRow == 549 ? n.Parameters.FirstOrDefaultNullable(0) :
         n.NoticeRow == 9051 ? n.Parameters.FirstOrDefaultNullable(1) :
-        n.NoticeRow is 1232 or 1233 ? n.Parameters.FirstOrDefaultNullable(0) : null;
+        n.NoticeRow is 1232 or 1233 ? n.Parameters.FirstOrDefaultNullable(0) :
+        n.NoticeRow is { } pay && LogNotices.IsOccultPayRow(pay) ? n.Parameters.FirstOrDefaultNullable(1) : null;
 
     // The in-order fast path pairs on append; reordered evidence replays these same rules.
     private void PairNotice(LedgerEntry notice)
@@ -197,7 +246,8 @@ internal sealed partial class PacketLedger
                 // Standalone callers need not append a notice first. Do not retry an already consumed notice.
                 if (entries.Any(e => e.NoticeRow == row && e.TickUs == tickUs && Discriminator(e) == discriminator)) return;
                 var parameters = row == 549 ? new[] { discriminator ?? -1 } : row == 9051 ? new[] { 0, discriminator ?? -1 } :
-                    row is 1232 or 1233 ? new[] { discriminator ?? -1, 0 } : Array.Empty<int>();
+                    row is 1232 or 1233 ? new[] { discriminator ?? -1, 0 } :
+                    LogNotices.IsOccultPayRow(row) ? new[] { 0, discriminator ?? -1 } : Array.Empty<int>();
                 AddNotice(CaptureKey.Next(), row, tickUs, parameters);
                 n = entries.LastOrDefault(e => e.NoticeRow == row && e.TickUs == tickUs);
             }
@@ -212,8 +262,10 @@ internal sealed partial class PacketLedger
     public NoticePairing? PairChain(int number, long tickUs) => Pair(549, number, tickUs);
     public NoticePairing? PairExp(int amount, long tickUs) => Pair(9051, amount, tickUs);
     public NoticePairing? PairDefeat(long tickUs) => Pair(557, null, tickUs);
-    /// <summary>The item award packet (517) of a kill drop row 1232 or 1233, by row and item (job 1508P).</summary>
-    public NoticePairing? PairLoot(uint row, int item, long tickUs) => row is 1232 or 1233 ? Pair(row, item, tickUs) : null;
+    /// <summary>
+    /// The item award packet (517) of a kill drop row 1232 or 1233, or of an Occult Crescent payout row, by row and item.
+    /// </summary>
+    public NoticePairing? PairLoot(uint row, int item, long tickUs) => row is 1232 or 1233 || LogNotices.IsOccultPayRow(row) ? Pair(row, item, tickUs) : null;
     /// <summary>Current derived pairing without consuming a notice or recalling an emitted record.</summary>
     public NoticePairing? PairingOf(long noticeSeq)
     {

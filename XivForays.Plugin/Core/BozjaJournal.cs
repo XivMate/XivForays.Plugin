@@ -17,11 +17,9 @@ internal static class BozjaJournal
         return ids.Count == 0 ? null : ids;
     }
 
-    public static QuestStep[]? Filter(QuestStep[]? accepted, bool fullJournal, IReadOnlySet<uint>? relicQuests)
+    public static QuestStep[]? Filter(QuestStep[]? accepted, IReadOnlySet<uint>? relicQuests)
     {
-        if (fullJournal || accepted == null)
-            return accepted;
-        if (relicQuests == null)
+        if (accepted == null || relicQuests == null)
             return null;
         return Array.FindAll(accepted, step => relicQuests.Contains(step.Id));
     }

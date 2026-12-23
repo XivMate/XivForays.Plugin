@@ -37,7 +37,7 @@ internal sealed class BunnyCofferMatcher
         public bool AcceptsLoot(long at) => at >= Sample.MonoMs && at <= LootEnd;
     }
 
-    private readonly record struct LootNotice(uint ItemId, uint Quantity, long At);
+    private readonly record struct LootNotice(uint ItemId, uint Quantity, long At, ulong? CofferId);
 
     private sealed class Pending(Observation context, long at)
     {
@@ -109,7 +109,8 @@ internal sealed class BunnyCofferMatcher
                 Mark(sighting);
     }
 
-    public void Loot(uint itemId, uint quantity, long at, bool hasDefeatLink, bool hasFateRewardLink)
+    /// <param name="cofferId">The coffer the pickup itself names (kind 9, source 4). It then goes to that coffer or to none.</param>
+    public void Loot(uint itemId, uint quantity, long at, bool hasDefeatLink, bool hasFateRewardLink, ulong? cofferId = null)
     {
         if (itemId == 0 || quantity == 0 || hasDefeatLink || hasFateRewardLink ||
             defeats.Count > 0 && at - defeats[^1] is >= 0 and <= CofferDefeatNearMs)
@@ -125,7 +126,7 @@ internal sealed class BunnyCofferMatcher
             NoteEvidenceLoss(at);
             return;
         }
-        loot.Add(new LootNotice(itemId, quantity, at));
+        loot.Add(new LootNotice(itemId, quantity, at, cofferId));
     }
 
     public void Defeat(long at)
@@ -230,7 +231,8 @@ internal sealed class BunnyCofferMatcher
             Pending? best = null;
             foreach (var entry in pending)
             {
-                if (entry.Sighting is not { } sighting || !sighting.AcceptsLoot(notice.At))
+                if (entry.Sighting is not { } sighting || !sighting.AcceptsLoot(notice.At) ||
+                    notice.CofferId is { } named && named != sighting.Sample.ObjectId)
                     continue;
                 if (best != null)
                 {

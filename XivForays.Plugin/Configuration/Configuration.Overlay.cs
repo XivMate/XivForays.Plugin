@@ -1,58 +1,68 @@
 using System;
+using System.Runtime.Serialization;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Configuration;
 
-/// <summary>
-/// Collector overlay settings (0.0.0.16). Every feature is off by default (the "Spawns now only" filters are on); a saved config from 0.0.0.15 or older has no
-/// such keys, so the initializers below apply and the overlay stays off. Dependency-free so it can be unit tested.
-/// </summary>
+/// <summary>Collector settings. Recording consent is independent of all three displays.</summary>
 public partial class Configuration
 {
-    /// <summary>Master switch. Off = no downloads, no window, no drawing, no extra scan work.</summary>
-    public bool OverlayEnabled { get; set; } = false;
+    public bool OverlayGameEnabled { get; set; } = true;
+    public bool OverlayMapEnabled { get; set; } = true;
+    public bool OverlayWindowEnabled { get; set; }
 
-    /// <summary>1. Nearby needed list window.</summary>
-    public bool OverlayNearbyList { get; set; } = false;
+    // The master and numbered options are read only during migration.
+    public bool OverlayEnabled { get; set; }
+    public bool OverlayNearbyList { get; set; }
+    public bool OverlayRange { get; set; }
+    public bool OverlayLocalConfirm { get; set; }
+    public bool OverlayMap { get; set; }
+    public bool OverlayConditions { get; set; }
+    public bool OverlayHidden { get; set; }
 
-    /// <summary>1. The game points to the row picked in the list: a marker, a ground guide and an edge arrow.</summary>
+    // Read the old empty-point choice separately regardless of JSON key order. Version 2 saves
+    // both names with the single marker choice so the two can no longer disagree on disk.
+    private bool legacyEmptyPoints;
+    public bool OverlayEmptyPoints
+    {
+        get => OverlaySettingsVersion < 2 ? legacyEmptyPoints : OverlayEnemyMarkers;
+        set => legacyEmptyPoints = value;
+    }
+
     public bool OverlayPointer { get; set; } = true;
 
-    /// <summary>2. Respawn countdown on spots of enemies that just died.</summary>
-    public bool OverlayRespawn { get; set; } = false;
+    // Missing keys meant off in older profiles. These two options start on for new installs.
+    private bool? respawn;
+    private bool? enemyMarkers;
 
-    /// <summary>3. Range and readiness of the selected or pinned point.</summary>
-    public bool OverlayRange { get; set; } = false;
+    public bool OverlayRespawn
+    {
+        get => respawn ?? OverlaySettingsVersion >= 2;
+        set => respawn = value;
+    }
 
-    /// <summary>4. Instant "Confirmed locally" feedback.</summary>
-    public bool OverlayLocalConfirm { get; set; } = false;
+    public bool OverlayEnemyMarkers
+    {
+        get => enemyMarkers ?? OverlaySettingsVersion >= 2;
+        set => enemyMarkers = value;
+    }
 
-    /// <summary>5. Status markers over visible enemies.</summary>
-    public bool OverlayEnemyMarkers { get; set; } = false;
-
-    /// <summary>5. Also mark enemies whose point is already Confirmed.</summary>
     public bool OverlayShowConfirmed { get; set; } = false;
 
-    /// <summary>6. Markers on empty spawn points still needed.</summary>
-    public bool OverlayEmptyPoints { get; set; } = false;
-
-    /// <summary>7. Pack watch: the spawn points of a killed pack, the spot that keeps all of them in range.</summary>
+    /// <summary>Pack watch: the spawn points of a killed pack, the spot that keeps all of them in range.</summary>
     public bool OverlayPackWatch { get; set; } = false;
 
-    /// <summary>7. Pack watch keep-within radius (yalms, 50 to 80, default 60: a margin under the 80 y rule).</summary>
+    /// <summary>Missing from older profiles, so they also start with just own and party kills.</summary>
+    public bool OverlayPackEveryoneNearby { get; set; } = false;
+
+    /// <summary>Pack watch keep-within radius (yalms, 50 to 80, default 60: a margin under the 80 y rule).</summary>
     public float OverlayPackRadius { get; set; } = PackWatch.DefaultRadius;
 
-    /// <summary>7. Pack watch: a small ring at each waiting spawn point as well as the one area (off by default).</summary>
+    /// <summary>Pack watch: a small ring at each waiting spawn point as well as the one area (off by default).</summary>
     public bool OverlayPackRings { get; set; } = false;
 
     /// <summary>Single-point ground circles (80 y watch, 70 y photo) around the selected point, under Pack watch.</summary>
     public bool OverlayRings { get; set; } = false;
-
-    /// <summary>8. Spawn condition text, greyed when known unavailable.</summary>
-    public bool OverlayConditions { get; set; } = false;
-
-    /// <summary>9. Spawn points on the in-game area map.</summary>
-    public bool OverlayMap { get; set; } = false;
 
     public bool OverlayMapConfirmed { get; set; } = false;
     public bool OverlayMapToConfirm { get; set; } = true;
@@ -60,21 +70,21 @@ public partial class Configuration
     public bool OverlayMapNeverSeen { get; set; } = true;
 
     /// <summary>
-    /// 9. Hide points whose condition (night, weather, FATE) is known to be unmet now. On by default; a config saved
+    /// Hide points whose condition (night, weather, FATE) is known to be unmet now. On by default; a config saved
     /// before overlay settings version 1 stored false here without the choice being made, so <see cref="MigrateOverlay"/> turns it on.
     /// </summary>
     public bool OverlayMapSpawnsNow { get; set; } = true;
 
-    /// <summary>1. The nearby list leaves out points whose condition is known to be unmet now (the picked row stays).</summary>
+    /// <summary>The nearby list leaves out points whose condition is known to be unmet now (the picked row stays).</summary>
     public bool OverlayListSpawnsNow { get; set; } = true;
 
-    /// <summary>5 and 6. Markers in the world leave out points whose condition is known to be unmet now (the picked point stays).</summary>
+    /// <summary>Markers in the world leave out points whose condition is known to be unmet now (the picked point stays).</summary>
     public bool OverlayWorldSpawnsNow { get; set; } = true;
 
-    /// <summary>9. Only points of recently killed enemies that wait for their respawn.</summary>
+    /// <summary>Only points of recently killed enemies that wait for their respawn.</summary>
     public bool OverlayMapPendingOnly { get; set; } = false;
 
-    /// <summary>9. Markers drawn per map view at most (the nearest to the player first).</summary>
+    /// <summary>Markers drawn per map view at most (the nearest to the player first).</summary>
     public int OverlayMapMaxMarkers { get; set; } = MapRates.DefaultMaxMarkers;
 
     /// <summary>World markers are drawn within this distance of the player (yalms, 20 to 150).</summary>
@@ -86,99 +96,98 @@ public partial class Configuration
     public int OverlayListRows { get; set; } = OverlayRates.MaxListRows;
     public bool OverlayHideInCombat { get; set; } = false;
 
-    /// <summary>Quick "Hide overlay": hides the drawing and the window but keeps the settings and the data.</summary>
-    public bool OverlayHidden { get; set; } = false;
+    public const int CurrentOverlayVersion = 3;
+    public int OverlaySettingsVersion { get; set; } = CurrentOverlayVersion;
 
-    /// <summary>The overlay settings version this build writes.</summary>
-    public const int CurrentOverlayVersion = 1;
+    // A new object uses today's defaults. A saved profile without a version predates version 1.
+    [OnDeserializing]
+    private void BeforeOverlayLoad(StreamingContext context) => OverlaySettingsVersion = 0;
 
-    /// <summary>
-    /// Version of the overlay settings in this config. A config saved before version 1 has no such key and reads 0.
-    /// Kept apart from the Dalamud <c>Version</c> so this file stays dependency-free.
-    /// </summary>
-    public int OverlaySettingsVersion { get; set; } = 0;
-
-    /// <summary>
-    /// Brings a loaded config up to <see cref="CurrentOverlayVersion"/>. Version 1: "Spawns now only" on the map is on
-    /// by default, also for configs that stored the old default (false). Returns true when something changed and the
-    /// config should be saved.
-    /// </summary>
     public bool MigrateOverlay()
     {
         if (OverlaySettingsVersion >= CurrentOverlayVersion)
             return false;
-        if (OverlaySettingsVersion < 1)
-            OverlayMapSpawnsNow = true;
+        if (OverlaySettingsVersion < 2)
+            MigrateDisplays();
+        OverlayRings = false;
         OverlaySettingsVersion = CurrentOverlayVersion;
         return true;
     }
 
+    private void MigrateDisplays()
+    {
+        if (OverlaySettingsVersion < 1)
+            OverlayMapSpawnsNow = true;
+
+        // Preserve the old effective passes, including the pointer and the window's status panels.
+        OverlayGameEnabled = OverlayEnabled && (OverlayNearbyList && OverlayPointer || OverlayRespawn ||
+            OverlayLocalConfirm || OverlayEnemyMarkers || OverlayEmptyPoints || OverlayPackWatch || OverlayRings);
+        OverlayMapEnabled = OverlayEnabled && OverlayMap;
+        OverlayWindowEnabled = OverlayEnabled && (OverlayNearbyList || OverlayRange || OverlayRespawn ||
+            OverlayLocalConfirm || OverlayPackWatch || OverlayMap);
+        OverlayHidden = false;
+        respawn ??= false;
+        OverlayEnemyMarkers = OverlayEnemyMarkers || OverlayEmptyPoints;
+    }
+
     /// <summary>The settings in force, with every value clamped to its range.</summary>
     internal OverlayFeatures OverlayFeatures => new(
-        OverlayEnabled,
-        OverlayEnabled && OverlayNearbyList,
-        OverlayEnabled && OverlayNearbyList && OverlayPointer,
-        OverlayEnabled && OverlayRespawn,
-        OverlayEnabled && OverlayRange,
-        OverlayEnabled && OverlayLocalConfirm,
-        OverlayEnabled && OverlayEnemyMarkers,
-        OverlayEnabled && OverlayEnemyMarkers && OverlayShowConfirmed,
-        OverlayEnabled && OverlayEmptyPoints,
-        OverlayEnabled && OverlayPackWatch,
+        OverlayGameEnabled,
+        OverlayWindowEnabled,
+        OverlayWindowEnabled && OverlayGameEnabled && OverlayPointer,
+        OverlayGameEnabled && OverlayRespawn,
+        OverlayGameEnabled && OverlayEnemyMarkers,
+        OverlayGameEnabled && OverlayEnemyMarkers && OverlayShowConfirmed,
+        OverlayGameEnabled && OverlayPackWatch,
         Math.Clamp(float.IsFinite(OverlayPackRadius) ? OverlayPackRadius : PackWatch.DefaultRadius, PackWatch.MinRadius, PackWatch.MaxRadius),
-        OverlayEnabled && OverlayRings,
-        OverlayEnabled && OverlayConditions,
+        OverlayGameEnabled && OverlayRings,
         Math.Clamp(float.IsFinite(OverlayDisplayYalms) ? OverlayDisplayYalms : OverlayRates.DefaultDisplayYalms, 20f, OverlayRates.MaxDisplayYalms),
         Math.Clamp(float.IsFinite(OverlayMarkerScale) ? OverlayMarkerScale : 1f, 0.5f, 2f),
         Math.Clamp(float.IsFinite(OverlayOpacity) ? OverlayOpacity : 0.9f, 0.2f, 1f),
         Math.Clamp(OverlayMaxMarkers, 8, OverlayRates.DefaultMaxMarkers),
         Math.Clamp(OverlayListRows, OverlayRates.MinListRows, OverlayRates.MaxListRows),
         OverlayHideInCombat,
-        OverlayHidden,
-        OverlayEnabled && OverlayMap,
+        OverlayMapEnabled,
         new MapFilter(OverlayMapConfirmed, OverlayMapToConfirm, OverlayMapWalkPast, OverlayMapNeverSeen, OverlayMapSpawnsNow,
             OverlayMapPendingOnly),
         Math.Clamp(OverlayMapMaxMarkers, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers),
-        OverlayEnabled && OverlayNearbyList && OverlayListSpawnsNow,
-        OverlayEnabled && OverlayWorldSpawnsNow,
-        OverlayEnabled && OverlayPackWatch && OverlayPackRings);
+        OverlayWindowEnabled && OverlayListSpawnsNow,
+        OverlayGameEnabled && OverlayWorldSpawnsNow,
+        OverlayGameEnabled && OverlayPackWatch && OverlayPackRings,
+        OverlayGameEnabled && OverlayPackWatch && OverlayPackEveryoneNearby);
 }
 
-/// <summary>The overlay settings as one value (master switch already applied to each feature).</summary>
+/// <summary>Effective features, with each display's switch already applied.</summary>
 internal readonly record struct OverlayFeatures(
-    bool Enabled,
-    bool NearbyList,
+    bool DrawsWorld,
+    bool DrawWindow,
     bool Pointer,
     bool Respawn,
-    bool Range,
-    bool LocalConfirm,
     bool EnemyMarkers,
     bool ShowConfirmed,
-    bool EmptyPoints,
     bool PackWatch,
     float PackRadius,
     bool Rings,
-    bool Conditions,
     float DisplayYalms,
     float MarkerScale,
     float Opacity,
     int MaxMarkers,
     int ListRows,
     bool HideInCombat,
-    bool Hidden,
     bool Map,
     MapFilter MapFilter,
     int MapMaxMarkers,
     bool ListSpawnsNow,
     bool WorldSpawnsNow,
-    bool PackRings = false)
+    bool PackRings = false,
+    bool PackEveryoneNearby = false)
 {
-    /// <summary>The coverage file is downloaded only when the master switch is on.</summary>
+    public bool Enabled => DrawsWorld || Map || DrawWindow;
     public bool NeedsDownload => Enabled;
-
-    /// <summary>The enemy scan feeds the overlay only when a feature uses live enemies.</summary>
-    public bool NeedsScan => Enabled && (NearbyList || Respawn || Range || LocalConfirm || EnemyMarkers || EmptyPoints || PackWatch || Rings || Map);
-
-    /// <summary>Something is drawn into the game view.</summary>
-    public bool DrawsWorld => Enabled && (Pointer || Respawn || LocalConfirm || EnemyMarkers || EmptyPoints || PackWatch || Rings);
+    public bool NeedsScan => Enabled;
+    public bool LocalConfirm => Enabled;
+    public bool NearbyList => DrawWindow;
+    public bool Range => DrawWindow;
+    public bool Conditions => DrawWindow;
+    public bool EmptyPoints => EnemyMarkers;
 }

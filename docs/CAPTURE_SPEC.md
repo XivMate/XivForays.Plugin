@@ -44,6 +44,23 @@ Recording remains opt-in. The zone gate (`Core/ForayZones.cs`, 0.0.0.12) uses te
 
 The original two POST routes retain their JSON shape and collection layout. Live enemy rows refresh the native foray level at each sample and drop stale dead rows. Zero still means the native value is unavailable. Mutation and adaptation are checked independently against status IDs resolved from the English game sheet. The legacy FATE endpoint still accepts observed disappearance as a completion and uses the initial centre and radius for compatibility.
 
+The legacy POST roots are `Fate` at `fateended` and a list of `EnemyPosition` at `enemyposition`. Both include
+visit, map, territory, coordinates and timing. FATE includes the game name, level and radius. The optional
+reward child (including item names) is left null. Optional legacy enemy snapshots include monster names,
+element, level, adaptation, mutation and combat. These routes use web JSON defaults, including nulls.
+
+The destination is configurable in settings, which also store the API key. POST requests accept HTTPS or
+loopback HTTP without redirects or cookies. Only the canonical host `web.xivforays.com` and loopback get
+the key. Other HTTPS hosts can receive unauthenticated payloads, with one warning per client and no URL.
+The user agent includes the plugin version. The destination can associate requests by network origin,
+credential, time and capture session.
+
+The Dalamud settings are the only file the friends build saves (`NoFilesTests` checks the built plugin). Its log lines go to Dalamud's own log.
+The separate public coverage request includes the version and can send If-None-Match or If-Modified-Since,
+without the key. The overlay can read position before returning on unsupported maps. Release host logs
+include upload status and errors, performance counters, pose and distance summaries, and context summaries
+(job, levels, board, chain, group and status counts, death state and instance timing).
+
 ### One recorder per game process (single-instance lease)
 
 Two copies of the plugin loaded in one game (a development and a release copy, or a reload leftover) used to record the same visit twice. One copy now records; the others stand by. Two game clients are two processes and both keep recording.
@@ -66,43 +83,218 @@ Two copies of the plugin loaded in one game (a development and a release copy, o
 ### Versioned observations
 
 Kettle validation: release and development builds allow game builds `2026.11.03.0000.0000` and
-`2026.11.25.0000.0000` in Pagos and Pyros. On each light notice and 1 s tick, local
-development logs record the raw director and block addresses plus yield and bar. Observer record kinds 20 and 22
-append `director`, `block`, `yield`, `bar`, `unverified=1`, preserving existing fields and their order. Missing values
-are `-`. These raw addresses are not uploaded. Debug shows `kettle value read: unverified` while enabled. The gate,
-failure handling and remaining in-game checks are described in [kettle light](KETTLE_LIGHT.md).
+`2026.11.25.0000.0000` in Pagos and Pyros. Development address logging (director, block, yield and bar)
+requires the unverified-build gate. Neither listed version activates that path. Addresses stay local.
+See [kettle light](KETTLE_LIGHT.md) for checks.
 
-`POST /api/forays/observations` carries an object with `schemaVersion: 1`, a random `batchId` GUID and an `observations` array of 1–256 typed records. JSON property names use camelCase. Omitted optional fields mean unavailable or inapplicable. Every record carries numeric `kind`, `observedAtMs` (UTC Unix milliseconds), `visitId`, `territoryId`, `mapId` and optional `weatherId` and `shownWeatherId`. `weatherId` is the CALCULATED weather: the standard Eorzea weather hash of the UTC time (8 Eorzea hour periods) against the zone's weather rate table (TerritoryType.WeatherRate, read from the game sheets at runtime; cumulative rates), so it is correct even when the client shows a different weather (for example while the Ovni NM is up in Hydatos). `shownWeatherId` is the weather row the client is showing; it is absent when none, and differs from `weatherId` when the game overrides the display. Before this change `weatherId` was the live client weather row. In Eureka, player context includes current and effective elemental levels and a synced flag when available. In Occult Crescent, it includes current and effective Knowledge Levels. Both values come from the game's content-value keys. No generic job level substitutes for an unavailable elemental or Knowledge Level.
+Capture revision 40 adds [Occult Crescent payouts and award order](#occult-crescent-payouts-and-award-order-capture-revision-40) and `deathPacketSecondBy` on kind 36.
+
+Capture revision 39 adds [Occult Crescent collector capture](#occult-crescent-collector-capture-capture-revision-39).
+
+Capture revision 36 limits quest activity to the four Eureka quests (see
+[Eureka quest activity](#eureka-quest-activity-kinds-32-to-35)) and tightens `link-v3` in the Bozja fields: a death that
+already paid blocks older deaths, the memory quest excuses only its own three items, a defeat name shared by two enemy
+types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs` is read only when the reward arrives:
+in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
+without a window, leaves it absent.
+
+Capture revision 35 adds `mettleBuffs` to Bozjan Southern Front and Zadnor rewards: kind 9 with
+`lootSource` 2 (skirmish) or 3 (critical engagement) and kind 24. It holds the recorder's own
+mettle buffs when the reward arrived as `[[statusId, param, timeLeftDs]]`. The only one known is
+High Morale (status 2365). An empty array means the status list was read and none was active.
+An absent field means unknown, including every record before revision 35. The first pickup of a
+skirmish or critical engagement block also carries `mettleGain`, the amount from LogMessage row 9635.
+
+Capture revision 34 includes the recorder in `partyTotal`. In the Bozja fields it matches own
+and party defeat notices to death packets by enemy type and killer category, and lets cluster
+pickups link to either kind of kill.
+
+Capture revision 33 introduced `link-v3` for [Bozja field enemy links](#bozja-field-attribution).
+Linked kind 9 records distinguish own kills (`linkKind=1`) from party kills (`linkKind=2`).
+
+Capture revision 32 adds kind 36, recorder position and party counts on kinds 9 and 13, and
+the zone server number in both builds. In every recordable foray the plugin takes the following
+readings on the framework thread while sharing is enabled.
+
+- A battle NPC death packet produces one kind 36 even without a defeat notice. A corresponding
+  kind 13 is a separate notice. Count the death once. The live ledger and the Bozja pickup route
+  both restrict category 6 candidates to the battle NPC entity range. Player deaths cannot be candidates.
+  Join `pktOrderDeathSeq`, each `pktCandidates` entry and `pktOwnerSeq` to kind 36 `pktSeq` within
+  the same `captureSession` and `visitId`. This identifies a packet, without assigning drop credit.
+  The record keeps its key even if the notice linker goes offline.
+- Kind 36 takes `gameId` from the visible combatant's BNpcBase or, after disappearance, the last
+  live type for the entity in this visit. A cache hit cannot establish the object generation.
+  Missing types stay absent. `deathPacketDefeatBy` uses the kind 13 classifier, including pet owner
+  lookup, with 0 unknown, 1 self, 2 party and 3 other player. `deathDistance` is the 3D distance
+  in yalms from the recorder to the visible enemy, absent without two finite positions.
+  No positions, runtime identifiers, player details, notice text or reward links enter kind 36.
+- The in-memory upload queue admits up to 5,000 kind 36 rows per visit. At the limit the newest
+  replaces the oldest pending death of that visit. If none remains pending, the new death is dropped.
+  Batches already sent or awaiting retry retain their contents. Debug technical details count both
+  kinds of limit drops since load. This limit, capture gaps, opt-out and ordinary upload loss can
+  leave missing join targets. A missing target gives no evidence of who made the kill.
+- Kind 9 receipts and kind 13 defeats, including open notices, keep `playerX`, `playerY`, `playerZ`
+  at notice time, before any matching hold. Kind 13 `x`, `y`, `z` still describe the enemy.
+  From revision 34, `partyTotal` includes the recorder and unloaded members (1 solo, 2 in a duo).
+  Revisions 32 and 33 excluded the recorder (0 solo). `partyWithin30` counts only other members
+  with a visible position at most 30 yalms away in 3D (0 solo).
+  A changing or unreadable roster omits both counts. Invalid recorder coordinates omit the position
+  and near count. Only counts leave the callback. No party positions or identifiers are sent.
+
+Capture revision 31 uses numeric defeat and chain notices in every foray. An English system
+line can no longer count an extra kill, suppress a chain row or clear the defeat warning.
+Personal pickup rows 1232, 1233, 2071 and 2072 now also feed both Horns and Delubrum Reginae.
+The item fallback uses the same local-source and link checks in every language. Known coffer
+event objects use their base IDs first. The light table selects EXP buffs by status ID before
+looking up local labels. The upload schema is unchanged.
+
+Capture revision 30 added two optional numbers to the kind 14 heartbeat. API 15 exposes no
+documented channel mapping for the log tab settings. The check uses existing callbacks while
+recording in a foray. It never reads chat tab contents or changes filters.
+
+- `lootSilent` checks local item and cluster awards (ActorControl 517, rows 1232, 1233 and 4576)
+  against local loot channel lines. A numbered pickup row can still record a drop without that line.
+- `defeatSilent` checks battle NPC death packets (category 6) naming the local killer against
+  own defeat notices (row 557 only from revision 31). A visible death or an English line cannot clear it.
+- Each is 1 after three seconds without a notice following the first outstanding packet,
+  0 once a notice arrives, omitted until either happens. Further packets do not extend the wait.
+  A notice clears the whole channel's warning. Visit and recording changes reset the check.
+  Loot checks the local channel tag before parsing, even when a line is refused. Defeat checks
+  structured source and target information. Either callback can arrive while printing is hidden.
+  A missing callback can also cause silence. The warning in the main window and Debug tab
+  prompts a filter check and does not change capture or establish whether a specific drop was lost.
+
+Capture revision 29 binds [Bozja field pack kills](#bozja-field-attribution) by death packet
+and pairs complete groups of repeated awards and pickup rows in order.
+
+Capture revision 28 uses packet order for [Bozja field enemy links](#bozja-field-attribution)
+(`link-v2`). The two-second limit is a sanity check on the selected death.
+
+Capture revision 27 limits [Bozja field quest context](#quest-context) to open relic quest IDs.
+
+Capture revision 26 drops dialogue from unknown named speakers across all NPC channels and removes
+queued records when their recording scope is turned off. The notice formats for kinds 23 and 34 are unchanged.
+
+Both chat callbacks check the channel through `NoticeGate` before reading sender or text. Private channels
+(tells, party, alliance, FC, linkshells, cross-world linkshells, say, shout, yell, novice network, emotes
+and echo) stop at the type check. System, error and loot fallbacks use source and place checks. NPC
+channels have a separate source check. The plugin does not read friend lists or retainer inventories.
+Defeat source and party names and home worlds are compared locally for attribution.
+
+`LogMessage` rows are game system templates. `NoticeGate.Log` admits every row. For unlisted rows the
+only parameter access is `TryGetIntParameter`. Neither the capture handler nor the development observer
+reads string parameters or text from those rows. The observer records integers and marks other slots
+with a dash. Defeat attribution uses entity metadata. Only the exchange handler reads item links from string
+parameters, using the item expressions in the listed exchange templates.
+
+`POST /api/forays/observations` carries an object with `schemaVersion: 1`, a random `batchId` GUID, `captureRevision` and an `observations` array of 1 to 256 typed records. JSON property names use camelCase. Omitted optional fields mean unavailable or inapplicable. Every record carries numeric `kind`, `observedAtMs` (UTC Unix milliseconds), `visitId`, `territoryId`, `mapId` and optional `weatherId` and `shownWeatherId`. `weatherId` is the CALCULATED weather: the standard Eorzea weather hash of the UTC time (8 Eorzea hour periods) against the zone's weather rate table (TerritoryType.WeatherRate, read from the game sheets at runtime; cumulative rates), so it is correct even when the client shows a different weather (for example while the Ovni NM is up in Hydatos). `shownWeatherId` is the weather row the client is showing; it is absent when none, and differs from `weatherId` when the game overrides the display. Before this change `weatherId` was the live client weather row. In Eureka, player context includes current and effective elemental levels and a synced flag when available. In Occult Crescent, it includes current and effective Knowledge Levels. Both values come from the game's content-value keys. No generic job level substitutes for an unavailable elemental or Knowledge Level.
 
 | Kind | Trigger and specific fields |
 | --- | --- |
 | 1–4 enemy appeared / sampled / died / disappeared | Scan every 500 ms (local). A sample is recorded only when elemental/Knowledge Level, mutation/adaptation, model ID or scale changes, when the enemy moved 15 yalms since its last record, and once every 30 seconds per live enemy (0.0.0.12; was every 5 s). Includes base ID (`gameId`), random `enemyTrackId`, XYZ, `modelCharaId` and `modelScale` (0.0.0.12), applicable elemental/Knowledge Level and element ID, combat level, mutation/adaptation flags and current combat heuristic. A visible transition to zero HP produces a death. Disappearance uses the last observed XYZ and the time/weather when loss was noticed. Visits do not share enemy IDs. |
 | 5–8 FATE first seen running / updated / terminal / disappeared | Poll every second (0.0.0.19; was every 500 ms). Includes FATE ID, observed centre/radius, game start epoch seconds, progress and state. Emits an update on progress or geometry changes. Ended/Failed is terminal. A missing or replaced entry is a separate observation. |
-| 9 loot | Item and quantity from LogMessage rows 657, 3538 and 3599 or the loot chat notice (from 0.0.0.23 in any client language: the loot channel, from the local player, with exactly one item link is an item pickup; the quantity is the number printed outside the item name, else 1; English text that is not "You obtain" is never taken, except the own-name form: when the chat shows the player's own name, "[own name] obtains ..." with the name in full ("First Last"), "First L.", "F. Last" or "F. L." form (the Log Window "Name Display Type" setting: the game writes "You" only when the name it would print equals the full name, so Surname Abbreviated, Forename Abbreviated and Initials print the abbreviated own name) is read as "You obtain ...", compared in memory with the local player's name and never stored, and only on a line the game tags as the local player's own (the chat source tag; a party member whose abbreviated name or initials equal ours is tagged as not ours and refused) (capture revision 22; the old item rows 657, 3538 and 3599 are not seen for item pickups; from capture revision 23 in Eureka the game message rows 1232 and 1233 (item, quantity; 1232 carries none) and 2071 and 2072 (FATE reward lines) are the first item route in every client language and the chat line is the fallback, paired by item and quantity so a pickup is one record, see [Item pickup rows](#item-pickup-rows-capture-revision-23)); no text is kept or sent), with `noticeRow` when structured, and the receiver's `chainNumber` and `chainAgeMs` at receipt. A FATE finish within the 5 s window supplies `fateRewardCandidateId` and leaves the item source open. The player reward window can support the item in kind 24. For Eureka loot from the chat line or other rows, keep the source open even when there is only one local kill, since a party drop outside view can produce the same receipt; a pickup from row 1232 or 1233 whose award packet links to one death is tied to that enemy (a Linked row carries `defeatTrackId` and the `pkt*` fields but not `defeatBy`, and keeps `expLinkMethod` open; verdicts 3 and 4, GroupedDeathAndFate and FateAssociated, leave `defeatTrackId` empty; `pktCandidates` lists at most 8 deaths, oldest first). When the chat line comes before its row, the row enriches the record the chat made while it is still in the 1 s burst hold (row id, row tick, award packet pairing and so the kill link and FATE id); if that record already left the hold the row is counted in Debug as "row after chat, record gone" and the record stays chat-only with its open link. Elsewhere a single local defeat within 5 s can supply `defeatTrackId`, `defeatBy` and `defeatAgeMs`. Multiple candidates leave the source open. An accepted link can wait up to 1.5 s for the enemy lookup and retains the receipt's original `observedAtMs`. Capture revision 17 adds `lootKillChainNumber` and `lootChainTierCrossed` for loot with a defeat track. See [Defeat, EXP, chain and loot notice linking](#defeat-exp-chain-and-loot-notice-linking). |
-| 10 chain | The EXP chain notice (LogMessage row 549 or the matching English fallback) contributes the chain number and current context. From 0.0.0.15 it carries `defeatTrackId` / `defeatAgeMs` / `defeatBy` when linked. Capture revision 15 uses an independent newest-first queue and keeps uncertain matches open. See [EXP and chain defeat pairing](#defeat-exp-chain-and-loot-notice-linking). From the field work build: `chainEvent` 1 = an "EXP chain #n" notice (absent before), 2 = chain end. A chain end has `chainNumber` = the last notice number this visit (absent if none was seen), no `chainSecondsLeft`, no defeat link, and `chainEndCause`: 1 timed out, 2 the maximum chain (a notice with 0 seconds left; never the number alone) was reached and then expired, 3 the visit changed while the chain could still run (a chain whose timer had already run out when the change was seen ends as 1 or 2 at its estimated expiry). A notice whose seconds parameter is missing has no `chainSecondsLeft`. Its time is the latest evidence (a running timer sample, UIState.Chain on the 1 s signal tick, or a chain notice) plus its remaining seconds, capped at the sample or notice that saw the end; for cause 3 the last running sample, with the old visit's context. A notice that starts a new chain between two samples ends the old chain first; a chain seen only on the timer that ran out before a new chain's notice ends at its estimated expiry with no `chainNumber`. Unticking the zone's content clears a followed chain without a record. An end clears the sampled chain number and age for its current visit. Until the next notice, chain readings (including kinds 9, 13 and 25) are 0 with no age even if the timer is running. An end from a departed visit does not clear the current visit's chain. An end clears eligible defeats through the supported expiry. With an uncertain boundary, nearby defeats stay eligible as open proposals. Earlier chain notices awaiting enemy resolution keep their saved evidence. |
+| 9 loot | For 920 and 975 use the [field rules](#bozja-field-attribution). Other zones follow these rules. Item and quantity come from LogMessage rows 657, 3538 and 3599 (quantity first), 1232, 1233, 2071 and 2072 (item first), or 1258 and 1605 (gil). The local loot fallback requires one nonzero item link or an exact English gil receipt. All clients use the same rule. An English pickup can start with the second person or an own-name form checked locally. Other English subjects with the pickup verb and lines starting with "You " or "Your " that fail that check are rejected. Other formats take the first number outside the localized item name or default to one. Unrecognized lines with one link can be misclassified. No text is sent. Records carry `noticeRow` when structured, and the receiver's `chainNumber` and `chainAgeMs` at receipt. A FATE finish within the 5 s window supplies `fateRewardCandidateId` and leaves the item source open. The player reward window can support the item in kind 24. For Eureka loot from the chat line or other rows, keep the source open even when there is only one local kill, since a party drop outside view can produce the same receipt; a pickup from row 1232 or 1233 whose award packet links to one death is tied to that enemy (a Linked row carries `defeatTrackId` and the `pkt*` fields but not `defeatBy`, and keeps `expLinkMethod` open; verdicts 3 and 4, GroupedDeathAndFate and FateAssociated, leave `defeatTrackId` empty; `pktCandidates` lists at most 8 deaths, oldest first). In Eureka, when the chat line comes before its row, the row enriches the record the chat made while it is still in the 1 s burst hold (row id, item, quantity, row tick and packet evidence). If that record already left the hold the row is counted in Debug as "row after chat, record gone" and the record stays chat-only with its open link. Elsewhere a single local defeat within 5 s can supply `defeatTrackId`, `defeatBy` and `defeatAgeMs`. Multiple candidates leave the source open. An accepted link can wait up to 1.5 s for the enemy lookup and retains the receipt's original `observedAtMs`. Capture revision 17 adds `lootKillChainNumber` and `lootChainTierCrossed` for loot with a defeat track. See [Defeat, EXP, chain and loot notice linking](#defeat-exp-chain-and-loot-notice-linking). |
+| 10 chain | For 920 and 975 use the [field rules](#bozja-field-attribution). Other zones follow these rules. The EXP chain notice (LogMessage row 549) contributes the chain number and current context. From 0.0.0.15 it carries `defeatTrackId` / `defeatAgeMs` / `defeatBy` when linked. Capture revision 15 uses an independent newest-first queue and keeps uncertain matches open. See [EXP and chain defeat pairing](#defeat-exp-chain-and-loot-notice-linking). From the field work build: `chainEvent` 1 = an "EXP chain #n" notice (absent before), 2 = chain end. A chain end has `chainNumber` = the last notice number this visit (absent if none was seen), no `chainSecondsLeft`, no defeat link, and `chainEndCause`: 1 timed out, 2 the maximum chain (a notice with 0 seconds left; never the number alone) was reached and then expired, 3 the visit changed while the chain could still run (a chain whose timer had already run out when the change was seen ends as 1 or 2 at its estimated expiry). A notice whose seconds parameter is missing has no `chainSecondsLeft`. Its time is the latest evidence (a running timer sample, UIState.Chain on the 1 s signal tick, or a chain notice) plus its remaining seconds, capped at the sample or notice that saw the end; for cause 3 the last running sample, with the old visit's context. A notice that starts a new chain between two samples ends the old chain first; a chain seen only on the timer that ran out before a new chain's notice ends at its estimated expiry with no `chainNumber`. Unticking the zone's content clears a followed chain without a record. An end clears the sampled chain number and age for its current visit. Until the next notice, chain readings (including kinds 9, 13 and 25) are 0 with no age even if the timer is running. An end from a departed visit does not clear the current visit's chain. An end clears eligible defeats through the supported expiry. With an uncertain boundary, nearby defeats stay eligible as open proposals. Earlier chain notices awaiting enemy resolution keep their saved evidence. |
 | 11 treasure | Poll every second. Reports recognized coffers, Happy Bunnies, pots and carrots by base ID and world XYZ. From capture revision 11, every record includes `objectId` (unsigned 64-bit runtime treasure object ID). Bunnies report only their first sighting while present in the object table and report again if they leave and return. Coffers, pots and carrots report on first visibility or movement of at least two world units from the last record. `treasureKind` 1/2/3/4 means coffer/bunny/pot/carrot. `treasureGrade` 1/2/3 means bronze/silver/gold where the model or static name identifies it. Missing grade means unknown or inapplicable. |
 | 12 Critical Encounter | Poll native dynamic events every second in the Horns and, from 0.0.0.12, in Bozjan Southern Front and Zadnor (the Bozja director's `DynamicEventContainer`; verify in game). Emits first visibility, changed state/start/progress/geometry and an inactive edge if an entry disappears. Includes dynamic event ID, native start timestamp, seconds left when present, progress, state and marker centre/radius when populated. State values 0/1/2/3 mean inactive/register/warmup/battle. |
-| 13 self defeat | A LogMessage row 557 or matching English self-defeat notice, with player levels and weather. `defeatBy` is 1 for own, 2 for party and 3 for another player. `noticeDefeatBy` preserves the notice category. A unique compatible ActorControl death event supplies the enemy entity and, when recognised, `deathPacketDefeatBy`. A category conflict or unresolved overlap keeps the original notice category and omits the enemy track. The resolved fields are `enemyTrackId`, `gameId`, `layoutId`, `form` (bits 1 mutated, 2 adapted), `isMutated`, `isAdapted`, levels, XYZ and `fateId`. `enemyMatch` is 0 none, 1 historical single-name match, 2 nearest name match, 3 unique fresh corpse without a name match, 4 nearest fresh corpse without a name match, 5 weak single-name corpse, 6 ActorControl death, or 7 open ActorControl evidence. `enemyCandidates` counts eligible enemies. The visible-corpse fallback samples for up to 1.5 s when the hook is installed and preserves any ambiguity found during retries. Named notices require a name match. Nearest and unnamed fallback matches keep the match evidence without claiming an enemy track. In Pagos and Pyros, the defeat uses its death's chain packet when linked or supported by the display ownership fallback below, with the receiver chain otherwise retained and the notice-based age unchanged. |
-| 14 recording active (0.0.0.12) | Every 30 seconds while recording: the local player's own XYZ plus the shared context (zone, map, weather, EL/KL, visit ID). No name, content ID, job or world. Absence of a spawn while heartbeats exist means someone was watching. From 0.0.0.15: `lootListening` (the loot and defeat notice hook is attached), so a kill with no loot record can count as "no drop". |
+| 13 self defeat | For 920 and 975 use the [field rules](#bozja-field-attribution). Other zones follow these rules. LogMessage row 557 supplies the defeat notice. The plugin adds player levels and weather. `defeatBy` is 1 for own, 2 for party and 3 for another player. `noticeDefeatBy` preserves the notice category. An ActorControl death supplies the enemy entity and, when recognised, `deathPacketDefeatBy`. For overlapping windows with the same name row, notices pair with tracked deaths in arrival order only when counts agree, every pair fits its window, every known killer category agrees and no evidence was lost to capacity. An unresolved burst keeps the original notice categories and omits enemy tracks. The resolved fields are `enemyTrackId`, `gameId`, `layoutId`, `form` (bits 1 mutated, 2 adapted), `isMutated`, `isAdapted`, levels, XYZ and `fateId`. `enemyMatch` is 0 none, 1 historical single-name match, 2 nearest name match, 3 unique fresh corpse without a name match, 4 nearest fresh corpse without a name match, 5 weak single-name corpse, 6 ActorControl death, or 7 open ActorControl evidence. `enemyCandidates` counts visible candidates, including zero on a packet match with no visible candidate. The visible-corpse fallback samples for up to 1.5 s when the hook is installed and preserves any ambiguity found during retries. Named notices require a name match. Nearest and unnamed fallback matches keep the match evidence without claiming an enemy track. In Pagos and Pyros, the defeat uses its death's chain packet when linked or supported by the display ownership fallback below, with the receiver chain otherwise retained and the notice-based age unchanged. |
+| 14 recording active (0.0.0.12) | Includes numeric game version when available. Every 30 seconds while recording: the local player's own XYZ plus the shared context (zone, map, weather, EL/KL, visit ID). No name, content ID, job or world. `lootListening` indicates hook attachment only. From revision 30, `lootSilent` and `defeatSilent` independently report 1 for silence or 0 for notices received, omitted when unknown. Hook attachment alone cannot establish a no-drop kill. |
 | 20 kettle light (0.0.0.18, Pagos and Pyros only) | LogMessage rows 9020 to 9027 (grade of light, 9027 = kettle full), 3743 (forge converted the light) and, when the value source can be read, a change or a drop (forge) of the kettle yield or bar. `noticeRow`, `lightTier` (1 feeble to 7 exploding star), `lightFull`, `forgeEmptied`, `lightYieldBefore`, `lightBarBefore`, `lightYieldAfter`, `lightBarAfter` (the game's kettle yield counter and light bar, raw), `lightDelta` (light gained: (yieldAfter - yieldBefore) * cap + barAfter - barBefore; absent when the cap is unknown or the yield dropped), `lightCap` (bar points per yield: 100, from 0.0.0.20; a forge drop gives no `lightDelta`), `lightSource` (1 notice, 2 value, 3 both). Link, 3.5 s window (a FATE completion noted up to 2 s after the change still counts, from 0.0.0.20): `lightLink` 0 none, 1 one kill, 2 one FATE completion, 3 ambiguous, with `lightCandidates` (and `lightCandidateTracks` when ambiguous), `lightLinkAgeMs`. Kill link: `gameId` (bnpc), `enemyCombatLevel`, `enemyElementalLevel`, `form`, `isMutated`, `isAdapted`, `defeatBy`, `defeatTrackId`, `chainNumber` and `chainAgeMs` (chain at the kill). FATE link: `fateRewardId`, `lightFateCredit` (1 inside the FATE radius at completion). `groupSize` (1 = solo). Ambiguous and unlinked records carry the chain at the light message. Kind 13 records in Pagos and Pyros use the same-kill packet chain when available and retain the notice-based `chainAgeMs`. The record is finished 1.6 s after the notice so late-resolved kills can link; its `observedAtMs` is the notice time. |
 | 21 Baldesion Arsenal portal | Scanned every 5 seconds (0.0.0.19; was every second), so the appear time can be up to 5 seconds late. Only on the Hydatos field map (territory 827, map 515), only while Eureka recording is ticked. An event object with base ID 2009726 ("Unstable Aetherial Node", blue) or 2009727 ("Stable Aetherial Node", red) entering the object table records `state` 1 once per object per visit, with `gameId` (the base ID), `portalColour` (1 blue, 2 red), world XYZ, `objectTrackId` (a random id for that object in this visit, never the game's object id) and the shared context (`weatherId`, `visitId`, `observedAtMs`). An object that is out of the table for 7.5 seconds (more than one scan; was 5 seconds) records `state` 0 with its last position, `observedAtMs` set to the last time it was seen, and `visibleMs` (first to last sighting). The same object back at the same spot (within 1 yalm) is the same appearance and is not recorded again, so a draw-range flicker adds nothing; the same object id at another spot is a new appearance. Leaving the field map closes any open portal. Out of draw range also removes an object from the table, so a gone record means "no longer visible", not "closed". |
-| 22 light gain (0.0.0.18) | Eureka light, Pagos and Pyros. On each light LogMessage row (9020 to 9026 feeble to exploding star = `gainType` 1 to 7, 9027 kettle full = 8, 3743 forge converted = 9; row ids only, no text) the amount is captured at the notice; the existing 1800 ms hold still finishes the other context fields. Carries `noticeRow`, `noticeParams` (integer parameters), the linked kill when one came 0 to 3000 ms before (`gameId`, `isMutated`, `isAdapted`, `form`, `defeatBy`, `defeatTrackId`, `gainKillGapMs`), `chainNumber` / `chainAgeMs`, `gainYieldBefore` / `gainBarBefore` / `gainYieldAfter` / `gainBarAfter` (the kettle value read from game memory, read only, verified game build 2026.11.03.0000.0000, plus the development-only unverified allowance above; absent when off), elemental level, effective level, synced flag, EXP and EXP needed before (`gain*Before`) and after (`gain*After`), and `situation` (the kind 19 context at the notice: chain timer, last chain number, party rows as numbers, level, allow-listed statuses including the EXP buffs). No world, name or id. From 0.0.0.20 it also carries the source of the light: `gainSource` 0 nothing linked, 1 a kill, 2 a FATE completion, 3 a kill and a FATE close together (not guessed); for a FATE, `fateRewardId` (the FATE id), `gainFateRank` (the kind 24 reward window tier: 1 gold, 2 silver, 3 bronze, 4 critical engagement; absent until the window has opened) and `gainFateGapMs` (ms from the FATE completion being noted to the light notice, negative when it was noted after; the window is 3.5 s before to 3 s after). A FATE-only gain has no `gameId` and no `chainNumber`. `gainAmount` is the light the gain added: (yieldAfter - yieldBefore) * 100 + barAfter - barBefore, exact when the value was read and the kettle did not fill (the bar runs 0 to 100 and carries into the next yield, so a gain that crosses the max is computed exactly); when the gain filled the kettle (yield 9, the bar is then set to 100) `gainAmount` is absent and `gainAtLeast` is the least it can have been. These sample-based values are the fallback only. With a paired kettle packet, the amount is fixed at the notice as described below. |
-| 23 notice net (0.0.0.18) | Eureka zones only. Every other LogMessage row id (from capture revision 23 not the item rows 1232, 1233, 2071 and 2072, which are kind 9) with its integer parameters (`noticeRow`, `noticeParams`), numbers only, no text. The same row and parameters are sent once per 60 s and at most 12 records leave per minute. Exists so a wrong light row can be found afterwards. |
+| 22 light gain (0.0.0.18) | Eureka light, Pagos and Pyros. On each light LogMessage row (9020 to 9026 feeble to exploding star = `gainType` 1 to 7, 9027 kettle full = 8, 3743 forge converted = 9; row ids only, no text) the amount is captured at the notice; the existing 1800 ms hold still finishes the other context fields. Carries `noticeRow`, `noticeParams` (integer parameters), the linked kill when one came 0 to 3000 ms before (`gameId`, `isMutated`, `isAdapted`, `form`, `defeatBy`, `defeatTrackId`, `gainKillGapMs`), `chainNumber` / `chainAgeMs`, `gainYieldBefore` / `gainBarBefore` / `gainYieldAfter` / `gainBarAfter` (the kettle value read from game memory, read only, on the two listed game builds; absent when off), elemental level, effective level, synced flag, EXP and EXP needed before (`gain*Before`) and after (`gain*After`), and `situation` (the kind 19 context at the notice: chain timer, last chain number, party rows as numbers, level, allow-listed statuses including the EXP buffs). No world, name or id. From 0.0.0.20 it also carries the source of the light: `gainSource` 0 nothing linked, 1 a kill, 2 a FATE completion, 3 a kill and a FATE close together (not guessed); for a FATE, `fateRewardId` (the FATE id), `gainFateRank` (the kind 24 reward window tier: 1 gold, 2 silver, 3 bronze, 4 critical engagement; absent until the window has opened) and `gainFateGapMs` (ms from the FATE completion being noted to the light notice, negative when it was noted after; the window is 3.5 s before to 3 s after). A FATE-only gain has no `gameId` and no `chainNumber`. `gainAmount` is the light the gain added: (yieldAfter - yieldBefore) * 100 + barAfter - barBefore, exact when the value was read and the kettle did not fill (the bar runs 0 to 100 and carries into the next yield, so a gain that crosses the max is computed exactly); when the gain filled the kettle (yield 9, the bar is then set to 100) `gainAmount` is absent and `gainAtLeast` is the least it can have been. These sample-based values are the fallback only. With a paired kettle packet, the amount is fixed at the notice as described below. |
+| 23 notice net (0.0.0.18) | Eureka, plus three [Occult Crescent payout rows](#occult-crescent-payouts-and-award-order-capture-revision-40) from revision 40, which are not limited or suppressed. The rest of this row is Eureka only. To help identify missed light notices, the fallback records a nonzero `noticeRow` and up to six consecutive integers in `noticeParams`, stopping at the first missing or non-integer slot. No text. Light and elemental EXP rows are excluded. From revision 36 the 19 rows that print a quest or New Game+ chapter (such as 1601 accepted, 1602 complete, 1603 objective fulfilled, 1604 abandoned) are excluded too, because a parameter is the quest ID. Handled item pickups use kind 9. Identical rows and parameters are suppressed for 60 seconds, with at most 12 records per 60-second window. |
 
-| 24 FATE reward (0.0.0.19, captureRevision 6) | One record per FATE completion of the local player, finished 11.5 s after the first sign of the FATE finishing (the 10 s reward period, the 1 s loot hold and a 0.5 s grace) (the FATE table end or the reward window, whichever is first) or at once when the visit changes. Sources: (1) the FATE reward window: the front entry of the game's reward queue (FFXIVClientStructs `AgentFateReward.Rewards[0]`, read only, no hook, no call), read when the `FateReward` addon sets up or refreshes, and by polling at most once a second only while a FATE the player stood inside has ended and its window has not been read yet (inside the reward period); there is no constant polling; only entries of reward type FATE with a nonzero FATE id and at most 5 item rows are used; (2) the FATE table (`FateEnded`, kind 7, same time): FATE level, outcome, centre, radius, start; (3) the loot notices (kind 9: the item rows 2071 and 2072 by FATE id, LogMessage rows 657, 3538, 3599 and the loot chat notice, English text on an English client, any language otherwise): every item received. Loot records linked to a kill are never used, and the item rows 1232 and 1233 (kill and coffer drops) are never FATE reward items. Fields: `gameId` (FATE id), `fateLevel`, `outcome` (from the window when seen, else the end), `outcomeInferred`, `startedAt`, `x` `y` `z` `radius` (FATE centre and radius, only when the end was seen), `rewardEndSeen`, `rewardWindowSeen`, `windowAfterEndMs` (negative when the window came first), `insideFateRadius`, `rewardRank` (1 gold, 2 silver, 3 bronze, 4 critical engagement, from the window medal value 0 to 3; absent for any other value), `rewardMedalRaw` (the window's medal field as held, to re-derive the rank), `rewardExperience`, `rewardElementalExperience` (from capture revision 10, the window's elemental EXP, absent when the window was missed), `rewardExperienceFlags`, `rewardCurrency`, `rewardItems` (`[[itemId, amount, flags]]`), `rewardExtraItems` (`[[itemId, amount]]`), `receivedItems` (`[[itemId, total quantity, notices]]`, empty when none), `notReceived` (`[[itemId, missing quantity, reason]]`, only when the window was seen: listed item rows minus received; reason 1 capped, 2 inventory full, 3 unique already owned, 4 unknown. Capped = a "You cannot carry any more [item]." chat notice naming that item in the reward period (real sample: "You cannot carry any more Allagan tomestones of poetics.", chat code 083C; the sheet rows with that text are 1958, 2173, 2175, 3539, 4512, 4575, 4577, 5236, 5254 and which one the FATE window uses is NOT sourced, so the English text is matched; from capture revision 18 the item is the link when present, else the currency name in the text (poetics, item 28), else the English item name). Inventory full = any inventory-full row in the period. Unique = English text "Unable to obtain ... You already possess one of that unique item." (sheet rows 461, 1235, 1241, 1268, 1269; wording from the sheet, no live sample). Reasons are chosen per item in that order: capped for that item, then inventory full, then unique, else unknown), `currencyPaid` (`[[itemId, amount]]`: the window's left-hand currency rows, identified by flag bit 64 in `rewardItems` (item 28 tomestones had flags 64 in two live windows); the game pays them straight into the currency with no "You obtain" line, so they are counted as received unless a capped notice names that currency, in which case they appear in `notReceived` with reason 1 instead. All other rows (`rewardItems` without the flag, and `rewardExtraItems`) are items and need a notice), `receivedNotInWindow` (`[[itemId, quantity]]`: items the notices gave that the window does not list; only when the window was read), `rewardZone` (1 Eureka, 2 Bozja or Zadnor, 3 Occult Crescent, 0 other), `inventoryFullNotices` (LogMessage rows 460, 1288, 1289, 1872, 4406, 4658, 7970, 10823, 11596 in the reward period, row ids only), `overlapCount` (other FATE completions with an overlapping reward period), `playerClassJobId` and `playerJobLevel` (own job at the end), `groupSize` (party size, 1 = solo) and the shared context (`playerElementalLevel`, `playerEffectiveElementalLevel`, `playerElementalSynced`, zone, map, weather, visit). Loot notices are considered from 3 s before to 10 s after the first sign. Items are assigned by one policy. A kind 9 record with a packet FATE id (`fateRewardId`) is credited only to the completion with exactly that FATE id; when none is pending, or its period does not fit, the item stays unassigned (never another FATE, never the nearest by time). A reward row (2071, 2072) without a unique FATE id is never credited to any completion; the reward window's item list is never used for row loot. A record from the loot chat line alone (no row, the fallback when rows never came) keeps the earlier rule: an open receipt is credited only when one overlapping player reward window lists the item and supports its quantity. A finishing FATE by itself supplies no item credit. A record is sent when the window shows a success or any item, or any item was received, or the FATE ended successfully with the player inside the radius; a failed FATE with an empty window, or a FATE watched from outside the circle with nothing received, produces nothing. The window must be read in the zone: leaving before the window arrives loses the window and keeps the end and the notices. Numbers only; the FATE name in the window entry is never read. In dev builds only (from 0.0.0.20), a local copy of each window read and each record (numbers only) goes to `fate-rewards.log` in the plugin config folder; This diagnostic file is development-only. |
-| 25 elemental EXP (field work; Eureka only) | One record for every LogMessage row 9051 (gain), 9052 (loss), 9053 (level up), 9054 (level down) and 9061 (far below the recommended level) while recording. These rows stay out of the kind 23 net. `noticeRow` and `noticeParams` are raw. `expAmount` and `expBonusPercent` use parameter indexes 1 and 2 for 9051 and 9052. `expLevelFrom` and `expLevelTo` use indexes 1 and 0 for 9053 and 9054. Capture revision 16 keeps timing-based kill gains open. A settled defeat, when independently supported, supplies `defeatTrackId`, `defeatAgeMs`, `defeatBy`, `gameId`, `enemyElementalLevel` and `form` where available. See [EXP and chain defeat pairing](#defeat-exp-chain-and-loot-notice-linking). The record also carries `chainNumber`, `chainAgeMs`, `groupSize` and `situation` (the kind 19 snapshot at the notice, with the current world omitted). The last 1 s sample before the notice supplies `expBefore`, `expNeededBefore` and `expLevelBefore`. The first sample of the same visit at or after the notice plus 1000 ms supplies `expAfter`, `expNeededAfter` and `expLevelAfter`. `expFlags` describe the existing context and samples. 1 at the zone's top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 synced, 32 level changed, 64 a read missing, 128 shared sample window (bits 2 and 32 are omitted in that case). From capture revision 8, read `expSource` and `expSourceReason` before using the defeat or chain evidence. See [Elemental EXP source](#elemental-exp-source-kind-25) below for the fields, rules and bounds. |
-| 26 container opened (field work) | A tracked Eureka lockbox (Item ids 22508 Anemos, 23142 Pagos, 23379 Cold-warped, 24141 Pyros, 24142 Heat-warped, 24848 Hydatos, 24849 Moisture-warped) whose inventory count drops by exactly one in one frame (Dalamud IGameInventory.InventoryChangedRaw, net over the frame's slot changes). An exchange of that lockbox in the same visit must occur within 3 s before or after the inventory change. Each notice is used once and the nearer opening of the same lockbox wins. LogMessage rows 1946 and 1948 say "[quantity] [item] exchanged for [quantity] [item]." Row 3980 adds "[item] was discarded due to lack of inventory space." The English system-message fallback uses the source item link or name and the result item link or unambiguous Item sheet name. The routes are paired by visit, source, result and quantity within 3 s. Logogram appraisals and ordinary loot are excluded. `containerKind` 1 (lockbox), `containerItemId`, `place` (1 Eureka zone, 2 Kugane), `receivedItems` [[itemId, quantity]] in notice order, `containerNoticeMs` (ms from the opening to each received item's notice, negative when the notice came first), `containerFlags` (1 exchange inside two matching openings' windows, 2 defeat inside the opening's window, 4 exchange within 3 s of a defeat, 8 exchange result discarded for full inventory). A separate discard line can mark the preceding exchange of that item in the same visit within 3 s. Discarded results are omitted from the received lists. An opening with only a discarded result has both lists empty and flag 8 set, which represents the same inventory-full reason as kind 24's `notReceived` reason 2. Eureka records add shared context. Kugane (TerritoryType 628) requires **Record lockbox openings in Kugane**, off by default. Its record fields are kind, observedAtMs, visitId, territoryId, mapId, place, containerKind, containerItemId, receivedItems, containerNoticeMs and containerFlags. Quest records at 628 pass their own gate, described below. |
+| 24 FATE reward (0.0.0.19, captureRevision 6) | For 920 and 975 use the [field rules](#bozja-field-attribution). Other zones follow these rules. One record per FATE completion of the local player, finished 11.5 s after the first sign of the FATE finishing (the 10 s reward period, the 1 s loot hold and a 0.5 s grace) (the FATE table end or the reward window, whichever is first) or at once when the visit changes. Sources: (1) the FATE reward window: the front entry of the game's reward queue (FFXIVClientStructs `AgentFateReward.Rewards[0]`, read only, no hook, no call), read when the `FateReward` addon sets up or refreshes, and by polling at most once a second only while a FATE the player stood inside has ended and its window has not been read yet (inside the reward period); there is no constant polling; only entries of reward type FATE with a nonzero FATE id and at most 5 item rows are used; (2) the FATE table (`FateEnded`, kind 7, same time): FATE level, outcome, centre, radius, start; (3) the loot notices (kind 9: the item rows 2071 and 2072 by FATE id, LogMessage rows 657, 3538, 3599 and the loot chat notice, local source and a single item link in any language): every item received. Loot records linked to a kill are never used, and the item rows 1232 and 1233 (kill and coffer drops) are never FATE reward items. Fields: `gameId` (FATE id), `fateLevel`, `outcome` (from the window when seen, else the end), `outcomeInferred`, `startedAt`, `x` `y` `z` `radius` (FATE centre and radius, only when the end was seen), `rewardEndSeen`, `rewardWindowSeen`, `windowAfterEndMs` (negative when the window came first), `insideFateRadius`, `rewardRank` (1 gold, 2 silver, 3 bronze, 4 critical engagement, from the window medal value 0 to 3; absent for any other value), `rewardMedalRaw` (the window's medal field as held, to re-derive the rank), `rewardExperience`, `rewardElementalExperience` (from capture revision 10, the window's elemental EXP, absent when the window was missed), `rewardExperienceFlags`, `rewardCurrency`, `rewardItems` (`[[itemId, amount, flags]]`), `rewardExtraItems` (`[[itemId, amount]]`), `receivedItems` (`[[itemId, total quantity, notices]]`, empty when none), `notReceived` (`[[itemId, missing quantity, reason]]`, only when the window was seen: listed item rows minus received; reason 1 capped, 2 inventory full, 3 unique already owned, 4 unknown. Capped = a "You cannot carry any more [item]." chat notice naming that item in the reward period (real sample: "You cannot carry any more Allagan tomestones of poetics.", chat code 083C; the sheet rows with that text are 1958, 2173, 2175, 3539, 4512, 4575, 4577, 5236, 5254 and which one the FATE window uses is NOT sourced, so the English text is matched; from capture revision 18 the item is the link when present, else the currency name in the text (poetics, item 28), else the English item name). Inventory full = any inventory-full row in the period. Unique = English text "Unable to obtain ... You already possess one of that unique item." (sheet rows 461, 1235, 1241, 1268, 1269; wording from the sheet, no live sample). Reasons are chosen per item in that order: capped for that item, then inventory full, then unique, else unknown), `currencyPaid` (`[[itemId, amount]]`: the window's left-hand currency rows, identified by flag bit 64 in `rewardItems` (item 28 tomestones had flags 64 in two live windows); the game pays them straight into the currency with no "You obtain" line, so they are counted as received unless a capped notice names that currency, in which case they appear in `notReceived` with reason 1 instead. All other rows (`rewardItems` without the flag, and `rewardExtraItems`) are items and need a notice), `receivedNotInWindow` (`[[itemId, quantity]]`: items the notices gave that the window does not list; only when the window was read), `rewardZone` (1 Eureka, 2 Bozja or Zadnor, 3 Occult Crescent, 0 other), `inventoryFullNotices` (LogMessage rows 460, 1288, 1289, 1872, 4406, 4658, 7970, 10823, 11596 in the reward period, row ids only), `overlapCount` (other FATE completions with an overlapping reward period), `playerClassJobId` and `playerJobLevel` (own job at the end), `groupSize` (party size, 1 = solo) and the shared context (`playerElementalLevel`, `playerEffectiveElementalLevel`, `playerElementalSynced`, zone, map, weather, visit). Loot notices are considered from 3 s before to 10 s after the first sign. Items are assigned by one policy. A kind 9 record with a packet FATE id (`fateRewardId`) is credited only to the completion with exactly that FATE id; when none is pending, or its period does not fit, the item stays unassigned (never another FATE, never the nearest by time). A reward row (2071, 2072) without a unique FATE id is never credited to any completion; the reward window's item list is never used for row loot. A record from the loot chat line alone (no row, the fallback when rows never came) keeps the earlier rule: an open receipt is credited only when one overlapping player reward window lists the item and supports its quantity. A finishing FATE by itself supplies no item credit. A record is sent when the window shows a success or any item, or any item was received, or the FATE ended successfully with the player inside the radius; a failed FATE with an empty window, or a FATE watched from outside the circle with nothing received, produces nothing. The window must be read in the zone: leaving before the window arrives loses the window and keeps the end and the notices. Numbers only; the FATE name in the window entry is never read. In dev builds only (from 0.0.0.20), a local copy of each window read and each record (numbers only) goes to `fate-rewards.log` in the plugin config folder; This diagnostic file is development-only. |
+| 25 elemental EXP (field work; Eureka only) | One record for every LogMessage row 9051 (gain), 9052 (loss), 9053 (level up), 9054 (level down) and 9061 (far below the recommended level) while recording. `noticeRow` and `noticeParams` are raw. `expAmount` and `expBonusPercent` use parameter indexes 1 and 2 for 9051 and 9052. `expLevelFrom` and `expLevelTo` use indexes 1 and 0 for 9053 and 9054. Capture revision 16 keeps timing-based kill gains open. A settled defeat, when independently supported, supplies `defeatTrackId`, `defeatAgeMs`, `defeatBy`, `gameId`, `enemyElementalLevel` and `form` where available. See [EXP and chain defeat pairing](#defeat-exp-chain-and-loot-notice-linking). The record also carries `chainNumber`, `chainAgeMs`, `groupSize` and `situation` (the kind 19 snapshot at the notice, with the current world omitted). The last 1 s sample before the notice supplies `expBefore`, `expNeededBefore` and `expLevelBefore`. The first sample of the same visit at or after the notice plus 1000 ms supplies `expAfter`, `expNeededAfter` and `expLevelAfter`. `expFlags` describe the existing context and samples. 1 at the zone's top level, 2 printed gain but memory EXP did not move, 4 chain at maximum, 8 party level spread over 8, 16 synced, 32 level changed, 64 a read missing, 128 shared sample window (bits 2 and 32 are omitted in that case). From capture revision 8, read `expSource` and `expSourceReason` before using the defeat or chain evidence. See [Elemental EXP source](#elemental-exp-source-kind-25) below for the fields, rules and bounds. |
+| 26 container opened (field work) | A tracked Eureka or Bozja lockbox (Item ids 22508 Anemos, 23142 Pagos, 23379 Cold-warped, 24141 Pyros, 24142 Heat-warped, 24848 Hydatos, 24849 Moisture-warped, 31357 Southern Front, 33797 Zadnor) whose inventory count drops by exactly one in one frame (Dalamud IGameInventory.InventoryChangedRaw, net over main bags 0 to 3 only. The live place check precedes bag diagnostics and item reads. Any non-bag container in the batch suppresses the opening, including transfers to retainers, saddlebags or armoury. No storage item details are read). An exchange of that lockbox in the same visit must occur within 3 s before or after the inventory change. Each notice is used once and the nearer opening of the same lockbox wins. LogMessage rows 1946 and 1948 say "[quantity] [item] exchanged for [quantity] [item]." Row 3980 adds "[item] was discarded due to lack of inventory space." The English system-message fallback uses the source item link or name and the result item link or unambiguous Item sheet name. It ignores a leading private-use icon on either item name. The routes are paired by visit, source, result and quantity within 3 s. Ordinary loot, logogram appraisals and forgotten fragment appraisals are excluded. A tracked lockbox as the result, even a different box, is never matched to an opening. Getting one or two of the same box back gives a net change of zero or plus one. These missing self-rewards bias rates calculated from recorded openings. `containerKind` 1 (lockbox), `containerItemId`, `place` (1 Eureka zone, 2 Kugane, 3 Bozja zone), `receivedItems` [[itemId, quantity]] in notice order, `containerNoticeMs` (ms from the opening to each received item's notice, negative when the notice came first), `containerFlags` (1 exchange inside two matching openings' windows, 2 defeat inside the opening's window, 4 exchange within 3 s of a defeat, 8 exchange result discarded for full inventory). A separate discard line can mark the preceding exchange of that item in the same visit within 3 s. Discarded results are omitted from the received lists. An opening with only a discarded result has both lists empty and flag 8 set, which represents the same inventory-full reason as kind 24's `notReceived` reason 2. From capture revision 38, all nine boxes are eligible in recorded Eureka and Bozja zones and in opted-in Kugane. Eureka and Bozja records use shared context and the respective Record in setting. Bozja includes the Southern Front, Zadnor and both versions of Delubrum Reginae. In the two Bozja fields, own, party and other player defeat notices set flags 2 and 4 using the same timing rules as Eureka. Kugane (TerritoryType 628) requires **Record lockbox openings in Kugane**, off by default. Its record fields are kind, observedAtMs, visitId, territoryId, mapId, place, containerKind, containerItemId, receivedItems, containerNoticeMs and containerFlags before capture and packet stamps. Quest records at 628 pass their own gate, described below. |
 | 27 field mark (field work) | Typed as `/xivforays mark <experiment> <step>`: two whole numbers 0 to 9999, no free text. The shared context (time, visitId, territory, map, weather, elemental or knowledge levels) plus `markExperiment` and `markStep`. Recorded only while recording (sharing on, in a ticked and recordable zone with a loaded local player). The command replies in local chat. The checklist buttons use experiment `40` and step `level * 100 + task id`. See the [checklist task ids](#data-capturing-checklist-version-1). |
 | 28 death (field work) | One record per death of the local player seen by the 2 s player context read while recording in a foray zone (a KO and revive between two reads is not seen; the tracker arms only after an alive read in the visit). `koAtMs` (first read with dead true; also `observedAtMs`), `reviveAtMs` (first read after with dead false; absent when the visit ended while dead), `raiseSeen` (0 none, 1 Raise, 2 Reraise, Reraiser, Lost Reraise or Spirit of the Remembered seen while dead or on the revive read. The allow-listed IDs are resolved by English name from the Status sheet, where Spirit of the Remembered is row 1641), `deathLevelBefore` / `deathExpBefore` (last alive read before the KO), `deathLevelAfter` / `deathExpAfter` (the read after the revive read when it has both level and EXP, else the revive read), `expLost` (before minus after from level and EXP pairs taken from one read each, same level; 0 when none; absent when no complete pair or the level changed), `groupSize`, the shared context at the KO. A death open at a visit change is recorded at once with the old visit's context. Unticking the zone's content clears an open death, pending kind 25 notices and a followed chain without a record; records finished before stay queued. |
 | 29 bunny coffer (capture revision 11) | One record per coffer-found notice (LogMessage row 9002 or 10985, or the matching English system text). Links a nearby coffer's first sighting to the notice and to local loot when the timing fits. Includes the notice's shared context and `noticeAtMs`, with `objectId`, `gameId` (base ID), `treasureGrade` when known, coffer `x`, `y`, `z`, `playerX`, `playerY`, `playerZ`, `pairDistance` and the timing fields when paired. See [Bunny coffers](#bunny-coffers-kind-29) for outcomes, flags and attribution limits. |
 | 30 carrot hint (capture revision 11) | One record per carrot hint or related bunny notice in a recorded foray. Includes shared context at the notice, the player's `x`, `y`, `z`, `noticeRow` and up to four integer `noticeParams` when the row is seen, and numeric `hintLevel`. The four English hint texts also give `direction` when seen. See [Carrot hints](#carrot-hints-kind-30). |
-| 31 quest note | Command `/xivforays quest <note>` (capture revision 12), only while recording (same gate as kinds 32 to 35; Kugane and Rhalgr's Reach need the quest opt-in). Fields: `noteText` (the text exactly as the plugin received it, capped at 200 characters; the local player name becomes `<player>`, any other player name the client can see, and the player target's name, becomes `<other player>`), `noteHadTargetToken` (true when the received text still contains the literal `<t>`), the target if any (`targetKind`, `objectId`, `gameId` base id, XYZ; a player target is only `targetKind` 1, the Pc category), player XYZ, shared quest context (visit, territory, map, elemental level and sync, `activeQuests` [[questId, sequence]] up to 8). Whether the game expands `<t>` in plugin command arguments is not known without a live test: test with `/xivforays quest Going to speak to <t>`, and `noteHadTargetToken` false with a name in the text means it was expanded. A player name typed by hand that is not visible to the client cannot be matched; the note is meant for short route text only. |
+| 31 quest note | **Developer builds only from 0.0.0.27: a release build has no such command and never sends this kind,** because a typed name the plugin does not know would be sent. Command `/xivforays quest <note>` (capture revision 12), only while recording (same gate as kinds 32 to 35; Kugane and Rhalgr's Reach need the quest opt-in). Fields: `noteText` (the text exactly as the plugin received it, capped at 200 characters; the local player name becomes `<player>`, any other player name the client can see, and the player target's name, becomes `<other player>`), `noteHadTargetToken` (true when the received text still contains the literal `<t>`), the target if any (`targetKind`, `objectId`, `gameId` base id, XYZ; a player target is only `targetKind` 1, the Pc category), player XYZ, shared quest context (visit, territory, map, elemental level and sync, `activeQuests` [[questId, sequence]] up to 30). Whether the game expands `<t>` in plugin command arguments is not known without a live test: test with `/xivforays quest Going to speak to <t>`, and `noteHadTargetToken` false with a name in the text means it was expanded. A player name typed by hand that is not visible to the client cannot be matched and is sent as typed; the note is meant for short route text only. |
 | 32 NPC interaction (capture revision 12) | An interaction addon opens or an active event starts against a recognized object. See [Eureka quest activity](#eureka-quest-activity-kinds-32-to-35) for targets, triggers and event fields. |
-| 33 dialogue (capture revision 12) | A new NPC dialogue line in Talk, a battle talk banner or an NPC chat channel. Includes the NPC speaker, redacted line, channel code and optional NPC or event object target ID. |
-| 34 quest state (capture revision 12; changed in 19) | Normal quest accepted, sequence changed, or removed with newly confirmed completion. Includes `questId`, `questSequence` and `questChange`. From capture revision 20 it also records a change of the quest's six variable bytes inside one sequence (`questChange` 4, with `questVariables`, six numbers 0 to 255, on every quest change), and a progress system line by LogMessage row (`questChange` 5, `noticeRow`, `noticeParams`, no `questId`). |
+| 33 dialogue (capture revision 12) | A new NPC dialogue line in Talk, a battle talk banner or an NPC chat channel. Includes the NPC name or question marks when present, redacted line, channel code and optional NPC or event object target ID. |
+| 34 quest state (capture revision 12; changed in 19) | Normal quest accepted, sequence changed, or removed with newly confirmed completion. Includes `questId`, `questSequence` and `questChange`. From capture revision 20 it also records a change of the quest's six variable bytes inside one sequence (`questChange` 4, with `questVariables`, six numbers 0 to 255, on every quest change), and a progress system line by LogMessage row (`questChange` 5, `noticeRow`, integer `noticeParams`, no `questId`). |
 | 35 cutscene (capture revision 12) | Cutscene flags start or finish. Includes `cutsceneState`, `eventId` when identifiable, and `cutsceneDurationMs` on an observed end. |
+| 36 battle NPC death packet (capture revision 32) | ActorControl category 6 before the original handler. UTC `observedAtMs`, visit, territory, map, `captureSession`, `captureSeq` = `pktSeq`, `captureTickUs` = `pktTickUs`, `deathPacketDefeatBy`, optional `gameId` and `deathDistance`. From revision 40 `deathPacketSecondBy` gives the category of the second killer field (1 own, 2 party, 3 another player, 0 not resolved), only when the first is empty and the second names a player. It never makes a link. In the Bozja fields it can veto one, when it names another side than the notice. Uses the hook's sequence and tick, independent of visible death (3) and defeat notice (13). |
 
-The worker attempts one batch every two seconds. From 0.0.0.12, 5xx, 408, 429, timeouts and network errors retry the same batch with exponential backoff (2 s doubling to 5 min, given up after 8 attempts; later builds 2 s doubling to 60 s and never given up while the server is down, see the next paragraph); other 4xx drop the batch; 401/403/404 drop it and pause that stream for 5 minutes, and a 404 logs one warning that the web friends branch is not deployed. The legacy routes use the same policy; the legacy enemy snapshot is now every 15 s (was 5 s). The in-memory queue retains up to 4,096 pending events plus one retry batch. Older pending events are dropped if it fills. In later builds (observations stream only; still in memory only, nothing is written to disk): enemy samples (kind 2) wait in their own queue of at most 4,096, and everything held (both queues and the retry ring) is at most 20,480 records (16,384 plus 4,096), plus the batch being sent and any 413 halves. Over that limit waiting enemy samples are dropped first, then the oldest records (the main queue's head or the retry batch whose first record is the oldest, whatever its place in the retry order), each counted. Timeouts, network errors, 408 and 429 are `Unreachable`, 5xx is `Retry`; both are retried with the same batch id and backoff (2 s doubling to 60 s), never given up because the server is down. A failed batch goes into a retry ring; attempts take turns between the ring and a new batch whenever new records wait, so any number of bad batches never blocks fresh records. The ring's records count against the same limit, checked on every path that adds records. A batch gets a strike only for a 5xx answered while the server accepted another batch since this batch last failed, and is dropped (counted as refused) after 5 strikes; with nothing else accepted it stays in the ring. Known boundary: if an attempt was stored but its answer was lost, and a later attempt of the same batch gets 413, the two halves get new batch ids and can duplicate those records. Every batch carries `captureRevision` (Core.ContextRules.CaptureRevision) in the envelope next to `schemaVersion`; the server keeps it in RawIngest `Envelope` on the batch's first document. The Debug tab shows the queue: waiting, in batches, waiting to retry, accepted, dropped (queue full, enemy samples, refused, too large), last result and the next try; the log says when uploads work again and how many records were dropped meanwhile. MongoDB stores one document per batch in `MongoForayObservationBatch`. Its deterministic `_id` combines a SHA-256 reference derived from the authenticated GUID and the batch ID so replay of the same batch is idempotent. Fields use PascalCase. BestiaryGeneration does not read this collection yet. No migration or backfill is required.
+The observations worker runs every two seconds and sends at most two batches, up to 256 records or a 400 KiB
+target each. A single larger record can be attempted alone. Legacy FATE reports (32 entries) and optional enemy
+snapshots (10 entries, 15 s capture interval) use separate in-memory queues and backoff. Their routes cannot
+recognise a repeat, so they are cleared when the key or address changes. A refused key keeps them.
+
+### Unsent records
+
+`Core.UnsentQueue` keeps every observation batch in memory until the server has it. Nothing is written to disk, so what
+was not sent is lost when the game closes or crashes. A folder `unsent-records` of an earlier test build is not read.
+
+- **Form:** the finished request body. The same bytes are sent on every try. `owner` is the first 8 bytes of a SHA-256
+  over address and key, all zeros when no usable key was set.
+- **When:** each worker round while uploads work, else every 10 s or at 256 records.
+- **Consent:** switching sharing off clears everything at once. A batch taken before that is not added or sent any
+  more. An unticked area is removed from every waiting batch by the worker before anything else is sent, also when it
+  is ticked again before that.
+- **Limits:** 64 MB of bodies, oldest deleted first (counted as queue full). A warning at 75%, and
+  one when data is deleted, repeated every 10 minutes while more is deleted.
+- **Outage:** a red chat line after 5 minutes without success, one more line when the server is back.
+
+How the server recognises a repeat: a raw record's `_id` is the first 16 characters of the key's hash, the batch id and the record's
+index, and the typed batch's `_id` is the key's hash and the batch id. The first insert wins. So the same batch under the same
+key is stored once, and the same batch under another key would be stored twice.
+
+- **Tried:** a batch is marked before it is sent. The mark is removed only when the server certainly stored nothing: no
+  connection was made, or the answer was 401, 403, 404, 405, 410, 413, 429 or a redirect. The server checks the key before
+  it stores anything.
+- **Which key:** a batch goes out only under its owner. A batch that is not marked also goes to the current key when its
+  owner is "no key", or a key that was refused and never accepted since the plugin started. For other earlier keys the
+  player can release the unmarked batches in the System tab. Once a key works, the batches it may send belong to it. A marked batch never goes out under another key.
+
+Answers:
+
+| Answer | What happens to the batch |
+|---|---|
+| 2xx | Deleted. |
+| 401, 403 | Kept. Pause of five minutes, ended by a changed key. Red chat line once. |
+| 404, 405, 410, redirect, unusable address | Kept. Pause of five minutes. Red chat line once. |
+| 408, 429, timeout, network error (`Unreachable`), 5xx (`Retry`) | Kept, backoff 2 s doubling to 60 s. |
+| 5xx five times, each while the server accepted another batch in between | Dropped and counted. Red chat line once. |
+| 413 | Split in two, each half with a new id. A single record is dropped and counted. |
+| Other 4xx | Dropped and counted, never sent again. Red chat line once. |
+
+New and waiting batches take turns. After two different batches in a row get no answer, 502, 503 or 504, one batch is
+tried again, so an outage marks few batches. After every fifth failure another batch gets a turn, new ones first,
+so batches that always fail never block the rest.
+
+Known boundary: if an attempt was stored but its answer was lost, and a later attempt of the same batch gets 413, the
+two halves have new ids and can duplicate those records.
+
+The consent check follows the recorded area. Previously enabled visits can finish and upload in another
+zone. Area opt-out removes that area's records from every waiting batch (same batch id) and from the legacy queues, and
+ticking the area again does not bring them back. Changing any **Record in** box also forgets, in the same frame, what
+was seen before it and is not a record yet (held FATE rewards, running FATEs and encounters, enemies and their deaths,
+portals, treasure, light, open notices), so ticking the area again starts fresh. The two town options remain independent. Global opt-out clears
+everything that waits. A started request cannot be
+recalled, but a later failure cannot restore revoked records. A new API URL turns sharing off. A new key does not.
+
+Before they are packed, enemy samples (kind 2) wait in their own queue of at most 4,096, and everything held is at most 20,480
+records (16,384 plus 4,096). Over that limit waiting enemy samples are dropped first, then the oldest records, each
+counted. Every batch carries
+`captureRevision` (Core.ContextRules.CaptureRevision) in the envelope next to `schemaVersion`; the server keeps it in RawIngest
+`Envelope` on the batch's first document. The Debug tab shows the queue, the last result and the next try.
+MongoDB also stores one document per batch in `MongoForayObservationBatch`. Fields use PascalCase.
+
+During batch sizing, a record that cannot be serialized as strict JSON is removed individually and counted
+in `DroppedInvalid`. Valid records on either side keep their order. An all-invalid queue produces no request.
+Unexpected send faults follow the existing backoff unless the worker was cancelled.
+
+### Local buffers and shutdown
+
+- The development log writer keeps up to 4,096 waiting lines in memory, in addition to the write in progress. Release builds omit this writer.
+- Kind 25 keeps up to 128 unresolved defeat keys. The linker normally holds up to 64 defeats and gets its retry before cleanup. Keys still waiting after 60 seconds expire, including after a failed retry. A late callback for a removed key has no effect. Leaving a visit clears its remaining keys.
+- Kind 22 keeps up to 256 pending light gains. The 1,800 ms hold and duplicate checks are unchanged.
+- Each of these three buffers drops its oldest entry on overflow. They share one warning limit of one per minute. Overflow and expiry leave the upload queues unchanged.
+- Kind 24 prunes loot, inventory-full, capped-item and unique-item notices older than 40 seconds after each reward tick, even when assignment or emission fails. Delayed ticks still try to assign the notices before pruning.
+- A failed plugin load or module restart releases the recorder lease and unwinds registered callbacks, hooks and workers. Shutdown continues after individual cleanup failures. The expanded Debug enemy table caches formatted rows for one second and refreshes when the visit, map or recording eligibility changes. This does not change the capture scan rate.
 
 ### Data capturing checklist (version 1)
 
@@ -129,9 +321,87 @@ memory until the plugin unloads.
 **Done** and **Noted** add one count after the normal kind 27 field mark is queued. The step encodes the viewed
 level. Experiment 40 is distinct from the duo drop test (32) and the older tests (1 to 9). The checklist uses the
 existing upload format. Counts stay in local plugin settings under `ChecklistCounts` as `level:taskId` keys and
-integer values. Undo and reset only change those local counts.
+integer values. Automatic increments appear immediately and save together at the end of the frame.
+Disabling recording or unloading flushes pending changes. Manual edits save immediately.
+Undo and reset only change those local counts.
 
 In later builds the automatic kill ticks follow the packet verdict while the packet path is on: a kind 25 kill EXP record counts when its `pktVerdict` is 1 (linked, one owner death) and the owner death's enemy track matches the paired own defeat record; the uploaded `expLinkMethod` (5, open) is not used then. With the packet path off the old rule (`expLinkMethod` 1 or 2) applies. The runtime owner track is never uploaded.
+
+### Occult Crescent payouts and award order (capture revision 40)
+
+Untested in game with this version. Checked by replaying South Horn recordings of 8, 19, 21 and 22 Dec 2026, made by
+earlier builds. No North Horn recording was available.
+
+- **Payout rows (kind 9).** Both Horns also read LogMessage rows 4592 and 4593 (enlightenment silver pieces, item 45043,
+  and gold pieces, item 45044; the North's obols are items 51975 and 51976, row not recorded yet) and 2164 and 2165 (tomestones). Their layout is amount first, item second. 4593 and
+  2165 follow the game sheet and have not been seen. No other zone reads these four rows.
+- **Game order.** Rows 1232, 1233, 4592, 4593, 2164 and 2165 pair with their award packet (ActorControl 517, same row
+  and item). `pktSeq` and `pktTickUs` are that packet's, and `pktVerdict`, `pktOwnerSeq`, `pktOrderDeathSeq`,
+  `pktCandidates` and the FATE fields list what lay within its 150 ms span. An item row without an award packet, such as
+  one taken from a coffer, has no `pktSeq` (`packetPath` 2, `packetPathWhy` unpaired). FATE reward lines 2071 and 2072
+  and chat-only records have none either. No enemy track is taken from the packets.
+- **Source of a payout.** Gold gives `lootSource=1` only when the award packet links to one death and that is
+  the death of the only defeat in the preceding 5 s. They give `lootSource=2` and `fateRewardId` when exactly one FATE
+  pays out in the span (packet 2353 with state 7, or 2357) and no death is in it. Silver and tomestones never go to a
+  kill (capture revision 42). Two paying FATEs, another FATE's end within 250 ms or an engagement's
+  end within 1.5 s leave the payout open (capture revision 42). Otherwise the end rules in
+  [notice linking](#defeat-exp-chain-and-loot-notice-linking) apply. A kill is never credited by time alone.
+- **Critical engagement payouts (capture revision 42).** An engagement's end is read about once a
+  second, so it is often seen late (32 to 986 ms after the payout in five recordings). An award packet with no death and
+  no paying FATE in its span therefore waits 1.5 s and takes `lootSource=3` and `encounterId` when exactly one engagement
+  ended within 1.5 s either side, after battle. A death packet in the span keeps an item from an engagement, also when
+  its notice is missing. Silver and tomestones awarded that way cannot come from a kill, so kills
+  in the preceding 5 s do not block them or the items awarded within 20 ms of them. Gold never takes an engagement. Two
+  engagement ends, or a FATE end, in the window leave it open.
+- **FATE items (capture revision 42).** An item on row 1232 or 1233 with an award packet, no death and exactly one
+  paying FATE in its span takes `lootSource=2`, `fateRewardId`, and joins that FATE's `receivedItems`. Assumed: no
+  recording holds one.
+- **Coffer pickups (capture revision 42).** `lootSource=4` with `objectId`, the coffer's kind 11 ID. Needs an item or
+  payout row without an award packet while the packet path is on, and a coffer within 10 yalms as the current target at
+  the row, and 5 s without a defeat. Gil never gets it. An item or payout row without an award packet while the path is on
+  is never credited to a kill, FATE or engagement: all 146 recorded items within 5 s of a kill had one. In the recordings no coffer item had an award
+  packet and 13 of 18 openings still had the coffer targeted; the others stay unknown. Kind 29 `receivedItems` also list
+  silver and gold when the source is 4, never an item with an award packet, and a pickup that names a coffer goes to that
+  coffer's record or to none. They repeat kind 9: do not add the two.
+- **EXP in the FATE window (capture revision 42).** Items 45041 (knowledge) and 45042 (phantom job EXP) stay in
+  `rewardItems` but are left out of `notReceived` and `currencyPaid`: their flag byte changes from window to window. Rows 10952 and
+  10953 (kind 23) prove the gain.
+- **Counted once.** A payout is one kind 9 record. It is never repeated in `receivedItems` of kind 24, and kind 12
+  carries no rewards. The FATE window's `rewardItems` can still list what the FATE offered, so do not add the two.
+- **Raw notices (kind 23).** Rows 10953 (phantom job EXP: job, amount, bonus percent), 10952 (knowledge points: second
+  value amount, third bonus percent) and 2175 ("cannot carry any more": item, nothing received) keep their numbers in
+  `noticeParams`. For a FATE, the 10953 amount is the same EXP the window lists as item 45042. Count one of them.
+
+### Occult Crescent collector capture (capture revision 39)
+
+Untested in game: the South Horn records up to 22 Dec 2026 hold no coffer notice, treasure buff, carrot or Demiatma.
+
+- **Pot coffers.** The South Horn pot coffers are event objects 2014741 (gold), 2014742 (silver) and 2014743 (bronze).
+  Before revision 39 they were listed as treasure (kind 11) but never offered to the coffer matcher, so a kind 29
+  record could not pair with them. The recorded coffers appear 37 to 370 seconds after a pot FATE ends.
+- **Pot FATE link (`potFateId`, kinds 29 and 30).** Set to 1976 (Persistent Pots) or 1977 (Pleading Pots) when the
+  treasure buff (status 1531) was seen starting and exactly one pot FATE ended from 30 s before to 10 s after it, and
+  the notice arrived while the buff was up (10 s grace). Otherwise absent, including when the buff was already up at
+  the first look. The bounds are assumed. `potContinuation` is true on records after notice 10994 (a second coffer
+  offer) in the same hunt. From capture revision 42: 2072 and 2073 in the North Horn, where the buff
+  started in one of the two in all 37 logged hunts. Before, North Horn hunts were never linked. Notice 10996 (carrot bunny) and Eureka notices are never linked.
+- **Carrots.** Event object 2010139 is treasure kind 4. The game names it only "destination"; the id comes from the
+  third-party BOCCHI plugin and its model path is in the Occult Crescent asset folder.
+- **Joined engagements (`joinedEncounter`, kind 12).** True on the end record of a South or North Horn critical
+  engagement when the game named it as the player's own event while it was being fought. Absent otherwise.
+- **Listed quests (`activeRelicQuests`).** On Occult Crescent item receipts (kind 9), FATE rewards (kind 24) and
+  joined engagement ends, the open quests from the list below. Empty when none is open, absent when the journal is
+  unreadable. No other quest id and no quest step is sent. A FATE reward or joined engagement with 70855 open and no
+  Demiatma is what makes a per FATE or per engagement drop rate countable.
+
+| Quest ids | Quests | Source |
+|---|---|---|
+| 70845 to 70854, 71047 to 71054 | The Occult Crescent story quests of both Horns | Game Quest sheet, journal category "The Occult Crescent" (genre 111) |
+| 70855 | Arcane Artistry (Demiatma) | Game Quest sheet; wiki pages Arcane_Artistry and Azurite_Demiatma (must be active) |
+| 70991 | In Pursuit of Perfection (Crystal Paste) | Game Quest sheet; wiki pages Phantom_Weapons and The_Occult_Crescent:_South_Horn |
+| 71039 | Phantoms to Fillet (Phantom Dispellers, North Horn) | Game Quest sheet; wiki page Phantom_Weapons |
+
+Wiki means ffxiv.consolegameswiki.com, read 22 Dec 2026.
 
 ### Bunny coffers (kind 29)
 
@@ -194,15 +464,20 @@ establish a direction parameter. Its raw integer position and numeric layout sti
 The English system-text fallback recognizes only the four hint forms. Its `direction` is 1 north, 2 northeast,
 3 east, 4 southeast, 5 south, 6 southwest, 7 west or 8 northwest. When both paths see the hint within 3000 ms, one
 record keeps the row and integers from the structured path and the direction from text. With a single path, fields
-available only from the other path are omitted. Kind 30 records each notice independently of the existing kind 23
-throttle and dedupe. No free text is retained or sent.
+available only from the other path are omitted. Kind 30 records each notice independently. No free text is retained or sent.
 
 ### Eureka quest activity (kinds 32 to 35)
 
 All four routes are available in release source. Each record has `observedAtMs`, `visitId`, `territoryId`,
-`mapId`, `playerX`, `playerY`, `playerZ` and `activeQuests`. The first eight occupied normal quest slots
-are stored as `[[questId, sequence]]`, in slot order. Quest IDs are the full Quest sheet row IDs.
-A readable empty list is sent as `[]`. If the manager is unavailable, the field is omitted. Eureka records
+`mapId`, `playerX`, `playerY`, `playerZ` and `activeQuests`. It is stored as `[[questId, sequence]]`, in slot order.
+Quest IDs are the full Quest sheet row IDs. From revision 36 only the quests in `EurekaQuests.Ids` are read into a record:
+68614 And We Shall Call It Eureka (journal genre 90, script StmBdy401), 68478 And We Shall Call It Pagos (StmBdy402),
+68148 And We Shall Call It Pyros (StmBdy403) and 68149 And We Shall Call It Hydatos (StmBdy404). A search of the whole
+Quest sheet of game version 2026.11.25.0000.0000 found no others. The zone stories run on NPC events, without a journal
+quest. Every other quest is dropped before it is queued, in all quest zones and all of kinds 31 to 35: its `activeQuests`
+entry, its kind 34 record, and `eventId` with `eventScene` when the event is that quest (`EurekaQuests.Keep`). The same
+check covers `eventId` in pose records. Up to revision 35 the list held every occupied slot, at most 30.
+A readable journal with none of them is sent as `[]`. If the manager is unavailable, the field is omitted. Eureka records
 also carry `playerElementalLevel`, `playerEffectiveElementalLevel` and `playerElementalSynced` when available.
 The sharing switch applies everywhere. The Eureka toggle applies to the four Eureka territories. The separate
 **Record quest activity outside Eureka** setting starts off and applies to Kugane (628) and Rhalgr's Reach
@@ -225,11 +500,16 @@ Changing a recording toggle, changing visits or leaving the recording scope clea
   A line that stays on screen is treated as one display until Talk refreshes or the battle talk banner is shown
   again. `IChatGui.ChatMessage` uses the original sender and
   text for `NPCDialogue` (3) and `NPCDialogueAnnouncements` (4), the two NPC speech channels in the installed API.
-  Window speakers and chat speakers without an NPC source classification are checked against localized ENpcResident
-  and BNpcName data. Unnamed and game-obscured speakers are supported. Player speakers and lines containing a
-  player link are dropped. Plain-text matches for the local name and its parts become `<player>`, and detected
-  names and name parts of other visible players become `<other player>`. Neither player channels nor their
-  message fields are used. `dialogueSpeaker` and `dialogueText` are capped at 300 UTF-16 units after redaction.
+  From revision 26 the same speaker check applies to all four channels. After trimming, an empty speaker
+  is omitted and a speaker made entirely of ASCII or full-width question marks is allowed. Other speakers
+  must match a localized ENpcResident or BNpcName singular using `StringComparer.OrdinalIgnoreCase` and
+  fit in 300 UTF-16 units. Unknown names, player speakers and lines containing a player link are dropped.
+  Plain-text matches for the local name and its parts become `<player>`, and detected
+  names and name parts of other visible players become `<other player>`. A match may touch letters that are not Latin
+  (Japanese, Chinese, Korean), and the local name also matches with a following `s`. Neither player channels nor their
+  message fields are used. Redaction of dialogue and intentional command notes can miss unseen or abbreviated
+  names and unrelated private text. The note also checks a player target and is capped at 200 UTF-16 units.
+  `dialogueSpeaker` and `dialogueText` are capped at 300 UTF-16 units after redaction.
   `dialogueChannel` identifies the route, and `objectId` is included only for a current NPC or event object
   target. Identical speaker, redacted text and channel within five seconds are suppressed.
 - **34, quest state.** Framework polling at most once per second reads `QuestManager.Instance()->NormalQuests`
@@ -239,11 +519,13 @@ Changing a recording toggle, changing visits or leaving the recording scope clea
   observed `questSequence`. A repeatable quest with a previously set completion flag or a change between
   samples can be missed. Abandoned quests do not produce a completion.
   From capture revision 20: every quest change carries `questVariables` (the six `QuestWork.Variables`
-  bytes as numbers), and a change of those bytes with the same sequence is `questChange` 4. Reason: the opening Eureka
-  quest (69893) can stay at sequence 1 while its steps are done, so a sequence-only poll sees nothing; the variable bytes are where a step's sub-progress lives. Not yet confirmed live that these bytes moved
-  on that quest. A sequence change in the same poll wins (`questChange` 2). `questChange` 5 is a progress system line,
-  recorded from the LogMessage handler (row ids only, the chat text is never read, same gate as the other quest kinds,
-  no `questId`) for rows in `FieldworkRows.QuestProgressNoticeRows`: 3781, "A new challenge log category has been
+  bytes as numbers), and a change of those bytes with the same sequence is `questChange` 4. Reason: a quest can stay
+  at one sequence while its steps are done, so a sequence-only poll sees nothing; the variable bytes are where a step's sub-progress lives. Not yet confirmed live. A sequence change in the same poll wins (`questChange` 2). `questChange` 5 is a progress system line,
+  recorded by the LogMessage handler as `noticeRow` and `noticeParams`. Each parameter slot holds its
+  integer value or zero if unavailable as an integer. No text is read. It needs the quest gate plus
+  the shared log gate (recorded foray or opted-in Kugane lockboxes). Quest opt-in alone therefore misses
+  this notice in both towns. Only Kugane with both options can receive it outside Eureka. There is no
+  `questId` for rows in `FieldworkRows.QuestProgressNoticeRows`: 3781, "A new challenge log category has been
   unlocked" (row inferred from its place after row 3780, challenge completed, and its timing; its text was
   not read). The active help entry row is not known yet and is not recorded. Chat type 57 (system message) lines are
   not used for quest records: the earlier uploaded tutorial boxes (magia melder, expedition provisioner) came through
@@ -270,16 +552,31 @@ In dev builds, the local `fate-rewards.log` window line includes the amount as `
 
 ### Defeat, EXP, chain and loot notice linking
 
+In Occult Crescent, kind 9 loot uses `lootSource=1` for one defeat in the preceding 5 s with no competing event.
+FATE and critical engagement ends count within 250 ms before or after the item (1.5 s for an engagement when the [award packet](#occult-crescent-payouts-and-award-order-capture-revision-40) rules out a kill and a FATE). With no defeat, one FATE end alone gives `lootSource=2` and `fateRewardId`.
+One critical engagement end alone after battle gives `lootSource=3` and `encounterId`. A pending FATE candidate blocks enemy and engagement credit.
+Missing, competing or incomplete evidence, gil and poetics give `lootSource=0` with an open link and the observed defeat count.
+Silver, gold and tomestone payouts follow [their own rule](#occult-crescent-payouts-and-award-order-capture-revision-40) for kills and FATEs.
+From revision 31, rows 1232 and 1233 cannot claim a FATE. Rows 2071 and 2072 can only claim an
+uncontested FATE end. They cannot be linked to an enemy or a critical engagement. Delubrum
+keeps its existing defeat window for ordinary items and leaves FATE rows open. Neither route
+uses the Eureka packet ownership rule. A matching row replaces a pending chat copy's item,
+quantity and row number during the Occult end window or while an enemy is resolving. A copy
+already sent cannot be revised. Different known quantities do not pair. Verify callback order
+and delivery with each filter setting before using these data for drop rates.
+
 - Each recorded defeat, EXP, chain or loot notice has a monotonically increasing `noticeOrdinal` within the plugin load. Callback order is preserved even when the records finish in a different order. Alternate routes for the same notice still deduplicate. A derived chain end has no notice ordinal.
 - EXP and chain have independent defeat queues. Each looks back 0 to 3000 ms in the same visit at notice arrival. The newest eligible defeat no more than 1000 ms earlier is the proposal, with callback order breaking a timestamp tie. The resolved category supplies priority for own and party defeats. An open choice keeps every competing candidate as evidence until expiry. A proposed or skipped candidate cannot be proposed again. Each queue holds up to 32 defeats across all categories. Overflow leaves affected links open. Changing a recording toggle discards the pending link state.
 - `expLinkMethod` is 1 for a sole own or party candidate, 3 for a sole other-player candidate, or 5 for an open link. Historical values are 2 for FIFO and 4 for newest of several. `expLinkCandidates` counts observed candidates and `expLinkCandidateOrdinals` lists their notice ordinals. `expLinkProposedOrdinal` records the newest eligible proposal when available. Timing-only EXP, multiple candidates, skipped candidates, overflow, older candidates without current credit evidence and chain gaps (including a first number above 1) leave the link open. Open records retain their receiver fields and omit the assigned enemy link. An enemy track is usable for per-enemy analysis only with the corresponding kind 13 match evidence.
-- A verified chain end clears the queue for that visit through the supported expiry. A timer sampled after expiry preserves defeats after that expiry. An uncertain restart preserves defeats near the boundary as open candidates. The structured and fallback notices pair before restart detection, in either arrival order. Held notices keep their original evidence.
+- A verified chain end clears the queue for that visit through the supported expiry. A timer sampled after expiry preserves defeats after that expiry. An uncertain restart preserves defeats near the boundary as open candidates. Only a numbered chain notice can trigger restart detection. Held notices keep their original evidence.
 - With the packet path on, `lootKillChainNumber` uses the linked chain packet of a loot record's sole candidate defeat, or its linked defeat. The module retains at most 128 defeat-ordinal to death-packet-sequence mappings, cleared on visit or recording changes and sharing off. The death must still exist in the ledger and the chain packet must be Linked to it, or pass the display ownership rule when no linked chain exists (including chain 0, which has no chain notice). Lookup happens when the existing hold finishes, so a chain notice or packet after the loot callback can supply the number. Other Eureka loot stays open and gains no assigned defeat or enemy track. The exception is the item rows 1232 and 1233 when the packet link is Linked: the award packet ties the drop to one dying enemy, which gives the record its `defeatTrackId` (see Item pickup rows). Without that packet evidence, loot with a `defeatTrackId` keeps the paired chain notice or receiver chain sampled at defeat. The receipt's `chainNumber` and `chainAgeMs` still describe receipt time. `lootChainTierCrossed` is present only as `true` when both numbers are known and in different tiers: 0 to 9, 10 to 19, 20 to 29, and 30 or above. Packet-supported sole-candidate loot can carry these two fields without a defeat track.
 - Eureka notice records can carry `burstLevelChanged`, `burstUnsynced`, `burstOwnKo`, `burstIncompleteRoster` and `burstIncompleteWindow`. A flag is present only when true. A complete window covers evidence from the same visit within 1 s before or after the notice. The roster flag covers incomplete group counts or a missing effective elemental member level (from 0.0.0.23 the member's own foray level column is not used, since it is 0 in group rows). The incomplete window flag covers an early send or lost markers, including overflow of the 256 held records or 128 history markers. Keep flagged records in receiver totals. Exclude them from per-enemy fits, along with EXP records whose memory samples are shared (`expFlags` bit 128).
 
 ### ActorControl defeat evidence
 
-The release and development builds share one read-only ActorControl hook. While sharing is enabled in a recorded foray, category 6 supplies the defeated entity and the killer from argument 1. The capture code retains the first time for a packet and waits at least 72 ms for overlapping notices and packets before confirming a compatible tracked enemy. Overlap, a conflicting killer category or an already claimed track leaves the match open. The notice ordinal and original category identify the notice whose packet evidence was evaluated. Packet and visible matches share a track claim. Runtime actor identifiers remain in memory. An unavailable address or failed installation logs once and leaves visible-enemy matching active. The local recorder and its files remain development-only. The generated binding, callback order and category mapping still require an in-game check on the supported client.
+The matching rules here and in the damage section exclude the [two Bozja fields](#bozja-field-attribution).
+
+The release and development builds share one read-only ActorControl hook. While sharing is enabled in a recorded foray, category 6 supplies the defeated entity and the killer from argument 1. Outside the two Bozja fields the capture code retains the first time for a packet and waits at least 72 ms after the last overlapping same-name notice before assigning packets. Each packet must fall within 60 ms before or 12 ms after its paired notice. Several visible candidates do not override an exact packet match. A single visible candidate on a different track, a competing unnamed notice or an already claimed track leaves the match open. The notice ordinal and original category identify the notice whose packet evidence was evaluated. Packet and visible matches share a track claim. Runtime actor identifiers remain in memory. An unavailable address or failed installation logs once and leaves visible-enemy matching active. The local recorder and its files remain development-only. The generated binding, callback order and category mapping still require an in-game check on the supported client.
 
 Kind 13 uses the matched death's numeric state snapshot when available. `stateConfidence` is 1 for
 that callback snapshot, 2 for tracker cache, or 3 for a read at resolution. `stateAgeMs` is 0 for a
@@ -328,7 +625,7 @@ choose an enemy. No defeat, loot, reward or chain link is changed by damage capt
 | --- | --- |
 | `dmgOwn`, `dmgParty`, `dmgOther`, `dmgUnknown` | Nonnegative integer damage, each clamped to the signed int maximum |
 | `dmgMaxHp` | Latest nonzero maximum HP read on a hit, clamped to the signed int maximum; absent if unknown. A changed maximum clears first-hit confidence |
-| `outsiderTouched` | An outsider is a player outside the party or that player's pet or chocobo. Evidence includes any outsider action targeting the enemy (even Provoke, a debuff or a heal), an outsider killer or combat claim at death, or defeat or notice category 3. Outside the [revision 25 Bozja kill rules](#bozjan-southern-front-and-zadnor-loot-evidence-capture-revision-25), positive `dmgOther` or a killer classified as other also sets this flag, including NPC sources. |
+| `outsiderTouched` | An outsider is a player outside the party or that player's pet or chocobo. Evidence includes any outsider action targeting the enemy (even Provoke, a debuff or a heal), an outsider killer or combat claim at death, or defeat or notice category 3. Outside the [two Bozja fields](#bozja-field-attribution), positive `dmgOther` or a killer classified as other also sets this flag, including NPC sources. |
 | `firstTouch` | Side of the first action seen on the enemy: 1 own, 2 party, 3 outsider, 0 unknown. Absent when no accumulator matched |
 | `outsiderActions` | Count of outsider actions on the enemy, each action once, zero-damage ones included. `dmgOther` is unchanged (damage only, and NPC sources still land there) |
 | `syncWindow` | Kinds 13 and 25 only. 1 when the kill fell while level synced (LogMessage row 618 to row 619, or the live level sync state), or within 60 s of the FATE level sync prompt (row 2070) shown while in a party; else 0. The window ends at row 619, when the live level sync state reads not synced (this outranks an open row 618), and on a zone change. **In Eureka the live level sync state is ignored** (from 0.0.0.23): it reads synced all the time there because of the zone's own job level sync, so only rows 618, 619 and the prompt decide, the same for kinds 13 and 25. It is not reliable in Eureka yet (a missed row 619 holds the window until the zone changes); use `playerElementalSynced`. A flag only, nothing is excluded in the plugin. Elemental sync zone-entry rows (9067) do not count |
@@ -363,7 +660,7 @@ storage. No disk queue or per-hit timestamp, position or identity is added to up
 death present in the ledger; an expired death mapping cannot revive old totals.
 
 Source review confirms that the damage payload contains four side totals and numeric status only, with no
-per-source breakdown. The privacy test pins all nine new wire fields and their scalar types and checks that
+per-source breakdown. The damage test pins the added wire fields and their scalar types and checks that
 synthetic runtime identities do not enter the stamped record. The development observer is a separate privacy
 boundary: its existing `fx` line includes runtime source/target IDs and hit timing, and expanded damage values
 are exact per effect. That local development evidence is not an anonymous side-total payload and is absent from
@@ -415,29 +712,58 @@ threading and both build flavours still require separate validation; pure-logic 
 
 The envelope is a provisional test setting. The front-only reader can leave a second queued reward hidden beyond the hold. Native reads and in-game timing require separate validation. Pure-logic tests can exercise timing boundaries and classify synthetic evidence.
 
+### Capture context and privacy coverage
+
+A random `captureSession` spans visits until reload. `captureSeq` and monotonic `captureTickUs` share the
+local event stream. These and the per-visit GUID allow linkage. Kind 19 includes clocks and instance hints,
+job, level and sync, HP and MP percentages, death, mount and combat flags, chain timing, selected statuses
+with parameters and durations, alliance and sorted party rows. Area fields include elemental EXP, magia
+board, magicite and charge, Bozja progress, knowledge and support job levels, silver and gold.
+Kinds 22 and 25 can copy that snapshot without `currentWorldId`. This local player's current world in
+kind 19 is weak matching evidence. Both builds can add `zoneServerId` to 14 and `situation.zoneServerId`
+to 19 and retain it in both snapshot copies. The typed ZoneInit hook checks sharing and the incoming
+territory before reading the packet's server number. Zero, a missed zone-in, disabled capture or a
+different territory leaves the field absent. See [instance matching](INSTANCE_MATCHING.md) for
+the handler correction and required two-client check. Instance uniqueness remains unverified.
+
+`PayloadPrivacyTests` lists reviewed JSON paths by kind, including nested arrays, the batch envelope and
+both legacy models. A fully populated model checks the union even for normally absent fields. Fixtures
+check selected producers and player-target omissions. These tests cannot establish the provenance of
+numeric values, verify native tagging or guarantee that free text contains no names. The reviewed text
+exceptions are command notes and NPC dialogue, plus game names and element strings on legacy routes.
+
 ### Dev-only observer (local file, never uploaded, absent from release builds)
 
-The observer switch starts on in dev builds. Use `/xivforays observer [on|off]` and check the Debug tab for hook availability, counts, dropped lines and the current filename. Native records use the existing opt-in and recorded foray gate. The observer keeps its existing lockbox route in Kugane. The automatic quest routes do not use the observer.
+The observer switch starts off in dev builds. Use `/xivforays observer [on|off]` and check the Debug tab for hook availability, counts, dropped lines and the current filename. Native records use the existing opt-in and recorded foray gate. The observer keeps its existing lockbox route in Kugane. The automatic quest routes do not use the observer.
 
-Field-work recorder (dev only, same XIVFORAYS_DEV flag, nothing uploaded, release builds unchanged). New lines in the same file, all with the usual seq, tick and wall fields: `hook=lm` (every LogMessage row with all integer parameters), `hook=chat` (system, loot, progress and NPC channels, numeric chat type, text sanitised), `hook=party` (index, job id, level, X Y Z, distance, loaded flag, HP percent, non-player target id; on own or party defeat or knockout, loot and EXP notices with a 100 ms throttle per trigger, and every 1 s in a party), `hook=obj` (enemy, treasure and event object appear and disappear edges with object id, base id, name id, X Y Z, level, HP; polled at 100 ms), `hook=tgt` (local target changes) and `hook=gap` (one line per unavailable hook). Privacy: the local name is written as `<player>`, visible other players as `<other>`, party members as `<party:N>` (N is a per-session index, local player is 0); chat text that does not match a known template is withheld except numbers. Names, content IDs and worlds never reach disk.
-The treasure spawn hook was removed: it recorded zero calls in field use and no coffer route could be verified, so coffer visibility comes from `hook=obj` edges and one `hook=gap` line says so. Raw packet logging stays off: the receive binding takes an untyped pointer with no verified header layout. Files are now one per plugin load (`# observer v2 ... session=<id>`), capped at 1 GB each and 20 GB in total, queue 250,000 lines, and closed files are gzip compressed to `.log.gz` off the hot path.
+Field-work recorder (dev only, same XIVFORAYS_DEV flag, nothing uploaded, release builds unchanged). New lines in the same file, all with the usual seq, tick and wall fields: `hook=lm` (system row number, integer parameters and optional enemy name ID for defeat), `hook=chat` (system, loot, progress and NPC channels, numeric chat type, text sanitised), `hook=party` (index, job id, level, X Y Z, distance, loaded flag, HP percent, non-player target id; on own or party defeat or knockout, loot and EXP notices with a 100 ms throttle per trigger, and every 1 s in a party), `hook=obj` (enemy, treasure and event object appear and disappear edges with object id, base id, name id, X Y Z, level, HP; polled at 100 ms), `hook=tgt` (local target changes) and `hook=gap` (one line per unavailable hook). Privacy: the local name is written as `<player>`, visible other players as `<other>`, party members as `<party:N>` (N resets on scope change, local player is 0); unknown templates yield only `<redacted>`, with no retained digit runs. No dedicated player name, content ID or world field is written.
+The treasure spawn hook was removed: it recorded zero calls in field use and no coffer route could be verified, so coffer visibility comes from `hook=obj` edges and one `hook=gap` line says so. Raw packet logging stays off: the receive binding takes an untyped pointer with no verified header layout. Files start a new segment per plugin load (`# observer v2 ... session=<id>`), capped at 1 GB each and 20 GB in total, queue 250,000 lines, and closed files are gzip compressed to `.log.gz` off the hot path.
 
 Each line is `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id> key=value ...`. Sort by `seq` to recover entry order, including nested callbacks that publish after the original returns. `tick` is monotonic and `wall` is UTC. Neither is packet time.
 
 - `ac` retains the category, eight raw arguments and target from the shared hook for local diagnostics.
 - `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage types 3, 4 and 5 expand the high amount byte; source-applied damage is represented as `0:0` so replay does not charge it to the listed target. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
-- `inv` and `invu` log mapped inventory item fields and context, omitting the routing target and crafter account identifier. Quantity is the reported slot quantity.
-- `npc` and `trs` log numeric spawn fields and up to 16 advertised treasure items. `evp` logs event and scene fields with up to 32 numeric scene parameters. Capped lists report `trunc=1`.
+- `inv` and `invu` check main bags 0 to 3 before both reads. They log context, slot, item, quantity, flags, condition, bond or collectability, glamour, materia, grades and stains, omitting the routing target and crafter account identifier. Quantity is the reported slot quantity.
+- `npc` logs numeric NPC spawn fields. There is no active treasure spawn hook. `evp` logs event and scene fields with up to 32 numeric scene parameters. Capped lists report `trunc=1`.
 - `pkt` stays off while the installed packet binding lacks a verified header exposing opcode, size and sequence.
 - `rec` logs existing numeric notice, inventory and sample evidence and emitted kinds 9, 10, 13, 25, 26 and 28. `src` distinguishes original signals from emitted records. Chain time and HP percent samples store the raw float bit patterns as decimal integers. Revision 15 adds the notice ordinal, per-attempt resolve count and elapsed ms, numeric enemy name and base rows, claim state, actual and effective elemental level and sync state. HP crossing zero in either direction is logged as a numeric `rec` transition. Kind 9 lines include `defeatTrackId`, `defeatBy` and `defeatAgeMs` when assigned.
 
-Each local `observer-YYYYMMDD.log` starts with `# observer v1 build=<version> utc=<iso>`. A new plugin load starts a new file (1 GB cap per file, 20 GB total; see below). Same-day segments add `.1`, `.2` and following suffixes before `.log`. A new plugin load starts a fresh segment so separate sequence counters do not share a file. The oldest observer files are removed to keep the total at 100 MB. The background queue drops new lines above 50,000 pending entries and drains on unload. Event fields contain numbers and IDs, including runtime actor IDs and generated enemy track IDs. They contain no names, worlds or raw packet payloads; sanitised chat text appears only in the field-work lines described below. The upload format is unchanged. Hook resolution and lifetime, coverage and attribution still require in-game verification.
+Observer files use the load's UTC date in `observer-YYYYMMDD.log`, adding numbered suffixes before
+`.log` on rotation or restart. The oldest files are removed at the total limit. Overflow drops new
+lines. Unload drains the queue. Raw runtime actor, killer and target IDs and numeric scene arguments
+are sensitive local evidence. Native coverage and attribution still need in-game verification.
+
+The observer switch does not control separate development host traces or `fate-rewards.log`,
+`light-gains.log` and `light-gains.csv`. Each of these three files rotates before exceeding 10,000,000
+UTF-8 bytes and retains one `.1` backup. The optional local `DevScanner` build can save UI text, addresses
+and memory snapshots in separate developer results. CI and friends builds reject that option.
+Release tests require the zone hook and exclude scanner, observer, local writer and raw dump types.
 
 ### Remaining evidence gaps
 
 - An enemy with zero native foray level remains unknown. Check late-loaded, mutated and adapted enemies in game before treating reported levels as complete.
 - Brief visibility between polls, deaths outside view, and IDs recycled between polls can be missed. Appearance/disappearance can mean draw range or a visibility change. A visible death does not prove recorder or party credit.
-- A controlled run is still needed to establish all credited kills, per-species no-drop denominators and exact kill/loot/chain joins. The English notice filters can miss other client languages and award formats. Treasure sightings do not establish a specific hunt, owner, opening or award.
+- A controlled run is still needed to establish all credited kills, per-species no-drop denominators and exact kill/loot/chain joins. A missing numeric row can lose a defeat, chain or pickup even when its packet arrived. Translated or hidden system messages can lose cap and unique reasons, standalone discards and compass directions. A missed cap can leave a currency counted as paid. Treasure sightings do not establish a specific hunt, owner, opening or award.
 - Confirm treasure recognition, CE marker geometry and knowledge/elemental sync values in the client. CE samples distinguish registration from battle. An inactive edge records disappearance, which may have other causes than successful completion.
 
 [Native weather API](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/WeatherManager.cs) · [Player content levels](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/UI/PlayerState.cs) · [Dynamic event structure](https://github.com/aers/FFXIVClientStructs/blob/main/FFXIVClientStructs/FFXIV/Client/Game/InstanceContent/DynamicEventContainer.cs) · [Coffer model extraction](https://github.com/Sansflaire/LimLoToolkit/blob/main/docs/occult-crescent.md)
@@ -453,9 +779,9 @@ Weather fields (0.0.0.18): every record that carries the shared context has `wea
 
 Kind 9 item loot in Eureka comes first from LogMessage rows, which are the same in every client language and in every Name
 Display Type: 1232 `[item, 0]` and 1233 `[item, quantity]` (your own pickups, quantity 1 when the quantity is absent or 0),
-2071 `[item]` and 2072 `[item, quantity]` (FATE reward lines). The English or own-name chat line stays as the fallback, paired
+2071 `[item]` and 2072 `[item, quantity]` (FATE reward lines). The local loot line stays as the fallback, paired
 with the row by visit, item and quantity so one pickup is one record whichever comes first. Rows 657, 3538 and 3599 keep their
-layout (quantity first). Outside Eureka this section does not apply; for the Bozjan Southern Front and Zadnor see the next one. They are no longer kind 23.
+layout (quantity first). The four item rows are no longer kind 23. The packet rules below link drops in Eureka only. From revision 40 the Occult Crescent [records the award packet](#occult-crescent-payouts-and-award-order-capture-revision-40) and keeps its own source rules. See [Occult and Delubrum](#defeat-exp-chain-and-loot-notice-linking) and the [Bozja fields](#bozja-field-attribution) for the other routes.
 
 - **Kill link by packet (1232, 1233):** the ledger pairs the row with the item award packet (ActorControl 517, same row, same
   item) 6 ms or so before it. The award has its own kind 4 link: exactly one death packet in the 150 ms before is
@@ -479,93 +805,241 @@ layout (quantity first). Outside Eureka this section does not apply; for the Boz
 - **Inventory check (debug only):** a row with a same-item bag gain (containers 0 to 3) within 500 ms is counted as confirmed in the
   Technical details line. Nothing is uploaded.
 
-### Bozjan Southern Front and Zadnor loot evidence (capture revision 25)
+### Bozja field attribution
 
-These rules apply only in the Bozjan Southern Front (920) and Zadnor (975).
+These rules override the general notice, packet and reward rules only in the Bozjan Southern Front (920)
+and Zadnor (975). Delubrum Reginae, Eureka and the Occult Crescent keep their existing routes.
+A receipt establishes a gain. A visible death establishes a death. Neither supplies the missing link
+between the two, even if only one enemy died nearby. A party award can arrive from outside view.
 
-- Every kind 14 heartbeat includes the integer `captureRevision` from `ContextRules.CaptureRevision` on the row
-  alongside `observedAtMs`. It matches the batch revision even when `lootListening` is false or absent.
-  The revision identifies the capture rules. Check `lootListening` and `bozjaLootRows` separately for pickup coverage.
-  Eureka heartbeats keep their existing fields.
-- On kind 13 kills, omit `outsiderTouched` if any observed action, killer or reported combat claimant has unresolved
-  player attribution. This takes precedence over positive outsider evidence. The accumulator remembers unresolved
-  actions for that enemy even after a known first touch and even when the action dealt no damage.
-- With attribution resolved, an outsider action (including Provoke), killer, claim or defeat category sets
-  `outsiderTouched` to true. A matched accumulator with only own or party player touches gives explicit false.
-  Known NPC actions neither count as outsider actions nor make attribution unknown. Their damage stays in `dmgOther`.
-  Without matching totals, only defeat or notice category 3 can supply true. Otherwise the field is absent.
-  The unresolved state stays in memory. It adds no identity fields and does not change pickup or Eureka touch rules.
+- Kind 14 keeps `captureRevision` even without `lootListening`. The listening flags describe callback
+  registration. They cannot establish that the game supplied every row.
+- Kind 3 records visible deaths independently. Kind 13 requires row 557 with a player source and a
+  non-player target. The notice keeps its ordinal, `noticeRow`, `noticeDefeatBy` and `defeatBy`.
+  Both category fields describe the structured notice at arrival. An exact local match gives 1.
+  A matching party entry with a complete roster gives 2. A positively identified visible player
+  outside that roster gives 3. Missing or conflicting identity evidence gives 0. The comparison
+  uses structured names and home information in memory only. Displayed chat names play no part.
+- A kind 13 notice in any killer category can keep `gameId` while the individual track stays open.
+  The plugin caches the last live base and name rows and anonymous track key for up to 1024 enemies per visit. With the ledger
+  on and the full 60 ms window available, it checks every battle NPC death packet from that window
+  through the notice tick. At least one must exist, all must resolve to the same base and name rows,
+  and any name row in the notice must agree. This step sets only the base ID.
+- Kinds 13 and 9 carry `partyTotal` (including the recorder) and `killerInParty`.
+  `killerInParty` compares the category 6 packet's killer entity with the roster in memory.
+  It is 1 for a listed member, including the recorder when listed, and 0 for a known nonmember.
+  An empty solo roster has no members. An incomplete or changing roster gives no membership flag.
+  Omit the flag for an unknown killer, missing packet or packet gap. Defeats use the bound death or
+  the only battle NPC death in the notice window and the roster at notice time. Pickups use the
+  roster at the death packet identified by `pktOrderDeathSeq`. Party counts still describe receipt time.
+  An unlinked pickup with a party killer retains this evidence without assigning an owner.
+  The development observer writes the same numbers. Neither field contains a roster or entity ID.
+- `enemyMatch=7` leaves the individual track open. `enemyCandidates` is the visible count at notice time when
+  readable. Outside an alliance, check category 6 packets in the preceding 60 ms including the
+  notice tick, in the same visit, territory and recording version with the ledger on.
+  From revision 34, take the highest unused packet sequence before the notice with the same
+  enemy type and `deathPacketDefeatBy` as the notice (1 own, 2 party). Freeze the kind 36 killer
+  category and the last live anonymous track, base and name rows at the packet. Check the target
+  name row and base ID when available, requiring at least one. Reserve the track and packet once
+  and set `enemyMatch=6`, `enemyTrackId`, `gameId`, `deathPacketDefeatBy`, `pktSeq` and `pktTickUs`.
+  This match needs no pickup, visible corpse, tag or damage history. A packet gap before enqueue removes it.
+- If a self notice stays open, retain the earlier matching routes. First try one unclaimed
+  visible death within 3 seconds with the exact target name row and a single death packet for that track.
+  From revision 29, if the notice stays open, read unused battle NPC deaths in packet order.
+  Skip a tracked enemy of a different name row when the notice supplies one. An unresolved
+  track or a matching death credited to another or unknown killer blocks the search.
+  The first matching death must identify an unclaimed track and the local killer. Never
+  skip a failed match to try a later one. Both routes reserve the death sequence once per
+  recording scope and share the same track claim. These two fallback routes reject outside, party or unknown damage,
+  outsider or unresolved touches and conflicting killer evidence.
+  A match reserves the track and adds `enemyTrackId`,
+  `gameId`, `deathPacketDefeatBy=1` and the packet sequence and tick. A packet gap before enqueue removes the link.
+  - Solo uses `claim=1` and `claimType=1` on the visible route. The packet fallback can use a
+    tracked entity before its death scan supplies these fields. The packet must name the
+    recorder as killer. Damage totals can be absent. An unresolved tagger in the action
+    evidence still blocks the link.
+  - A party of 2 to 8 requires a complete local roster including the recorder. Require raw `claimType=2`
+    and a self, party or unresolved tagger (1, 2 or 7). Require the first observed action to be
+    the recorder's, including actions with zero damage, and the action hook to classify the killer
+    as self. A tagger lookup can fail independently of action ownership. An unresolved action or
+    killer still blocks the link. A positive outsider claim, action or kill always blocks it.
+- If a self notice still has `enemyMatch=7`, keep its local death candidates from the same 60 ms window
+  for the next numeric row 1232, 1233 or 4576 in callback order, up to 500 ms. Require a complete
+  roster outside an alliance. Snapshot the anonymous track and numeric actor type from the last live
+  rows for each death entity. The actor must match the notice's numeric target row and `gameId`
+  where available. At least one of these type checks is required.
+  When the row's award pairing settles, use only the death at its `pktOrderDeathSeq` in the 150 ms
+  diagnostic span. Require the same tick and unused sequence, the recorder as both packet killer
+  and award recipient, no competing event and no conflicting drop table entry. This fallback needs
+  no visible corpse, live track lookup, combat tag, first touch or damage evidence. It can therefore
+  identify a shared kill. Enqueue the resolved defeat before linking its pickup. Without a match,
+  release the original open notice once. Opting out drops held observations.
+- Rows 557 and 549 bypass ordered ledger pairing here. A chain row describes only the notice. Field notices
+  carry no damage, first touch, outsider flag or inferred kill chain. A missing hit or an outdated party snapshot cannot establish
+  a negative result. `syncWindow` is 1 for positive sync or party prompt evidence and otherwise absent.
+  A live unsynced reading overrides an old sync row. The party prompt window remains 60 seconds.
 
-### Bozjan Southern Front and Zadnor journal and key items (capture revision 24)
+#### Quest context
 
-In the Bozjan Southern Front (920) and Zadnor (975), the Bozja recording option covers these fields independently
-of NPC quest recording. Delubrum Reginae (936 and 937), Eureka and the Occult Crescent are outside this scope.
+- From capture revision 27, **`activeRelicQuests`** is the only quest field on own and party defeat
+  notices (1 or 2) and local kind 9 observations in the Bozjan Southern Front and Zadnor. Each notice
+  reads the accepted normal quests in memory and keeps only the open quest IDs from the fixed
+  Resistance weapon list, in journal slot order. The plugin no longer sends `journalQuests`.
+  Older rows can contain that field as `[0x10000 | QuestId, Sequence]` pairs.
+  - On the first eligible notice the framework thread checks JournalGenre row 91 (Resistance Weapons)
+    and caches the `Quest.RowId` values with `Quest.JournalGenre.RowId == 91` and `Quest.SortKey` in
+    50 to 59, 150 to 159, 250 to 259 or 350 to 359. These groups include one-time weapon steps and
+    exclude field story and weekly quests in the same genre. The check uses numeric fields in every
+    client language.
+  - A readable journal with a known list and no matching quests gives `[]`. An unreadable journal
+    or unknown list gives null in memory and omits the field on the wire. A missing sheet or genre,
+    failed lookup or empty list leaves the list unknown for the rest of the module's lifetime.
+- No kill or pickup inherits a current engagement. Kind 12 still captures dynamic event state.
+  Director 109 start and end markers cannot identify the run responsible for a receipt.
 
-- **`journalQuests`** accompanies each own or party kill (kind 13, `defeatBy` 1 or 2) and each own pickup (kind 9).
-  The framework thread reads every occupied `QuestManager.NormalQuests` slot in order at the defeat notice or the
-  first accepted pickup row or chat line. **Bozja quests** selects which entries to keep at that point.
-  Pairing and later emission keep that snapshot. Each pair is `[0x10000 | QuestId, Sequence]`, using the full
-  Quest sheet number. The eight-entry limit on `activeQuests` does not apply.
-  - **Relic quests only** is the default, including for older configurations. On the first eligible notice
-    in this mode the framework thread checks JournalGenre row 91 (Resistance Weapons) and caches the
-    `Quest.RowId` values with `Quest.JournalGenre.RowId == 91` and `Quest.SortKey` in 50 to 59, 150 to 159,
-    250 to 259 or 350 to 359. These groups cover weapon progression, including one-time steps. The genre
-    alone also covers field story and weekly quests. The check uses numeric fields in every client language.
-  - **Full journal** (`RecordFullBozjaJournal` enabled) keeps every accepted normal quest without a sheet lookup.
-  - A readable journal with no accepted quests in the selected scope gives `[]`. An unreadable journal gives
-    null in memory and omits the field on the wire. A missing sheet or genre, failed lookup or empty allowlist
-    gives the same unknown result in relic-only mode for the rest of the module's lifetime.
-- **`encounterId`** on the same kills is the player's current critical engagement (kind 12 `gameId`) when
-  the existing run has one unambiguous id for this visit and recording version with no packet gap. Otherwise
-  it is omitted. Kills by other players outside the party (`defeatBy` 3) carry neither field.
-- **Key items** keep their full EventItem number (at least 2,000,000) in `gameId`, row and chat pairing, and
-  award matching. The chat route uses the raw link number and looks up the name in EventItem for quantity parsing.
-  Key items skip the bag count check. Ordinary and HQ items retain their existing matching rules.
-- **Evidence gap:** synthetic checks cover the pickup rows below, linked loot chat and matching awards. The
-  actual relic item row numbers and parameter layouts, presence of an item link on the local loot line and
-  presence and layout of a matching ActorControl 517 award have not been verified. Text alone cannot identify a key item.
+#### Pickups and reward outcomes
 
-### Bozjan Southern Front and Zadnor pickups (capture revision 23)
+- Count each local numeric kind 9 row once. Rows 1232 and 2071 imply one item. Rows 1233 and
+  2072 carry item then quantity. Row 4576 (clusters), 657, 3538 and 3599 carry quantity then item.
+  Gil uses 1258 or 1605. A missing or nonpositive required amount leaves `quantity` absent.
+  EventItem numbers at or above 2,000,000 stay intact and skip bag checks.
+- **Analysis rule** Use `noticeRow` presence to count field receipts. Its absence on field kind 9
+  explicitly marks chat-only evidence. Exclude these lines from pickup totals, inventory checks
+  and reward credit. A line can overlap a numeric receipt. No chat text or player identity is sent.
+- The numeric row keeps its time, ordinal, item, quantity and relic quest IDs in either callback order.
+  A local line keeps its raw item link and waits 3 seconds of running time, with each clock step capped at 1 second.
+  Suppress a redundant line for one matching row and one line with the same raw item, known
+  amount and the same set of open relic quest IDs. Order and quest steps do not affect the match.
+  An unknown set matches only another unknown set. Check uniqueness in both directions within 10 ms first,
+  so a later identical stack cannot invalidate a distinct callback pair. Repeat the check within 50 ms for delayed chat,
+  then within 3 seconds, including on a forced flush. Equal stacks also pair in callback order
+  when row and line counts agree and each identical line follows its row within the window. Ambiguity in all
+  windows, uncertain amounts or lost evidence leave separate line evidence. No data passes
+  between records. Debug counts numeric rows only.
+- Default to `lootSource=0` with an open defeat link. Rows 1232, 1233 and 4576 can retain the
+  sequence and tick of a matching 517 award in the preceding 500 ms. From revision 29,
+  follow overlapping matches in both directions for the same row, item and amount. Pair
+  awards in packet order with rows in callback order only when counts agree and every
+  pair fits its window. Equal row ticks retain callback order. Each award must precede
+  its row strictly. Raw items and positive amounts must agree. Normalized variants and
+  missing amounts compete but cannot win. An unresolved group keeps `pktAmbiguous=true`,
+  `packetPath=2` and `packetPathWhy=5` without an award sequence or owner.
+  The diagnostic arrays retain up to eight death sequences with ticks, oldest first, from
+  the 150 ms before the selected award or any possible award if unresolved. `pktOrderDeathSeq` alone gives no ownership. `pktAmbiguous` flags
+  an unresolved award match or multiple deaths when the link stays open. Both source rules require a unique award, intact evidence for
+  one second either side of the row and the packet path on. A skirmish end (2357) within 250 ms either side
+  blocks the critical engagement rule and cluster row 4576. Up to revision 40 it also blocked enemy links on rows
+  1232 and 1233, wherever in the zone the skirmish was, and left own drops open. Skirmish items use rows 2071 and
+  2072, never those two. Processing can restore such own awards from `pktOrderDeathSeq`, `pktCandidates` and the
+  death's kind 36 record.
+  Neither rule adds damage or chain fields.
+- **Drop rule version 2** (`link-v4`, revision 41) decides Southern Front (920) fragments (30884 to 30899 without 30892),
+  memories (31573 to 31575) and clusters. The maintainer has not signed it off yet. It is a port of the frozen
+  2027R rule and its scorer. Zadnor and all other items keep `link-v3`, described under **Enemy**.
+  - Input: battle NPC deaths and 517 awards in packet order, their hook ticks, the enemy type, the killer entity
+    (compared in memory only), `partyTotal` and `partyWithin30`. All of it exists in a release build. The item gives only the sort. It
+    never chooses between kills. An enemy type pays fragments or, for the 4th Legion, clusters. An unseen type can pay either.
+  1. Awards of any player at most 20 ms apart that include a lockbox or coin are an engagement payout: answer 5.
+  2. An award belongs to the last death before it when it comes at most 12 ms after that death or that death's previous award.
+     The enemy must pay that sort. A memory can follow any of them.
+  3. Answer 3 instead if that death already has a fragment or cluster (for a memory: a memory), which opens both awards. Also
+     if another death that could pay came at most 12 ms before with no award between, or for a fragment while an own
+     kill of an always-paying type from the last 100 ms still has none.
+  4. An award not placed by step 2 looks back 100 ms at deaths not yet paid that sort. A fragment goes to the recorder's own
+     always-paying kill if that is the only one and it is the only loose fragment in its 100 ms. Otherwise answer 3.
+  5. No such death: answer 4, a kill out of sight.
+  6. Unless `partyWithin30` accounts for every other member, a placed award is only answer 2 when the kill might have paid nothing: a cluster, a
+     fragment of a type outside the always-paying list, or a memory without a sure fragment. Unknown party numbers count as away.
+  - `dropAnswer`: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Absent when the packet evidence is
+    incomplete. Only 1 sets `lootSource=1`, `pktOwnerSeq`, `defeatTrackId` and `linkRule=link-v4`. Answer 2 is never a link:
+    the kill that fits is in `pktOrderDeathSeq`. Never count answers 2 to 4 as "no drop".
+  - `linkKind`: 1 own, 2 party, 3 another player's, 4 not named. An empty killer field takes 1 or 2 from the single defeat
+    notice under the conditions below (`killerFromNotice=1`), else 4. The notice never moves or removes the link.
+  - The plugin answers 3 instead of 1 or 2 when the enemy was never seen, has two identities, or the drop table lists other
+    fragments for it. An engagement's own reward block (below) keeps its credit, with answer 5.
+- **Enemy** (`lootSource=1`) on cluster row 4576 requires no kind 12 end in that second on either side. On rows
+  1232 and 1233 an end blocks it only when the item is in that engagement's reward block (below). Up to revision 40
+  any end in the zone blocked it.
+  From revision 33, `link-v3` applies the following checks in solo and party play.
+  - Use the last category 6 battle NPC death (entity prefix `0x4`) in packet order before
+    the award. Choose the highest death sequence strictly below the award
+    sequence across all killers. If that death fails any check, leave the link open. A defeat notice
+    has a separate claim. From revision 36 a death already used for a linked pickup stays in this
+    order. It can own another award only within 100 ms of the death. A later award stays open and
+    never moves to an older death. Revisions 34 and 35 skipped used deaths.
+  - The award must be local. Killer and recipient must both be present (neither `0` nor
+    `0xE0000000`). Compare numeric entities in memory only. Receipt group size plays no role.
+  - Own (`linkKind=1`): the killer equals the recipient. The accepted self notice for that exact
+    sequence and tick supplies the track.
+  - Party (`linkKind=2`): for rows 1232 and 1233 and, from revision 34, cluster row 4576
+    (item 31135), the killer can instead be another member of the
+    complete party roster at the death packet. Freeze membership and look up the dying entity's
+    anonymous track and base `gameId` in the current visit's last live enemy cache at that packet.
+    A missing track or base, incomplete roster or outside killer leaves the link open. Later roster
+    changes and entity reuse cannot establish credit. A party defeat notice binds independently.
+  - No killer in the packet (revision 41): a damage-over-time kill leaves the first killer field empty
+    (`0` or `0xE0000000`). The defeat notice then decides. The death must be the award's only candidate. One notice of
+    any player follows it within 60 ms, says own or party, names the same enemy type and is not bound. No other death
+    lies within 60 ms before that notice. The award comes between the death and the notice. `partyTotal` and
+    `partyWithin30` show every member near. A fragment must be on the enemy's drop table. In a party, a memory or cluster
+    needs a linked fragment of the same kill at most 100 ms before it. No skirmish end, engagement end or mettle within
+    one second. The pickup carries `killerFromNotice=1`. The kind 13 notice stays unbound. These are the conditions of
+    processing rule D74. The packet's second killer field never links a drop: it only vetoes when it names another
+    side than the notice.
+  - A killer that is a summoned creature counts as its owner, read at the death packet, for the link, `linkKind` and
+    `killerInParty` of kinds 9 and 13. This is the lookup `deathPacketDefeatBy` uses. Up to revision 40 these compared
+    the creature's own id: `killerInParty` was 0 and the drop stayed open. An unreadable owner omits `killerInParty`.
+  - The death tick must be at or before the award tick and at most 2,000,000 microseconds
+    earlier, inclusive. The retained packet history covers this check even when the death
+    falls outside the diagnostic arrays.
+  - Look up the defeat's `gameId` in the embedded `bozja-drops-v1.json`. An exact item match
+    gives `linkTable=1`. An unknown or unlisted enemy base or unavailable table gives `linkTable=2`.
+    For an unlisted item on a listed base, Bozjan Clusters (31135) and key items get `linkTable=2`.
+    So do the three items of quest 69506 (31573, 31574 and 31575, arguments RITEM0 to RITEM2 in its Quest
+    row) while it is in `activeRelicQuests`. Before revision 36 that quest excused every item. Other mismatches leave the reward open.
+  - Set `defeatAgeMs` to the time from the death packet to the award packet, in ms, rounded up (from
+    revision 36). The 2 s limit admits rewards whose own death was never seen, so consumers should leave
+    links above 150 ms out of drop rates. Earlier records: `pktTickUs` minus the owner's kind 36 tick.
+  - Set `defeatTrackId`, `pktVerdict=1` and `expLinkMethod=1`. Both `pktOrderDeathSeq` and
+    `pktOwnerSeq` must equal the defeat's packet sequence. At enqueue recheck the version,
+    link kind, sequence order, tick limit, track and table verdict. Only a surviving enemy link
+    carries `linkRule`, `linkKind` and `linkTable`. The development observer also reports `linkKind`.
+- **Critical engagement** (`lootSource=3`) requires row 1232 or 1233, no death in the 150 ms
+  diagnostic span and exactly one kind 12 inactive edge within one second either side of the row.
+  The edge must also be within one second of the award and follow battle (state 3) in the
+  same recording scope. From revision 41 the item must also be in the engagement's reward block: its run of
+  1232 and 1233 awards, each at most 20 ms after the one before, holds a lockbox (31357, 33797) or coin (31351,
+  33886, 33796), or a mettle row 9635 is within 20 ms of the item row. A mettle cap therefore changes nothing.
+  Up to revision 40 the end alone was enough, so a party member's distant kill could be credited to it. Processing
+  removes those. Set
+  `encounterId` to the kind 12 `gameId`. The defeat link and packet verdict stay open (5).
+  This time association cannot establish participation or a successful outcome. Multiple awards
+  can share one end. Neither an active engagement nor a director marker supplies credit.
+- Rows 2071 and 2072 retain up to eight nearby 2357 packets in the parallel `pktFate*` arrays
+  within 250 ms either side. A map completion and a listed item cannot identify the run for that
+  receipt. No `fateRewardId` is assigned. Kind 24 keeps window, listed rewards, end, overlap and
+  numeric inventory-full notice counts. Omitted `receivedItems`, `receivedNotInWindow`,
+  `currencyPaid` and `notReceived` mean delivery and item-specific failure are unknown.
+- Numeric rows wait 1 second. The hold is bounded to 256 records, evidence to 512 entries per list.
+  Forced sends and visit or recording changes release eligible rows without packet decisions.
+  Reversal, a gap, a stall over 250 ms across an award or in the held window or relevant eviction invalidates packet
+  diagnostics. A disabled ledger clears packet fields under the enqueue lock. Sharing off or area
+  opt-out drops held records, including a rapid untick and retick. A recording change within a
+  visit can preserve the redundant-line check.
 
-Own pickups in the Bozjan Southern Front (920) and Zadnor (975) have their own route (`Core/BozjaPickups.cs`), apart from the
-Eureka one. Delubrum Reginae and the Occult Crescent keep the chat route. The rows are 1232, 1233, 2071 and 2072 as in Eureka,
-plus 4576 for Bozjan Clusters; the chat line is the fallback, paired so one pickup is one record.
+#### Appendix | Chat dependencies and joint checks
 
-- **Clusters:** row 4576 is `[quantity, item]` (quantity first), item 31135. Its chat line has no item link, so earlier builds
-  saved no cluster. Its award packet (ActorControl 517) is a1 4576, a2 quantity, a3 item; 1232 and 1233 have the item in a2.
-- **One decision:** a pickup is held for 1 s after its row (a chat line without its row for 3 s) with no link at all. Its source is
-  decided once, when it leaves the hold. A row gives the item and the quantity, also when the chat line came first. A row and its
-  chat line pair within 3 s of running time: a game that stood still between them does not part them.
-- **`lootSource`:** 0 not known, 1 an enemy, 2 a skirmish, 3 a critical engagement. On every kind 9 record of the two zones.
-- **Enemy:** the award packet with the same row, item and quantity within 500 ms before the row, with a battle NPC death in the 150 ms
-  before the award and no engagement end. `pktVerdict` 1: exactly one death, `defeatTrackId` names the enemy; when it
-  cannot be looked up the source is not known. `pktVerdict` 2: several deaths, no enemy is named, `pktCandidates` lists at most 8 and `pktOrderDeathSeq` the one directly
-  before the award. Deaths of players are never read here. Equal pickups close together are matched in order, and only when every row
-  has its award.
-- **Skirmish:** for 2071 and 2072, the one FATE end id within 250 ms either side of the row (`fateRewardId`).
-- **Critical engagement:** the player's own engagement sends director packet 109 sub 0x80000014 (director 0x8004001B in the Bozjan
-  Southern Front, 0x80040021 in Zadnor) with a number at its start and 0 at its end. An award with no death before it and one such
-  end in the 250 ms before it is source 3. `encounterGapUs` is the time between the two, `encounterNumber` the number from the start
-  (the same for every run of one engagement), `encounterId` the engagement the game names as the player's own while it runs (the same
-  id as kind 12 `gameId`; absent when the game named none or two). In the recordings all 23 engagement awards came 0.3 to 88.9 ms
-  after the end.
-- **Not known:** a death and an engagement end together, two skirmish ends, an award or packet that is missing, a missed packet or
-  a standstill of the game in the span, evidence dropped for space, or a chat line without its row. Nothing is linked by time: `defeatBy`, `fateRewardCandidateId` and the defeat
-  candidates stay absent.
-- **Damage and kill chain fields** are set only when exactly one enemy is the source.
-- **Recording options changed or zone left:** what is held is decided with what is known and sent, and the evidence is cleared. When only
-  the options changed, a chat line keeps waiting for its row and a row for its chat line.
-- **Opted out:** when sharing is turned off, or the area is unticked (also when it is ticked again at once), held pickups are dropped. Nothing leaves after opting out, so the
-  pickups of the last second (3 s for a chat line without its row) are not saved.
-- **Kind 24:** skirmish reward rows with an id count for that FATE only. A chat line without its row keeps the older kind 24 rules. An
-  enemy or engagement award never counts. A chat line without its row later than about 8 s after the FATE can miss the kind 24 record.
-- If the packet ledger is off at the moment a record is queued, its `pkt*` fields are absent and the source stays.
-- **Debug tab:** the "Bozja drops" line counts finished records by source since the plugin was loaded. Never uploaded.
-- Only the local player's own pickups are read. No field describes another player.
+| Path | Current evidence | What remains to check |
+| --- | --- | --- |
+| Defeats and chains | Numeric 557 and 549 only. English system lines cannot replace missing rows. | Compare structured rows, independent deaths and packet callbacks with initials, translated clients and each filter setting. |
+| Items, gil and clusters | Numeric rows work without a printed line. A local LootNotice alone uses the shared item-link fallback and is marked by absent `noticeRow`. | Compare row and 517 counts with bag and currency changes in both sectors. A packet or bag move alone creates no receipt. Test use, exchange and caps separately. |
+| Relic items | Full EventItem number from a row or raw link. Localized sheet text can affect line quantity. Plain text cannot identify a key item. | Verify actual row parameters, packet locality, journal step and key-item change together before adding a trigger. |
+| Skirmishes and engagements | Numeric end and window facts survive without chat. English cap and unique lines supply no field outcome. | Compare currency changes with visible and hidden failure notices and overlapping completions. Check late and remote payouts. |
+| Other signals | Live sync and numeric sync rows remain. Coffer and carrot notice handlers skip these fields. Labels and the English fragment counter do not choose sources. | Check prompt delivery separately from live sync, and compare local observer counts with capture enabled. |
 
-Replay of three recorded visits through this route (148 pickups, numbers only): 90 one enemy, 12 several enemies at once, 23 skirmish,
-23 critical engagement, 0 not known. 49 are cluster pickups; the recording builds saved none. The replay covers the route from the
-packet to the queue. The game callbacks, the enemy lookup and the read of the own engagement id are not covered by it.
+Hiding a tab, suppressing printing and suppressing a queued row are separate trials. Pure replay checks
+cannot establish native callback delivery, packet locality or exactly-once coverage when triggers are lost.
+The two-contributor split-sector trial and the separate two-client zone hook check remain required.
 
 ## Packet ledger and kettle amounts
 
@@ -600,19 +1074,22 @@ New nullable fields, omitted when absent:
 
 | Fields | Meaning |
 | --- | --- |
-| `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds; whether several eligible packets existed at pairing. Kind 13's sequence is its death packet, so reward owners can join to it offline |
+| `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds, plus ambiguity at pairing. Kind 13 can reference a death. Kind 36 carries the death itself and omits pairing ambiguity. |
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first |
+| `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
+| `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
+| `dropAnswer` | Kind 9, Southern Front fragments, memories and clusters from revision 41: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
-| `journalQuests`, `encounterId` | [Bozjan Southern Front and Zadnor journal and key items](#bozjan-southern-front-and-zadnor-journal-and-key-items-capture-revision-24) on own and party kills (kind 13), with `journalQuests` also on own pickups (kind 9) |
-| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | Pickup source fields for kind 9 in the Bozjan Southern Front and Zadnor. See [Bozjan Southern Front and Zadnor pickups](#bozjan-southern-front-and-zadnor-pickups-capture-revision-23) |
+| `activeRelicQuests` | [Open relic quest IDs](#quest-context) on own and party defeat notices and local pickups. The only quest field on these records from revision 27. Older rows can also contain `journalQuests` with steps. |
+| `lootSource`, `encounterId`, `encounterNumber`, `encounterGapUs` | See [Bozja field pickups](#bozja-field-attribution) and [Occult Crescent loot](#defeat-exp-chain-and-loot-notice-linking). Only source 3 carries `encounterId`. The number and gap fields are historical. |
 | `captureRevision` | Kind 14 in those two zones from revision 25, integer capture rules version on every heartbeat |
-| `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, so no cluster recorded means none seen |
-| `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233, and 4576 in the Bozjan Southern Front and Zadnor: the capture sequence of the death packet directly before the award packet, with no other death packet between them, inside the 150 ms ownership span; absent when there is none. Equal to `pktOwnerSeq` when the verdict is linked. In an area pull (several deaths, verdict 2) the owner stays absent and the deaths stay in `pktCandidates` (at most 8); this field names the death the award follows in packet order. A capture sequence, never a runtime entity |
+| `bozjaLootRows` | Kind 14 in those two zones: true when this build reads their pickup rows and the notice hook is attached, without a guarantee of row delivery |
+| `pktOrderDeathSeq` | Kind 9 from rows 1232 and 1233, plus 4576 in the Bozjan Southern Front and Zadnor and, from revision 40, the Occult Crescent payout rows. Capture sequence of the last death before the award in packet order, absent when there is none in the 150 ms diagnostic span. From revision 34 Bozja field awards skip deaths used for earlier pickups. A Bozja field link can also supply this sequence from up to 2 seconds earlier. Equal to `pktOwnerSeq` when linked. For verdict 2 the owner stays absent and `pktCandidates` retains up to 8 deaths. A capture sequence, never a runtime entity |
 | `pktBalance` | Balance known at emission: 1 balanced, 2 imbalanced, 3 not checkable. Kind 13 queries its death capture sequence; kind 9 queries the retained candidate death sequences without selecting an owner. Omitted while unsettled or unavailable; no later upload rewrite |
 | `pktChainNumber`, `pktChainSecondsX100` | Kind 10 paired chain packet number and duration in hundredths of a second; kinds 9, 13, 20, 22 and 25 use the same death's linked chain packet or the display ownership fallback described below |
 | `pktExpTotalAfter`, `pktExpToNext`, `pktExpAmount`, `pktExpBonus` | Kind 25 packet EXP total after, requirement for the next level, gain amount and bonus percent |
-| `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard. Path 2 with reason 3 means the path was on but this notice has no packet to pair with by design: only rows 9051 (EXP), 557, 549, 9020 to 9027, 3743 and, in Eureka, the item rows 1232 and 1233 pair, so a level-up row 9053 or 9054 is always path 2 reason 3 (its level change is attached to the preceding 9051 record) |
+| `packetPath`, `packetPathWhy` | Path 1 on, 0 off, 2 degraded or unpaired. Reason 0 none, 1 hook unavailable/failure, 2 continuity gap, 3 unpaired, 4 exception guard, 5 ambiguous Bozja field award pairing (`PairedAmbiguous`, from revision 29). Path 2 with reason 3 includes notices without a packet by design. For example, a level-up row 9053 or 9054 is always path 2 reason 3 (its level change is attached to the preceding 9051 record) |
 | `pktKettleYield`, `pktKettleBar`, `pktKettleA5` | Raw packet yield, bar and a5; 1, 2 and 3 are classified gain updates, 255 is forge; a5 0 with yield 0 bar 0 is a full no-change notification when the baseline is full, otherwise unclassified; other a5 values remain raw unclassified evidence |
 | `pktKettleBaseYield`, `pktKettleBaseBar` | Prior packet baseline, eligible earlier memory baseline, or baseline carried for the same territory and director |
 | `pktAmountKind`, `pktAmountWhy` | Kind 1 exact, 2 at least, 3 unknown, 4 forge, 5 full, no change (a5 0 with yield 0 bar 0 while the kettle is full). Reason 0 none, 1 no baseline, 2 continuity lost, 3 forge, 4 full kettle, 5 path off, 6 unclassified a5 |
@@ -733,7 +1210,7 @@ FATE-associated; neither gives open. Both FATE categories 2353 and 2357 use the 
 death capture sequences are oldest first and capped at 8. No group chooses a runtime entity as owner.
 
 Chain notices match positive chain numbers and EXP notices match parameter 1 against the packet amount.
-Defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
+Outside the two Bozja fields, defeat notices take the oldest available death within 60 ms. Chain, EXP, light and forge use 500 ms, including
 both endpoints. A packet pairs once. Multiple equal candidates mark ambiguity. An earlier-tick packet, or an
 equal-tick packet with a lower sequence, delivered
 after its notice can repair that notice in the retained journal; a packet whose tick is after the notice cannot
@@ -751,8 +1228,8 @@ alarm or quiet packet counters. Quiet packets do not trigger or change the packe
 
 Bag containers 0 to 3 keep the last received item and quantity per slot in a map bounded to 2048 slots and cleared on scope reset. A baseline older than 30 s is not trusted. A same-item decrease, or item 0 or quantity 0 emptying an observed stack, is quiet even near a loot notice. Entries save the previous stack at arrival, independent of settlement order, and every update advances the baseline. An unmatched update with a slot, a nonzero item and no trusted earlier value is also quiet when an own item-use action (action type Item, source the local player) matches that item within 1 s in either order, each use excusing at most one such update (the nearest unclaimed one), regardless of quantity. The action id equals the item id; HQ adds 1000000, which the ledger removes before matching. Own uses stay outside the journal in a separate list capped at 256, expire after 30 s relative to the newest use or ledger tick, and clear on scope reset. Only the local player's actions feed this development-only hook route, under the normal framework-thread, sharing, territory, scope and packet-path gates. A known baseline, including an empty slot or a different item, cannot use this route to hide a gain. The move rule was removed: an increase is never quiet because of a matching decrease in another slot. A real move keeps its decrease quiet and raises the alarm once for its unmatched increase.
 
-Known upload limitation: a reward or death packet without a notice creates no observation record. The ledger
-counts the missing notice as unmatched (deaths in the separate deaths-without-notice counter). Uploads therefore
+An unmatched reward packet creates no reward observation. From revision 32 an unmatched battle NPC death
+still creates kind 36 and counts in the separate deaths-without-notice counter. Uploads therefore
 cannot reconstruct all packet evidence. For FATE evidence associated with an uploaded reward, the capture keys,
 ticks, categories, game-defined IDs and raw states distinguish the retained FATE inputs without decoding them.
 FATE packets without an associated uploaded reward remain local to the journal.

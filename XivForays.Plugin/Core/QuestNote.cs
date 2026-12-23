@@ -1,3 +1,4 @@
+#if XIVFORAYS_DEV
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,6 +24,7 @@ internal static class QuestNote
 {
     public const string Verb = "quest";
     public const string Usage = "/xivforays quest <short note, no player names>";
+    public const string Hint = "Never type player names in a note: a name the plugin does not recognise is sent.";
     public const string TargetToken = "<t>";
     public const int TextLimit = 200;
     private const string TokenGuard = "\u0001\u0002\u0001";
@@ -65,9 +67,10 @@ internal static class QuestNote
 
     public static string Reply(QuestNoteOutcome outcome) => outcome switch
     {
-        QuestNoteOutcome.Recorded => "XivForays: quest note recorded",
-        QuestNoteOutcome.Empty => $"XivForays: quest note not recorded, use {Usage}",
+        QuestNoteOutcome.Recorded => "XivForays: quest note recorded. " + Hint,
+        QuestNoteOutcome.Empty => $"XivForays: quest note not recorded, use {Usage}. {Hint}",
         QuestNoteOutcome.NotRecording => "XivForays: quest note not recorded, not recording (sharing is off or this zone is not recorded)",
         _ => "XivForays: quest note not recorded"
     };
 }
+#endif

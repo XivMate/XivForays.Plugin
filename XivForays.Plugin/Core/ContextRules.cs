@@ -17,8 +17,34 @@ internal static class ContextRules
     /// linking: defeat notices name the enemy, party defeats, loot and chain carry the defeat link, kind 3 the chain,
     /// FATE reward guard, heartbeat lootListening); 5 = release 0.0.0.18 (kettle light kind 20, portals kind 21, light gain kind 22, notice net kind 23, calculated weather); 6 = release 0.0.0.19 (FATE rewards, kind 24); 7 = release 0.0.0.20 (kind 22 light source: FATE completions, exact carry-over; every batch carries captureRevision); 8 = kind 25 elemental EXP source classification.
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
+    /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 25; // Bozja field heartbeat revision and unresolved kill touches.
+    public const int CaptureRevision = 43;
+    // 43: Bozja lockboxes, kind 26 place 3 (was 38 on its own branch). Contains 40, 41 and 42.
+    // 42: Occult Crescent engagement payouts up to 1.5 s from the end seen, FATE items, coffer pickups (lootSource 4 with objectId),
+    //     no source when two things could have paid, knowledge and phantom EXP out of notReceived and currencyPaid,
+    //     North Horn pot FATEs. Contains 40 and 41 (job 0336-P).
+    // 41: a skirmish end elsewhere in the zone no longer blocks an enemy link on Bozja rows 1232 and 1233,
+    //     and an engagement end credits or blocks one only with its own reward block. A drop of a kill whose packet names no killer links through its only
+    //     defeat notice, with the second killer field recorded beside it (job 2017K).
+    //     Southern Front fragments, memories and clusters follow drop rule version 2 (link-v4), with its answer in dropAnswer.
+    //     A kill by a summoned creature counts as its owner's for the pickup and the defeat notice too.
+    // 40: Occult Crescent payouts and award order, and deathPacketSecondBy on kind 36 (release 0.0.0.27).
+    // 39: Occult Crescent pot coffers (2014741 to 2014743) and carrots (2010139) recognised, pot FATE on coffer and hint records,
+    //     listed quests on receipts, joined engagement ends (job 1826-B2). 37 and 38 belong to development branches.
+    // 36: Quest activity names only the four Eureka quests, every other quest id, step and quest notice is dropped.
+    //     Bozja links: a paid death blocks older ones, the memory quest excuses only its own items, one name with two enemy
+    //     types stays unbound, High Morale is read when the reward arrives, defeatAgeMs on every linked pickup (job 1832R).
+    // 35: Bozja skirmish, critical engagement and FATE rewards record the own High Morale buff (job 1720H).
+    // 34: Match field notices by packet type and killer, link party clusters and include self in partyTotal.
+    // 33: link-v3, party kills link (job 1630P)
+    // 32: Death packets, notice positions and party counts, zone server in both builds.
+    // 31: Numeric item, chain and defeat notices.
+    // 29: Bozja pack kills bind by death packet.
+    // 28: Bozja field enemy links use packet order (link-v2).
+    // 27: Stop sending journalQuests (relic quest steps), activeRelicQuests only.
+    // 26: Drop unknown NPC speakers and discard queued uploads on opt-out.
+    // 25: Bozja field heartbeat revision and unresolved kill touches.
     // 24: Bozja field journal snapshots, current engagement on kills and key item pickups.
     // 23: item loot from the game message rows 1232, 1233, 2071 and 2072 in Eureka (any language), kill link by award packet, FATE id by FATE end packet, pktOrderDeathSeq (job 1508P). 22: item loot also from the own-name chat line (job 1432L). 21: item loot in any client language, own-level-only EXP level fields, challenge source 4, roster flag. 20: Outsider action touch flags (firstTouch, outsiderActions), sync window flag, outsider claim at death.
 
@@ -103,12 +129,25 @@ internal static class ContextRules
                name.StartsWith("Phantom ", StringComparison.Ordinal);
     }
 
+    /// <summary>High Morale (Status sheet row 2365, no stacks): "Mettle earned is increased." Raises Bozja mettle rewards.</summary>
+    public const uint HighMoraleStatusId = 2365;
+
+    /// <summary>The mettle buffs among own statuses: [[statusId, param, timeLeftDs]], empty when none is active.</summary>
+    public static int[][] MettleBuffs(System.Collections.Generic.IEnumerable<(uint Id, int Param, float Remaining)> own) =>
+        own.Where(s => s.Id == HighMoraleStatusId)
+            .Select(s => new[] { (int)s.Id, s.Param, float.IsFinite(s.Remaining) ? (int)MathF.Round(s.Remaining * 10) : 0 })
+            .ToArray();
+
+    public static bool IsElementalExpBuff(int id) => id is 1732 or 1461 or 1587;
+
     private static readonly string[] AllowedNames =
     [
         "Sprint", "Sneak", "Stealth", "Hide", "Hidden", "Invisible", "Weakness", "Brink of Death", "Transcendent",
         "Raise", "Reraise", "Reraiser", FieldworkRows.SpiritOfTheRemembered, "Well Fed", "Elemental Attunement", "Magia Aether",
         // Eureka EXP buffs (status ids 1732, 1461, 1587): they change the printed EXP bonus.
-        "Elemental EXP Up", "Elemental Blessing: EXP", "Elemental Harmony"
+        "Elemental EXP Up", "Elemental Blessing: EXP", "Elemental Harmony",
+        // Bozja mettle buff (status 2365): raises mettle from skirmishes and critical engagements.
+        "High Morale"
     ];
 
     /// <summary>

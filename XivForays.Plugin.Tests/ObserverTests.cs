@@ -260,6 +260,9 @@ public sealed class ObserverTests
         using var folder = new TestFolder();
         using (var observer = new ObserverLog(folder.File("observer.log"), "1"))
         {
+            Assert.False(observer.Enabled);
+            observer.Enqueue(ObserverLine.Packet(Entry, 22, 60, 71));
+            observer.Enabled = true;
             observer.Enqueue(ObserverLine.Packet(Entry, 22, 60, 71));
             observer.Enabled = false;
             Assert.Null(ObserverLog.Note(9));
@@ -334,7 +337,7 @@ public sealed class ObserverTests
         Assert.Equal("<player> defeats <other>.", ObserverChat.Sanitize("Example Alpha defeats Example Beta.", names));
         Assert.Equal("<party:2> defeats <player>.", ObserverChat.Sanitize("O'Example Co-Op defeats example alpha.", names));
         Assert.Equal("XExample Alpha Example Beta-like", ObserverChat.RedactKnown("XExample Alpha Example Beta-like", names));
-        Assert.Equal("<redacted> <player> 42",
+        Assert.Equal("<redacted>",
             ObserverChat.Sanitize("XExample Alpha, Example Alpha, Unknown Visitor\n42", names));
         Assert.Equal("seq=7 tick=11 wall=1000 hook=chat th=3 type=61 text=42\\u000a\\u0000\\\\",
             ObserverLine.Chat(Entry, 61, "42\n\0\\"));
@@ -401,7 +404,7 @@ public sealed class ObserverTests
         return text.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private sealed class TestFolder : IDisposable
+    internal sealed class TestFolder : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateDirectory(System.IO.Path.Combine(
             AppContext.BaseDirectory, "tmp", "observer-" + Guid.NewGuid().ToString("N")));

@@ -13,15 +13,6 @@ namespace XivForays.Plugin.Tests;
 /// </summary>
 public class LogNoticeTests
 {
-    // (language, rendered text) for row 549 with lnum1 = 12 (chain), lnum2 = 30 (seconds left).
-    private static readonly (string Lang, string Text)[] ChainSamples =
-    [
-        ("EN", "EXP chain #12! Chain expires in 30 seconds."),
-        ("DE", "12er-Erfolgssträhne! 30 Sekunden bis zum Reißen der Strähne."),
-        ("FR", "Chaîne : 12 d'affilée ! Vous avez 30 secondes pour continuer."),
-        ("JA", "12チェーン成功！ 次のチェーンまで30秒以内。")
-    ];
-
     // Row 657 with lnum1 = 3 (quantity), lnum2 = 21801 (item id), lnum3 = 0 (bonus %).
     private static readonly (string Lang, string Text)[] LootSamples =
     [
@@ -36,14 +27,7 @@ public class LogNoticeTests
     [Fact]
     public void ChainIsReadFromTheRowAndParametersInEveryLanguage()
     {
-        foreach (var (lang, text) in ChainSamples)
-        {
-            // The structured path never looks at the text: same row, same parameters, same result.
-            Assert.Equal(((uint, uint?))(12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
-            // The English fallback only understands English.
-            Assert.Equal(lang == "EN" ? 12u : null, EnglishNotices.Chain(text));
-        }
-
+        Assert.Equal(((uint, uint?))(12u, 30u), LogNotices.Chain(LogNotices.ChainRow, Params(12, 30)));
         Assert.Equal(((uint, uint?))(40u, 0u), LogNotices.Chain(LogNotices.ChainRow, Params(40, 0))); // "Maximum chain (40) achieved!"
         // A missing (or negative) seconds parameter is unknown, never "maximum" (job 2356P review).
         Assert.Equal(((uint, uint?))(12u, null), LogNotices.Chain(LogNotices.ChainRow, Params(12)));
@@ -151,44 +135,32 @@ public class LogNoticeTests
         Assert.False(LogNotices.SelfDefeat(LogNotices.DefeatRow, false, false)); // a party member's kill
         Assert.False(LogNotices.SelfDefeat(LogNotices.DefeatRow, true, true));
         Assert.False(LogNotices.SelfDefeat(558, true, false)); // "is defeated by"
-        Assert.True(EnglishNotices.IsSelfDefeat("You defeat the Testmob."));
-        Assert.False(EnglishNotices.IsSelfDefeat("Du hast den Testmob besiegt."));
     }
 
     [Fact]
-    public void PairingTokensArePrunedWhenLeftAndBounded()
+    public void NumericCofferAndBuffRowsDoNotNeedNames()
     {
-        var pairing = new NoticePairing();
-        const int loot = (int)ObservationKind.Loot;
-        // No chat line ever follows: expired tokens go when the next one is left, not only when a fallback arrives.
-        for (var i = 0; i < 10; i++)
-            pairing.Structured(loot, i * 1000L);
-        Assert.Equal(4, pairing.Count(loot)); // 6000..9000 are within 3 s of 9000
-        // Many in one burst: at most MaxTokens are kept, the oldest go first.
-        for (var i = 0; i < NoticePairing.MaxTokens + 10; i++)
-            pairing.Structured(loot, 20_000);
-        Assert.Equal(NoticePairing.MaxTokens, pairing.Count(loot));
-        Assert.False(pairing.FallbackRecords(loot, 20_001));
+        Assert.Equal((byte)3, FieldworkRows.EventCofferGrade(2009530));
+        Assert.Equal((byte)2, FieldworkRows.EventCofferGrade(2009531));
+        Assert.Equal((byte)1, FieldworkRows.EventCofferGrade(2009532));
+        Assert.Equal((byte)3, FieldworkRows.EventCofferGrade(2012936));
+        Assert.Null(FieldworkRows.EventCofferGrade(0));
+        Assert.True(ContextRules.IsElementalExpBuff(1732));
+        Assert.True(ContextRules.IsElementalExpBuff(1461));
+        Assert.True(ContextRules.IsElementalExpBuff(1587));
+        Assert.False(ContextRules.IsElementalExpBuff(0));
     }
 
     [Fact]
-    public void EachNoticeIsRecordedOnceWhenBothPathsSeeIt()
+    public void UnpairedLootRowsStayBoundedAndExpire()
     {
-        var pairing = new NoticePairing();
-        const int loot = (int)ObservationKind.Loot;
-        // English client: the LogMessage path records, then the chat line arrives and is skipped.
-        pairing.Structured(loot, 1000);
-        pairing.Structured(loot, 1000); // two drops in one frame
-        Assert.False(pairing.FallbackRecords(loot, 1001));
-        Assert.False(pairing.FallbackRecords(loot, 1001));
-        // A notice only the chat path saw (a row the structured path doesn't know): recorded by the fallback.
-        Assert.True(pairing.FallbackRecords(loot, 1500));
-        // A stale token (no matching chat line) expires and never blocks a later fallback.
-        pairing.Structured(loot, 2000);
-        Assert.True(pairing.FallbackRecords(loot, 2000 + NoticePairing.TokenMs + 1));
-        // Kinds are independent.
-        pairing.Structured((int)ObservationKind.Chain, 9000);
-        Assert.True(pairing.FallbackRecords((int)ObservationKind.SelfDefeat, 9001));
+        var pairing = new LootPairing();
+        for (var i = 0; i <= LootPairing.MaxTokens; i++)
+            Assert.True(pairing.Records(LootPairing.Route.Structured, Guid.Empty, 42, 1, i));
+        Assert.Equal(LootPairing.MaxTokens, pairing.Count);
+        Assert.False(pairing.Records(LootPairing.Route.Fallback, Guid.Empty, 42, 1, 100));
+        Assert.True(pairing.Records(LootPairing.Route.Fallback, Guid.Empty, 42, 1, 100 + LootPairing.TokenMs));
+        Assert.Equal(1, pairing.Count);
     }
 
     [Theory]

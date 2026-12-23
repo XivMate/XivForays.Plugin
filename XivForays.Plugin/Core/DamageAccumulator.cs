@@ -17,7 +17,7 @@ internal interface IDamageOwners
 /// </summary>
 internal readonly record struct DamageTotals(long Own, long Party, long Other, long Unknown, uint MaxHp, bool FirstHit,
     DamageSide? Killer = null, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0,
-    bool UnresolvedTouch = false)
+    bool UnresolvedTouch = false, bool UnresolvedClaim = false)
 {
     public bool OutsiderPlayerTouched => Killer == DamageSide.Other || OutsiderActions > 0 || ClaimOutsider;
     public bool OutsiderTouched => Other > 0 || Killer == DamageSide.Npc || OutsiderPlayerTouched;
@@ -26,7 +26,8 @@ internal readonly record struct DamageTotals(long Own, long Party, long Other, l
     {
         Killer = killer,
         ClaimOutsider = claim == DamageSide.Other,
-        UnresolvedTouch = UnresolvedTouch || killer == DamageSide.Unknown || claim == DamageSide.Unknown
+        UnresolvedTouch = UnresolvedTouch || killer == DamageSide.Unknown,
+        UnresolvedClaim = claim == DamageSide.Unknown
     };
 
     public double? Coverage => MaxHp == 0 ? null : Math.Round(((double)Own + Party + Other + Unknown) / MaxHp, 3);

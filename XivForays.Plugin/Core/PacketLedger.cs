@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 internal enum PacketPath : byte { Off = 0, On = 1, Degraded = 2 }
-internal enum PacketPathWhy : byte { None = 0, Hook = 1, Gap = 2, Unpaired = 3, Guard = 4 }
+internal enum PacketPathWhy : byte { None = 0, Hook = 1, Gap = 2, Unpaired = 3, Guard = 4, PairedAmbiguous = 5 }
 internal enum AmountKind : byte { Exact = 1, AtLeast = 2, Unknown = 3, Forge = 4, Full = 5 }
 internal enum KettleWhy : byte { None = 0, NoBaseline = 1, ContinuityLost = 2, Forge = 3, FullKettle = 4, PathOff = 5, UnclassifiedA5 = 6 }
 internal enum LinkVerdict : byte { None = 0, Linked = 1, GroupedSeveralDeaths = 2, GroupedDeathAndFate = 3, FateAssociated = 4, Open = 5 }
@@ -42,6 +42,10 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal uint? PreviousQuantity { get; init; }
     internal bool MetadataOnly { get; init; }
     internal bool Gap { get; init; }
+    /// <summary>An Occult Crescent payout packet (517), which gives the amount before the item.</summary>
+    internal bool OccultPay { get; init; }
+    /// <summary>The item of an award packet 517.</summary>
+    internal uint AwardItem => OccultPay ? A3 : A2;
 }
 
 /// <summary>A bounded, session-local packet and notice journal. One lock protects entries and derived amount state.</summary>
@@ -159,30 +163,38 @@ internal sealed partial class PacketLedger
     public static bool AcceptsPacket(uint category, uint a1, uint a2) => category is 6 or 12 or 517 or 2353 or 2357 ||
         category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 is 1 or 6 or 0x80000010;
     /// <summary>
-    /// The module's gate: the kill drop rows 1232 and 1233 are read in Eureka only (job 1508P), so outside Eureka they never
-    /// enter the ledger.
+    /// Eureka and the Occult Crescent pair rows 1232 and 1233 in this ledger, the Occult Crescent also its payout rows.
+    /// Other forays read the same receipts separately.
     /// </summary>
-    public static bool AcceptsNotice(uint row, bool inEureka) => AcceptsNotice(row) && (inEureka || row is not (1232 or 1233));
+    public static bool AcceptsNotice(uint row, bool inEureka, bool inOccult = false) =>
+        inOccult && LogNotices.IsOccultPayRow(row) || AcceptsNotice(row) && (inEureka || inOccult || row is not (1232 or 1233));
 
     public static bool AcceptsNotice(uint row) => row is >= 9020 and <= 9027 or 3743 or 549 or 9051 or 9053 or 9054 or 557 or 1232 or 1233;
+
+    private bool AcceptsRow(uint row) =>
+        AcceptsNotice(row) || LogNotices.IsOccultPayRow(row) && ForayZones.IsOccultCrescent(territory);
 
     public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
-        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6) { Entity = entity };
+        var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6)
+        {
+            Entity = entity,
+            OccultPay = category == 517 && LogNotices.IsOccultPayRow(a1) && ForayZones.IsOccultCrescent(territory)
+        };
         if (category == 2357) NoteFateEnd(tickUs, a1);
         Append(entry);
     });
 
     public void AddNotice(uint row, long tickUs, int[] parameters) => Guard(() =>
     {
-        if (AcceptsNotice(row) && path == PacketPath.On) AddNotice(CaptureKey.Next(), row, tickUs, parameters);
+        if (AcceptsRow(row) && path == PacketPath.On) AddNotice(CaptureKey.Next(), row, tickUs, parameters);
     });
 
     /// <summary>Replay supplies the original line's sequence, without allocating another capture key.</summary>
     public void AddNotice(long seq, uint row, long tickUs, int[] parameters) => Guard(() =>
     {
-        if (path != PacketPath.On || !AcceptsNotice(row)) return;
+        if (path != PacketPath.On || !AcceptsRow(row)) return;
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, 0, 0, 0, 0, 0, 0, 0, row)
         { Parameters = Array.AsReadOnly(parameters == null ? [] : (int[])parameters.Clone()) };
         Append(entry);
@@ -196,7 +208,13 @@ internal sealed partial class PacketLedger
     {
         fateEnds.RemoveAll(f => tickUs - f.TickUs > FateEndKeepUs);
         fateEnds.Add((visit ?? Guid.Empty, tickUs, id));
-        if (fateEnds.Count > FateEndCapacity) fateEnds.RemoveRange(0, fateEnds.Count - FateEndCapacity);
+        // At the cap, drop the oldest re-delivery of a FATE id that has another entry first, so a burst of resends of one FATE
+        // cannot push a different FATE id out; only then drop the oldest entry.
+        while (fateEnds.Count > FateEndCapacity)
+        {
+            var dup = fateEnds.FindIndex(f => fateEnds.Count(g => g.Id == f.Id && g.Visit == f.Visit) > 1);
+            fateEnds.RemoveAt(dup >= 0 ? dup : 0);
+        }
     }
 
     private void Append(LedgerEntry entry)

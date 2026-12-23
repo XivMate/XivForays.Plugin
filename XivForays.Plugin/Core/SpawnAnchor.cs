@@ -37,7 +37,7 @@ internal static class SpawnAnchor
     public static ResolvedAnchor Resolve(CoveragePoint? row, Vector3? home, Vector3 deathSpot)
     {
         var validHome = home is { } h && Valid(h) ? home : null;
-        if (row != null)
+        if (row is { CanGuide: true })
         {
             // A row whose height is unreliable keeps its x/z; the height only places the drawing.
             var y = row.HeightKnown ? row.Y : validHome?.Y ?? deathSpot.Y;

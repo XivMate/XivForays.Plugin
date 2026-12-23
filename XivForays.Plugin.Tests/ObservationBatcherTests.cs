@@ -8,6 +8,64 @@ namespace XivForays.Plugin.Tests;
 /// <summary>Upload batching: a byte cap under the live server's 512 KB limit, 413 split-and-retry, 429 kept and retried.</summary>
 public class ObservationBatcherTests
 {
+    [Fact]
+    public void DeathLimitReplacesOnlyTheOldestPendingDeathAndNeverRewritesRetries()
+    {
+        var queue = new ObservationBatcher(_ => 1);
+        var visit = Guid.NewGuid();
+        var loot = new Observation { Kind = ObservationKind.Loot, VisitId = visit, TerritoryId = 920 };
+        Observation Death(int seq) => DeathPackets.Create(visit, 920, 1, seq, seq, seq, null,
+            ObjectCategory.None, null, null);
+        queue.Enqueue(loot);
+        for (var i = 1; i <= 5001; i++)
+            queue.Enqueue(Death(i));
+        Assert.Equal(1, queue.DroppedDeathLimit);
+        Assert.Equal(5001, queue.PendingCount);
+        var first = queue.Next()!;
+        Assert.Same(loot, first.Observations[0]);
+        Assert.Equal(2L, first.Observations[1].PktSeq);
+        queue.Complete(first, UploadOutcome.Unreachable, true);
+        queue.Enqueue(Death(5002));
+        Assert.Equal(2, queue.DroppedDeathLimit);
+        var delivered = new List<long>();
+        while (queue.Next() is { } batch)
+        {
+            delivered.AddRange(batch.Observations.Where(o => o.Kind == ObservationKind.DeathPacket)
+                .Select(o => o.PktSeq!.Value));
+            queue.Complete(batch, UploadOutcome.Accepted, false);
+        }
+        Assert.Equal(5000, delivered.Distinct().Count());
+        Assert.Contains(2L, delivered);
+        Assert.DoesNotContain(first.Observations[^1].PktSeq!.Value + 1, delivered);
+        Assert.Contains(5002L, delivered);
+        queue.Enqueue(Death(5003));
+        Assert.Equal(3, queue.DroppedDeathLimit);
+        Assert.Null(queue.Next());
+        visit = Guid.NewGuid();
+        queue.Enqueue(Death(5004));
+        Assert.Equal(5004L, Assert.Single(queue.Next()!.Observations).PktSeq);
+    }
+
+    [Fact]
+    public void DeathKeysSurviveLinkerGapsButNeverOptOut()
+    {
+        Assert.False(DeathPackets.IsBattleNpc(0x10000001));
+        Assert.False(DeathPackets.IsBattleNpc(0xE0000000));
+        Assert.True(DeathPackets.IsBattleNpc(0x40000001));
+        var packet = DeathPackets.Create(Guid.Empty, 732, 1, 123, 45, 678, null, ObjectCategory.Unknown,
+            new(float.NaN, 0, 0), new(1, 2, 3));
+        var row = CaptureKey.Stamp(PacketStamp.AtEnqueue(packet, PacketPath.Off, PacketPathWhy.Gap));
+        Assert.Equal(45L, row.PktSeq);
+        Assert.Equal(678L, row.PktTickUs);
+        Assert.Equal((byte)0, row.DeathPacketDefeatBy);
+        Assert.Null(row.DeathDistance);
+        Assert.Null(row.GameId);
+        var queue = new ObservationBatcher();
+        queue.Enqueue(row);
+        queue.Retain(new UploadScope(true, false, true, true, true, true));
+        Assert.Null(queue.Next());
+    }
+
     private static Observation Record(int i) => new()
     {
         Kind = ObservationKind.EnemySpawnPose,

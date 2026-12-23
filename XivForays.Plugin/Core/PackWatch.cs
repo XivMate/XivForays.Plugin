@@ -222,6 +222,8 @@ internal enum PackOutcome : byte
 internal sealed class PackPoint
 {
     public required string Key { get; init; }
+    /// <summary>Keep the death for late attribution and matching even after its countdown leaves the list.</summary>
+    public OverlayDeath? Death { get; init; }
     public string Name { get; init; } = "";
     public uint BnpcId { get; init; }
     /// <summary>Where it respawns: the matched row, else the enemy's home, else the death spot (<see cref="SpawnAnchor"/>).</summary>
@@ -259,10 +261,16 @@ internal readonly record struct PackStatus(
     bool AllInRange,
     bool Done,
     bool InArea = false,
-    bool Partial = false);
+    bool Partial = false)
+{
+    // A struct can be zero-initialized even when its constructor requires text.
+    public string Line { get => field ?? ""; init; } = Line;
+    public string Detail { get => field ?? ""; init; } = Detail;
+    public static PackStatus Empty => default;
+}
 
 /// <summary>
-/// The set of recently killed spawn points (own and party kills, and deaths seen at needed points) waiting for their respawn. A point leaves the
+/// The set of recently killed spawn points waiting for their respawn. A point leaves the
 /// waiting set when it respawns, when its condition ends, or after 5 minutes. A kill after the whole pack resolved
 /// starts a new pack.
 /// </summary>
@@ -289,6 +297,16 @@ internal sealed class PackWatch
 
     public void Clear() => points.Clear();
 
+    public void KeepOwnAndParty()
+    {
+        for (var i = points.Count - 1; i >= 0; i--)
+            if (points[i].Death is { OwnOrParty: false } death)
+            {
+                death.InPack = false; // a late party link can still bring this death back
+                points.RemoveAt(i);
+            }
+    }
+
     public int PendingCount
     {
         get
@@ -301,16 +319,43 @@ internal sealed class PackWatch
         }
     }
 
-    /// <summary>A kill (a matched spawn point, or an unmatched own or party kill keyed by its track).</summary>
+    /// <summary>A kill at a matched spawn point or an unmatched kill keyed by its track.</summary>
     public void Killed(PackPoint point)
     {
-        if (PendingCount == 0 && points.Exists(p => p.Outcome is PackOutcome.Respawned or PackOutcome.ConditionEnded or PackOutcome.TimedOut))
+        if (PendingCount == 0)
             points.Clear(); // the previous pack is finished: a new one starts
+        if (point.AlreadyDone && points.Count >= MaxPoints)
+            return; // never displace a waiting point for a completed one
         points.RemoveAll(p => p.Key == point.Key);
         point.Outcome = point.AlreadyDone ? PackOutcome.AlreadyDone : PackOutcome.Pending;
         if (points.Count >= MaxPoints)
             points.RemoveAt(0);
         points.Add(point);
+    }
+
+    /// <summary>Prefer the row, then the closest unmatched kill. One new track can fill only one spot.</summary>
+    public PackPoint? MatchRespawn(OverlayEnemy enemy)
+    {
+        PackPoint? nearest = null;
+        var best = float.MaxValue;
+        foreach (var p in points)
+        {
+            if (p.Outcome != PackOutcome.Pending || p.BnpcId != enemy.BnpcId || p.DiedAtMs >= enemy.FirstSeenAtMs ||
+                p.Death?.TrackId == enemy.TrackId)
+                continue;
+            if (p.Key == enemy.Match.Point?.Key)
+                return p;
+            if (p.Death is not { PointKey: null })
+                continue;
+            var distance = CoverageMatcher.DistanceXz(p.Anchor.X, p.Anchor.Z, enemy.Anchor.X, enemy.Anchor.Z);
+            if (distance <= OverlayRates.MatchYalms && distance < best)
+            {
+                nearest = p;
+                best = distance;
+            }
+        }
+
+        return nearest;
     }
 
     /// <summary>The point's enemy is up again.</summary>
@@ -377,7 +422,7 @@ internal sealed class PackWatch
     {
         areaXz.Clear();
         if (points.Count == 0)
-            return new PackStatus("", "", 0, false, default, false, false);
+            return PackStatus.Empty;
         scratch.Clear();
         scratchPoints.Clear();
         var inRange = 0;
@@ -441,7 +486,7 @@ internal sealed class PackWatch
         if (pending == 0)
         {
             if (total == 0)
-                return new PackStatus("", "", 0, false, default, false, false);
+                return PackStatus.Empty;
             var line = "All good: " + respawned.ToString(CultureInfo.InvariantCulture) + " of " + total.ToString(CultureInfo.InvariantCulture) +
                        " respawned, " + newlyConfirmed.ToString(CultureInfo.InvariantCulture) + " confirmed, " +
                        alreadyDone.ToString(CultureInfo.InvariantCulture) + " already done." +

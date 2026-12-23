@@ -278,6 +278,14 @@ internal static class ObserverLine
             line.Append(Format, $" defeatTrackId={defeat:N}");
         if (details?.DefeatBy is { } by)
             line.Append(Format, $" defeatBy={by}");
+        if (details?.PartySize is { } partySize)
+            line.Append(Format, $" partySize={partySize}");
+        if (details?.KillerInParty is { } killerInParty)
+            line.Append(Format, $" killerInParty={killerInParty}");
+        if (details?.LinkKind is { } linkKind)
+            line.Append(Format, $" linkKind={linkKind}");
+        if (details?.DropAnswer is { } dropAnswer)
+            line.Append(Format, $" dropAnswer={dropAnswer}");
         if (details?.DefeatAgeMs is { } age)
             line.Append(Format, $" defeatAgeMs={age}");
         if (unverified)

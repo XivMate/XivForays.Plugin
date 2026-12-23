@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,11 +14,21 @@ internal interface ICoverageFetcher
     Task<CoverageResponse> Get(string url, string? etag, string? lastModified, CancellationToken cancellationToken);
 }
 
-/// <summary>The last good file of a zone on disk (validated public coverage and its validators only).</summary>
+/// <summary>The last good file of a zone, kept in memory (validated public coverage and its validators only).</summary>
 internal interface ICoverageStore
 {
     (byte[] Body, string? ETag, string? LastModified)? Load(string zone);
     void Save(string zone, byte[] body, string? etag, string? lastModified);
+
+    static byte[]? ReadBounded(Stream stream, int limit)
+    {
+        var length = stream.Length;
+        if (length > limit)
+            return null;
+        var bytes = new byte[(int)length];
+        stream.ReadExactly(bytes);
+        return stream.ReadByte() < 0 ? bytes : null;
+    }
 }
 
 /// <summary>Where the feed stands, for the overlay window.</summary>
@@ -27,12 +38,17 @@ internal enum CoverageFeedState : byte
     Idle,
     /// <summary>Waiting for the first answer, no cache.</summary>
     Loading,
+#if XIVFORAYS_DEV
+    LocalDev,
+#endif
     /// <summary>The last check succeeded (200 or 304).</summary>
     Fresh,
-    /// <summary>The last check failed; the last good file (from memory or disk) is shown.</summary>
+    /// <summary>A last good file is available, but the current check is pending or failed.</summary>
     OfflineCached,
     /// <summary>The last check failed and there is no good file: global coverage unavailable.</summary>
-    Unavailable
+    Unavailable,
+    /// <summary>The field is supported but its catalogue has not been published.</summary>
+    NoCatalogue
 }
 
 /// <summary>
@@ -63,6 +79,18 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     /// <summary>The current zone's last good snapshot (null = none yet). Framework thread.</summary>
     public CoverageSnapshot? Snapshot { get; private set; }
 
+    /// <summary>Keep the last good file for conditional requests even when the overlay needs live markers.</summary>
+    public CoverageSnapshot? SnapshotForOverlay(long nowMs)
+    {
+#if XIVFORAYS_DEV
+        if (territory == ForayZones.SouthHorn &&
+            (State is not (CoverageFeedState.Fresh or CoverageFeedState.LocalDev) ||
+             LastCheckedMs is not { } at || nowMs - at > PollMs + PollJitterMs))
+            return null;
+#endif
+        return Snapshot;
+    }
+
     public CoverageFeedState State { get; private set; } = CoverageFeedState.Idle;
 
     /// <summary>Monotonic ms of the last successful check (200 or 304), or null.</summary>
@@ -72,7 +100,36 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     public string LastError { get; private set; } = "";
 
     /// <summary>Requests started since creation (tests: the overlay off must start none).</summary>
-    public int RequestsStarted { get; private set; }
+    private int requestsStarted;
+    public int RequestsStarted => Volatile.Read(ref requestsStarted);
+
+#if XIVFORAYS_DEV
+    // Only the plugin installs a file reader. Offline tests can supply an in-memory stream.
+    internal Func<string, Stream?>? OpenLocal { get; init; }
+
+    internal static Stream? OpenDevFile(string zone)
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (root.Length == 0)
+            return null;
+        var path = Path.Combine(root, "XivForays", "dev-coverage", $"coverage-{zone}.json");
+        return File.Exists(path) ? File.OpenRead(path) : null;
+    }
+
+    private CoverageSnapshot? ReadLocal(string slug, uint expected)
+    {
+        try
+        {
+            using var stream = OpenLocal?.Invoke(slug);
+            return stream != null && ICoverageStore.ReadBounded(stream, CoverageParser.MaxBytes) is { } bytes
+                ? CoverageParser.Parse(bytes, expected, out _) : null;
+        }
+        catch (Exception)
+        {
+            return null; // Missing, unreadable or being replaced. Use the normal feed.
+        }
+    }
+#endif
 
     public bool Busy => inFlight != null;
 
@@ -83,6 +140,11 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         ForayZones.EurekaPagos => "pagos",
         ForayZones.EurekaPyros => "pyros",
         ForayZones.EurekaHydatos => "hydatos",
+        ForayZones.BozjanSouthernFront => "bozja",
+        ForayZones.Zadnor => "zadnor",
+#if XIVFORAYS_DEV
+        ForayZones.SouthHorn => "southhorn",
+#endif
         _ => null
     };
 
@@ -92,9 +154,10 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     /// </summary>
     public void Tick(long nowMs, uint supportedTerritory)
     {
-        ApplyCompleted(nowMs);
         if (supportedTerritory != territory)
             SwitchZone(supportedTerritory, nowMs);
+        else
+            ApplyCompleted(nowMs);
         if (zone == null || inFlight != null || nowMs < nextCheckMs)
             return;
         Start(nowMs);
@@ -138,29 +201,40 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         if (zone == null || store == null)
             return;
 
-        // The last good file of this zone shows at once; a conditional request follows straight away.
-        try
+        // Only Tick publishes the result. Switching zones invalidates even a late read of the same zone.
+        var cacheZone = zone;
+        var cacheGeneration = generation;
+        var source = new CancellationTokenSource();
+        inFlight = source;
+        _ = Task.Run(() =>
         {
-            if (store.Load(zone) is { } cached &&
-                CoverageParser.Parse(cached.Body, next, out _) is { } snapshot)
+            CoverageSnapshot? snapshot = null;
+            string? tag = null, modified = null;
+            try
             {
-                Snapshot = snapshot;
-                etag = cached.ETag;
-                lastModified = cached.LastModified;
-                State = CoverageFeedState.OfflineCached;
+                if (!source.IsCancellationRequested && store.Load(cacheZone) is { } cached &&
+                    !source.IsCancellationRequested)
+                {
+                    snapshot = CoverageParser.Parse(cached.Body, next, out _);
+                    tag = cached.ETag;
+                    modified = cached.LastModified;
+                }
             }
-        }
-        catch (Exception)
-        {
-            // A broken cache file is ignored; the download replaces it.
-        }
+            catch (Exception)
+            {
+                // A broken cache file is ignored; the download replaces it.
+            }
+
+            lock (gate)
+                if (cacheGeneration == generation)
+                    completed = new Completed(cacheGeneration, next, false, false, snapshot, tag, modified, "", Cache: true);
+        });
     }
 
     private void Start(long nowMs)
     {
         var source = new CancellationTokenSource();
         inFlight = source;
-        RequestsStarted++;
         int requestGeneration;
         lock (gate)
             requestGeneration = generation;
@@ -174,8 +248,18 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
             Completed result;
             try
             {
-                var response = await fetcher.Get(url, sentEtag, sentModified, source.Token).ConfigureAwait(false);
-                result = Interpret(response, requestTerritory, requestZone, requestGeneration);
+#if XIVFORAYS_DEV
+                if (ReadLocal(requestZone, requestTerritory) is { } local)
+                    result = new Completed(requestGeneration, requestTerritory, true, false, local, null, null, "")
+                        { Local = true };
+                else
+#endif
+                {
+                    source.Token.ThrowIfCancellationRequested();
+                    Interlocked.Increment(ref requestsStarted);
+                    var response = await fetcher.Get(url, sentEtag, sentModified, source.Token).ConfigureAwait(false);
+                    result = Interpret(response, requestTerritory, requestZone, requestGeneration);
+                }
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested)
             {
@@ -196,6 +280,8 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
 
     private Completed Interpret(CoverageResponse response, uint requestTerritory, string requestZone, int requestGeneration)
     {
+        if (response.Status == 404 && ForayZones.IsLiveCatalogueField(requestTerritory))
+            return new Completed(requestGeneration, requestTerritory, true, false, null, null, null, "", NoCatalogue: true);
         if (response.Status == 304)
             return new Completed(requestGeneration, requestTerritory, true, true, null, response.ETag, response.LastModified, "");
         if (response.Status != 200 || response.Body == null)
@@ -235,6 +321,23 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         if (done.Territory != territory)
             return;
 
+        if (done.Cache)
+        {
+            if (done.Snapshot != null)
+            {
+                Snapshot = done.Snapshot;
+                etag = done.ETag;
+                lastModified = done.LastModified;
+                State = CoverageFeedState.OfflineCached;
+            }
+            // Keep the first check due so this tick starts the conditional request.
+            return;
+        }
+
+#if XIVFORAYS_DEV
+        if (State == CoverageFeedState.LocalDev && !done.Local)
+            Snapshot = null;
+#endif
         if (done.Ok)
         {
             if (done.Snapshot != null)
@@ -254,8 +357,21 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
 
             failures = 0;
             LastError = "";
-            LastCheckedMs = nowMs;
-            State = CoverageFeedState.Fresh;
+            if (done.NoCatalogue)
+                State = Snapshot == null ? CoverageFeedState.NoCatalogue : CoverageFeedState.OfflineCached;
+            else
+            {
+                LastCheckedMs = nowMs;
+                State = CoverageFeedState.Fresh;
+#if XIVFORAYS_DEV
+                if (done.Local)
+                {
+                    etag = lastModified = null;
+                    State = CoverageFeedState.LocalDev;
+                }
+#endif
+            }
+
             nextCheckMs = nowMs + PollMs + (long)(random.NextDouble() * PollJitterMs);
             return;
         }
@@ -297,5 +413,10 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     }
 
     private sealed record Completed(int Generation, uint Territory, bool Ok, bool NotModified, CoverageSnapshot? Snapshot,
-        string? ETag, string? LastModified, string Error);
+        string? ETag, string? LastModified, string Error, bool NoCatalogue = false, bool Cache = false)
+    {
+#if XIVFORAYS_DEV
+        public bool Local { get; init; }
+#endif
+    }
 }

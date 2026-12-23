@@ -62,7 +62,12 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             Installed = false;
             Warn("Action damage hook unavailable.");
         });
-        framework.Update += Update;
+        try { framework.Update += Update; }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public void Reset()
@@ -280,7 +285,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private void Warn(string message) { try { log.Warning(message); } catch (Exception) { } }
     public void Dispose()
     {
-        framework.Update -= Update;
+        PluginLifetime.TryStop(() => framework.Update -= Update, Warn);
         try { hook?.Dispose(); } catch (Exception) { Warn("Action damage hook disposal failed."); }
         Reset();
     }

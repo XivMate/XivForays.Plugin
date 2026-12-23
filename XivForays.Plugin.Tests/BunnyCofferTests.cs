@@ -33,8 +33,8 @@ public class BunnyCofferTests
         }
 
         public void Gone(long at, ulong id = 11) => Matcher.Gone(id, 12, at);
-        public void Loot(long at, uint item = 20, uint quantity = 2, bool defeat = false, bool fate = false) =>
-            Matcher.Loot(item, quantity, at, defeat, fate);
+        public void Loot(long at, uint item = 20, uint quantity = 2, bool defeat = false, bool fate = false, ulong? coffer = null) =>
+            Matcher.Loot(item, quantity, at, defeat, fate, coffer);
         public void Tick(long at) => Matcher.Tick(at, Records.Add);
         public void End(long at) => Matcher.EndVisit(at, Records.Add);
     }
@@ -65,6 +65,25 @@ public class BunnyCofferTests
         Assert.Equal(1795910397489L, record.PairedAtMs);
         Assert.Equal(1365L, record.PairedFromNoticeMs);
         Assert.Equal([[24009, 1], [18018, 1], [1, 25000]], record.ReceivedItems);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(11ul, true)]
+    [InlineData(22ul, false)]
+    public void APickupThatNamesAnotherCofferDoesNotOpenThisOne(ulong? named, bool opened)
+    {
+        var capture = new Capture();
+        capture.Found(0);
+        capture.Seen(100, id: 11, distance: 2);
+        capture.Seen(200, id: 22, distance: 4);
+        capture.Loot(500, coffer: named);
+        capture.Tick(10_001);
+        capture.End(1000 + CofferClaimHoldMs);
+        var record = Assert.Single(capture.Records);
+        Assert.Equal(11UL, record.ObjectId);
+        Assert.Equal(opened, record.CofferOutcome == BunnyCofferOutcome.Opened);
+        Assert.Equal(opened ? 1 : 0, record.ReceivedItems?.Length ?? 0);
     }
 
     [Fact]

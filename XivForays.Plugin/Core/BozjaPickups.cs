@@ -6,33 +6,35 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// The player's own pickups (kind 9) in the Bozjan Southern Front and Zadnor, from the message row or the chat line to the
-/// finished record. A pickup is held with no source at all; its source is decided once, in <see cref="Decide"/>, when it leaves
-/// the hold, from this class's own numeric packet evidence. Anything missing, interrupted or fitting two sources gives "not
-/// known". Nothing here is shared with the capture of other zones. Framework thread only, except <see cref="Gap"/>.
+/// Field receipts and bounded death, award and engagement evidence.
+/// Framework thread only, except for <see cref="Gap"/>.
 /// </summary>
-/// <param name="emit">Takes a decided record.</param>
-/// <param name="enemyTrack">The enemy track of a dying entity; null or an exception when it cannot be looked up.</param>
-/// <param name="mayLeave">False once the player stopped sharing or unticked the area: what is held is then dropped, never sent.</param>
-/// <param name="count">Item, quantity and tick for the local inventory check, excluding key items.</param>
-/// <param name="optOuts">Rises each time the player unticks the area, also when it is ticked again at once.</param>
-internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> enemyTrack, Func<uint, bool>? mayLeave = null,
-    Action<uint, uint, long>? count = null, Func<int>? optOuts = null)
+internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? mayLeave = null,
+    Action<uint, uint, long>? count = null, Func<int>? optOuts = null, Func<long, bool>? reserveDeath = null,
+    Func<BozjaParty?>? fieldParty = null, Func<Guid, uint, (uint GameId, uint TypeId, Guid Track)?>? seenActor = null,
+    Func<uint, uint?>? ownerOf = null)
 {
     /// <summary>
     /// "You obtain ..." for Bozjan Clusters: quantity first, item second, in the row and in its award packet. The chat line has no
     /// item link.
     /// </summary>
     public const uint ClusterRow = 4576;
+    public const uint ClusterItem = 31135;
+
+    private const uint SouthernFront = 920;
 
     /// <summary>A row-made pickup waits this long after its row.</summary>
     public const long RowHoldUs = 1_000_000;
 
     /// <summary>
-    /// A row and its chat line pair this far apart, whichever comes first. Measured in running time (<see cref="Observe"/>), so a game
-    /// that stood still between the two does not part them. A chat-made pickup waits as long for its row.
+    /// Local lines wait this long in running time for a matching row in either order.
     /// </summary>
     public const long PairUs = 3_000_000;
+
+    // Row and chat callbacks for a gain can arrive together even in a burst of equal stacks.
+    private const long CallbackPairUs = 10_000;
+    // A delayed chat callback can miss the immediate pair but still be isolated within the burst.
+    private const long DelayedCallbackUs = 50_000;
 
     // The longest step of running time between two looks at the clock; the module looks at least every second.
     private const long StepUs = 1_000_000;
@@ -40,40 +42,86 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     /// <summary>The award packet comes at most this long before its row.</summary>
     public const long AwardUs = 500_000;
 
-    /// <summary>An enemy death comes at most this long before the award packet (the span Eureka uses).</summary>
+    /// <summary>Diagnostic candidates and competing sources keep the ledger's original span.</summary>
     public const long DeathUs = PacketLedger.OwnershipUs;
 
-    /// <summary>The end of the own engagement at most this long before the award; a skirmish end this close to its row, either side.</summary>
+    /// <summary>A skirmish end this close to its row, either side.</summary>
     public const long EndUs = PacketLootRecords.FateSpanUs;
+
+    /// <summary>A defeat notice follows its death packet within this span.</summary>
+    private const long NoticeUs = PacketLedger.DefeatPairUs;
+
+    // Tortured, Sorrowful, Harrowing and Bitter Memory of the Dying.
+    private static readonly HashSet<uint> Memories = [31573, 31574, 31575, 31576];
+
+    /// <summary>The longest step between two awards of one engagement reward.</summary>
+    private const long BlockUs = 20_000;
+
+    // Southern Front and Zadnor Lockbox, Bozjan, Mythril and Platinum Coin.
+    internal static readonly HashSet<uint> EngagementItems = [31357, 33797, 31351, 33886, 33796];
+
+    /// <summary>A death that already paid can own another award only this soon after it. The second rewards in the
+    /// 21 and 22 Dec 2026 logs came 655 ms or more after the death, so those stay open.</summary>
+    public const long BurstUs = 100_000;
 
     public const int HoldCapacity = 256, EvidenceCapacity = 512;
     private const long KeepUs = 10_000_000;
 
-    // The content director packet (ActorControl 109) of the player's own engagement: a3 is a number at its start, 0 at its end.
-    private const uint DirectorCategory = 109, OwnEngagement = 0x80000014;
-    private const uint SouthernFrontDirector = 0x8004001B, ZadnorDirector = 0x80040021;
-
     /// <summary>Unbroken packet evidence: one visit, one recording version, no gap.</summary>
     private readonly record struct Stretch(Guid Visit, int Version, int Gaps);
 
-    private sealed record Death(Stretch In, long Seq, long TickUs, uint Entity) { public Guid? Track; }
-    private sealed record Award(Stretch In, long Seq, long TickUs, uint Row, uint Item, uint Quantity);
-    private sealed record SkirmishEnd(Stretch In, long TickUs, uint Id);
-    private sealed record EngagementEnd(Stretch In, long TickUs, uint? Number, uint? Id);
-    private sealed record Row(Stretch In, long SinceUs, uint Id, uint Item, uint Quantity, long TickUs) { public bool Broken; }
-    private sealed record Pickup(Observation Record, long HeldUs, long RunUs, Row? Row);
+    // Killer and recipient are compared in memory only. Neither enters a pickup record.
+    private sealed record Death(Stretch In, long Seq, long TickUs, uint Killer, uint? Local, byte? Membership)
+    {
+        public bool Party { get; } = Membership == 1 && Killer != Local;
+        public BozjaDefeats.PacketActor? Actor;
+        public bool Awarded;
+        public Guid? LinkedTrack;
+        public uint? Base;
+        // The packet named no killer. The enemy and the second killer field wait for the defeat notice.
+        public bool Quiet => Killer is 0 or 0xE0000000;
+        public BozjaDefeats.PacketActor? QuietActor;
+        // Whoever killed it: the enemy as last seen before the packet.
+        public (uint GameId, Guid Track)? Enemy;
+        public byte? SecondBy;
+        public long? FragmentUs;
+    }
+    private sealed record Award(Stretch In, long Seq, long TickUs, uint Row, uint Item, uint Quantity, uint Recipient);
+    private sealed record SkirmishEnd(Stretch In, long Seq, long TickUs, uint Id, uint State);
+    private sealed record Notice(Stretch In, long Seq, long TickUs, byte By, uint? GameId, bool Bound);
+    private sealed record EncounterEnd(Stretch In, long TickUs, uint Id, bool WasBattle);
+    private sealed record Row(Stretch In, long SinceUs, uint Id, uint Item, uint? Quantity, long TickUs, long LastStallUs)
+    {
+        public bool Broken;
+    }
+    private readonly Queue<(Stretch In, long TickUs, BozjaDefeats.Pending Defeat)> waiting = [];
+    private sealed class Mettle(Stretch in_, long tickUs, uint amount, int[][]? buffs)
+    {
+        public int[][]? Buffs { get; } = buffs;
+        public Stretch In { get; } = in_;
+        public long TickUs { get; } = tickUs;
+        public uint Amount { get; } = amount;
+        public bool Used { get; set; }
+    }
+    private sealed record Pickup(Observation Record, long HeldUs, long RunUs, Row? Row, int[][]? Buffs = null)
+    {
+        public BozjaDefeats.Pending? Defeat;
+    }
 
-    /// <summary>A row whose chat line has not come yet. It outlives the pickup and a recording change, never the visit.</summary>
-    private sealed record ChatDue(Guid Visit, uint Item, uint Quantity, long RunUs);
-
+    // Only numeric evidence is used for suppressing a redundant local line. A line
+    // can never suppress a row or supply its timestamp, relic quest IDs, quantity or ordinal.
+    private sealed record Receipt(bool Chat, uint Item, uint? Quantity, long RunUs, uint[]? Journal);
+    private readonly List<Receipt> receipts = [];
+    private long truncatedThrough = long.MinValue;
     private int seenOptOuts = optOuts?.Invoke() ?? 0;
-    private readonly List<ChatDue> chatDue = [];
     private readonly List<Pickup> held = [];
     private readonly List<Row> rows = [];
     private readonly List<Death> deaths = [];
     private readonly List<Award> awards = [];
     private readonly List<SkirmishEnd> skirmishes = [];
-    private readonly List<EngagementEnd> engagements = [];
+    private readonly List<EncounterEnd> engagements = [];
+    private readonly List<Mettle> mettles = [];
+    private readonly List<Notice> notices = [];
     private (Guid Visit, int Version)? scope;
     private Stretch? stretch;
     private long sinceUs;
@@ -83,92 +131,101 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
 
     // Evidence up to this tick had to be dropped for space.
     private long lostUs = long.MinValue;
+    private long lastStallUs = long.MinValue;
 
-    private uint? runNumber, runId;
-    private bool runIdConflict;
+    public int PendingCount => held.Count + waiting.Count;
 
-    public int PendingCount => held.Count;
+    public static bool Reads(uint territory, uint category) =>
+        ForayZones.IsBozjaField(territory) && category is 6 or 517 or 2357;
 
-    /// <summary>The packets this class reads: deaths, awards, skirmish ends and the zone's own engagement marker.</summary>
-    public static bool Reads(uint territory, uint category, uint a1, uint a2) =>
-        ForayZones.IsBozjaField(territory) && (category is 6 or 517 or 2357 || IsOwnEngagement(territory, category, a1, a2));
+    /// <summary>Only single-item templates imply one. An absent stack size stays unknown.</summary>
+    public static (uint ItemId, uint? Quantity)? Loot(uint row, Func<int, int?> parameter)
+    {
+        if (row == ClusterRow)
+            return parameter(1) is int item && item > 0 ? ((uint)item, Positive(parameter(0))) : null;
+        if (LogNotices.Loot(row, parameter) is not { } loot)
+            return null;
+        return (loot.ItemId, row is 1232 or 2071 ? 1u : Positive(parameter(row is 1233 or 2072 ? 1 : 0)));
+    }
 
-    private static bool IsOwnEngagement(uint territory, uint category, uint a1, uint a2) =>
-        category == DirectorCategory && a2 == OwnEngagement &&
-        a1 == (territory == ForayZones.Zadnor ? ZadnorDirector : SouthernFrontDirector);
-
-    /// <summary>A loot message row of the two zones: item and quantity; null for every other row.</summary>
-    public static (uint ItemId, uint Quantity)? Loot(uint row, Func<int, int?> parameter) => row != ClusterRow
-        ? LogNotices.Loot(row, parameter)
-        : parameter(1) is { } item && item > 0 ? ((uint)item, parameter(0) is { } q && q > 0 ? (uint)q : 1) : null;
+    private static uint? Positive(int? value) => value is > 0 ? (uint)value.Value : null;
 
     /// <summary>A packet was missed. Evidence from before is never joined with a row after it, or the other way round.</summary>
     public void Gap() => System.Threading.Interlocked.Increment(ref gaps);
 
     public void Packet(Guid visit, uint territory, int version, long seq, long tickUs, uint entity, uint category, uint a1,
-        uint a2, uint a3)
+        uint a2, uint a3, Observation? deathPacket = null)
     {
-        if (!Reads(territory, category, a1, a2))
+        if (!Reads(territory, category))
             return;
         Observe(tickUs);
         var now = Touch(visit, version, tickUs);
         switch (category)
         {
             // Battle NPC entity ids only (0x40000000 range): the death of a player is never evidence and is not kept.
-            case 6 when entity >> 28 == 4:
-                Add(deaths, new Death(now, seq, tickUs, entity));
+            case 6 when DeathPackets.IsBattleNpc(entity):
+                var party = fieldParty?.Invoke();
+                // A summoned creature's kill is its owner's. Read it now: the creature can be gone before the reward.
+                var killer = a1 is 0 or 0xE0000000 ? a1 : ownerOf?.Invoke(a1) ?? a1;
+                var death = new Death(now, seq, tickUs, killer, party?.Local, party?.ContainsKiller(killer));
+                // Keep even an unresolved death as a barrier. A later roster or reused entity cannot supply evidence.
+                Add(deaths, death);
+                if (seenActor?.Invoke(visit, entity) is { GameId: > 0 } seen && seen.Track != Guid.Empty &&
+                    (deathPacket?.GameId == null || deathPacket.GameId == seen.GameId))
+                    death.Enemy = (seen.GameId, seen.Track);
+                if (death.Quiet && seenActor?.Invoke(visit, entity) is { GameId: > 0 } quiet && quiet.Track != Guid.Empty &&
+                    (deathPacket?.GameId == null || deathPacket.GameId == quiet.GameId))
+                {
+                    death.QuietActor = new(quiet.Track, quiet.GameId, quiet.TypeId, 0);
+                    death.SecondBy = deathPacket?.DeathPacketSecondBy;
+                }
+                if ((death.Party || LogNotices.IsOwnOrParty(deathPacket?.DeathPacketDefeatBy)) &&
+                    seenActor?.Invoke(visit, entity) is { GameId: > 0 } actor && actor.Track != Guid.Empty &&
+                    (deathPacket?.GameId == null || deathPacket.GameId == actor.GameId))
+                {
+                    if (deathPacket?.DeathPacketDefeatBy is { } by)
+                        death.Actor = new(actor.Track, actor.GameId, actor.TypeId, by);
+                    if (death.Party)
+                    {
+                        death.LinkedTrack = actor.Track;
+                        death.Base = actor.GameId;
+                    }
+                }
                 break;
             case 517 when a1 is 1232 or 1233:
-                Add(awards, new Award(now, seq, tickUs, a1, BaseItem(a2), a1 == 1232 ? 1 : Math.Max(1, a3)));
+                Add(awards, new Award(now, seq, tickUs, a1, a2, a1 == 1232 ? 1u : a3, entity));
                 break;
             case 517 when a1 == ClusterRow:
-                Add(awards, new Award(now, seq, tickUs, a1, BaseItem(a3), Math.Max(1, a2)));
+                Add(awards, new Award(now, seq, tickUs, a1, a3, a2, entity));
                 break;
             case 2357:
-                Add(skirmishes, new SkirmishEnd(now, tickUs, a1));
-                break;
-            case DirectorCategory when a3 != 0:
-                NewRun(a3);
-                break;
-            case DirectorCategory:
-                Add(engagements, new EngagementEnd(now, tickUs, runNumber, runIdConflict ? null : runId));
-                NewRun(null);
+                Add(skirmishes, new SkirmishEnd(now, seq, tickUs, a1, a2));
                 break;
         }
     }
 
-    /// <summary>Only the current uninterrupted run can supply the player's engagement at a kill.</summary>
-    public uint? CurrentEngagementId(Guid visit, int version) =>
-        runNumber != null && !runIdConflict && stretch == new Stretch(visit, version, gaps) ? runId : null;
-
-    /// <summary>The engagement the game names as the player's own, sampled while one runs. Two different ids name none.</summary>
-    public void EngagementId(Guid visit, int version, uint id)
-    {
-        if (runNumber == null || stretch is not { } s || s.Visit != visit || s.Version != version || s.Gaps != gaps)
-            return;
-        runIdConflict |= runId is { } other && other != id;
-        runId = id;
-    }
-
     /// <summary>
-    /// Follows the visit and the recording version. On a change what is held is decided with what is known and sent, and the
-    /// evidence from before is cleared. In the same visit a chat-made pickup keeps waiting for its row and a row for its chat line:
-    /// neither holds evidence, and parting them would save the pickup twice. Once nothing may leave, all of it is dropped.
+    /// A scope change releases eligible numeric rows without packet diagnostics.
+    /// Redundant-line checks can span a recording change within the same visit.
     /// </summary>
     public void Follow(Guid visit, int version, long nowUs)
     {
         Observe(nowUs);
+        if (optOuts != null && optOuts() != seenOptOuts)
+            Drop();
         if (scope == (visit, version))
             return;
         if (scope is { } before && before.Visit == visit)
         {
             Drop();
-            Send(p => p.Row != null, nowUs);
+            Send(p => p.Row != null, nowUs, forced: true);
             Forget();
         }
         else
             Flush(nowUs);
         scope = (visit, version);
+        // The route can be listening well before the first death of a visit.
+        Touch(visit, version, nowUs);
     }
 
     /// <summary>Decides and sends everything held (drops it when nothing may leave), then clears the rest of the old scope.</summary>
@@ -176,8 +233,9 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
     {
         Observe(nowUs);
         Drop();
-        Send(_ => true, nowUs);
-        chatDue.Clear();
+        Send(_ => true, nowUs, forced: true);
+        receipts.Clear();
+        truncatedThrough = long.MinValue;
         Forget();
         scope = null;
     }
@@ -188,7 +246,12 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         // Unticked and ticked again before this look: what was held at that moment stays dropped.
         var now = optOuts?.Invoke() ?? 0;
         if (now != seenOptOuts)
+        {
             held.Clear();
+            waiting.Clear();
+            receipts.Clear();
+            Gap();
+        }
         seenOptOuts = now;
         held.RemoveAll(p => mayLeave?.Invoke(p.Record.TerritoryId) == false);
     }
@@ -202,231 +265,607 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
         awards.RemoveAll(e => Old(e.In));
         skirmishes.RemoveAll(e => Old(e.In));
         engagements.RemoveAll(e => Old(e.In));
+        mettles.RemoveAll(e => Old(e.In));
+        notices.RemoveAll(e => Old(e.In));
         if (stretch is { } now && Old(now))
-        {
             stretch = null;
-            NewRun(null);
+    }
+
+    // Count all inactive edges, including cancelled registrations, as competitors.
+    internal void NoteEncounterEnd(Observation end, Observation previous, int version, long tickUs)
+    {
+        if (!ForayZones.IsBozjaField(end.TerritoryId) || end.Kind != ObservationKind.CriticalEncounter ||
+            end.State != 0 || end.GameId is not > 0 || scope != (end.VisitId, version))
+            return;
+        Observe(tickUs);
+        var wasBattle = previous.Kind == end.Kind && previous.GameId == end.GameId && previous.State == 3 &&
+            previous.VisitId == end.VisitId && previous.TerritoryId == end.TerritoryId;
+        Add(engagements, new EncounterEnd(Touch(end.VisitId, version, tickUs), tickUs, end.GameId.Value, wasBattle));
+    }
+
+    // The ledger supplies the scoped notice window. Use the type and killer frozen at that packet.
+    internal BozjaDefeats.PacketActor? ActorAtDeath(LedgerDeath packet)
+    {
+        if (stretch is not { } current || current.Gaps != System.Threading.Volatile.Read(ref gaps)) return null;
+        return deaths.FindLast(d => d.In == current && d.Seq == packet.Seq && d.TickUs == packet.TickUs)?.Actor;
+    }
+
+    // Attach ownership to the original packet, never to the next receipt or a reused entity.
+    internal void NoteDefeat(Observation notice)
+    {
+        if (notice.EnemyMatch != (byte)EnemyMatch.ActorDeath || notice.DefeatBy != (byte)ObjectCategory.Self ||
+            notice.EnemyTrackId is not { } track || notice.PacketPath != (byte)PacketPath.On ||
+            notice.PktSeq is not { } seq || stretch is not { } current || current.Visit != notice.VisitId)
+            return;
+        var death = deaths.Find(d => d.In == current && d.Seq == seq && d.TickUs == notice.PktTickUs);
+        if (death == null || death.Party) return;
+        death.LinkedTrack = track;
+        death.Base = notice.GameId;
+    }
+
+    /// <summary>The ledger keeps the raw killer id. A notice gets the owner read at the death, as the pickup does.</summary>
+    internal IReadOnlyList<LedgerDeath>? WithOwners(IReadOnlyList<LedgerDeath>? packets) =>
+        packets?.Select(p => WithOwner(p)!).ToArray();
+
+    internal LedgerDeath? WithOwner(LedgerDeath? packet) =>
+        packet != null && deaths.FindLast(d => d.Seq == packet.Seq && d.TickUs == packet.TickUs) is { } death
+            ? packet with { KillerEntity = death.Killer } : packet;
+
+    /// <summary>Every defeat notice of a player, also another player's, so a tick kill's own one can be told apart.</summary>
+    internal void NoteNotice(Observation notice, long tickUs)
+    {
+        if (notice.CaptureSeq is not { } seq || notice.NoticeRow != LogNotices.DefeatRow) return;
+        var now = Touch(notice.VisitId, notice.VisitId == scope?.Visit ? scope.Value.Version : 0, tickUs);
+        Add(notices, new Notice(now, seq, tickUs, notice.NoticeDefeatBy ?? 0, notice.GameId, notice.EnemyTrackId != null));
+    }
+
+    internal void HoldDefeat(BozjaDefeats.Pending defeat, long tickUs)
+    {
+        if (mayLeave?.Invoke(defeat.Notice.TerritoryId) == false) return;
+        if (stretch is not { } current || current.Visit != defeat.Notice.VisitId || waiting.Count == HoldCapacity)
+        {
+            emit(defeat.Notice);
+            return;
+        }
+        waiting.Enqueue((current, tickUs, defeat));
+    }
+
+    private void ReleaseWaiting(long nowUs, bool forced)
+    {
+        while (waiting.TryPeek(out var next) && (forced || next.In != stretch || nowUs - next.TickUs > AwardUs))
+        {
+            waiting.Dequeue();
+            if (mayLeave?.Invoke(next.Defeat.Notice.TerritoryId) != false)
+                emit(next.Defeat.Notice);
         }
     }
 
-    /// <summary>
-    /// A loot message row, after <see cref="Follow"/>. <paramref name="record"/> is the bare record (no link of any kind). When the
-    /// chat line came first, its held record takes the row, the item and the quantity of the row; then false: no new record.
-    /// </summary>
-    public bool TakeRow(Observation record, uint row, uint itemId, uint quantity, long tickUs)
+    public void TakeRow(Observation record, uint row, uint itemId, uint? quantity, long tickUs, int groupSize = 0,
+        BozjaParty? party = null, int[][]? buffs = null)
     {
         var now = Touch(record.VisitId, record.VisitId == scope?.Visit ? scope.Value.Version : 0, tickUs);
-        var entry = new Row(now, sinceUs, row, BaseItem(itemId), quantity, tickUs);
+        var entry = new Row(now, sinceUs, row, itemId, quantity, tickUs, lastStallUs);
         Add(rows, entry);
-        // The enemy is looked up now, while its body is there and the visit is current; whether it is the source is decided later.
-        foreach (var death in deaths)
-            if (death.Track == null && tickUs - death.TickUs is >= 0 and <= AwardUs + DeathUs)
-                death.Track = TrackOf(death.Entity);
-        // The chat line came first: its held pickup takes the row, the item and the quantity.
-        var at = held.FindIndex(p => p.Row == null && runUs - p.RunUs <= PairUs && p.Record.VisitId == record.VisitId &&
-                                     BaseItem(p.Record.GameId!.Value) == entry.Item && (p.Record.Quantity is not { } q || q == quantity));
-        if (at >= 0)
+        Remember(new Receipt(false, itemId, quantity, runUs, record.ActiveRelicQuests));
+        if (quantity is > 0 && !IsKeyItem(itemId))
+            count?.Invoke(itemId, quantity.Value, tickUs);
+        var pickup = new Pickup(record with
         {
-            var counted = held[at].Record.Quantity ?? 1;
-            if (quantity > counted)
-                CountInventory(itemId, quantity - counted, tickUs);
-            held[at] = new Pickup(held[at].Record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry);
-            return false;
-        }
-        if (chatDue.Count == EvidenceCapacity)
-            chatDue.RemoveAt(0);
-        chatDue.Add(new ChatDue(record.VisitId, entry.Item, quantity, runUs));
-        CountInventory(itemId, quantity, tickUs);
-        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity, NoticeRow = row }, tickUs, runUs, entry), tickUs);
-        return true;
+            GameId = itemId, Quantity = quantity, NoticeRow = row,
+            PartySize = party?.Size ?? (groupSize is >= 1 and <= 8 ? (byte)groupSize : null)
+        }, tickUs, runUs, entry, buffs);
+        ReleaseWaiting(tickUs, false);
+        if (row is 1232 or 1233 or ClusterRow && waiting.TryDequeue(out var next))
+            pickup.Defeat = next.Defeat;
+        Hold(pickup);
     }
 
-    private Guid? TrackOf(uint entity)
+    /// <summary>The mettle gain row of a skirmish or critical engagement completion.</summary>
+    public void NoteMettle(uint amount, long tickUs, int[][]? buffs = null)
     {
-        try
-        {
-            return enemyTrack(entity);
-        }
-        catch (Exception)
-        {
-            // The pickup is saved all the same, with no known source.
-            return null;
-        }
-    }
-
-    /// <summary>A loot chat line, after <see cref="Follow"/>: what it comes to. The caller gives a taken one to <see cref="TakeChat"/>.</summary>
-    public LootIntake.ChatResult Chat(Guid visit, bool sourceIsLocal, IReadOnlyList<uint> itemLinks, string text, string? itemName,
-        bool englishClient, string? ownName, long nowUs)
-    {
-        var read = LootIntake.ReadChat(sourceIsLocal, itemLinks, text, itemName, englishClient, ownName);
-        if (read.Outcome != LootIntake.ChatOutcome.Taken)
-            return read;
-        Observe(nowUs);
-        chatDue.RemoveAll(d => runUs - d.RunUs > PairUs);
-        var at = chatDue.FindIndex(d => d.Visit == visit && d.Item == BaseItem(read.ItemId) &&
-                                        (read.Quantity is not { } q || q == d.Quantity));
-        if (at < 0)
-            return read;
-        chatDue.RemoveAt(at);
-        return read with { Outcome = LootIntake.ChatOutcome.Paired };
+        Observe(tickUs);
+        var now = Touch(scope?.Visit ?? Guid.Empty, scope?.Version ?? 0, tickUs);
+        Add(mettles, new Mettle(now, tickUs, amount, buffs));
     }
 
     public void TakeChat(Observation record, uint itemId, uint? quantity, long nowUs)
     {
-        CountInventory(itemId, quantity ?? 1, nowUs);
-        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity }, nowUs, runUs, null), nowUs);
+        Remember(new Receipt(true, itemId, quantity, runUs, record.ActiveRelicQuests));
+        Hold(new Pickup(record with { GameId = itemId, Quantity = quantity, NoticeRow = null }, nowUs, runUs, null));
     }
+
+    private void Remember(Receipt receipt)
+    {
+        // Retain competitors on the far side of a row until the last possible line settles.
+        receipts.RemoveAll(r => runUs - r.RunUs > 3 * PairUs);
+        if (receipts.Count == EvidenceCapacity)
+        {
+            truncatedThrough = receipts[0].RunUs;
+            receipts.RemoveAt(0);
+        }
+        receipts.Add(receipt);
+    }
+
+    private bool RedundantLine(Pickup line, long spanUs)
+    {
+        if (line.Record.Quantity is not > 0 || line.RunUs - 2 * PairUs <= truncatedThrough)
+            return false;
+        bool CompatibleItem(Receipt r) => BaseItem(r.Item) == BaseItem(line.Record.GameId!.Value) &&
+            (r.Quantity == null || r.Quantity == line.Record.Quantity);
+        bool Same(Receipt r) => r.Item == line.Record.GameId && r.Quantity == line.Record.Quantity &&
+            SameJournal(r.Journal, line.Record.ActiveRelicQuests);
+        var matches = receipts.Where(r => !r.Chat && Math.Abs(r.RunUs - line.RunUs) <= spanUs && CompatibleItem(r)).ToArray();
+        if (matches.Length == 0 || !matches.All(Same)) return false;
+        if (matches.Length == 1)
+            return receipts.Count(r => r.Chat && Math.Abs(r.RunUs - matches[0].RunUs) <= spanUs && CompatibleItem(r)) == 1;
+
+        // Equal stacks can deliver several rows before their chat copies. Pair the whole
+        // group in callback order only when each line follows its own identical row.
+        var copies = receipts.Where(r => r.Chat && r.RunUs >= matches[0].RunUs - spanUs &&
+            r.RunUs <= matches[^1].RunUs + spanUs && CompatibleItem(r)).ToArray();
+        if (copies.Length != matches.Length || !copies.All(Same)) return false;
+        for (var i = 0; i < copies.Length; i++)
+            if (!Before(matches[i].RunUs, copies[i].RunUs, spanUs)) return false;
+        return true;
+    }
+
+    private static bool SameJournal(uint[]? row, uint[]? line) =>
+        row == null || line == null ? row == line : row.ToHashSet().SetEquals(line);
 
     /// <summary>Sends every pickup whose wait is over. Call <see cref="Follow"/> first.</summary>
     public void Drain(long nowUs)
     {
         Observe(nowUs);
         Send(p => p.Row == null ? runUs - p.RunUs > PairUs : nowUs - p.HeldUs > RowHoldUs, nowUs);
+        receipts.RemoveAll(r => runUs - r.RunUs > 3 * PairUs);
     }
 
-    private void Hold(Pickup pickup, long nowUs)
+    private void Hold(Pickup pickup)
     {
         if (held.Count == HoldCapacity)
         {
             var oldest = held[0];
             held.RemoveAt(0);
-            if (mayLeave?.Invoke(oldest.Record.TerritoryId) != false)
-                emit(Decide(oldest, nowUs));
+            SendOne(oldest, pickup.HeldUs, forced: true);
         }
         held.Add(pickup);
     }
 
-    private void Send(Func<Pickup, bool> due, long nowUs)
+    private void Send(Func<Pickup, bool> due, long nowUs, bool forced = false)
     {
+        ReleaseWaiting(nowUs, forced);
         for (var i = 0; i < held.Count; i++)
         {
             var pickup = held[i];
             if (!due(pickup))
                 continue;
             held.RemoveAt(i--);
-            if (mayLeave?.Invoke(pickup.Record.TerritoryId) != false)
-                emit(Decide(pickup, nowUs));
+            SendOne(pickup, nowUs, forced);
         }
+    }
+
+    private void SendOne(Pickup pickup, long nowUs, bool forced)
+    {
+        if (mayLeave?.Invoke(pickup.Record.TerritoryId) == false) return;
+        if (pickup.Row == null && (RedundantLine(pickup, CallbackPairUs) ||
+            RedundantLine(pickup, DelayedCallbackUs) || RedundantLine(pickup, PairUs)))
+            return;
+        var result = forced ? Open(pickup.Record) : WithMettle(Decide(pickup, nowUs), pickup);
+        if (pickup.Defeat is { } open) emit(open.Notice);
+        emit(result);
+    }
+
+    // Mettle belongs to the completion the pickup is credited to. Exactly one unused mettle row at the item's moment, and only
+    // the first credited pickup of the block takes it, so a sum over pickups never counts it twice.
+    // The buffs were read in the receipt's or the mettle row's own callback, before the hold. A failed read stays unknown.
+    private Observation WithMettle(Observation record, Pickup pickup)
+    {
+        if (pickup.Row is not { } row ||
+            record.LootSource is not ((byte)LootSource.Skirmish or (byte)LootSource.CriticalEngagement))
+            return record;
+        record = record with { MettleBuffs = pickup.Buffs };
+        var near = mettles.Where(m => m.In == row.In && Math.Abs(m.TickUs - row.TickUs) <= EndUs).Take(2).ToArray();
+        if (near.Length != 1 || near[0].Used)
+            return record;
+        near[0].Used = true;
+        return record with { MettleGain = near[0].Amount, MettleBuffs = near[0].Buffs ?? record.MettleBuffs };
     }
 
     // ---- the one decision ----
 
+    private static Observation Open(Observation record) => record with
+    {
+        LootSource = (byte)LootSource.NotKnown, ExpLinkMethod = (byte)ExpLinkMethod.Open
+    };
+
+    // Final guard under the ledger lock, after any packet fallback was restored.
+    internal static Observation AtEnqueue(Observation record)
+    {
+        var clean = WithoutOwner(record);
+        if (record.NoticeRow is 2071 or 2072 && record.LootSource == (byte)LootSource.Skirmish &&
+            record.FateRewardId is > 0 && record.PktAmbiguous == false && record.PktFateIds is [var fate] &&
+            fate == record.FateRewardId && record.PktSeq == null && record.PktOrderDeathSeq == null &&
+            record.PktOwnerSeq == null && record.DefeatTrackId == null)
+            return clean with { LootSource = record.LootSource, FateRewardId = record.FateRewardId, MettleGain = record.MettleGain };
+        // Every answer except a link stands on its own. A link's answer returns only with the checked link below.
+        if (record.NoticeRow is 1232 or 1233 or ClusterRow && record.PacketPath == (byte)PacketPath.On &&
+            record.PktSeq != null && record.DropAnswer is >= (byte)DropRule.Answer.Likely and <= (byte)DropRule.Answer.Event)
+            clean = clean with { DropAnswer = record.DropAnswer };
+        if (record.NoticeRow is not (1232 or 1233 or ClusterRow) || record.PacketPath != (byte)PacketPath.On ||
+            record.PktAmbiguous != false || record.PktSeq is not { } award || record.Quantity is not > 0)
+            return clean;
+        if (record.NoticeRow is 1232 or 1233 && record.LootSource == (byte)LootSource.CriticalEngagement &&
+            record.EncounterId is > 0 && record.PktVerdict == (byte)LinkVerdict.Open && record.PktCandidates == null &&
+            record.PktOrderDeathSeq == null && record.PktOwnerSeq == null && record.DefeatTrackId == null)
+            return clean with
+            {
+                LootSource = record.LootSource, EncounterId = record.EncounterId, MettleGain = record.MettleGain
+            };
+        if (record.LootSource != (byte)LootSource.Enemy || record.EncounterId != null ||
+            record.LinkRule is not (LinkRule.V3 or LinkRule.V4) ||
+            record.FieldLootDeath is not { } death || record.LinkKind != (byte)death.Kind ||
+            (record.LinkRule == LinkRule.V4
+                ? record.DropAnswer != (byte)DropRule.Answer.Linked ||
+                  death.Kind is not (LinkRule.Kind.Own or LinkRule.Kind.Party or LinkRule.Kind.Other or LinkRule.Kind.NotNamed) ||
+                  death.Kind == LinkRule.Kind.Other && record.KillerInParty != 0
+                : record.DropAnswer != null || death.Kind is not (LinkRule.Kind.Own or LinkRule.Kind.Party)) ||
+            record.NoticeRow == ClusterRow && record.GameId != ClusterItem ||
+            death.Kind == LinkRule.Kind.Party && record.KillerInParty != 1 ||
+            death.Seq >= award || record.PktOrderDeathSeq != death.Seq ||
+            record.PktOwnerSeq != death.Seq || record.PktTickUs is not { } tick || !LinkRule.InWindow(tick, death.TickUs) ||
+            (tick - death.TickUs <= DeathUs && record.PktCandidates is not { Length: > 0 }) || record.GameId is not { } item ||
+            record.PktVerdict != (byte)LinkVerdict.Linked || record.LootOwnerTrackId is not { } track ||
+            track != record.DefeatTrackId)
+            return clean;
+        var table = record.LinkRule == LinkRule.V4 ? RuledTable(death.Base, item, record.ActiveRelicQuests) :
+            DropTable.Embedded.Check(death.Base, item, record.ActiveRelicQuests);
+        if (table == LinkRule.TableVerdict.Disagrees || record.LinkTable != (byte)table)
+            return clean;
+        return Linked(clean, track, death.Seq, table, death.Kind, tick - death.TickUs) with
+        {
+            KillerFromNotice = record.KillerFromNotice, LinkRule = record.LinkRule, DropAnswer = record.DropAnswer
+        };
+    }
+
+    private static Observation Linked(Observation record, Guid track, long death, LinkRule.TableVerdict table,
+        LinkRule.Kind kind, long gapUs) => record with
+    {
+        // Death packet to award packet, rounded up. Processing leaves long gaps out of the rates (review 1826-B4, finding 3).
+        DefeatAgeMs = (uint)((gapUs + 999) / 1000),
+        LootSource = (byte)LootSource.Enemy, DefeatTrackId = track, ExpLinkMethod = (byte)ExpLinkMethod.SoleCandidate,
+        PktVerdict = (byte)LinkVerdict.Linked, PktOwnerSeq = death, PktAmbiguous = false,
+        LinkRule = LinkRule.V3, LinkTable = (byte)table, LinkKind = (byte)kind
+    };
+
+    private static Observation WithoutOwner(Observation record) => DamageRecords.WithoutAttribution(Open(record)) with
+    {
+        DefeatTrackId = null, DefeatBy = null, DefeatAgeMs = null, PktOwnerSeq = null,
+        LinkRule = null, LinkTable = null, LinkKind = null, FieldLootDeath = null, KillerFromNotice = null,
+        DropAnswer = null,
+        LootOwnerTrackId = null, PacketOwnerTrackId = null, EnemyTrackId = null,
+        ExpLinkCandidateOrdinals = null, ExpLinkProposedOrdinal = null, ExpLinkCandidates = null,
+        PktVerdict = record.PktVerdict.HasValue ? (byte)LinkVerdict.Open : null,
+        ChainNumber = null, ChainAgeMs = null, PktChainNumber = null, PktChainSecondsX100 = null,
+        LootKillChainNumber = null, LootChainTierCrossed = null,
+        EncounterId = null, EncounterNumber = null, EncounterGapUs = null,
+        FateRewardId = null, FateRewardCandidateId = null, MettleGain = null
+    };
+
     private Observation Decide(Pickup pickup, long nowUs)
     {
-        // Open: nothing is ever linked by time here.
-        var record = pickup.Record with { LootSource = (byte)LootSource.NotKnown, ExpLinkMethod = (byte)ExpLinkMethod.Open };
+        var record = Open(pickup.Record);
+        if (pickup.Row is not { } heldRow || heldRow.Broken || heldRow.In != stretch ||
+            heldRow.In.Gaps != System.Threading.Volatile.Read(ref gaps) || nowUs - heldRow.TickUs <= RowHoldUs)
+            return record;
         return pickup.Row switch
         {
             { Id: 2071 or 2072 } row => FromSkirmish(record, row, nowUs),
-            { Id: 1232 or 1233 or ClusterRow } row => FromAward(record, row),
+            { Id: 1232 or 1233 or ClusterRow } row => FromAward(record, row, pickup),
             _ => record
         };
     }
 
     private Observation FromSkirmish(Observation record, Row row, long nowUs)
     {
-        // The span must be over and unbroken: a second end in it would leave the skirmish open.
-        if (row.Broken || row.TickUs - EndUs < row.SinceUs || row.TickUs - EndUs <= lostUs || nowUs < row.TickUs + EndUs ||
-            gaps != row.In.Gaps)
+        // A broadcast end and a listed item do not bind this receipt to that run.
+        if (row.TickUs - EndUs < row.SinceUs || row.TickUs - EndUs <= lostUs || nowUs < row.TickUs + EndUs)
             return record;
-        var ends = skirmishes.Where(e => Math.Abs(e.TickUs - row.TickUs) <= EndUs).ToArray();
-        return ends.Length > 0 && ends.All(e => e.In == row.In && e.Id == ends[0].Id)
-            ? record with { LootSource = (byte)LootSource.Skirmish, FateRewardId = ends[0].Id }
-            : record;
-    }
-
-    private Observation FromAward(Observation record, Row row)
-    {
-        if (AwardOf(row) is not { } award || award.TickUs - EndUs < row.SinceUs || award.TickUs - EndUs <= lostUs)
-            return record;
-        var died = deaths.Where(d => Before(d.TickUs, award.TickUs, DeathUs)).OrderBy(d => d.Seq).ToArray();
-        var ended = engagements.Where(e => Before(e.TickUs, award.TickUs, EndUs)).ToArray();
-        if (died.Any(d => d.In != row.In) || ended.Any(e => e.In != row.In) || died.Length > 0 == ended.Length > 0 ||
-            died.Length == 1 && died[0].Track == null)
-            return record;
-        record = record with { PacketPath = 1, PacketPathWhy = 0, PktSeq = award.Seq, PktTickUs = award.TickUs };
-        if (ended.Length > 0)
-            return ended.Length > 1 ? record : record with
-            {
-                LootSource = (byte)LootSource.CriticalEngagement, PktVerdict = (byte)LinkVerdict.Open,
-                EncounterId = ended[0].Id, EncounterNumber = ended[0].Number, EncounterGapUs = award.TickUs - ended[0].TickUs
-            };
-        record = record with
+        var ends = skirmishes.Where(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= EndUs).Take(8).ToArray();
+        return ends.Length == 0 ? record : record with
         {
-            LootSource = (byte)LootSource.Enemy,
-            PktCandidates = died.Take(8).Select(d => d.Seq).ToArray(),
-            PktCandidateTicksUs = died.Take(8).Select(d => d.TickUs).ToArray(),
-            PktOrderDeathSeq = died.LastOrDefault(d => d.Seq < award.Seq)?.Seq
+            PacketPath = (byte)PacketPath.Degraded, PacketPathWhy = (byte)PacketPathWhy.Unpaired,
+            PktVerdict = (byte)LinkVerdict.Open, PktAmbiguous = ends.Length > 1,
+            PktFateSeqs = ends.Select(e => e.Seq).ToArray(), PktFateTicksUs = ends.Select(e => e.TickUs).ToArray(),
+            PktFateCategories = ends.Select(_ => (ushort)2357).ToArray(),
+            PktFateIds = ends.Select(e => e.Id).ToArray(), PktFateStates = ends.Select(e => e.State).ToArray(),
+            // One distinct skirmish end beside the row: the reward is credited to it. Two or more: evidence only.
+            LootSource = ends.Length == 1 ? (byte)LootSource.Skirmish : record.LootSource,
+            FateRewardId = ends.Length == 1 ? ends[0].Id : null
         };
-        return died.Length > 1
-            ? record with { PktVerdict = (byte)LinkVerdict.GroupedSeveralDeaths }
-            : record with { PktVerdict = (byte)LinkVerdict.Linked, PktOwnerSeq = died[0].Seq, DefeatTrackId = died[0].Track };
     }
 
-    /// <summary>
-    /// The award packet of a row: same row, item and quantity, within <see cref="AwardUs"/> before it. Equal pickups close together
-    /// are taken as one group and matched in order, only when every row of the group has its award; else none.
-    /// </summary>
-    private Award? AwardOf(Row row)
+    private static bool Compatible(Row row, Award award) =>
+        row.Id == award.Row && BaseItem(row.Item) == BaseItem(award.Item) &&
+        (row.Quantity == null || award.Quantity == 0 || row.Quantity == award.Quantity) &&
+        Before(award.TickUs, row.TickUs, AwardUs);
+
+    private Award? PairAward(Row row, Award[] possible)
     {
-        bool Same(uint id, uint item, uint quantity) => (id, item, quantity) == (row.Id, row.Item, row.Quantity);
-        var allRows = rows.Where(r => Same(r.Id, r.Item, r.Quantity)).ToArray();
-        var allAwards = awards.Where(a => Same(a.Row, a.Item, a.Quantity)).ToArray();
-        var rowGroup = new HashSet<Row>(ReferenceEqualityComparer.Instance) { row };
-        var awardGroup = new HashSet<Award>(ReferenceEqualityComparer.Instance);
-        for (var size = 0; size != rowGroup.Count + awardGroup.Count;)
+        if (row.Quantity is not > 0) return null;
+        if (possible.Length == 1 && !rows.Any(r => !ReferenceEquals(r, row) && Compatible(r, possible[0])))
         {
-            size = rowGroup.Count + awardGroup.Count;
-            awardGroup.UnionWith(allAwards.Where(a => rowGroup.Any(r => Before(a.TickUs, r.TickUs, AwardUs))));
-            rowGroup.UnionWith(allRows.Where(r => awardGroup.Any(a => Before(a.TickUs, r.TickUs, AwardUs))));
+            var only = possible[0];
+            return only.Item == row.Item && only.Quantity == row.Quantity && only.TickUs < row.TickUs ? only : null;
         }
-        if (awardGroup.Count != rowGroup.Count || awardGroup.Any(a => a.In != row.In) || rowGroup.Any(r => r.In != row.In))
+
+        // Follow overlaps in both directions. A later row can share an award with this
+        // row and also have a second match outside this row's window. Include both.
+        var group = new HashSet<Row>(ReferenceEqualityComparer.Instance) { row };
+        var packets = new HashSet<Award>(possible, ReferenceEqualityComparer.Instance);
+        var pending = new Queue<Award>(possible);
+        while (pending.TryDequeue(out var packet))
+        {
+            if (packet.In != row.In || packet.Item != row.Item || packet.Quantity != row.Quantity ||
+                packet.TickUs - DeathUs < row.SinceUs || packet.TickUs - DeathUs <= lostUs)
+                return null;
+            foreach (var other in rows)
+            {
+                if (!Compatible(other, packet) || !group.Add(other)) continue;
+                if (other.Broken || other.In != row.In || other.Item != row.Item || other.Quantity != row.Quantity ||
+                    other.TickUs - AwardUs < other.SinceUs || other.TickUs - AwardUs <= lostUs)
+                    return null;
+                foreach (var award in awards)
+                    if (Compatible(other, award) && packets.Add(award))
+                        pending.Enqueue(award);
+            }
+        }
+
+        if (group.Count != packets.Count) return null;
+        // Equal rows can even share a tick. Keep their distinct callback positions.
+        var ordered = packets.OrderBy(a => a.Seq).ToArray();
+        Award? match = null;
+        var index = 0;
+        foreach (var member in rows.Where(group.Contains))
+        {
+            var award = ordered[index];
+            if (index > 0 && ordered[index - 1].Seq == award.Seq ||
+                !Compatible(member, award) || award.TickUs >= member.TickUs || award.TickUs < member.LastStallUs)
+                return null;
+            if (ReferenceEquals(member, row)) match = award;
+            index++;
+        }
+        return match;
+    }
+
+    /// <summary>An engagement pays its lockbox and coin in one run of awards (6.5 ms at most in the 16 to 22 Dec 2026
+    /// logs), with one mettle row beside the item rows. No kill gives any of them.</summary>
+    private bool InRewardBlock(Row row, Award award)
+    {
+        if (mettles.Any(m => m.In == row.In && Math.Abs(m.TickUs - row.TickUs) <= BlockUs))
+            return true;
+        var run = awards.Where(a => a.In == row.In && a.Row != ClusterRow).OrderBy(a => a.Seq).ToArray();
+        var at = Array.FindIndex(run, a => a.Seq == award.Seq);
+        if (at < 0) return false;
+        var from = at;
+        while (from > 0 && Before(run[from - 1].TickUs, run[from].TickUs, BlockUs)) from--;
+        var to = at;
+        while (to < run.Length - 1 && Before(run[to].TickUs, run[to + 1].TickUs, BlockUs)) to++;
+        return run[from..(to + 1)].Any(a => EngagementItems.Contains(a.Item));
+    }
+
+    // A damage-over-time kill leaves the packet's first killer field empty. The second field agreed with the notice in all
+    // 256 kills checked (Dec 2026 logs), yet it only vetoes here. The conditions are those of processing (rule D74), so both
+    // sides give the same answer: one death, one notice that can only mean it, everybody near, no payout near.
+    private Notice? NoticeOf(Observation result, Row row, Award award, Death death)
+    {
+        if (death.QuietActor is not { } enemy || death.TickUs <= lostUs || !Before(death.TickUs, award.TickUs, DeathUs) ||
+            death.Local is not { } local || award.Recipient != local ||
+            result.PartyTotal is not { } total || result.PartyWithin30 is not { } near || total >= 2 && near < total - 1)
             return null;
-        // The lists are in arrival order.
-        var inRows = allRows.Where(rowGroup.Contains).ToArray();
-        var inAwards = allAwards.Where(awardGroup.Contains).ToArray();
-        if (inRows[0].TickUs - AwardUs <= lostUs || inRows.Where((r, i) => !Before(inAwards[i].TickUs, r.TickUs, AwardUs)).Any())
+        var said = notices.Where(n => n.In == row.In && Before(death.TickUs, n.TickUs, NoticeUs)).Take(2).ToArray();
+        if (said is not [{ Bound: false } notice] || !LogNotices.IsOwnOrParty(notice.By) || notice.GameId != enemy.GameId ||
+            award.Seq >= notice.Seq || award.TickUs > notice.TickUs || notice.TickUs - NoticeUs <= lostUs ||
+            deaths.Any(d => d.In == row.In && d.Seq != death.Seq && Before(d.TickUs, notice.TickUs, NoticeUs)) ||
+            death.SecondBy is > 0 and { } second && second != notice.By)
             return null;
-        return inAwards[Array.FindIndex(inRows, r => ReferenceEquals(r, row))];
+        if (skirmishes.Any(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= RowHoldUs) ||
+            engagements.Any(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= RowHoldUs) ||
+            mettles.Any(m => m.In == row.In && Math.Abs(m.TickUs - row.TickUs) <= RowHoldUs))
+            return null;
+        return notice;
+    }
+
+    // Zadnor, and items outside the drop rule.
+    private Observation FromQuietDeath(Observation result, Row row, Award award, Death death)
+    {
+        if (NoticeOf(result, row, award, death) is not { } notice || death.QuietActor is not { } enemy ||
+            result.PartyTotal is not { } total)
+            return result;
+        var table = DropTable.Embedded.Check(enemy.GameId, row.Item, result.ActiveRelicQuests);
+        var fragment = row.Item is >= 30884 and <= 30899;
+        // The table cannot vote on a memory or a cluster: in a party it needs this kill's own fragment before it (D71).
+        if (fragment ? table != LinkRule.TableVerdict.Agrees :
+            row.Item != ClusterItem && !Memories.Contains(row.Item) || table == LinkRule.TableVerdict.Disagrees ||
+            total >= 2 && death.FragmentUs == null)
+            return result;
+        if (death.FragmentUs is { } first && !Before(first, award.TickUs, BurstUs))
+            return result;
+        if (fragment) death.FragmentUs ??= award.TickUs;
+        var kind = notice.By == (byte)ObjectCategory.Self ? LinkRule.Kind.Own : LinkRule.Kind.Party;
+        return Linked(result, enemy.Track, death.Seq, table, kind, award.TickUs - death.TickUs) with
+        {
+            PktOrderDeathSeq = death.Seq, KillerFromNotice = 1, LootOwnerTrackId = enemy.Track,
+            KillerInParty = (byte)(kind == LinkRule.Kind.Party || total > 1 ? 1 : 0),
+            FieldLootDeath = (death.Seq, death.TickUs, enemy.GameId, kind)
+        };
+    }
+
+    private Observation FromAward(Observation record, Row row, Pickup pickup)
+    {
+        // Unknown quantities and normalized variants compete but cannot win.
+        if (row.TickUs - AwardUs <= lostUs || row.TickUs - AwardUs < row.SinceUs)
+            return record;
+        var possible = awards.Where(a => Compatible(row, a)).ToArray();
+        if (possible.Length == 0 || possible.Any(a => a.In != row.In || a.TickUs < row.LastStallUs ||
+            a.TickUs - DeathUs < row.SinceUs || a.TickUs - DeathUs <= lostUs))
+            return record;
+        var paired = PairAward(row, possible);
+
+        // Keep competing deaths for diagnostics. Membership is independent of ownership.
+        var died = deaths.Where(d => d.In == row.In && (paired != null
+                ? Before(d.TickUs, paired.TickUs, DeathUs)
+                : possible.Any(a => Before(d.TickUs, a.TickUs, DeathUs))))
+            .OrderBy(d => d.Seq).ToArray();
+        var ordered = paired == null ? null : died.LastOrDefault(d => d.Seq < paired.Seq);
+        var result = record with
+        {
+            PacketPath = paired != null ? (byte)PacketPath.On : (byte)PacketPath.Degraded,
+            PacketPathWhy = paired != null ? (byte)PacketPathWhy.None : (byte)PacketPathWhy.PairedAmbiguous,
+            PktSeq = paired?.Seq, PktTickUs = paired?.TickUs,
+            PktVerdict = (byte)LinkVerdict.Open, PktAmbiguous = paired == null || died.Length > 1,
+            PktCandidates = died.Length == 0 ? null : died.Take(8).Select(d => d.Seq).ToArray(),
+            PktCandidateTicksUs = died.Length == 0 ? null : died.Take(8).Select(d => d.TickUs).ToArray(),
+            PktOrderDeathSeq = ordered?.Seq,
+            KillerInParty = ordered?.Membership
+        };
+        // The hold covers the entire forward half of the CE window, so an end found after the item row counts too.
+        // Skirmish items arrive on rows 2071 and 2072. An end anywhere in the zone says nothing about a kill drop on
+        // 1232 or 1233 (job 2017K). It still blocks clusters, which no table can vote on, and the CE route.
+        var skirmishEnd = skirmishes.Any(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= EndUs);
+        // Southern Front fragments, memories and clusters. Everything else keeps link-v3.
+        var ruled = record.TerritoryId == SouthernFront && DropRule.SortOf(row.Item) != DropRule.Sort.None;
+        if (paired == null || row.Id == ClusterRow && row.Item != ClusterItem ||
+            lastStallUs > row.TickUs || row.TickUs - RowHoldUs < row.SinceUs || row.TickUs - RowHoldUs <= lostUs ||
+            skirmishEnd && row.Id == ClusterRow && !ruled)
+            return result;
+        var ends = engagements.Where(e => e.In == row.In && Math.Abs(e.TickUs - row.TickUs) <= RowHoldUs).Take(2).ToArray();
+        // An engagement ending anywhere in the zone proves nothing without its own reward beside this item. Clusters
+        // stay open near one.
+        if (ends.Length != 0 && (row.Id == ClusterRow && !ruled || InRewardBlock(row, paired)))
+        {
+            if (ruled) result = result with { DropAnswer = (byte)DropRule.Answer.Event };
+            if (row.Id is 1232 or 1233 && !skirmishEnd && died.Length == 0 && ends is [{ WasBattle: true } end] &&
+                Math.Abs(end.TickUs - paired.TickUs) <= RowHoldUs)
+                return result with { LootSource = (byte)LootSource.CriticalEngagement, EncounterId = end.Id };
+            return result;
+        }
+        if (!ruled && died is [{ Quiet: true } quiet] && ordered == quiet)
+            return FromQuietDeath(result, row, paired, quiet);
+        // Publish the self defeat first. Only a successful enqueue calls NoteDefeat and enables own credit.
+        if (pickup.Defeat is { } pending && result.PktOrderDeathSeq is { } seq && ordered is { LinkedTrack: null } &&
+            reserveDeath != null)
+        {
+            pickup.Defeat = null;
+            emit(BozjaDefeats.ByPickup(pending, seq, ordered.TickUs, ordered.Killer, paired.Recipient, paired.Item,
+                reserveDeath, record.ActiveRelicQuests));
+        }
+        if (ruled)
+            return Ruled(result, row, paired, died);
+        // A notice and an award have independent claims. Only a successful award spends its death. A spent death
+        // stays in the history: like every other killer it blocks the deaths before it (review 1826-B4, finding 1).
+        var history = deaths.Where(d => d.In == row.In);
+        var link = LinkRule.Evaluate(paired.TickUs, paired.Seq, paired.Recipient, paired.Item,
+            history.Select(d => new LinkRule.Death(d.TickUs, d.Killer, d.Base, d.Seq, d.Party)),
+            DropTable.Embedded, record.ActiveRelicQuests);
+        if (link.Kind is not { } kind || link.DeathSeq is not { } owner ||
+            (result.PktOrderDeathSeq is { } order && order != owner))
+            return result;
+        var preceding = history.First(d => d.Seq == owner);
+        if (preceding.Awarded && paired.TickUs - preceding.TickUs > BurstUs)
+            return result;
+        if (preceding.LinkedTrack is not { } track || preceding.TickUs <= lostUs ||
+            preceding.Local is { } local && paired.Recipient != local)
+            return result;
+        preceding.Awarded = true;
+        return Linked(result, track, preceding.Seq, link.Table, kind, paired.TickUs - preceding.TickUs) with
+        {
+            PktOrderDeathSeq = preceding.Seq, KillerInParty = preceding.Membership,
+            LootOwnerTrackId = track, FieldLootDeath = (preceding.Seq, preceding.TickUs, preceding.Base, kind)
+        };
+    }
+
+    /// <summary>The drop rule names the kill, the death packet or its one defeat notice names whose it was.</summary>
+    private Observation Ruled(Observation result, Row row, Award award, Death[] died)
+    {
+        var history = deaths.Where(d => d.In == row.In).ToArray();
+        // A missing or incomplete roster reading cannot show that everyone was near.
+        var away = result.PartyTotal is not { } total || result.PartyWithin30 is not { } near || near < total - 1;
+        var evidence = history.Select(d => new DropRule.Entry(d.Seq, d.TickUs, d.Killer == award.Recipient,
+                d.Enemy?.GameId ?? d.Base, 0))
+            .Concat(awards.Where(a => a.In == row.In).Select(a =>
+                new DropRule.Entry(a.Seq, a.TickUs, a.Recipient == award.Recipient, null, a.Item)));
+        if (DropRule.Evaluate(evidence, award.Seq, away, DropTable.Embedded) is not { } rule)
+            return result;
+        var open = result with { DropAnswer = (byte)DropRule.Answer.Open };
+        if (rule.DeathSeq is not { } owner)
+            return result with { DropAnswer = (byte)rule.Answer };
+        var death = history.First(d => d.Seq == owner);
+        var table = RuledTable(death.Enemy?.GameId ?? death.Base, row.Item, result.ActiveRelicQuests);
+        // What the rule does not ask, and can only take a link away: the enemy was seen, one identity, the reward is the
+        // recorder's, and the enemy can pay this fragment.
+        if (table == LinkRule.TableVerdict.Disagrees || death.TickUs <= lostUs ||
+            (death.Enemy?.Track ?? death.LinkedTrack) is not { } track ||
+            death.LinkedTrack is { } linked && linked != track || death.Local is { } local && award.Recipient != local)
+            return open;
+        if (rule.Answer != DropRule.Answer.Linked)
+            return result with { DropAnswer = (byte)rule.Answer, PktOrderDeathSeq = death.Seq };
+        death.Awarded = true;
+        var notice = death.Quiet && died is [var only] && only == death ? NoticeOf(result, row, award, death) : null;
+        var kind = notice != null
+            ? notice.By == (byte)ObjectCategory.Self ? LinkRule.Kind.Own : LinkRule.Kind.Party
+            : death.Quiet ? LinkRule.Kind.NotNamed
+            : death.Killer == award.Recipient ? LinkRule.Kind.Own
+            : death.Membership switch { 1 => LinkRule.Kind.Party, 0 => LinkRule.Kind.Other, _ => LinkRule.Kind.NotNamed };
+        return Linked(result, track, death.Seq, table, kind, award.TickUs - death.TickUs) with
+        {
+            LinkRule = LinkRule.V4, DropAnswer = (byte)DropRule.Answer.Linked, PktOrderDeathSeq = death.Seq,
+            KillerFromNotice = notice != null ? (byte)1 : null, LootOwnerTrackId = track,
+            KillerInParty = notice == null ? death.Membership :
+                (byte)(kind == LinkRule.Kind.Party || result.PartyTotal > 1 ? 1 : 0),
+            FieldLootDeath = (death.Seq, death.TickUs, death.Enemy?.GameId ?? death.Base, kind)
+        };
+    }
+
+    // The table lists no memory or cluster for most enemies, so only a fragment can speak against a kill.
+    private static LinkRule.TableVerdict RuledTable(uint? enemy, uint item, uint[]? quests)
+    {
+        var table = DropTable.Embedded.Check(enemy, item, quests);
+        return table == LinkRule.TableVerdict.Disagrees && DropRule.SortOf(item) != DropRule.Sort.Fragment
+            ? LinkRule.TableVerdict.TableUnknown : table;
     }
 
     // ---- evidence ----
 
     /// <summary>
-    /// Every look at the clock. Running time grows by at most <see cref="StepUs"/> a look. When nothing was looked at for longer than the
-    /// span of a held skirmish row, the real end may have come outside it: that row is broken.
+    /// Advance the line clock by at most StepUs. A stall during a packet window invalidates its diagnostics.
     /// </summary>
     private void Observe(long nowUs)
     {
         if (lastUs is { } last)
         {
+            if (nowUs < last) Gap();
             if (nowUs <= last)
                 return;
             runUs += Math.Min(nowUs - last, StepUs);
             if (nowUs - last > EndUs)
+            {
+                lastStallUs = nowUs;
                 foreach (var pickup in held)
-                    if (pickup.Row is { } row && last < row.TickUs + EndUs)
+                    if (pickup.Row is { } row && last < row.TickUs + AwardUs)
                         row.Broken = true;
+            }
         }
         lastUs = nowUs;
     }
 
     private Stretch Touch(Guid visit, int version, long tickUs)
     {
-        var now = new Stretch(visit, version, gaps);
+        var now = new Stretch(visit, version, System.Threading.Volatile.Read(ref gaps));
         if (stretch == now)
             return now;
         stretch = now;
         sinceUs = tickUs;
-        NewRun(null);
         return now;
-    }
-
-    private void NewRun(uint? number)
-    {
-        runNumber = number;
-        runId = null;
-        runIdConflict = false;
     }
 
     private void Add<T>(List<T> list, T entry) where T : class
@@ -445,40 +884,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, Guid?> e
 
     private static long Tick(object entry) => entry switch
     {
-        Death e => e.TickUs, Award e => e.TickUs, SkirmishEnd e => e.TickUs, EngagementEnd e => e.TickUs, Row e => e.TickUs,
+        Death e => e.TickUs, Notice e => e.TickUs, Mettle e => e.TickUs, Award e => e.TickUs, SkirmishEnd e => e.TickUs, EncounterEnd e => e.TickUs, Row e => e.TickUs,
         _ => 0
     };
 
     private static bool Before(long earlier, long later, long span) => later - earlier >= 0 && later - earlier <= span;
     public static bool IsKeyItem(uint item) => item >= 2_000_000;
     private static uint BaseItem(uint item) => IsKeyItem(item) ? item : item % 500_000;
-
-    private void CountInventory(uint item, uint quantity, long tickUs)
-    {
-        if (!IsKeyItem(item))
-            count?.Invoke(item, quantity, tickUs);
-    }
-
-    // ---- the finished record ----
-
-    /// <summary>
-    /// The last step before a decided pickup is queued: damage and kill chain only when exactly one enemy gave it, and the FATE
-    /// reward record is told of skirmish reward rows and chat-only pickups, never of an enemy or engagement award.
-    /// </summary>
-    public static Observation Finish(Observation record, PacketLedger ledger, FateRewardTracker tracker,
-        Func<long, DamageTotals?> damageAtDeath, byte damageWhy, bool visitIsCurrent)
-    {
-        if (record is { LootSource: (byte)LootSource.Enemy, PktVerdict: (byte)LinkVerdict.Linked, PktOwnerSeq: { } owner })
-        {
-            var plain = record;
-            if (!ledger.Guard(() => record = DamageRecords.Apply(PacketChainRecords.Apply(plain, ledger, NoDefeats),
-                    visitIsCurrent ? damageAtDeath(owner) : null, visitIsCurrent ? damageWhy : (byte)3)))
-                record = plain;
-        }
-        if (record.NoticeRow is null or 2071 or 2072 && FateRewardTracker.IsRewardLoot(record))
-            tracker.NoteLoot(record);
-        return record;
-    }
-
-    private static readonly Dictionary<long, long> NoDefeats = [];
 }

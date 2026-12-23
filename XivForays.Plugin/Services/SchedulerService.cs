@@ -39,8 +39,8 @@ public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDi
         var worker = Task.Run(() => RunWorker(action, intervalMs, source.Token));
         stopActions.Add(action, () =>
         {
-            source.Cancel();
-            _ = worker.ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
+            try { source.Cancel(); }
+            finally { _ = worker.ContinueWith(_ => source.Dispose(), TaskScheduler.Default); }
         });
     }
 
@@ -71,13 +71,13 @@ public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDi
     private void Cancel(Delegate action)
     {
         if (stopActions.Remove(action, out var stop))
-            stop();
+            Core.PluginLifetime.TryStop(stop, m => log.Warning(m));
     }
 
     public void Dispose()
     {
         foreach (var stop in stopActions.Values)
-            stop();
+            Core.PluginLifetime.TryStop(stop, m => log.Warning(m));
         stopActions.Clear();
     }
 }

@@ -57,9 +57,9 @@ internal sealed partial class ForaySignalModule
 
     private void StopQuestCapture()
     {
-        framework.Update -= QuestTick;
-        chatGui.ChatMessage -= OnQuestChat;
-        addonLifecycle.UnregisterListener(OnQuestInteractionAddon, OnQuestDialogueAddon, ResetQuestDialogueLine);
+        StopStep(() => framework.Update -= QuestTick);
+        StopStep(() => chatGui.ChatMessage -= OnQuestChat);
+        StopStep(() => addonLifecycle.UnregisterListener(OnQuestInteractionAddon, OnQuestDialogueAddon, ResetQuestDialogueLine));
         // Clearing on the framework thread also covers turning sharing off and back on between updates.
         if (framework.IsInFrameworkUpdateThread)
             ClearQuestScope();
@@ -135,7 +135,7 @@ internal sealed partial class ForaySignalModule
             }
 
             if (Throttle.Due(now, ref lastQuestPoll, FieldworkRows.QuestPollMs) &&
-                ReadQuestSteps(includeCompletion: true) is { } steps)
+                EurekaQuests.Filter(ReadQuestSteps(includeCompletion: true)) is { } steps)
             {
                 Observation? context = null;
                 questState.Observe(steps, id => QuestManager.IsQuestComplete(id), (step, change) =>
@@ -173,6 +173,7 @@ internal sealed partial class ForaySignalModule
         });
     }
 
+#if XIVFORAYS_DEV
     /// <summary>Kind 31: records a quest note with the shared quest context and the current target (a player only as a category).</summary>
     internal QuestNoteOutcome RecordQuestNote(string note)
     {
@@ -206,14 +207,16 @@ internal sealed partial class ForaySignalModule
         observations.Record(record);
         return QuestNoteOutcome.Recorded;
     }
+#endif
 
     private unsafe Observation QuestContext(IPlayerCharacter player)
     {
-        var steps = ReadQuestSteps();
+        var steps = EurekaQuests.Filter(ReadQuestSteps());
         return observations.GetQuestContext(player.Position, steps == null ? null : QuestCapture.ActiveQuests(steps));
     }
 
-    // First eligible relic-only notice on the framework thread. Cache failures too.
+    // Relic (Resistance weapon) quest ids: Quest sheet rows in journal genre 91 with the weapon chapter sort keys
+    // (BozjaJournal.RelicQuests; includes For Want of a Memory 69506 and The Will to Resist 69507). Cached, failures too.
     private readonly Lazy<IReadOnlySet<uint>?> relicQuests = new(() =>
     {
         try
@@ -234,8 +237,8 @@ internal sealed partial class ForaySignalModule
     {
         try
         {
-            var full = forayService.RecordFullBozjaJournal;
-            return BozjaJournal.Filter(ReadQuestSteps(fullJournal: true), full, full ? null : relicQuests.Value);
+            // Read the whole accepted journal (not just the HUD-tracked quests), keep only relic quests.
+            return BozjaJournal.Filter(ReadQuestSteps(), relicQuests.Value);
         }
         catch (Exception)
         {
@@ -244,13 +247,13 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    private static unsafe QuestStep[]? ReadQuestSteps(bool includeCompletion = false, bool fullJournal = false)
+    private static unsafe QuestStep[]? ReadQuestSteps(bool includeCompletion = false)
     {
         var manager = QuestManager.Instance();
         if (manager == null)
             return null;
 
-        var limit = includeCompletion || fullJournal ? manager->NormalQuests.Length : FieldworkRows.ActiveQuestLimit;
+        var limit = manager->NormalQuests.Length;
         var steps = new List<QuestStep>(limit);
         for (var i = 0; i < manager->NormalQuests.Length; i++)
         {
@@ -397,7 +400,7 @@ internal sealed partial class ForaySignalModule
                 return;
 
             RecordQuestDialogue(player, speaker.ExtractText(), text.ExtractText(),
-                talk ? QuestDialogueChannel.Talk : QuestDialogueChannel.BattleTalk, requireKnownSpeaker: true);
+                talk ? QuestDialogueChannel.Talk : QuestDialogueChannel.BattleTalk);
         }
         catch (Exception ex)
         {
@@ -417,22 +420,21 @@ internal sealed partial class ForaySignalModule
 
     private void OnQuestChat(IHandleableChatMessage chat)
     {
+        if (chat != null)
+            NoticeGate.Quest((XivChatType)chat.LogKind, chat, ReadQuestChat);
+    }
+
+    private void ReadQuestChat(IHandleableChatMessage chat, QuestDialogueChannel channel)
+    {
         try
         {
-            var channel = (XivChatType)chat.LogKind switch
-            {
-                XivChatType.NPCDialogue => QuestDialogueChannel.NpcDialogue,
-                XivChatType.NPCDialogueAnnouncements => QuestDialogueChannel.NpcAnnouncement,
-                _ => (QuestDialogueChannel?)null
-            };
-            if (channel == null || chat.SourceKind is not (XivChatRelationKind.None or XivChatRelationKind.FriendlyNpc or
+            if (chat.SourceKind is not (XivChatRelationKind.None or XivChatRelationKind.FriendlyNpc or
                     XivChatRelationKind.EngagedEnemy or XivChatRelationKind.UnengagedEnemy) || QuestPlayer() is not { } player)
                 return;
             if (HasPlayerLink(chat.OriginalSender.Data.Span) || HasPlayerLink(chat.OriginalMessage.Data.Span))
                 return;
 
-            RecordQuestDialogue(player, chat.OriginalSender.ExtractText(), chat.OriginalMessage.ExtractText(), channel.Value,
-                requireKnownSpeaker: chat.SourceKind == XivChatRelationKind.None);
+            RecordQuestDialogue(player, chat.OriginalSender.ExtractText(), chat.OriginalMessage.ExtractText(), channel);
         }
         catch (Exception ex)
         {
@@ -440,8 +442,7 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    private void RecordQuestDialogue(IPlayerCharacter player, string speaker, string text, QuestDialogueChannel channel,
-        bool requireKnownSpeaker)
+    private void RecordQuestDialogue(IPlayerCharacter player, string speaker, string text, QuestDialogueChannel channel)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
@@ -454,7 +455,7 @@ internal sealed partial class ForaySignalModule
             .Select(actor => actor.Name.TextValue).ToArray();
         if (string.Equals(speaker, localName, StringComparison.OrdinalIgnoreCase) ||
             otherNames.Contains(speaker, StringComparer.OrdinalIgnoreCase) ||
-            requireKnownSpeaker && speaker.Length != 0 && !speaker.All(c => c is '?' or '？') && !NpcSpeakerNames().Contains(speaker))
+            speaker.Length != 0 && !QuestCapture.KnownSpeaker(speaker, NpcSpeakerNames()))
             return;
 
         var redacted = QuestCapture.Redact(text, localName, otherNames);
@@ -470,9 +471,9 @@ internal sealed partial class ForaySignalModule
         });
     }
 
-    private HashSet<string> NpcSpeakerNames() => npcSpeakerNames ??= data.GetExcelSheet<ENpcResident>()
-        .Select(row => row.Singular.ExtractText()).Concat(data.GetExcelSheet<BNpcName>().Select(row => row.Singular.ExtractText()))
-        .Where(name => name.Length != 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> NpcSpeakerNames() => npcSpeakerNames ??= QuestCapture.SpeakerNames(
+        data.GetExcelSheet<ENpcResident>().Select(row => row.Singular.ExtractText())
+            .Concat(data.GetExcelSheet<BNpcName>().Select(row => row.Singular.ExtractText())));
 
     private static bool HasPlayerLink(ReadOnlySpan<byte> text) =>
         !text.IsEmpty && SeString.Parse(text).Payloads.Any(payload => payload is PlayerPayload);

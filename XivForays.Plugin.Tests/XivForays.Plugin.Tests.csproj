@@ -26,7 +26,12 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Content Include="BozjaDefeatReplay.txt" CopyToOutputDirectory="PreserveNewest" />
         <Compile Include="..\XivForays.Plugin\Core\*.cs" Link="Plugin\Core\%(Filename)%(Extension)" />
+        <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
+        <Compile Include="..\XivForays.Plugin\Gathering\NoticeGate.cs" Link="Plugin\Gathering\NoticeGate.cs" />
+        <Compile Include="..\XivForays.Plugin\Models\EnemyPosition.cs" Link="Plugin\Models\EnemyPosition.cs" />
+        <Compile Include="..\XivForays.Plugin\Models\Fate.cs" Link="Plugin\Models\Fate.cs" />
         <Compile Include="..\XivForays.Plugin\Models\Observation.cs" Link="Plugin\Models\Observation.cs" />
         <Compile Include="..\XivForays.Plugin\Models\PoseRecords.cs" Link="Plugin\Models\PoseRecords.cs" />
         <Compile Include="..\XivForays.Plugin\Models\PlayerContext.cs" Link="Plugin\Models\PlayerContext.cs" />
@@ -37,6 +42,10 @@
     </ItemGroup>
 
     <!-- Developer-only scanner: its pure logic is tested only with -p:DevScanner=true (never part of the release build). -->
+    <Target Name="CheckDevScanner" BeforeTargets="PrepareForBuild;CoreCompile"
+            Condition="'$(DevScanner)' == 'true' And ('$(XivForaysDev)' != 'true' Or '$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true' Or '$(ContinuousIntegrationBuild)' == 'true')">
+        <Error Text="DevScanner requires a local development build and cannot run in CI." />
+    </Target>
     <PropertyGroup Condition="'$(DevScanner)' == 'true'">
         <DefineConstants>$(DefineConstants);DEV_SCANNER</DefineConstants>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

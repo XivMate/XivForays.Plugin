@@ -1,5 +1,5 @@
 using System;
-using System.IO;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -70,33 +70,13 @@ internal sealed class HttpCoverageFetcher : ICoverageFetcher, IDisposable
     public void Dispose() => client.Dispose();
 }
 
-/// <summary>The last good coverage file per zone, in the plugin's own folder (public data and its validators only).</summary>
-internal sealed class FileCoverageStore(string directory) : ICoverageStore
+/// <summary>The last good coverage file per zone, in memory only: after a restart the first check downloads it again.</summary>
+internal sealed class MemoryCoverageStore : ICoverageStore
 {
-    public (byte[] Body, string? ETag, string? LastModified)? Load(string zone)
-    {
-        var body = Path.Combine(directory, "coverage-" + zone + ".json");
-        if (!File.Exists(body))
-            return null;
-        var meta = Path.Combine(directory, "coverage-" + zone + ".meta");
-        string? etag = null, modified = null;
-        if (File.Exists(meta))
-        {
-            var lines = File.ReadAllLines(meta);
-            etag = lines.Length > 0 && lines[0].Length > 0 ? lines[0] : null;
-            modified = lines.Length > 1 && lines[1].Length > 0 ? lines[1] : null;
-        }
+    private readonly ConcurrentDictionary<string, (byte[] Body, string? ETag, string? LastModified)> files = new();
 
-        return (File.ReadAllBytes(body), etag, modified);
-    }
+    public (byte[] Body, string? ETag, string? LastModified)? Load(string zone) =>
+        files.TryGetValue(zone, out var file) ? file : null;
 
-    public void Save(string zone, byte[] body, string? etag, string? lastModified)
-    {
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "coverage-" + zone + ".json");
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, body);
-        File.Move(temp, path, true);
-        File.WriteAllLines(Path.Combine(directory, "coverage-" + zone + ".meta"), [etag ?? "", lastModified ?? ""]);
-    }
+    public void Save(string zone, byte[] body, string? etag, string? lastModified) => files[zone] = (body, etag, lastModified);
 }

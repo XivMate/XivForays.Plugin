@@ -60,6 +60,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
     internal int RespawnCount { get; private set; }
     internal int DroppedNonFinite { get; private set; }
     internal int ReadFailures { get; private set; }
+    internal DebugSummary.Error? LastError { get; private set; }
     internal int LastScanFullReads { get; private set; }
 
     /// <summary>The last records of this visit as name-free summary lines (newest first), for the Debug tab.</summary>
@@ -276,6 +277,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
             {
                 // Skip this object for this scan (pointers are null-checked; this is the second guard).
                 ReadFailures++;
+                LastError = new(DateTimeOffset.UtcNow, DebugSummary.Problem.PoseRead);
                 continue;
             }
 
@@ -473,6 +475,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
             observation.Z is { } z && !float.IsFinite(z))
         {
             DroppedNonFinite++;
+            LastError = new(DateTimeOffset.UtcNow, DebugSummary.Problem.InvalidPose);
             return;
         }
 

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Interface.Utility.Raii;
@@ -27,7 +26,7 @@ internal class DebugTab(
 
     private bool Debug;
 
-    private Dictionary<ulong, EnemyPosition>? enemies;
+    private readonly DebugEnemyTable enemyTable = new(enemyTrackingService.GetVisibleEnemies);
 
     /// <inheritdoc />
     public int Index => 3;
@@ -40,6 +39,22 @@ internal class DebugTab(
     {
         var uploads = observations.Status();
         var now = DateTimeOffset.UtcNow;
+        var territory = forays.TerritoryId;
+        var ready = Plugin.ObjectTable.LocalPlayer != null && (forays.IsInRecordableTerritory() ||
+            forays.IsInQuestRecordingTerritory() || forays.IsInKuganeOptIn());
+        ImGui.TextUnformatted("Summary");
+        ImGui.PushTextWrapPos(0);
+        if (forays.ChatFilterWarning is { } warning)
+            ImGui.TextUnformatted(warning);
+        foreach (var line in DebugSummary.Lines(territory, configuration.CanCrowdsourceData,
+                     configuration.RecordsIn(territory), ready, plugin.RecorderLease is { Recording: false },
+                     uploads, LootCounters.BozjaDrops(), poseCapture.LastError, forays.Attribution.Snapshot()))
+            ImGui.TextUnformatted(line);
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+        if (!ImGui.CollapsingHeader("Details"))
+            return;
+
         RenderStatus(configuration, uploads, now);
         ImGui.Spacing();
 
@@ -62,6 +77,7 @@ internal class DebugTab(
         ImGui.PushTextWrapPos(0);
         RenderUploads(uploads, now);
         ImGui.TextUnformatted(DebugStatus.Ledger(ledger.Stats));
+        ImGui.TextUnformatted($"Death packets dropped at visit limit: {observations.DroppedDeathLimit}");
         ImGui.TextUnformatted(LootCounters.Line());
         ImGui.TextUnformatted(LootCounters.RowsLine());
         ImGui.TextUnformatted(LootCounters.BozjaLine());
@@ -71,6 +87,23 @@ internal class DebugTab(
         ImGui.PopTextWrapPos();
         RenderPoseTable();
 
+        if (ForayZones.IsEureka(territory))
+            RenderLightGains();
+        if (Debug)
+        {
+            var enemies = enemyTable.Rows(Environment.TickCount64, forays.VisitId, forays.CurrentMapId,
+                enemyTrackingService.IsInRecordableTerritory());
+
+            ImGui.TextUnformatted($"Fates on map {fateModule.ActiveFates.Count()}");
+            RenderFateTable();
+
+            ImGui.TextUnformatted($"Enemies on map {enemies.Length}");
+            RenderEnemiesTable(enemies);
+        }
+    }
+
+    private void RenderLightGains()
+    {
         ImGui.PushTextWrapPos(0);
         ImGui.TextUnformatted("Last light gains (newest first): " + lightGains.Source);
         ImGui.PopTextWrapPos();
@@ -92,16 +125,6 @@ internal class DebugTab(
             }
 
             ImGui.EndTable();
-        }
-        if (Debug)
-        {
-            enemies = enemyTrackingService.GetVisibleEnemies();
-
-            ImGui.TextUnformatted($"Fates on map {fateModule.ActiveFates.Count()}");
-            RenderFateTable();
-
-            ImGui.TextUnformatted($"Enemies on map {enemies.Count}");
-            RenderEnemiesTable(enemies);
         }
     }
 
@@ -222,7 +245,7 @@ internal class DebugTab(
         }
     }
 
-    private void RenderEnemiesTable(Dictionary<ulong, EnemyPosition> enemies)
+    private static void RenderEnemiesTable(string[][] enemies)
     {
         using var table = ImRaii.Table("##EnemiesOnMap", 15,
                                        ImGuiTableFlags.Resizable | ImGuiTableFlags.Sortable | ImGuiTableFlags.Borders |
@@ -248,69 +271,14 @@ internal class DebugTab(
             ImGui.TableHeadersRow();
 
             // Add table rows
-            foreach (var enemyPair in enemies)
+            foreach (var row in enemies)
             {
-                var enemy = enemyPair.Value;
                 ImGui.TableNextRow();
-                // Column 0: ID
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemyPair.Key.ToString());
-                // Column 1: Type ID
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.MobIngameId.ToString());
-
-                // Column 2: Name
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.MobName ?? string.Empty);
-
-                // Column 3: Level
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.Level.ToString());
-
-                // Column 4: X
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.X.ToString("F1"));
-
-                // Column 5: Y
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.Y.ToString("F1"));
-
-                // Column 6: Z
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.Z.ToString("F1"));
-
-                // Column 7: Adapted
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.IsAdapted ? "Yes" : "No");
-
-                // Column 8: Mutated
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.IsMutated ? "Yes" : "No");
-
-                // Column 9: Element
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.Element ?? string.Empty);
-
-                // Column 10: In Combat
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.IsInCombat ? "Yes" : "No");
-
-                // Column 11: Has Been In Combat
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.HasBeenInCombat ? "Yes" : "No");
-
-                // Column 12: Territory ID
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.TerritoryId.ToString());
-
-                // Column 13: Map ID
-                ImGui.TableNextColumn();
-                ImGui.TextUnformatted(enemy.MapId.ToString());
-
-                // Column 14: Timestamp
-                ImGui.TableNextColumn();
-                var dateTime = DateTimeOffset.FromUnixTimeSeconds(enemy.TimeStamp).DateTime;
-                ImGui.TextUnformatted(dateTime.ToString("HH:mm:ss"));
+                foreach (var cell in row)
+                {
+                    ImGui.TableNextColumn();
+                    ImGui.TextUnformatted(cell);
+                }
             }
         }
     }
@@ -324,6 +292,7 @@ internal class DebugTab(
             (s.NextAttemptInSeconds > 0 ? $", next try in {s.NextAttemptInSeconds} s" : ""));
         ImGui.TextUnformatted(
             $"Queue: {s.Pending} waiting, {s.InFlight} in batches ({s.RetryBatches} waiting to retry), {s.Accepted} accepted; dropped: " +
-            $"{s.DroppedQueueFull} queue full, {s.DroppedBulkFull} enemy samples, {s.DroppedRefused} refused, {s.DroppedTooLarge} too large");
+            $"{s.DroppedQueueFull} queue full, {s.DroppedBulkFull} enemy samples, {s.DroppedRefused} refused, " +
+            $"{s.DroppedTooLarge} too large, {s.DroppedInvalid} invalid");
     }
 }

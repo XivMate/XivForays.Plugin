@@ -80,7 +80,7 @@ internal sealed class ChainEndDetector
 
     /// <summary>
     /// A chain notice: <paramref name="secondsLeft"/> as the structured row gives it (0 = maximum chain), null when
-    /// unknown (the English fallback, or the parameter missing). Returns the end of the previous chain when this notice
+    /// the parameter is missing. Returns the end of the previous chain when this notice
     /// starts a new one.
     /// </summary>
     public Observation? Notice(Observation context, uint chainNumber, uint? secondsLeft)

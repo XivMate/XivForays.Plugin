@@ -18,6 +18,12 @@ internal static class LogNotices
     /// <summary>EXP chain: lnum1 = chain number, lnum2 = seconds left (0 = maximum chain reached; a missing parameter is unknown, never maximum).</summary>
     public const uint ChainRow = 549;
 
+    /// <summary>Bozja mettle gain: lnum2 = amount (parameters 0,amount,0).</summary>
+    public const uint MettleRow = 9635;
+
+    public static uint? Mettle(uint rowId, Func<int, int?> intParameter) =>
+        rowId == MettleRow && intParameter(1) is > 0 and var amount ? (uint)amount : null;
+
     /// <summary>"[source] defeat(s) [target]": source and target are entities (compared in memory only).</summary>
     public const uint DefeatRow = 557;
 
@@ -35,6 +41,24 @@ internal static class LogNotices
 
     /// <summary>The two packet loot rows that are FATE reward lines.</summary>
     public static bool IsFateRewardRow(uint rowId) => rowId is 2071 or 2072;
+
+    /// <summary>
+    /// Occult Crescent payouts, amount first and item second (LogMessage sheet): 4592 enlightenment silver and gold (pieces in the South, obols in the North),
+    /// 2164 tomestones. Both come with an award packet 517 [row, amount, item]. 4593 and 2165 have the same sheet layout.
+    /// </summary>
+    public static bool IsOccultPayRow(uint rowId) => rowId is 4592 or 4593 or 2164 or 2165;
+
+    /// <summary>
+    /// Occult Crescent rows kept as raw notices (kind 23), because nothing in them is an item received: 10953 phantom job
+    /// EXP [job, amount, bonus percent], 10952 knowledge points [?, amount, bonus percent] and 2175 "You cannot carry any
+    /// more [item]", a payout refused at the cap.
+    /// </summary>
+    public static bool IsOccultNoticeRow(uint rowId) => rowId is 10952 or 10953 or 2175;
+
+    /// <summary>The item and amount of an Occult Crescent payout row. The caller checks the zone.</summary>
+    public static (uint ItemId, uint Quantity)? OccultPay(uint rowId, Func<int, int?> intParameter) =>
+        IsOccultPayRow(rowId) && intParameter(0) is > 0 and var amount && intParameter(1) is > 0 and var item
+            ? ((uint)item, (uint)amount) : null;
 
     /// <summary>"You obtain [amount] gil.": lnum1 = amount (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { 1258, 1605 };
@@ -138,8 +162,7 @@ internal static class LogNotices
 }
 
 /// <summary>
-/// The English chat-text fallback (the parser of 0.0.0.12), used only for notices the structured path did not take.
-/// Pure so it can be tested.
+/// English fallbacks and optional details. Only the development observer classifies defeat text.
 /// </summary>
 internal static partial class EnglishNotices
 {
@@ -151,14 +174,9 @@ internal static partial class EnglishNotices
         ["Allagan tomestone of poetics"] = 28
     };
 
-    public static uint? Chain(string text)
-    {
-        var match = ChainNotice().Match(text);
-        return match.Success && uint.TryParse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture,
-            out var count) ? count : null;
-    }
-
+#if XIVFORAYS_DEV
     public static bool IsSelfDefeat(string text) => text.StartsWith("You defeat ", StringComparison.Ordinal);
+#endif
 
     public static bool IsCofferFound(string text) =>
         text.TrimEnd().Equals("You discover a treasure coffer!", StringComparison.OrdinalIgnoreCase);
@@ -265,9 +283,6 @@ internal static partial class EnglishNotices
             CultureInfo.InvariantCulture, out var amount) ? amount : null;
     }
 
-    [GeneratedRegex(@"^EXP chain #([0-9]+)!", RegexOptions.CultureInvariant)]
-    private static partial Regex ChainNotice();
-
     [GeneratedRegex(@"^You sense something( immediately| far, far| far)? to the (north|northeast|east|southeast|south|southwest|west|northwest)\.\s*$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex CarrotHintNotice();
@@ -278,7 +293,8 @@ internal static partial class EnglishNotices
     [GeneratedRegex(@"^You obtain ([0-9,]+) gil\.\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex GilNotice();
 
-    [GeneratedRegex(@"^1 (.+?) exchanged for ([0-9,]+) ([^\r\n]+?)\.(?=\s*(?:[^\r\n]+ was discarded due to lack of inventory space\.)?$)",
+    // A private-use item icon can precede either name in the English chat line.
+    [GeneratedRegex(@"^1 \p{Co}? *(.+?) exchanged for ([0-9,]+) \p{Co}? *([^\r\n]+?)\.(?=\s*(?:[^\r\n]+ was discarded due to lack of inventory space\.)?$)",
         RegexOptions.CultureInvariant)]
     private static partial Regex ExchangeNotice();
 
@@ -288,54 +304,7 @@ internal static partial class EnglishNotices
 }
 
 /// <summary>
-/// Pairs the two paths so a notice is recorded once: every structured record leaves one token for its kind, and the
-/// chat fallback for that kind consumes a token instead of recording (the chat line follows its LogMessage at once).
-/// Tokens expire after 3 s, so an unpaired structured record never blocks a later fallback. Expired tokens are also
-/// dropped when a new one is left, and each kind keeps at most <see cref="MaxTokens"/>, so tokens never pile up when
-/// no fallback line follows.
-/// </summary>
-internal sealed class NoticePairing
-{
-    public const long TokenMs = 3000;
-    public const int MaxTokens = 64;
-    private readonly Dictionary<int, Queue<long>> tokens = new();
-
-    public void Structured(int kind, long nowMs)
-    {
-        if (!tokens.TryGetValue(kind, out var queue))
-            tokens[kind] = queue = new Queue<long>();
-        Prune(queue, nowMs);
-        if (queue.Count >= MaxTokens)
-            queue.Dequeue();
-        queue.Enqueue(nowMs);
-    }
-
-    /// <summary>Tokens waiting for this kind (tests).</summary>
-    public int Count(int kind) => tokens.TryGetValue(kind, out var queue) ? queue.Count : 0;
-
-    private static void Prune(Queue<long> queue, long nowMs)
-    {
-        while (queue.Count > 0 && nowMs - queue.Peek() > TokenMs)
-            queue.Dequeue();
-    }
-
-    /// <summary>True when the chat fallback should record this notice itself.</summary>
-    public bool FallbackRecords(int kind, long nowMs)
-    {
-        if (!tokens.TryGetValue(kind, out var queue))
-            return true;
-        Prune(queue, nowMs);
-        if (queue.Count == 0)
-            return true;
-        queue.Dequeue();
-        return false;
-    }
-
-    public void Clear() => tokens.Clear();
-}
-
-/// <summary>
-/// Pairs the two loot paths (the structured LogMessage row and the English chat fallback) by the notice itself: visit,
+/// Pairs the two loot paths (the structured LogMessage row and the chat fallback) by the notice itself: visit,
 /// item id and quantity (also the source item id for exchanges), within <see cref="TokenMs"/> on the monotonic clock.
 /// Whichever path sees a notice first records
 /// it and leaves a token; the other path then finds that token and does not record. So the order of the two callbacks
@@ -407,28 +376,4 @@ internal sealed class LootPairing
     public void Clear() => tokens.Clear();
 
     private static uint BaseItem(uint id) => id % 500_000;
-}
-
-/// <summary>Deduplicates alternate chain routes within the same visit and chain number.</summary>
-internal sealed class ChainNoticePairing
-{
-    private const long RouteWindowMs = 250;
-    private readonly List<(Guid Visit, uint Number, bool Structured, long At)> tokens = [];
-
-    public bool Records(Guid visit, uint number, bool structured, long now)
-    {
-        tokens.RemoveAll(t => t.Visit != visit || now - t.At > RouteWindowMs);
-        var other = tokens.FindIndex(t => t.Number == number && t.Structured != structured);
-        if (other >= 0)
-        {
-            tokens.RemoveAt(other);
-            return false;
-        }
-        if (tokens.Count == NoticePairing.MaxTokens)
-            tokens.RemoveAt(0);
-        tokens.Add((visit, number, structured, now));
-        return true;
-    }
-
-    public void Clear() => tokens.Clear();
 }

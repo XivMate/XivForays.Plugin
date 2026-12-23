@@ -154,7 +154,7 @@ internal sealed partial class PacketLedger
     // Raw item evidence never participates in death ownership. Both award routes can describe the same notice.
     private bool IsUnmatchedItem(LedgerEntry entry)
     {
-        var item = entry.Category == 517 ? (long?)entry.A2 :
+        var item = entry.Category == 517 ? (long?)entry.AwardItem :
             entry is { Category: 109, A2: 1 } ? entry.A3 : entry.InventoryPacket ? entry.A1 : null;
         if (item == null) return false;
         return !entries.Any(n => n.Item == item && !n.Inventory &&

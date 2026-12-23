@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestoreSources>$(MSBuildProjectDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+    <Plugin>../../XivForays.Plugin</Plugin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Plugin)/Core/*.cs;$(Plugin)/Configuration/Configuration.Overlay.cs" />
+    <Compile Include="$(Plugin)/Models/EnemyPosition.cs;$(Plugin)/Models/Fate.cs;$(Plugin)/Models/Observation.cs;$(Plugin)/Models/PoseRecords.cs;$(Plugin)/Models/PlayerContext.cs" />
+
+    <EmbeddedResource Include="$(Plugin)/Core/Resources/bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
+  </ItemGroup>
+</Project>

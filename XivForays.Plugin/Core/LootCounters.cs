@@ -37,15 +37,22 @@ internal static class LootCounters
     /// <summary>A chat line whose pickup the item row had already recorded.</summary>
     public static void ChatPaired() => Interlocked.Increment(ref chatPaired);
 
-    private static long enemy, enemyGroup, skirmish, engagement, unknown, clusters;
+    private static long enemy, enemyGroup, skirmish, engagement, unknown, clusters, fragments;
+
+    internal static DebugSummary.Drops BozjaDrops()
+    {
+        var clusterCount = Interlocked.Read(ref clusters);
+        var fragmentCount = Interlocked.Read(ref fragments);
+        var total = Interlocked.Read(ref enemy) + Interlocked.Read(ref enemyGroup) + Interlocked.Read(ref skirmish) +
+                    Interlocked.Read(ref engagement) + Interlocked.Read(ref unknown);
+        return new(clusterCount, fragmentCount, total - clusterCount - fragmentCount);
+    }
 
     /// <summary>A finished loot record of the Bozjan Southern Front or Zadnor: what gave it.</summary>
-    public static void BozjaRecord(Models.Observation record)
+    public static void BozjaRecord(Models.Observation record, bool fragment)
     {
         if (record.LootSource is not { } source)
             return;
-        if (record.NoticeRow == BozjaPickups.ClusterRow)
-            Interlocked.Increment(ref clusters);
         switch ((LootSource)source)
         {
             case LootSource.Enemy when record.PktVerdict == (byte)LinkVerdict.Linked: Interlocked.Increment(ref enemy); break;
@@ -54,6 +61,10 @@ internal static class LootCounters
             case LootSource.CriticalEngagement: Interlocked.Increment(ref engagement); break;
             default: Interlocked.Increment(ref unknown); break;
         }
+        if (record.NoticeRow == BozjaPickups.ClusterRow)
+            Interlocked.Increment(ref clusters);
+        else if (fragment)
+            Interlocked.Increment(ref fragments);
     }
 
     public static string BozjaLine() => string.Create(CultureInfo.InvariantCulture,

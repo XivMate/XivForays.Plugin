@@ -56,6 +56,16 @@ internal static class ForayZones
     /// <summary>The two Bozja field zones: the Bozjan Southern Front and Zadnor (not Delubrum Reginae).</summary>
     public static bool IsBozjaField(uint territory) => territory is BozjanSouthernFront or Zadnor;
 
+    /// <summary>
+    /// Fields that combine a spawn catalogue with live observations: the two Bozja fields and
+    /// Occult Crescent South Horn (development builds only).
+    /// </summary>
+    public static bool IsLiveCatalogueField(uint territory) => IsBozjaField(territory)
+#if XIVFORAYS_DEV
+        || territory == SouthHorn
+#endif
+        ;
+
     public static bool IsOccultCrescent(uint territory) => territory is SouthHorn or NorthHorn;
 
     /// <summary>

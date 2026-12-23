@@ -9,19 +9,19 @@ public sealed class CaptureRevision17Tests
 {
     private static readonly Guid Visit = new(1, 0, 0, new byte[8]);
 
-    private static Observation Notice(ObservationKind kind, long at, long ordinal, uint territory = ForayZones.SouthHorn) =>
+    private static Observation Notice(ObservationKind kind, long at, long ordinal, uint territory = ForayZones.BozjanSouthernFront) =>
         new() { Kind = kind, VisitId = Visit, TerritoryId = territory, ObservedAtMs = at, NoticeOrdinal = ordinal };
 
     private static Guid Track(uint number) => new((int)number, 0, 0, new byte[8]);
 
-    private static Observation Defeat(long at, long ordinal, uint number, uint territory = ForayZones.SouthHorn) =>
+    private static Observation Defeat(long at, long ordinal, uint number, uint territory = ForayZones.BozjanSouthernFront) =>
         Notice(ObservationKind.SelfDefeat, at, ordinal, territory) with
         {
             GameId = 1, DefeatBy = (byte)ObjectCategory.Self, EnemyTrackId = Track(number), ChainNumber = number - 1
         };
 
     [Theory]
-    [InlineData(ForayZones.SouthHorn, DropLinker.MaxDefeatAgeMs + 150, 8)]
+    [InlineData(ForayZones.BozjanSouthernFront, DropLinker.MaxDefeatAgeMs + 150, 8)]
     [InlineData(ForayZones.EurekaPyros, 150L, 0)]
     public void TenKillReplayKeepsTheOriginalLootLinkRules(uint territory, long separateKillGap, int linkedCount)
     {

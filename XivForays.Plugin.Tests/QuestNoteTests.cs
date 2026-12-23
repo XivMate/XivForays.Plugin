@@ -1,3 +1,4 @@
+#if XIVFORAYS_DEV
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 
@@ -62,8 +63,11 @@ public class QuestNoteTests
     }
 
     [Theory]
+    [InlineData(1, "Never type player names")]
+    [InlineData(2, "Never type player names")]
     [InlineData(1, "recorded")]
     [InlineData(2, "use /xivforays quest")]
     [InlineData(3, "not recording")]
     public void ReplyIsLocalAndPlain(int outcome, string part) => Assert.Contains(part, QuestNote.Reply((QuestNoteOutcome)outcome));
 }
+#endif

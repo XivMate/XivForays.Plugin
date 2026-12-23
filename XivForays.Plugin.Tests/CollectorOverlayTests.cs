@@ -120,6 +120,22 @@ public class CollectorOverlayTests
         Assert.Equal(reason, error);
     }
 
+    [Fact]
+    public void PagosCoverageLimitsIncludeBothUpperBounds()
+    {
+        const uint pagos = ForayZones.EurekaPagos;
+        var rows = string.Join(",", Enumerable.Range(1, CoverageParser.MaxRows)
+            .Select(i => $"{{\"key\":\"{i}\",\"x\":1,\"y\":2,\"z\":3}}"));
+        var body = Encoding.UTF8.GetBytes(File(pagos, rows: rows).PadRight(CoverageParser.MaxBytes + 1));
+        var snapshot = CoverageParser.Parse(body.AsSpan(0, CoverageParser.MaxBytes), pagos, out _);
+        Assert.Equal(CoverageParser.MaxRows, snapshot?.Points.Count);
+        Assert.Null(CoverageParser.Parse(body, pagos, out var error));
+        Assert.Equal("too large", error);
+        var extra = Encoding.UTF8.GetBytes(File(pagos, rows: rows + ",{}"));
+        Assert.Null(CoverageParser.Parse(extra, pagos, out error));
+        Assert.Equal("too many rows", error);
+    }
+
     // ---- matching ----
 
     [Fact]
@@ -319,6 +335,33 @@ public class CollectorOverlayTests
         Assert.Equal(LocalEvidence.None, LocalConfirmation.Evaluate(pose with { Pose = pose.Pose with { SeenSpawning = false } }));
     }
 
+    [Theory]
+    [InlineData(732u, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(920u, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
+    [InlineData(975u, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
+    public void SyncCueWaitsForEveryConfirmationInAcceptedBatches(uint zone, string suffix)
+    {
+        var uploads = new ConfirmationUploads();
+        var session = new CollectorSession(uploads);
+        string Line() => ConfirmationUploads.Line(zone, session.Confirmations.Count, uploads.Pending);
+        void Accept(params Observation[] records) => uploads.Accepted(new(1, Guid.NewGuid(), records));
+        Assert.Empty(Line());
+        var first = Appeared(Guid.NewGuid(), seenSpawning: true) with { ObservedAtMs = 100 };
+        var second = first with { EnemyTrackId = Guid.NewGuid() };
+        session.Evidence(first);
+        session.Evidence(second);
+        Assert.Equal("2 confirmed locally, uploading", Line());
+        Accept(first, second with { Kind = ObservationKind.EnemySample }, second with { ObservedAtMs = 99 });
+        Assert.Equal("2 confirmed locally, uploading", Line());
+        Accept(second);
+        Assert.Equal("2 confirmed locally, " + suffix, Line());
+        session.Evidence(first with { EnemyTrackId = Guid.NewGuid() });
+        Assert.Equal("3 confirmed locally, uploading", Line());
+        session.Clear();
+        Assert.False(uploads.Pending);
+        Assert.Empty(Line());
+    }
+
     [Fact]
     public void TheSessionConfirmsOnlyServerEquivalentEvidence()
     {
@@ -354,17 +397,21 @@ public class CollectorOverlayTests
     [Fact]
     public void TheLocalOverrideGoesOnceTheServerAgreesEvenUnderANewKey()
     {
-        var session = new CollectorSession();
+        var uploads = new ConfirmationUploads();
+        var session = new CollectorSession(uploads);
         session.SetSnapshot(Snapshot(Point("layout:7000001", 8000, 7000001, 100, 200, status: CoverageStatus.WalkPast)));
         session.BeginScan(0, Vector3.Zero);
         Assert.NotNull(session.Evidence(Appeared(Guid.NewGuid(), seenSpawning: true, home: [100.3f, 10f, 200.3f])));
         Assert.Single(session.Confirmations);
+        Assert.True(uploads.Pending);
         // A stale download (same rows) must not undo the local feedback.
         session.SetSnapshot(Snapshot(Point("layout:7000001", 8000, 7000001, 100, 200, status: CoverageStatus.WalkPast)));
         Assert.Single(session.Confirmations);
+        Assert.True(uploads.Pending);
         // Aggregation replaced the approximate row with an exact Confirmed one under another key.
         session.SetSnapshot(Snapshot(Point("Anemos:8000:exact:1", 8000, 7000001, 100.3f, 200.3f, status: CoverageStatus.Confirmed)));
         Assert.Empty(session.Confirmations);
+        Assert.False(uploads.Pending);
     }
 
     // ---- respawn countdown ----
@@ -519,56 +566,265 @@ public class CollectorOverlayTests
     [InlineData(ForayZones.EurekaHydatos, 520u, false)] // Baldesion Arsenal
     [InlineData(ForayZones.EurekaHydatos, 527u, false)]
     [InlineData(ForayZones.EurekaPyros, 0u, false)] // loading
-    [InlineData(ForayZones.BozjanSouthernFront, 606u, false)]
+    [InlineData(ForayZones.BozjanSouthernFront, 606u, true)]
+    [InlineData(ForayZones.BozjanSouthernFront, 616u, false)]
+    [InlineData(ForayZones.BozjanSouthernFront, 665u, false)]
+    [InlineData(ForayZones.BozjanSouthernFront, 0u, false)]
+    [InlineData(ForayZones.Zadnor, 665u, true)]
+    [InlineData(ForayZones.Zadnor, 606u, false)]
+    [InlineData(ForayZones.Zadnor, 673u, false)]
+    [InlineData(ForayZones.Zadnor, 674u, false)]
+    [InlineData(ForayZones.Zadnor, 675u, false)]
+    [InlineData(ForayZones.DelubrumReginae, 606u, false)]
+    [InlineData(ForayZones.DelubrumReginaeSavage, 665u, false)]
     [InlineData(ForayZones.SouthHorn, 1u, false)]
-    public void OnlyEurekaFieldMapsHaveCoverage(uint territory, uint map, bool expected) =>
+    public void OnlySupportedFieldMapsRunTheOverlay(uint territory, uint map, bool expected) =>
         Assert.Equal(expected, OverlayZones.IsSupportedFieldMap(territory, map));
 
     // ---- toggles ----
 
     [Fact]
-    public void EverythingIsOffByDefault()
+    public void FreshProfilesStartWithGameAndMapOnly()
     {
-        var features = new PluginConfiguration().OverlayFeatures;
-        Assert.False(features.Enabled);
-        Assert.False(features.NeedsDownload);
-        Assert.False(features.NeedsScan);
-        Assert.False(features.DrawsWorld);
-        Assert.False(features.NearbyList || features.Respawn || features.Range || features.LocalConfirm ||
-                     features.EnemyMarkers || features.ShowConfirmed || features.EmptyPoints || features.Rings || features.Conditions);
+        var config = new PluginConfiguration();
+        config.MigrateOverlay();
+        var features = config.OverlayFeatures;
+        Assert.True(features.DrawsWorld && features.Map && features.LocalConfirm);
+        Assert.False(features.DrawWindow);
+        Assert.True(features.Respawn && features.EnemyMarkers && features.EmptyPoints);
+        Assert.False(features.PackWatch || features.PackRings || features.Rings || features.ShowConfirmed || features.HideInCombat);
         Assert.Equal(100f, features.DisplayYalms);
+        Assert.Equal(1f, features.MarkerScale);
+        Assert.Equal(0.9f, features.Opacity);
         Assert.Equal(64, features.MaxMarkers);
+        Assert.Equal(10, features.ListRows);
+        Assert.Equal(400, features.MapMaxMarkers);
+        Assert.False(config.MigrateOverlay());
     }
 
-    [Fact]
-    public void AnOlderConfigLoadsWithTheOverlayOff()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void HiddenProfilesRecoverAllDisplaysOnce(int version)
     {
-        var config = JsonConvert.DeserializeObject<PluginConfiguration>("{\"Version\":0,\"CanCrowdsourceData\":true}")!;
-        Assert.False(config.OverlayFeatures.Enabled);
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>($$"""
+            {
+                "OverlaySettingsVersion": {{version}}, "OverlayEnabled": true, "OverlayHidden": true,
+                "OverlayNearbyList": true, "OverlayRespawn": true, "OverlayLocalConfirm": true,
+                "OverlayRange": true, "OverlayEnemyMarkers": true, "OverlayEmptyPoints": true,
+                "OverlayPackWatch": true, "OverlayRings": true, "OverlayMap": true, "OverlayConditions": true,
+                "OverlayHideInCombat": true, "OverlayMapSpawnsNow": false, "OverlayMapConfirmed": true,
+                "OverlayMapPendingOnly": true, "OverlayShowConfirmed": true, "OverlayPackRings": true,
+                "OverlayMarkerScale": 1.5, "OverlayMapMaxMarkers": 1500, "OverlayDisplayYalms": 150
+            }
+            """)!;
+        Assert.True(config.MigrateOverlay());
+        Assert.Equal(3, config.OverlaySettingsVersion);
+        Assert.False(config.OverlayRings);
+        Assert.False(config.OverlayHidden);
+        var f = config.OverlayFeatures;
+        Assert.True(f.DrawsWorld && f.Map && f.DrawWindow);
+        Assert.True(f.ShowConfirmed && f.PackRings && f.Pointer && f.Respawn && f.EmptyPoints);
+        Assert.True(f.MapFilter.PendingOnly);
+        Assert.False(f.MapFilter.Shows(CoverageStatus.Confirmed, ConditionState.Available, false, false));
+        Assert.True(f.HideInCombat && f.MapFilter.ShowsStatus(CoverageStatus.Confirmed));
+        Assert.Equal(version == 0, f.MapFilter.SpawnsNowOnly);
+        Assert.Equal(1.5f, f.MarkerScale);
+        Assert.Equal(1500, f.MapMaxMarkers);
+        Assert.Equal(150f, f.DisplayYalms);
+        Assert.False(config.MigrateOverlay());
+
+        config.OverlayWindowEnabled = false;
+        var saved = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(config))!;
+        Assert.False(saved.MigrateOverlay());
+        Assert.False(saved.OverlayWindowEnabled);
+        Assert.True(saved.OverlayGameEnabled && saved.OverlayMapEnabled);
     }
 
     [Fact]
-    public void TheMasterSwitchOffMeansNoDownloadAndNoScanWorkWhateverIsTicked()
+    public void ExistingPackSettingsDefaultToPartyAndSaveEveryoneNearby()
+    {
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>(
+            """{"OverlaySettingsVersion":3,"OverlayPackWatch":true,"OverlayPackRadius":70}""")!;
+        Assert.False(config.MigrateOverlay());
+        Assert.True(config.OverlayFeatures.PackWatch);
+        Assert.False(config.OverlayFeatures.PackEveryoneNearby);
+        config.OverlayPackEveryoneNearby = true;
+        var saved = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(config))!;
+        Assert.True(saved.OverlayFeatures.PackEveryoneNearby);
+        Assert.Equal(70f, saved.OverlayFeatures.PackRadius);
+    }
+
+    [Fact]
+    public void VersionThreeOnlyTurnsOffSinglePointRingsOnce()
     {
         var config = new PluginConfiguration
         {
-            OverlayEnabled = false,
-            OverlayNearbyList = true, OverlayRespawn = true, OverlayRange = true, OverlayLocalConfirm = true,
-            OverlayEnemyMarkers = true, OverlayShowConfirmed = true, OverlayEmptyPoints = true, OverlayRings = true,
-            OverlayConditions = true
+            OverlaySettingsVersion = 2, OverlayRings = true, OverlayPackWatch = true, OverlayPackRings = true,
+            OverlayGameEnabled = true, OverlayMapEnabled = false, OverlayWindowEnabled = true
         };
-        var off = config.OverlayFeatures;
-        Assert.False(off.NeedsDownload);
-        Assert.False(off.NeedsScan);
-        Assert.False(off.DrawsWorld);
-        Assert.False(off.EnemyMarkers);
+        Assert.True(config.MigrateOverlay());
+        Assert.Equal(3, config.OverlaySettingsVersion);
+        var f = config.OverlayFeatures;
+        Assert.False(f.Rings);
+        Assert.True(f.PackRings && f.PackWatch && f.DrawWindow && f.DrawsWorld);
+        Assert.False(f.Map);
+        config.OverlayRings = true;
+        Assert.False(config.MigrateOverlay());
+        Assert.True(config.OverlayRings);
+    }
 
-        config.OverlayEnabled = true;
-        Assert.True(config.OverlayFeatures.NeedsScan);
-        // Master on with only the condition text: a download, but no scan hook.
-        var textOnly = new PluginConfiguration { OverlayEnabled = true, OverlayConditions = true }.OverlayFeatures;
-        Assert.True(textOnly.NeedsDownload);
-        Assert.False(textOnly.NeedsScan);
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"OverlayEnabled":false,"OverlayNearbyList":true,"OverlayMap":true,"OverlayRespawn":true,"OverlayHidden":true}""")]
+    public void LegacyProfilesWithoutAnActiveMasterStayOff(string json)
+    {
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>(json)!;
+        Assert.True(config.MigrateOverlay());
+        Assert.False(config.OverlayFeatures.Enabled);
+        Assert.False(config.OverlayHidden);
+    }
+
+    [Theory]
+    [InlineData("OverlayMap", false, true, true)]
+    [InlineData("OverlayRange", false, false, true)]
+    [InlineData("OverlayLocalConfirm", true, false, true)]
+    [InlineData("OverlayNearbyList", true, false, true)]
+    [InlineData("OverlayRespawn", true, false, true)]
+    [InlineData("OverlayEmptyPoints", true, false, false)]
+    [InlineData("OverlayEnemyMarkers", true, false, false)]
+    [InlineData("OverlayConditions", false, false, false)]
+    public void MigrationPreservesEffectiveDisplays(string option, bool game, bool map, bool window)
+    {
+        var config = JsonConvert.DeserializeObject<PluginConfiguration>($$"""{"OverlayEnabled":true,"{{option}}":true}""")!;
+        Assert.True(config.MigrateOverlay());
+        var f = config.OverlayFeatures;
+        Assert.Equal(game, f.DrawsWorld);
+        Assert.Equal(map, f.Map);
+        Assert.Equal(window, f.DrawWindow);
+        Assert.Equal(option is "OverlayEmptyPoints" or "OverlayEnemyMarkers", f.EnemyMarkers);
+        Assert.Equal(f.EnemyMarkers, f.EmptyPoints);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void EachDisplayRunsIndependently(bool game, bool map, bool window)
+    {
+        var config = new PluginConfiguration
+        {
+            OverlayGameEnabled = game, OverlayMapEnabled = map, OverlayWindowEnabled = window,
+            OverlayPackWatch = true, OverlayRings = true, OverlayHidden = true
+        };
+        var f = config.OverlayFeatures;
+        var any = game || map || window;
+        Assert.Equal(any, f.Enabled);
+        Assert.Equal(any, f.NeedsDownload);
+        Assert.Equal(any, f.NeedsScan);
+        Assert.Equal(any, f.LocalConfirm);
+        Assert.Equal(game, f.DrawsWorld);
+        Assert.Equal(game, f.EnemyMarkers);
+        Assert.Equal(game, f.EmptyPoints);
+        Assert.Equal(game, f.Respawn);
+        Assert.Equal(game, f.PackWatch);
+        Assert.Equal(game, f.Rings);
+        Assert.Equal(map, f.Map);
+        Assert.Equal(window, f.DrawWindow);
+        Assert.Equal(window, f.NearbyList);
+        Assert.Equal(window, f.Range);
+        Assert.Equal(window, f.Conditions);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CombinedMarkersStayTogetherAfterAnUpgradeAndReload(bool enemy, bool empty)
+    {
+        var config = new PluginConfiguration
+        {
+            OverlaySettingsVersion = 1, OverlayEnabled = true, OverlayEnemyMarkers = enemy, OverlayEmptyPoints = empty
+        };
+        Assert.True(config.MigrateOverlay());
+        Assert.True(config.OverlayEnemyMarkers && config.OverlayEmptyPoints);
+        config.OverlayEnemyMarkers = false;
+        var saved = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(config))!;
+        Assert.False(saved.MigrateOverlay());
+        Assert.False(saved.OverlayEnemyMarkers || saved.OverlayEmptyPoints);
+        Assert.False(saved.OverlayFeatures.EnemyMarkers || saved.OverlayFeatures.EmptyPoints);
+        Assert.True(saved.OverlayFeatures.DrawsWorld && saved.OverlayFeatures.LocalConfirm);
+    }
+
+    [Fact]
+    public void LiveOnlyNeedsDataUntilConfirmedDuringThisVisit()
+    {
+        var session = new CollectorSession();
+        var track = Guid.NewGuid();
+        var home = new Vector3(100, 10, 200);
+        session.BeginScan(1000, Vector3.Zero);
+        session.Seen(track, 8000, 7000001, home, home, home, false, 0);
+        Assert.Null(session.Snapshot);
+        Assert.True(session.LiveOnlyNeedsData(session.Live[track], out _));
+        Assert.Null(session.Evidence(Appeared(track, respawnMax: 101)));
+        Assert.True(session.LiveOnlyNeedsData(session.Live[track], out _));
+        Assert.NotNull(session.Evidence(Appeared(track, respawnMax: 80)));
+        Assert.False(session.LiveOnlyNeedsData(session.Live[track], out var local));
+        Assert.Same(session.LastConfirmation, local);
+        var next = Guid.NewGuid();
+        session.Seen(next, 8000, 7000001, home, home, home, false, 0);
+        Assert.False(session.LiveOnlyNeedsData(session.Live[next], out _));
+        var other = Guid.NewGuid();
+        session.Seen(other, 8000, 7000001, home + Vector3.UnitX * 5, home, home, false, 0);
+        Assert.True(session.LiveOnlyNeedsData(session.Live[other], out _));
+        session.Clear();
+        session.BeginScan(2000, Vector3.Zero);
+        session.Seen(next, 8000, 7000001, home, home, home, false, 0);
+        Assert.True(session.LiveOnlyNeedsData(session.Live[next], out _));
+    }
+
+    [Theory]
+    [InlineData(ForayZones.BozjanSouthernFront)]
+    [InlineData(ForayZones.Zadnor)]
+    public void LiveDeathsUseElapsedTimeWithoutEurekaFallback(uint zone)
+    {
+        var estimate = RespawnTable.For(8000, "", zone);
+        Assert.False(estimate.HasTimer);
+        Assert.Equal("died 2:15 ago", RespawnTimer.Text(zone, "", estimate, 1000, 136000, out var left));
+        Assert.Equal(-1, left);
+        Assert.Equal("died 0:05 ago", RespawnTimer.Text(zone, "", estimate, 1000, 6000, out _));
+    }
+
+    [Fact]
+    public void PackTextIsSafeBeforeTheFirstTick()
+    {
+        Assert.Equal("", default(PackStatus).Line);
+        Assert.Equal("", default(PackStatus).Detail);
+        Assert.Equal(default, PackStatus.Empty);
+    }
+
+    [Fact]
+    public void ContinuousFrameFailuresWriteOnlySixTimesInOneMinute()
+    {
+        var limiter = new OverlayErrorLimiter();
+        var writes = new List<int>();
+        for (var frame = 0; frame < 3600; frame++)
+            if (limiter.ShouldWrite(frame * 1000L / 60, out var skipped))
+                writes.Add(skipped);
+        Assert.Equal(new[] { 0, 599, 599, 599, 599, 599 }, writes);
+    }
+
+    [Fact]
+    public void MapLookupRetriesBackOffUntilTheMapChanges()
+    {
+        var retry = new MapSheetRetry();
+        Assert.True(retry.TryStart(0));
+        Assert.False(retry.TryStart(999));
+        Assert.True(retry.TryStart(1000));
+        Assert.False(retry.TryStart(2999));
+        Assert.True(retry.TryStart(3000));
+        retry.Reset();
+        Assert.True(retry.TryStart(3001));
     }
 
     [Fact]
@@ -576,7 +832,7 @@ public class CollectorOverlayTests
     {
         var features = new PluginConfiguration
         {
-            OverlayEnabled = true, OverlayDisplayYalms = 900, OverlayMaxMarkers = 1000, OverlayListRows = 2, OverlayOpacity = float.NaN
+            OverlayDisplayYalms = 900, OverlayMaxMarkers = 1000, OverlayListRows = 2, OverlayOpacity = float.NaN
         }.OverlayFeatures;
         Assert.Equal(150f, features.DisplayYalms);
         Assert.Equal(64, features.MaxMarkers);
@@ -620,6 +876,255 @@ public class CoverageFeedTests
         feed.Tick(now, territory);
         Assert.True(feed.WaitForCompletion(5000));
         feed.Tick(now + 1, territory);
+        if (feed.Busy) // The first completion can be the local cache read.
+        {
+            Assert.True(feed.WaitForCompletion(5000));
+            feed.Tick(now + 2, territory);
+        }
+    }
+
+#if XIVFORAYS_DEV
+    [Fact]
+    public void SouthHornUsesActAreasOnTheMapWithoutGuidingToTheirCentres()
+    {
+        const uint zone = ForayZones.SouthHorn;
+        var body = """
+            {"schemaVersion":"1.0","territoryId":1252,"rows":[
+              {"key":"1","bnpcId":1,"x":1,"y":2,"z":3,"spawn":"approximate","rank":"Seen in ACT","area":true,"areaSize":64},
+              {"key":"2","bnpcId":2,"x":4,"y":5,"z":6,"rank":"Seen in ACT","areaSize":64}],
+             "areas":[{"key":"3","bnpcId":3,"x":7,"y":8,"z":9,"rank":"Seen in ACT","areaSize":64}]}
+            """u8.ToArray();
+        var fetcher = new FakeFetcher();
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, body, "1", null)));
+        var store = new MemoryStore();
+        var feed = new CoverageFeed(fetcher, store);
+        Run(feed, 0, zone);
+        Assert.Equal("https://beta.xivforays.com/live/coverage-southhorn.json", Assert.Single(fetcher.Requests).Url);
+        Assert.Equal(body, store.Files["southhorn"].Body);
+        var session = new CollectorSession();
+        session.SetSnapshot(feed.SnapshotForOverlay(2));
+        Assert.False(LiveFieldMarkers.Applies(zone, session.Snapshot));
+        Assert.Equal(zone, session.Snapshot!.Territory);
+        var map = new MapPoint[session.Snapshot.Points.Count];
+        Assert.Equal(3, MapPoint.Prepare(true, session, new PluginConfiguration().OverlayFeatures.MapFilter, null,
+            Vector3.Zero, new(), new(), map));
+        Assert.All(map, marker =>
+        {
+            Assert.Equal(CoverageStatus.WalkPast, marker.Status);
+            Assert.True(marker.Point!.Area);
+            Assert.Equal(64f, marker.Point.AreaSize);
+            Assert.False(marker.Point.CanGuide);
+        });
+    }
+
+    [Fact]
+    public void SouthHornUsesLiveTracksUntilTheCacheIsRevalidated()
+    {
+        const uint zone = ForayZones.SouthHorn;
+        var fetcher = new FakeFetcher();
+        var store = new MemoryStore();
+        store.Files["southhorn"] = (Body(zone, "1"), "1", null);
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(503, null, null, null)));
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(304, null, null, null)));
+        var feed = new CoverageFeed(fetcher, store);
+        Run(feed, 0, zone);
+        Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
+        var cached = feed.Snapshot;
+        Assert.NotNull(cached);
+        var session = new CollectorSession();
+        session.BeginScan(1000, Vector3.Zero);
+        session.Seen(Guid.NewGuid(), 1, 2, null, Vector3.Zero, Vector3.One, false, 0);
+        session.EndScan();
+        session.SetSnapshot(feed.SnapshotForOverlay(1000));
+        var markers = new LiveFieldMarkers();
+        Assert.Equal(1, markers.Prepare(session, zone, 1000, Vector3.Zero,
+            new PluginConfiguration().OverlayFeatures, true, new MapPoint[1]));
+
+        Run(feed, 16_000, zone);
+        Assert.All(fetcher.Requests, request => Assert.Equal("1", request.ETag));
+        Assert.Same(cached, feed.SnapshotForOverlay(16_001));
+        Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(16_001)));
+        const long due = 16_001 + CoverageFeed.PollMs + CoverageFeed.PollJitterMs;
+        Assert.Same(cached, feed.SnapshotForOverlay(due));
+        Assert.Null(feed.SnapshotForOverlay(due + 1));
+    }
+
+    [Fact]
+    public void LocalFileTakesPrecedenceUntilRemovedWithoutChangingTheCache()
+    {
+        var fetcher = new FakeFetcher();
+        var store = new MemoryStore();
+        store.Files["bozja"] = (Body(920, "1"), "1", null);
+        var present = true;
+        var feed = new CoverageFeed(fetcher, store)
+        {
+            OpenLocal = zone => present && zone == "bozja" ? new MemoryStream(Body(920, "2")) : null
+        };
+        Run(feed, 0, 920);
+        Run(feed, 200_000, 920);
+        Assert.Equal(CoverageFeedState.LocalDev, feed.State);
+        Assert.True(feed.Snapshot!.ByKey.ContainsKey("2"));
+        Assert.Equal(0, feed.RequestsStarted);
+        Assert.Empty(fetcher.Requests);
+        Assert.Equal(Body(920, "1"), store.Files["bozja"].Body);
+
+        present = false;
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(920, "3"), null, null)));
+        Run(feed, 400_000, 920);
+        Assert.Null(Assert.Single(fetcher.Requests).ETag);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+        Assert.True(feed.Snapshot!.ByKey.ContainsKey("3"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void BadLocalFilesFallBackToTheNetwork(int mode)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, null)
+        {
+            OpenLocal = _ => mode switch
+            {
+                0 => new MemoryStream(Body(920)),
+                1 => new MemoryStream([1]),
+                2 => new MemoryStream(new byte[CoverageParser.MaxBytes + 1]),
+                _ => throw new IOException()
+            }
+        };
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(975), null, null)));
+        Run(feed, 0, 975);
+        Assert.Single(fetcher.Requests);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+    }
+#else
+    [Fact]
+    public void FriendsFeedHasNoLocalReaderAndUsesTheNetwork()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance;
+        Assert.Null(typeof(CoverageFeed).GetProperty("OpenLocal", flags));
+        Assert.Null(typeof(CoverageFeed).GetMethod("OpenDevFile", flags));
+        Assert.Null(typeof(CoverageFeed).GetMethod("ReadLocal", flags));
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(920), null, null)));
+        Run(feed, 0, 920);
+        Assert.Single(fetcher.Requests);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+    }
+#endif
+
+    [Fact]
+    public void PagosUsesLiveMarkersAfterARejectedDownloadUntilRecovery()
+    {
+        var fetcher = new FakeFetcher();
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(403, null, null, null)));
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(Pagos, "1"), null, null)));
+        var feed = new CoverageFeed(fetcher, null);
+        Run(feed, 0, Pagos);
+        Assert.Equal("https://beta.xivforays.com/live/coverage-pagos.json", Assert.Single(fetcher.Requests).Url);
+        Assert.Equal("HTTP 403", feed.LastError);
+        Assert.True(LiveFieldMarkers.Applies(Pagos, feed.Snapshot));
+        Run(feed, 16000, Pagos);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+        Assert.False(LiveFieldMarkers.Applies(Pagos, feed.Snapshot));
+    }
+
+    private sealed class SlowStore : ICoverageStore
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public (byte[] Body, string? ETag, string? LastModified)? Load(string zone)
+        {
+            if (zone == "pagos")
+                return (Body(Pagos), "2", null);
+            Started.SetResult();
+            if (!Released.Task.Wait(TimeSpan.FromSeconds(5)))
+                return null;
+            Finished.SetResult();
+            return (Body(Anemos), "1", null);
+        }
+
+        public void Save(string zone, byte[] body, string? etag, string? lastModified) { }
+    }
+
+    [Fact]
+    public async Task Coverage_SlowOldZoneAndClosedMap()
+    {
+        var store = new SlowStore();
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, store);
+        var timeout = TimeSpan.FromSeconds(5);
+        try
+        {
+            feed.Tick(0, Anemos);
+            await store.Started.Task.WaitAsync(timeout);
+            Assert.False(store.Finished.Task.IsCompleted);
+            Assert.Null(feed.Snapshot);
+            feed.Tick(100, Pagos);
+            Assert.True(feed.WaitForCompletion(5000));
+            Assert.Null(feed.Snapshot);
+            Assert.Empty(fetcher.Requests);
+        }
+        finally
+        {
+            store.Released.TrySetResult();
+        }
+        await store.Finished.Task.WaitAsync(timeout);
+        feed.Tick(200, Pagos);
+        Assert.Equal(Pagos, feed.Snapshot!.Territory);
+        Assert.True(feed.WaitForCompletion(5000));
+        feed.Tick(300, Pagos);
+        Assert.Equal(Pagos, feed.Snapshot.Territory);
+        Assert.Equal("2", Assert.Single(fetcher.Requests).ETag);
+
+        using var oversized = new MemoryStream(new byte[CoverageParser.MaxBytes + 1]);
+        Assert.Null(ICoverageStore.ReadBounded(oversized, CoverageParser.MaxBytes));
+        Assert.Equal(0, oversized.Position);
+
+        var session = new CollectorSession();
+        var rows = Enumerable.Range(1, 20000).Select(i => new CoveragePoint
+        {
+            Key = i.ToString(), X = 20001 - i, Status = CoverageStatus.ToConfirm, Condition = "any time"
+        }).ToArray();
+        session.SetSnapshot(new CoverageSnapshot(Pagos, "", rows));
+        var buffer = new MapPoint[MapRates.MaxMaxMarkers];
+        var filter = new MapFilter(false, true, false, false, false, false);
+        var conditions = new SpawnConditions();
+        var timers = new Dictionary<string, string>();
+        var comparisons = 0;
+        var order = Comparer<MapPoint>.Create((a, b) =>
+        {
+            comparisons++;
+            return a.Distance2.CompareTo(b.Distance2);
+        });
+        int Prepare(bool open) => MapPoint.Prepare(open, session, filter, "20000", Vector3.Zero,
+            timers, conditions, buffer, order);
+        for (var i = 0; i < 200; i++)
+            Assert.Equal(0, Prepare(false));
+        Assert.Equal(0, comparisons);
+        Assert.Equal(buffer.Length, Prepare(true));
+        Assert.True(comparisons > 0);
+        Assert.True(buffer[0].Picked);
+        Assert.Equal("20000", buffer[0].Point?.Key);
+    }
+
+    [Fact]
+    public void ListFilterRefreshesWeatherWithoutMapOrWorldMarkers()
+    {
+        var conditions = new SpawnConditions();
+        var point = new CoveragePoint { Key = "1", Condition = "weather Snow" };
+        conditions.Refresh("Snow", false, []);
+        Assert.True(conditions.Shows(true, point, false));
+        conditions.Refresh("Rain", false, []);
+        Assert.False(conditions.Shows(true, point, false));
+        Assert.True(conditions.Shows(false, point, false));
+        Assert.True(conditions.Shows(true, point, true));
     }
 
     [Fact]
@@ -685,22 +1190,32 @@ public class CoverageFeedTests
         var cached = new CoverageFeed(fetcher, store);
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(0, null, null, null)));
         cached.Tick(0, Anemos);
-        Assert.NotNull(cached.Snapshot); // shown at once, before any answer
+        Assert.Null(cached.Snapshot);
         Assert.True(cached.WaitForCompletion(5000));
         cached.Tick(1, Anemos);
+        Assert.NotNull(cached.Snapshot); // published before the conditional response
+        Assert.True(cached.WaitForCompletion(5000));
+        cached.Tick(2, Anemos);
         Assert.Equal(CoverageFeedState.OfflineCached, cached.State);
         Assert.True(cached.Snapshot!.ByKey.ContainsKey("cached"));
         Assert.Equal("\"old\"", fetcher.Requests[^1].ETag);
     }
 
     [Fact]
-    public void ALateAnswerForThePreviousZoneIsDropped()
+    public async Task ALateAnswerForThePreviousZoneIsDropped()
     {
         var fetcher = new FakeFetcher();
         var feed = new CoverageFeed(fetcher, null);
         var late = new TaskCompletionSource<CoverageResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fetcher.Answers.Enqueue(() => late.Task);
+        // Busy means scheduled. Wait for the first worker to take its fake answer before switching zones.
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fetcher.Answers.Enqueue(() =>
+        {
+            started.SetResult();
+            return late.Task;
+        });
         feed.Tick(0, Anemos);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(feed.Busy);
 
         // Zone change to Pagos: the Anemos request is cancelled and its answer, arriving late, is ignored.
@@ -708,7 +1223,7 @@ public class CoverageFeedTests
         feed.Tick(100, Pagos);
         Assert.True(feed.WaitForCompletion(5000));
         late.SetResult(new CoverageResponse(200, Body(Anemos, "anemos"), "\"a\"", null));
-        Thread.Sleep(50);
+        await Task.Delay(50);
         feed.Tick(200, Pagos);
         Assert.NotNull(feed.Snapshot);
         Assert.Equal(Pagos, feed.Snapshot!.Territory);
@@ -732,9 +1247,49 @@ public class CoverageFeedTests
     }
 
     [Theory]
+    [InlineData(ForayZones.BozjanSouthernFront, "bozja")]
+    [InlineData(ForayZones.Zadnor, "zadnor")]
+#if XIVFORAYS_DEV
+    [InlineData(ForayZones.SouthHorn, "southhorn")]
+#endif
+    public void MissingCataloguePollsSlowlyAndRecovers(uint zone, string slug)
+    {
+        var fetcher = new FakeFetcher();
+        var store = new MemoryStore();
+        var feed = new CoverageFeed(fetcher, store);
+        Assert.Equal(slug, CoverageFeed.ZoneName(zone));
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(404, null, null, null)));
+        Run(feed, 0, zone);
+        Assert.EndsWith("coverage-" + slug + ".json", Assert.Single(fetcher.Requests).Url);
+        Assert.Equal(CoverageFeedState.NoCatalogue, feed.State);
+        Assert.Null(feed.Snapshot);
+        Assert.True(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(2)));
+        Assert.Empty(feed.LastError);
+        feed.Tick(CoverageFeed.PollMs - 1, zone);
+        Assert.Equal(1, feed.RequestsStarted);
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(zone), null, null)));
+        const long nextPoll = CoverageFeed.PollMs + CoverageFeed.PollJitterMs + 1;
+        Run(feed, nextPoll, zone);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+        Assert.Single(feed.Snapshot!.Points);
+        Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(nextPoll + 1)));
+        Assert.True(store.Files.ContainsKey(slug));
+        fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(404, null, null, null)));
+        Run(feed, 400_000, zone);
+        Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
+        Assert.Single(feed.Snapshot.Points);
+        Assert.Equal(zone == ForayZones.SouthHorn, LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(400_001)));
+        Assert.Empty(feed.LastError);
+    }
+
+    [Theory]
     [InlineData(0u)]
-    [InlineData(ForayZones.BozjanSouthernFront)]
+    [InlineData(ForayZones.DelubrumReginae)]
+    [InlineData(ForayZones.DelubrumReginaeSavage)]
+    [InlineData(ForayZones.NorthHorn)]
+#if !XIVFORAYS_DEV
     [InlineData(ForayZones.SouthHorn)]
+#endif
     public void UnsupportedZonesStartNoRequest(uint territory)
     {
         var fetcher = new FakeFetcher();

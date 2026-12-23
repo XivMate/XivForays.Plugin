@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -9,7 +10,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <summary>
 /// World to map maths. A zone map is a 2048 x 2048 texture; a world x/z position lands on texture pixel
 /// <c>(world + offset) * sizeFactor / 100 + 1024</c>, with the Map sheet's SizeFactor and OffsetX / OffsetY (the
-/// same values the map agent holds for the open map). The in-game map coordinate ("X: 21.4") follows from the same
+/// agent can hold offsets of the opposite sign). The in-game map coordinate ("X: 21.4") follows from the same
 /// numbers: <c>41 / (sizeFactor / 100) * pixel / 2048 + 1</c>.
 /// </summary>
 internal static class MapMath
@@ -267,6 +268,67 @@ internal static class MapCalibration
         return confirmed && arrow is { } at
             ? view.AlignedTo(playerXz, at, MapRates.AlignTolerancePixels, MapRates.PickLimitPixels, out _)
             : view;
+    }
+}
+
+/// <summary>One marker from the most recent tick with a visible area map.</summary>
+internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus Status, bool Greyed, bool Pending,
+    bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false)
+{
+    public float X => Point?.X ?? Observation.X;
+    public float Z => Point?.Z ?? Observation.Z;
+
+    internal static readonly IComparer<MapPoint> Nearest = Comparer<MapPoint>.Create((a, b) =>
+    {
+        var c = a.Distance2.CompareTo(b.Distance2);
+        return c != 0 ? c : string.CompareOrdinal(a.Point?.Key, b.Point?.Key);
+    });
+
+    public static int Prepare(bool visible, CollectorSession session, MapFilter filter, string? pinnedKey,
+        Vector3 player, Dictionary<string, string> pendingTimers, SpawnConditions conditions, MapPoint[] points,
+        IComparer<MapPoint>? order = null, BozjaCamps? camps = null, int observations = 0)
+    {
+        camps?.Clear();
+        if (!visible || session.Snapshot is not { } snapshot)
+            return 0;
+        var count = observations;
+        var bozja = ForayZones.IsLiveCatalogueField(snapshot.Territory);
+        foreach (var point in snapshot.Points)
+        {
+            if (!point.HasPosition)
+                continue;
+            if (count >= points.Length)
+            {
+                if (pinnedKey == null)
+                    break;
+                if (point.Key != pinnedKey)
+                    continue;
+                count--; // Keep the picked row even if it appeared after the buffer filled.
+            }
+            var status = session.StatusOf(point, out _);
+            var pending = pendingTimers.ContainsKey(point.Key);
+            var picked = point.CanGuide && point.Key == pinnedKey;
+            var faint = bozja && status == CoverageStatus.Confirmed;
+            if (faint && !filter.Confirmed)
+                continue;
+            if (!picked && (!filter.ShowsStatus(status) || filter.PendingOnly && !pending))
+                continue;
+            var condition = conditions.Evaluate(point);
+            if (!filter.Shows(status, condition, pending, picked))
+                continue;
+            var dx = point.X - player.X;
+            var dz = point.Z - player.Z;
+            var group = bozja && !faint && !pending && !picked && !session.IsOccupied(point);
+            var marker = new MapPoint(point, status, faint || condition == ConditionState.Unavailable, pending, picked,
+                dx * dx + dz * dz, CampMember: group);
+            points[count++] = marker;
+            if (group)
+                camps?.Add(marker);
+        }
+
+        Array.Sort(points, 0, count, order ?? Nearest);
+        camps?.Finish(player, points.AsSpan(0, count), session);
+        return count;
     }
 }
 

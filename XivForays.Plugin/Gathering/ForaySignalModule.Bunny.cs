@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Lumina.Text.ReadOnly;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
@@ -11,6 +12,7 @@ internal sealed partial class ForaySignalModule
 {
     private readonly BunnyCofferMatcher coffers = new();
     private readonly BunnyNoticePairing bunnyNotices = new();
+    private readonly PotHunt potHunt = new();
     private bool bunnyScope;
     private Guid bunnyVisit;
     private uint bunnyTerritory;
@@ -48,8 +50,18 @@ internal sealed partial class ForaySignalModule
         bunnyNotices.Note(notice, RecordBunnyNotice);
     }
 
+    private void SamplePotBuff(Observation context, IPlayerCharacter player, long mono)
+    {
+        var present = false;
+        foreach (var status in player.StatusList)
+            if (status.StatusId == PotHunt.BuffStatusId)
+                present = true;
+        potHunt.Buff(context.VisitId, present, mono);
+    }
+
     private void RecordBunnyNotice(BunnyNotice notice)
     {
+        notice = potHunt.Stamp(notice);
         if (notice.HintLevel == null)
             coffers.Found(notice.Context, notice.MonoMs, Emit);
         else

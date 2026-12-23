@@ -25,7 +25,13 @@ public class ConfigWindow : Window, IDisposable
         Configuration = plugin.Configuration;
     }
 
-    public void Dispose() { }
+    public override void OnClose()
+    {
+        foreach (var tab in tabs)
+            tab.Flush(Configuration);
+    }
+
+    public void Dispose() => OnClose();
 
     public override void Draw()
     {

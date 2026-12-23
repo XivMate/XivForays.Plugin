@@ -2,6 +2,7 @@ using System.Text.Json;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace XivForays.Plugin.Tests;
 
@@ -10,7 +11,7 @@ namespace XivForays.Plugin.Tests;
 /// cost batches, the queue is bounded and drops enemy samples first, a batch the working server keeps refusing is
 /// dropped in the end without blocking others, and every batch carries the capture revision.
 /// </summary>
-public class UploadRobustnessTests
+public class UploadRobustnessTests(ITestOutputHelper output)
 {
     private static readonly Guid Visit = Guid.Parse("4463f91b-5bd4-4d59-8830-261375699a11");
 
@@ -201,6 +202,113 @@ public class UploadRobustnessTests
         var batch = batcher.Next()!;
         Assert.Equal(ObservationKind.EnemyFormChange, batch.Observations[0].Kind); // main queue first, then samples
         Assert.DoesNotContain(batch.Observations, o => o.GameId == 100 || o.GameId == 101); // the oldest went
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Next_InvalidMiddlePreservesBothNeighbors(bool bulk)
+    {
+        var kind = bulk ? ObservationKind.EnemySample : ObservationKind.EnemyDied;
+        var queue = new ObservationBatcher();
+        var invalid = Record(2, kind) with { X = float.NaN };
+        queue.Enqueue(Record(1, kind));
+        queue.Enqueue(invalid);
+        queue.Enqueue(Record(3, kind));
+        var batch = queue.Next()!;
+        Assert.Equal(new uint?[] { 1, 3 }, batch.Observations.Select(o => o.GameId));
+        Assert.Equal(1, queue.DroppedInvalid);
+        queue.Complete(batch, UploadOutcome.Accepted, false);
+        Assert.Equal(2, queue.Accepted);
+        Assert.Null(queue.Next());
+
+        queue.Enqueue(invalid);
+        queue.Enqueue(invalid);
+        Assert.Null(queue.Next());
+        Assert.False(queue.HasWork);
+        Assert.Equal(3, queue.DroppedInvalid);
+    }
+
+    [Fact]
+    public async Task SerializerFailureAndThrowingSendKeepValidRetry()
+    {
+        var queue = new ObservationBatcher(o => o.GameId == 2 ? throw new JsonException() : 100);
+        var policy = new UploadPolicy();
+        queue.Enqueue(Record(1));
+        queue.Enqueue(Record(2));
+        var batch = queue.Next()!;
+        Assert.Single(batch.Observations);
+        Assert.Equal(1, queue.DroppedInvalid);
+        var outcome = (await UploadPolicy.Send(() => throw new IOException(), CancellationToken.None)).Outcome;
+        Assert.Equal(UploadOutcome.Unreachable, outcome);
+        queue.Complete(batch, outcome, policy.Record(outcome, 0));
+        Assert.False(policy.CanAttempt(1999));
+        Assert.True(policy.CanAttempt(2000));
+        Assert.Equal(1, queue.RetryBatches);
+        Assert.Equal(batch.BatchId, queue.Next()!.BatchId);
+        var cancelled = new CancellationToken(true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            UploadPolicy.Send(() => Task.FromCanceled<UploadResult>(cancelled), cancelled));
+    }
+
+    [Fact]
+    public void Outage_ThreeHoursAtFivePerSecond()
+    {
+        var queue = new ObservationBatcher();
+        var policy = new UploadPolicy();
+        int attempts = 0, peakHeld = 0, peakTotal = 0;
+        // Fixed-width fields make the serialized record bytes exact even after whole-batch evictions.
+        var template = Record(100000);
+        var bytes = ObservationBatcher.SerializedSize(template);
+        long rowAllocations = 0;
+        void Measure()
+        {
+            var total = queue.PendingCount + queue.InFlightCount;
+            Assert.InRange(queue.HeldCount, 0, 20480);
+            Assert.InRange(total, 0, 20736);
+            peakHeld = Math.Max(peakHeld, queue.HeldCount);
+            peakTotal = Math.Max(peakTotal, total);
+        }
+
+        for (var i = 0; i < 54000; i++)
+        {
+            var now = i * 200;
+            // Isolate the record objects still held at the first full queue. No serializer or queue allocations.
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var row = template with { GameId = (uint)(100000 + i), ObservedAtMs = 1793940205000 + now };
+            if (i < 20480)
+                rowAllocations += GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(bytes, ObservationBatcher.SerializedSize(row));
+            queue.Enqueue(row);
+            if (i == 20479)
+                Assert.Equal(20480, queue.HeldCount);
+            Measure();
+            if (now % UploadPolicy.WorkerIntervalMs != 0 || !policy.CanAttempt(now))
+                continue;
+            var batch = queue.Next()!;
+            Measure();
+            attempts++;
+            queue.Complete(batch, UploadOutcome.Unreachable, policy.Record(UploadOutcome.Unreachable, now));
+            Measure();
+        }
+
+        Assert.Equal(184, attempts);
+        Assert.Equal(20480, peakHeld);
+        var retained = queue.HeldCount;
+        Assert.Equal(54000, queue.DroppedQueueFull + retained);
+        output.WriteLine($"Outage counters managed record allocations at first peak={rowAllocations}");
+        output.WriteLine($"Outage counters held={peakHeld} total={peakTotal} bytes={peakTotal * bytes} " +
+                         $"perRecord={bytes} dropped={queue.DroppedQueueFull} retained={retained}");
+        var seen = new HashSet<uint>();
+        while (queue.HasWork)
+        {
+            var batch = queue.Next()!;
+            foreach (var row in batch.Observations)
+                Assert.True(seen.Add(row.GameId!.Value));
+            queue.Complete(batch, UploadOutcome.Accepted, policy.Record(UploadOutcome.Accepted, policy.NextAttemptAtMs));
+        }
+        Assert.Equal(retained, seen.Count);
+        Assert.Equal(retained, queue.Accepted);
     }
 
     [Fact]

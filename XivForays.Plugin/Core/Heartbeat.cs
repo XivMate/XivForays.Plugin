@@ -16,7 +16,7 @@ internal static class Heartbeat
     public static bool IsDue(long nowMs, long lastSentMs) => lastSentMs == 0 || nowMs - lastSentMs >= IntervalMs;
 
     public static Observation Create(Observation context, Vector3 position, long? gameVersion = null,
-        bool? lootListening = null) => new()
+        bool? lootListening = null, ChatFilterCheck.Status filters = default) => new()
     {
         Kind = ObservationKind.RecordingActive,
         ObservedAtMs = context.ObservedAtMs,
@@ -37,6 +37,8 @@ internal static class Heartbeat
         BozjaLootRows = lootListening == true && ForayZones.IsBozjaField(context.TerritoryId) ? true : null,
         GameVersion = gameVersion,
         LootListening = lootListening,
+        LootSilent = filters.LootHidden is { } loot ? (loot ? 1 : 0) : null,
+        DefeatSilent = filters.DefeatHidden is { } defeat ? (defeat ? 1 : 0) : null,
         ZoneServerId = ZoneServer.For(context.TerritoryId)
     };
 }

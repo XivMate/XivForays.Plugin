@@ -12,6 +12,7 @@ using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Gathering;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
@@ -38,6 +39,7 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
         {
             visit = scope;
             diff.Clear();
+            indices.Clear();
             knockedOut.Clear();
             currentKnockouts.Clear();
             throttle.Clear();
@@ -139,24 +141,29 @@ internal sealed class ObserverSampler(IObjectTable objects, IPartyList party)
 
     public static void LogMessage(ILogMessage message)
     {
+        if (message != null)
+            NoticeGate.Log(message.LogMessageId, message, ReadLogMessage);
+    }
+
+    private static void ReadLogMessage(ILogMessage message, uint row)
+    {
         var parameters = new int?[message.ParameterCount];
         for (var i = 0; i < parameters.Length; i++)
             if (message.TryGetIntParameter(i, out var value))
                 parameters[i] = value;
-        var row = message.LogMessageId;
         var nameId = row == LogNotices.DefeatRow && message.TargetEntity is { IsPlayer: false } target
             ? LogNotices.EnemyNameId(target.ObjStrId) : null;
         ObserverLog.Write(ObserverLine.LogMessage(ObserverSeq.Event(), row, parameters, nameId));
     }
 
-    public static bool IsObservedChat(XivChatType kind) =>
-        kind is XivChatType.SystemMessage or XivChatType.SystemError or XivChatType.GatheringSystemMessage or
-            XivChatType.ErrorMessage or XivChatType.LootNotice or XivChatType.LootRoll or XivChatType.Progress or XivChatType.NPCDialogue or
-            XivChatType.NPCDialogueAnnouncements;
-
     public void Chat(IHandleableChatMessage chat, IPlayerCharacter player)
     {
-        var kind = (XivChatType)chat.LogKind;
+        if (chat != null)
+            NoticeGate.Observe((XivChatType)chat.LogKind, chat, (message, kind) => ReadChat(message, kind, player));
+    }
+
+    private void ReadChat(IHandleableChatMessage chat, XivChatType kind, IPlayerCharacter player)
+    {
         var original = chat.OriginalMessage;
         uint? item = null;
         string text;

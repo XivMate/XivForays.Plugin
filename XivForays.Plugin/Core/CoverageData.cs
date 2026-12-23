@@ -49,6 +49,11 @@ internal sealed class CoveragePoint
     public float X { get; init; }
     public float Y { get; init; }
     public float Z { get; init; }
+    public bool HasPosition { get; init; } = true;
+    public bool Area { get; init; }
+    public float? AreaSize { get; init; }
+    public bool CanGuide => HasPosition && !Area;
+    public uint Level { get; init; }
 
     /// <summary>False when the row's height comes from a home position (unreliable): list only, no marker or ring.</summary>
     public bool HeightKnown { get; init; }
@@ -82,9 +87,14 @@ internal sealed class CoverageSnapshot
         var byLayout = new Dictionary<uint, List<CoveragePoint>>();
         var byBnpc = new Dictionary<uint, List<CoveragePoint>>();
         var byKey = new Dictionary<string, CoveragePoint>(StringComparer.Ordinal);
+        var unplaced = new List<CoveragePoint>();
         foreach (var point in points)
         {
             byKey[point.Key] = point;
+            if (!point.HasPosition)
+                unplaced.Add(point);
+            if (!point.CanGuide)
+                continue;
             if (point.LayoutId != 0)
                 Add(byLayout, point.LayoutId, point);
             Add(byBnpc, point.BnpcId, point);
@@ -93,6 +103,7 @@ internal sealed class CoverageSnapshot
         ByLayout = Freeze(byLayout);
         ByBnpc = Freeze(byBnpc);
         ByKey = byKey;
+        Unplaced = unplaced;
     }
 
     public uint Territory { get; }
@@ -101,6 +112,7 @@ internal sealed class CoverageSnapshot
     public string DataThrough { get; }
 
     public IReadOnlyList<CoveragePoint> Points { get; }
+    public IReadOnlyList<CoveragePoint> Unplaced { get; }
     public IReadOnlyDictionary<uint, CoveragePoint[]> ByLayout { get; }
     public IReadOnlyDictionary<uint, CoveragePoint[]> ByBnpc { get; }
     public IReadOnlyDictionary<string, CoveragePoint> ByKey { get; }
@@ -226,46 +238,72 @@ internal static class CoverageParser
             if (!root.TryGetProperty("territoryId", out var territory) || territory.ValueKind != JsonValueKind.Number ||
                 !territory.TryGetUInt32(out var territoryId) || territoryId != expectedTerritory)
                 return Fail("wrong zone", out error);
-            if (!root.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            // South Horn can supply area rows separately. Both arrays share the row limit and key set.
+            var hasRows = root.TryGetProperty("rows", out var rows);
+            JsonElement areas = default;
+#if XIVFORAYS_DEV
+            if (territoryId == ForayZones.SouthHorn)
+                root.TryGetProperty("areas", out areas);
+#endif
+            var hasAreas = areas.ValueKind == JsonValueKind.Array;
+            if ((!hasRows && !hasAreas) || (hasRows && rows.ValueKind != JsonValueKind.Array))
                 return Fail("no rows", out error);
-            if (rows.GetArrayLength() > MaxRows)
+            var count = (hasRows ? rows.GetArrayLength() : 0) + (hasAreas ? areas.GetArrayLength() : 0);
+            if (count > MaxRows)
                 return Fail("too many rows", out error);
 
-            var names = new Dictionary<uint, string>();
+            var names = new Dictionary<uint, (string Name, uint Level)>();
             if (root.TryGetProperty("enemies", out var enemies) && enemies.ValueKind == JsonValueKind.Array)
                 foreach (var enemy in enemies.EnumerateArray())
                     if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id && Str(enemy, "name") is { } name)
-                        names[id] = name.Length > 64 ? name[..64] : name;
+                        names[id] = (name.Length > 64 ? name[..64] : name, UInt(enemy, "level") ?? 0);
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
-            var points = new List<CoveragePoint>(rows.GetArrayLength());
-            foreach (var row in rows.EnumerateArray())
+            var points = new List<CoveragePoint>(count);
+            foreach (var (row, fromAreas) in EnumerateRows(rows, areas))
             {
                 if (row.ValueKind != JsonValueKind.Object || Str(row, "key") is not { Length: > 0 } key)
                     return Fail("row without key", out error);
                 if (!keys.Add(key))
                     return Fail("repeated key", out error);
-                if (Num(row, "x") is not { } x || Num(row, "y") is not { } y || Num(row, "z") is not { } z)
+                var x = Num(row, "x");
+                var y = Num(row, "y");
+                var z = Num(row, "z");
+                var areaSize = Num(row, "areaSize");
+                var rank = Str(row, "rank");
+                var area = fromAreas || row.TryGetProperty("area", out var flag) && flag.ValueKind == JsonValueKind.True;
+#if XIVFORAYS_DEV
+                if (territoryId == ForayZones.SouthHorn && areaSize == 64 && rank == "Seen in ACT")
+                    area = true;
+#endif
+                var unplaced = ForayZones.IsLiveCatalogueField(territoryId) && !area && Str(row, "spawn") == "unseen" &&
+                               Missing(row, "x") && Missing(row, "y") && Missing(row, "z");
+                if (!unplaced && (x == null || y == null || z == null))
                     return Fail("bad coordinates", out error);
-                if (!CoverageStatusMap.TryMap(Str(row, "spawn"), Str(row, "rank"), Str(row, "exactBy"), out var status,
+                if (!CoverageStatusMap.TryMap(Str(row, "spawn"), rank, Str(row, "exactBy"), out var status,
                         out var qualifier))
                     continue; // Duplicate
                 var bnpc = UInt(row, "bnpcId") ?? 0;
+                names.TryGetValue(bnpc, out var info);
                 var rowStatus = Str(row, "status");
                 points.Add(new CoveragePoint
                 {
                     Key = key,
                     BnpcId = bnpc,
                     LayoutId = UInt(row, "layoutId") ?? 0,
-                    X = x,
-                    Y = y,
-                    Z = z,
-                    HeightKnown = HeightKnown(Str(row, "ySource")),
-                    Status = status,
+                    X = x ?? 0,
+                    Y = y ?? 0,
+                    Z = z ?? 0,
+                    HasPosition = !unplaced,
+                    Area = area,
+                    AreaSize = areaSize,
+                    HeightKnown = !area && !unplaced && HeightKnown(Str(row, "ySource")),
+                    Status = area ? CoverageStatus.WalkPast : status,
                     Qualifier = qualifier,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",
                     Condition = Str(row, "condition") is { } condition ? (condition.Length > 80 ? condition[..80] : condition) : "",
-                    Name = names.TryGetValue(bnpc, out var n) ? n : ""
+                    Name = info.Name ?? "",
+                    Level = UInt(row, "level") ?? info.Level
                 });
             }
 
@@ -275,6 +313,16 @@ internal static class CoverageParser
         {
             return Fail("not JSON", out error);
         }
+    }
+
+    private static IEnumerable<(JsonElement Row, bool Area)> EnumerateRows(JsonElement rows, JsonElement areas)
+    {
+        if (rows.ValueKind == JsonValueKind.Array)
+            foreach (var row in rows.EnumerateArray())
+                yield return (row, false);
+        if (areas.ValueKind == JsonValueKind.Array)
+            foreach (var area in areas.EnumerateArray())
+                yield return (area, true);
     }
 
     /// <summary>Heights from ACT or a seen spawn are trusted; a home position height is not (exporter rule).</summary>
@@ -301,6 +349,9 @@ internal static class CoverageParser
     private static uint? UInt(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
         value.TryGetUInt32(out var result) ? result : null;
+
+    private static bool Missing(JsonElement row, string name) =>
+        !row.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null;
 
     private static float? Num(JsonElement element, string name)
     {

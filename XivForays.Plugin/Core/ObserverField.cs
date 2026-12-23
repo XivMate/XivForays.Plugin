@@ -30,6 +30,8 @@ internal sealed class ObserverPartyIndex
     // Local player is always zero. Content IDs are used in memory only.
     private readonly Dictionary<ulong, int> indices = new();
 
+    public void Clear() => indices.Clear();
+
     public int? Get(ulong contentId)
     {
         if (contentId == 0)
@@ -90,19 +92,13 @@ internal static partial class ObserverChat
         @"Maximum chain \([0-9]+\) achieved!)\z", RegexOptions.CultureInvariant)]
     private static partial Regex SafeTemplate();
 
-    [GeneratedRegex(Person + @"|[0-9]+", RegexOptions.CultureInvariant)]
-    private static partial Regex SafeFragments();
-
     public static string Sanitize(string text, IReadOnlyList<ObserverAlias> aliases)
     {
         var redacted = RedactKnown(text, aliases);
         if (SafeTemplate().IsMatch(redacted))
             return redacted;
 
-        var safe = new StringBuilder("<redacted>");
-        foreach (Match match in SafeFragments().Matches(redacted))
-            safe.Append(' ').Append(match.ValueSpan);
-        return safe.ToString();
+        return "<redacted>";
     }
 
     internal static string RedactKnown(string text, IReadOnlyList<ObserverAlias> aliases)

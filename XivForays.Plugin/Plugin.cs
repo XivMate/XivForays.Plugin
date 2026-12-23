@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using System.Linq;
 #if XIVFORAYS_DEV
 using System.Collections.Generic;
@@ -73,6 +72,11 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService]
     internal static IGameInventory GameInventory { get; private set; } = null!;
 
+#if XIVFORAYS_DEV
+    [PluginService]
+    internal static IToastGui ObserverToasts { get; private set; } = null!;
+#endif
+
     private const string CommandName = "/xivforays";
 
     public Configuration.Configuration Configuration { get; init; }
@@ -81,8 +85,8 @@ public sealed class Plugin : IDalamudPlugin
     internal Core.RecorderLease? RecorderLease { get; private set; }
 
     public readonly WindowSystem WindowSystem = new("XivMate");
-    private ServiceProvider provider;
-    private Core.MemoryReport? memoryReport;
+    private readonly Core.PluginLifetime lifetime;
+    private ServiceProvider provider = null!;
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private ChecklistWindow ChecklistWindow { get; init; }
@@ -92,12 +96,12 @@ public sealed class Plugin : IDalamudPlugin
     private Dev.ScannerHost? devScanner;
 #endif
 #if XIVFORAYS_DEV
-    private readonly Services.ZoneServerHook? zoneServerHook;
     private readonly Core.ObserverLog observerLog;
     private readonly ObserverHooks observerHooks;
     private readonly ForayService observerForays;
     private readonly ObserverSampler observerSampler;
     private long lastObserverDrops;
+    private bool observerFullShown;
 
     internal string ObserverStatus => observerHooks.StatusLine;
     internal IReadOnlyList<string> UnattachedObserverHooks => observerHooks.UnattachedHooks;
@@ -107,6 +111,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
+        lifetime = new Core.PluginLifetime(ReleaseLease, m => Log?.Warning(m));
         try
         {
             RecorderLease = new Core.RecorderLease(() => Core.RecorderLease.OpenSlot(),
@@ -115,24 +120,25 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception)
         {
-            try { RecorderLease?.Dispose(); } catch (Exception) { } // release a lease that was taken before the failure
+            Core.PluginLifetime.TryStop(ReleaseLease, m => Log?.Warning(m));
             RecorderLease = null; // fail open: record as before
         }
         try
         {
-    #if XIVFORAYS_DEV
-            // Dev builds only (job 2318S): the read-only zone-in hook for zoneServerId (kinds 19 and 14).
-            zoneServerHook = new Services.ZoneServerHook(GameInterop, Log);
-    #endif
             Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
                             new Configuration.Configuration();
             if (Configuration.MigrateOverlay())
                 PluginInterface.SavePluginConfig(Configuration);
 
+            // ZoneInit is not replayed. Subscribe as soon as consent is available.
+            var zoneServerHook = new ZoneServerHook(GameInterop, Log,
+                zone => Configuration.CanCrowdsourceData && Configuration.RecordsTerritory(zone));
+            lifetime.OnStop(zoneServerHook.Dispose);
             SetupServices();
             InitializeModules();
+            lastUploadScope = provider.GetRequiredService<ApiService>().Scope;
 
-            MainWindow = provider?.GetService<MainWindow>() ?? throw new InvalidOperationException();
+            MainWindow = provider.GetRequiredService<MainWindow>();
             ChecklistWindow = provider.GetRequiredService<ChecklistWindow>();
             CollectorOverlay = provider.GetRequiredService<CollectorOverlayService>();
             CollectorOverlay.ApplyConfig(Configuration);
@@ -140,30 +146,50 @@ public sealed class Plugin : IDalamudPlugin
             observerForays = provider.GetRequiredService<ForayService>();
             observerSampler = provider.GetRequiredService<ObserverSampler>();
             observerLog = new Core.ObserverLog(DevLogPath("observer.log"), PluginInterface.Manifest.AssemblyVersion.ToString());
+            lifetime.OnStop(observerLog.Dispose);
+            // Dev builds record the raw observer file from load (job 2243E). Friends/release builds never compile this (XIVFORAYS_DEV).
+            observerLog.Enabled = true;
             observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>());
+            lifetime.OnStop(observerHooks.Dispose);
+            // Job 2044C: raw messages around rewards and deaths. Stopped first, before the file it writes to.
+            var observerMessages = new ObserverMessageHook(GameInterop, Log, observerLog, AddonLifecycle, ObserverToasts,
+                DataManager.GameData.Repositories.TryGetValue("ffxiv", out var game) ? game.Version : null);
+            lifetime.OnStop(observerMessages.Dispose);
+            observerHooks.Messages = observerMessages;
             ClientState.TerritoryChanged += ClearObserverScope;
+            lifetime.OnStop(() => ClientState.TerritoryChanged -= ClearObserverScope);
             Condition.ConditionChange += ClearObserverScopeOnTransition;
+            lifetime.OnStop(() => Condition.ConditionChange -= ClearObserverScopeOnTransition);
             Framework.Update += UpdateObserverScope;
+            lifetime.OnStop(() => Framework.Update -= UpdateObserverScope);
     #endif
-            PluginInterface.UiBuilder.Draw += DrawUI;
-            PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
-            PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
-        
-        
-            RegisterCommands();
     #if DEV_SCANNER
             // Developer-only read-only value scanner; not part of the published build.
             devScanner = new Dev.ScannerHost(Framework, CommandManager, Log, GameGui, System.IO.Path.Combine(PluginInterface.GetPluginConfigDirectory(), "dev-scanner"));
+            lifetime.OnStop(devScanner.Dispose);
     #endif
 
             var tabs = provider.GetServices<ITab>();
             ConfigWindow = new ConfigWindow(this, tabs, Log);
+            lifetime.OnStop(ConfigWindow.Dispose);
             ApiKeyWindow = new ApiKeyWindow(this);
+            lifetime.OnStop(WindowSystem.RemoveAllWindows);
             WindowSystem.AddWindow(ConfigWindow);
             WindowSystem.AddWindow(MainWindow);
             WindowSystem.AddWindow(ApiKeyWindow);
             WindowSystem.AddWindow(ChecklistWindow);
             Framework.Update += ChecklistWindow.RefreshContext;
+            lifetime.OnStop(() => Framework.Update -= ChecklistWindow.RefreshContext);
+
+            // Install UI entry points last so shutdown detaches them before removing any window.
+            if (RegisterCommands())
+                lifetime.OnStop(() => CommandManager.RemoveHandler(CommandName));
+            PluginInterface.UiBuilder.OpenMainUi += ToggleMainUI;
+            lifetime.OnStop(() => PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI);
+            PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUI;
+            lifetime.OnStop(() => PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI);
+            PluginInterface.UiBuilder.Draw += DrawUI;
+            lifetime.OnStop(() => PluginInterface.UiBuilder.Draw -= DrawUI);
 
             if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
             {
@@ -174,29 +200,43 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (Exception)
         {
-            // Job 1508G: a failed load must not leave a renewing lease behind.
-            try { Framework.Update -= TickRecorderLease; }
-            finally { try { RecorderLease?.Dispose(); } catch (Exception) { } }
+            Dispose();
             throw;
         }
     }
 
 #if XIVFORAYS_DEV
-    private void ClearObserverScope(uint territory) => observerHooks.InScope = false;
+    private void ClearObserverScope(uint territory)
+    {
+        observerHooks.InScope = false;
+        observerHooks.Messages?.Scope(false, territory);
+    }
 
     private void ClearObserverScopeOnTransition(ConditionFlag flag, bool value)
     {
         if (value && flag is (ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51))
+        {
             observerHooks.InScope = false;
+            observerHooks.Messages?.Scope(false, 0);
+        }
     }
 
     private void UpdateObserverScope(IFramework framework)
     {
+        Core.ObserverGroup.NextUpdate();
         try
         {
             var inScope = observerLog.Enabled && Configuration.CanCrowdsourceData &&
                           observerForays.IsInRecordableTerritory() && ObjectTable.LocalPlayer != null;
             observerHooks.InScope = inScope;
+            observerHooks.Messages?.Scope(inScope, ClientState.TerritoryType);
+            if (!observerFullShown && (observerLog.Full || observerHooks.Messages is { RawFull: true }))
+            {
+                observerFullShown = true;
+                ChatGui.PrintError(observerLog.Full
+                    ? "XivForays test recording STOPPED: the local files reached their size limit. Nothing was deleted."
+                    : "XivForays test recording: raw messages STOPPED at their size limit. The other lines go on. Nothing was deleted.");
+            }
             var drops = observerLog.Dropped;
             if (drops != lastObserverDrops)
             {
@@ -219,7 +259,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
-        memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        lifetime.OnStop(provider.Dispose);
+        var memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m));
+        lifetime.OnStop(memoryReport.Dispose);
         memoryReport.Start();
     }
 
@@ -250,16 +292,16 @@ public sealed class Plugin : IDalamudPlugin
     }
 #endif
 
-    private void RegisterCommands()
+    private bool RegisterCommands()
     {
-        CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+        return CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
                           "/xivforays checklist opens Data capturing 1 to 60. " +
                           "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
-                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording. " +
-                          "/xivforays quest <note> records a short quest note (no player names) while recording."
+                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
 #if XIVFORAYS_DEV
+                          + " /xivforays quest <note> records a short quest note while recording. " + Core.QuestNote.Hint
                           + " /xivforays observer [on|off] reports or sets the local observer state."
 #endif
         });
@@ -286,6 +328,13 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(AddonLifecycle);
         services.AddSingleton(TargetManager);
         services.AddSingleton(GameInventory);
+        var warnings = new Core.BufferWarnings(m => Log.Warning(m));
+        services.AddSingleton(warnings);
+#if XIVFORAYS_DEV
+        Core.LineAppender.Warnings = warnings;
+        lifetime.OnStop(() => Core.LineAppender.Warnings = null);
+        lifetime.OnStop(() => Core.LineAppender.Flush(1000));
+#endif
         services.AddSingleton<Core.FateRewardWindow>();
         services.AddSingleton<Core.FateRewardTracker>();
 #if XIVFORAYS_DEV
@@ -295,7 +344,10 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(_ => new Core.FateRewardLog(null)); // release: in memory only, no local file
 #endif
         services.AddSingleton<FateModule>();
-        services.AddSingleton<SchedulerService>();
+        // A failing service disposer must not prevent cancellation of the remaining workers.
+        var scheduler = new SchedulerService(Framework, Log);
+        lifetime.OnStop(scheduler.Dispose);
+        services.AddSingleton(scheduler);
         services.AddSingleton<TerritoryService>();
         services.AddSingleton<ApiService>();
         services.AddSingleton<PoseCaptureService>();
@@ -311,9 +363,21 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton(_ => new Core.PacketLedger(() => Log.Warning("Packet capture disabled.")));
         services.AddSingleton(sp => new ActionDamageHook(GameInterop, Framework, PartyList, ObjectTable,
             sp.GetRequiredService<ForayService>(), () => Configuration.CanCrowdsourceData, Log));
-        services.AddSingleton(sp => new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
-            () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), sp.GetRequiredService<ActionDamageHook>())
-        { SnapshotProvider = sp.GetRequiredService<EnemyTrackingService>().SnapshotEnemyState });
+        services.AddSingleton(sp =>
+        {
+            // Resolve dependencies before installing the hook so a failed resolution cannot strand it.
+            var enemies = sp.GetRequiredService<EnemyTrackingService>();
+            var observations = sp.GetRequiredService<ObservationService>();
+            return new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
+                () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), sp.GetRequiredService<ActionDamageHook>(),
+                (seq, tick, target, killer, second) =>
+                {
+                    var packet = enemies.DeathPacket(seq, tick, target, killer, second, PartyList);
+                    observations.Record(packet);
+                    return packet;
+                })
+            { SnapshotProvider = enemies.SnapshotEnemyState };
+        });
         services.AddSingleton<CollectorOverlayService>();
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();
@@ -327,43 +391,15 @@ public sealed class Plugin : IDalamudPlugin
         return services;
     }
 
-    /// <summary>Set first thing in Dispose (job 1508G): every admission path refuses once the plugin is going away, whatever the lease says.</summary>
-    internal bool IsDisposed => Volatile.Read(ref disposedFlag);
-    private bool disposedFlag;
+    internal bool IsDisposed => lifetime.IsDisposed;
 
-    public void Dispose()
+    private void ReleaseLease()
     {
-        Volatile.Write(ref disposedFlag, true);
-        // Job 1508G: hand the recorder lease over first, before any other dispose can throw, so a reload starts recording at once.
         try { Framework.Update -= TickRecorderLease; }
         finally { RecorderLease?.Dispose(); }
-#if DEV_SCANNER
-        devScanner?.Dispose();
-#endif
-#if XIVFORAYS_DEV
-        Framework.Update -= UpdateObserverScope;
-        Condition.ConditionChange -= ClearObserverScopeOnTransition;
-        ClientState.TerritoryChanged -= ClearObserverScope;
-        observerHooks.Dispose();
-        observerLog.Dispose();
-        zoneServerHook?.Dispose();
-#endif
-        // Job 1358U: stop the draw callback and the UI events first, so nothing draws a service that is being disposed.
-        PluginInterface.UiBuilder.Draw -= DrawUI;
-        PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI;
-        PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUI;
-        CommandManager.RemoveHandler(CommandName);
-        Framework.Update -= ChecklistWindow.RefreshContext;
-        WindowSystem.RemoveAllWindows();
-
-        ConfigWindow.Dispose();
-        MainWindow.Dispose();
-
-        memoryReport?.Dispose();
-        provider.Dispose();
-        // Local log lines still queued for the worker are written before the plugin goes (no task left behind).
-        Core.LineAppender.Flush(1000);
     }
+
+    public void Dispose() => lifetime.Dispose();
 
     private void OnCommand(string command, string args)
     {
@@ -383,15 +419,16 @@ public sealed class Plugin : IDalamudPlugin
                 ChatGui.Print("Usage: /xivforays observer [on|off]");
                 return;
             }
-            ChatGui.Print(observerLog.Enabled ? "Observer: on" : "Observer: off");
+            ChatGui.Print((observerLog.Enabled ? "Observer: on" : "Observer: off") + "\n" + observerHooks.Messages?.Status);
             return;
         }
-#endif
+        // Developer builds only: a typed note can hold any player's name, and a name the plugin does not know stays in it.
         if (Core.QuestNote.Parse(args) is { } note)
         {
             RecordQuestNote(note);
             return;
         }
+#endif
 
         if (Core.FieldMark.Parse(args) is { } mark)
         {
@@ -442,6 +479,7 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+#if XIVFORAYS_DEV
     /// <summary>Kind 31: "/xivforays quest note". One local chat line says whether it was recorded; it is never sent.</summary>
     private void RecordQuestNote(string note)
     {
@@ -459,28 +497,53 @@ public sealed class Plugin : IDalamudPlugin
 
         ChatGui.Print(Core.QuestNote.Reply(outcome));
     }
+#endif
 
     // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.
     private System.Action? drawWindows, drawOverlay; // cached: no delegate allocation per frame
     private Core.HandlerTimer? drawTimerField;
     private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message));
 
+    private Core.UploadScope lastUploadScope;
+
+    // Record-in changes save directly from the settings window without reloading modules.
+    private void RefreshUploadScope()
+    {
+        var scope = provider.GetRequiredService<ApiService>().Scope;
+        if (scope == lastUploadScope)
+            return;
+        provider.GetRequiredService<ObservationService>().RefreshConsent();
+        provider.GetRequiredService<FateModule>().RefreshConsent();
+        provider.GetRequiredService<EnemyLocationGatherer>().RefreshConsent();
+        // Forget what was seen before the click now: a tick later would also drop what was recorded since a retick.
+        provider.GetRequiredService<EnemyLocationGatherer>().FollowRecording();
+        provider.GetRequiredService<FateModule>().FollowRecording();
+        provider.GetServices<Gathering.IModule>().OfType<Gathering.ForaySignalModule>().First().FollowRecording();
+        Core.ZoneServer.Retain(scope);
+        lastUploadScope = scope;
+    }
+
     private void DrawUI()
     {
+        if (IsDisposed)
+            return;
         drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
+        if (IsDisposed) // A settings change can fail while restarting modules inside the draw callback.
+            return;
+        RefreshUploadScope();
         drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
     }
 
     public void ToggleConfigUI() => ConfigWindow.Toggle();
     public void ToggleMainUI() => MainWindow.Toggle();
 
-    public void ReloadModules()
+    public void ReloadModules() => lifetime.Start(() =>
     {
+        RefreshUploadScope();
 #if XIVFORAYS_DEV
         observerHooks.InScope = false;
 #endif
-        foreach (var module in provider.GetServices<IModule>())
-            module.LoadConfig(Configuration);
+        InitializeModules();
         CollectorOverlay.ApplyConfig(Configuration);
-    }
+    });
 }

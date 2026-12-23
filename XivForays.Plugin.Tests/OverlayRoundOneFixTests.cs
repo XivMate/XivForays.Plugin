@@ -149,13 +149,38 @@ public class OverlayRoundOneFixTests
     }
 
     [Fact]
-    public void WithoutDataTheTimerIsUnknownNotFiftySeconds()
+    public void HydatosNightOnlyEnemiesUseTheNightClass()
     {
-        // Hydatos has no measured kills yet.
+        // Hydatos Ashkin: 146.0 s, n 123 (plugin records). Unmeasured bnpc id, so the class value applies.
         var estimate = RespawnTable.For(123456, "night", ForayZones.EurekaHydatos);
-        Assert.False(estimate.HasTimer);
-        var night = 1000 * EorzeaClock.EtDayMs + 20 * Hour;
-        Assert.Equal("timer unknown (night only)", RespawnTimer.Text(ForayZones.EurekaHydatos, "night", estimate, night, night + 1000, out var left));
+        Assert.True(estimate.HasTimer);
+        Assert.Equal(146, estimate.Seconds);
+        Assert.Equal("class, n 248", RespawnTimer.Basis(estimate));
+    }
+
+    [Fact]
+    public void HydatosWeatherOnlyEnemiesUseTheWeatherClass()
+    {
+        // Hydatos sprites: 190.6 s, n 170 (plugin records).
+        var estimate = RespawnTable.For(123456, "weather Snow", ForayZones.EurekaHydatos);
+        Assert.True(estimate.HasTimer);
+        Assert.Equal(191, estimate.Seconds);
+        Assert.Equal("class, n 233", RespawnTimer.Basis(estimate));
+    }
+
+    [Fact]
+    public void NightAndWeatherTogetherStayUnknownEverywhere()
+    {
+        foreach (var zone in new[] { ForayZones.EurekaHydatos, ForayZones.EurekaPagos })
+        {
+            var estimate = RespawnTable.For(123456, "night + weather Snow", zone);
+            Assert.False(estimate.HasTimer);
+        }
+
+        var unknown = RespawnTable.For(123456, "night + weather Snow", ForayZones.EurekaHydatos);
+        var day = 1000 * EorzeaClock.EtDayMs + 12 * Hour;
+        // Whatever the forecast says, a combined condition never gets a countdown.
+        RespawnTimer.Text(ForayZones.EurekaHydatos, "night + weather Snow", unknown, day, day + 1000, out var left);
         Assert.Equal(-1, left);
     }
 
@@ -380,6 +405,8 @@ public class OverlayRoundOneFixTests
         watch.Expire(PackWatch.KeepMs + 1, _ => true);
         Assert.Equal(PackOutcome.TimedOut, watch.Points[1].Outcome);
         var status = watch.Status(Vector3.Zero, 60, PackWatch.KeepMs + 1, _ => false, -1);
+        Assert.False(status.HasSpot);
+        Assert.Empty(watch.AreaXz);
         Assert.Equal("All good: 0 of 2 respawned, 0 confirmed, 0 already done. Move on.", status.Line);
         Assert.Equal("dropped: Zombie Brobinyak (day), Val Keeper (5 min)", status.Detail);
     }
@@ -495,6 +522,120 @@ public class OverlayRoundOneFixTests
     }
 
     [Fact]
+    public void UnmatchedRespawnEndsThePackWithoutCoverageOrConfirmation()
+    {
+        var session = new CollectorSession { PackEnabled = true };
+        var home = new Vector3(100, 10, 200);
+        var track = Guid.NewGuid();
+        session.BeginScan(1000, home);
+        session.Seen(track, 9000, 0, home, home, home, false, 0);
+        session.EndScan();
+        session.BeginScan(1500, home);
+        session.Died(track, 9000, 0, home, home + 30 * Vector3.UnitX, 0);
+        session.DefeatLinked(track, 1);
+        session.EndScan();
+        var point = Assert.Single(session.Pack.Points);
+        Assert.StartsWith("track:", point.Key);
+        Assert.True(session.Pack.Status(home, 60, 1500, _ => false, -1).HasSpot);
+
+        session.BeginScan(60000, home);
+        var next = Guid.NewGuid();
+        var at = home + OverlayRates.MatchYalms * Vector3.UnitZ;
+        session.Seen(next, 9000, 0, null, at, at, false, 0);
+        Assert.Empty(session.Confirmations);
+        Assert.Empty(session.Deaths);
+        Assert.Equal(PackOutcome.Respawned, point.Outcome);
+        var status = session.Pack.Status(home, 60, 60000, _ => false, -1);
+        Assert.True(status.Done);
+        Assert.False(status.HasSpot);
+        Assert.Empty(session.Pack.AreaXz);
+        Assert.Equal(0, status.Pending);
+        Assert.Contains("1 of 1 respawned, 0 confirmed", status.Line);
+
+        session.BeginScan(61000, home);
+        session.DefeatLinked(next, 2);
+        session.Died(next, 9000, 0, at, at, 0);
+        Assert.Equal(PackOutcome.Pending, Assert.Single(session.Pack.Points).Outcome);
+    }
+
+    [Fact]
+    public void UnmatchedPointIgnoresExistingEnemiesWrongBasesAndDistantHomes()
+    {
+        var session = new CollectorSession { PackEnabled = true };
+        var home = new Vector3(100, 10, 200);
+        var track = Guid.NewGuid();
+        var existing = Guid.NewGuid();
+        session.BeginScan(1000, home);
+        session.Seen(existing, 9000, 0, null, home, home, false, 0);
+        session.DefeatLinked(track, 1);
+        session.Died(track, 9000, 7, home, home, 0);
+        session.Seen(Guid.NewGuid(), 9000, 0, home, home, home, false, 0);
+        session.EndScan();
+        session.BeginScan(50000, home);
+        session.Seen(existing, 9000, 0, home, home, home, false, 0);
+        session.Seen(Guid.NewGuid(), 9100, 0, home, home, home, false, 0);
+        var far = home + (OverlayRates.MatchYalms + 0.1f) * Vector3.UnitX;
+        var distant = Guid.NewGuid();
+        session.Seen(distant, 9000, 7, far, far, home, true, 0);
+        // Capture may link a shared layout even when the new home is outside the overlay match distance.
+        session.Evidence(new Observation
+        {
+            Kind = ObservationKind.EnemyAppeared, EnemyTrackId = distant, GameId = 9000,
+            Respawn = new EnemyRespawn { PreviousTrackId = track, MaxPlayerDistance = 20f }
+        });
+        Assert.Equal(PackOutcome.Pending, Assert.Single(session.Pack.Points).Outcome);
+        Assert.True(session.Pack.Status(home, 60, 50000, _ => false, -1).HasSpot);
+    }
+
+    [Fact]
+    public void OneAppearanceOnlyResolvesTheNearestWaitingTrack()
+    {
+        var session = new CollectorSession { PackEnabled = true };
+        var home = new Vector3(100, 10, 200);
+        var other = home + Vector3.UnitX;
+        session.BeginScan(1000, home);
+        foreach (var anchor in new[] { other, home })
+        {
+            var track = Guid.NewGuid();
+            session.DefeatLinked(track, 1);
+            session.Died(track, 9000, 0, anchor, anchor, 0);
+        }
+        var next = Guid.NewGuid();
+        session.BeginScan(50000, home);
+        session.Seen(next, 9000, 0, null, home, home, false, 0);
+        session.EndScan();
+        session.BeginScan(50500, home);
+        session.Seen(next, 9000, 0, home, home, home, false, 0);
+        Assert.Equal(PackOutcome.Pending, session.Pack.Points[0].Outcome);
+        Assert.Equal(PackOutcome.Respawned, session.Pack.Points[1].Outcome);
+        var status = session.Pack.Status(home, 60, 50500, _ => false, -1);
+        Assert.Equal(1, status.Pending);
+        Assert.Equal(new Vector2(other.X, other.Z), status.Spot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LocallyConfirmedSpawnWithoutARowNeverMovesTheSpot(bool everyoneNearby)
+    {
+        var session = new CollectorSession { PackEnabled = true, PackEveryoneNearby = everyoneNearby };
+        var home = new Vector3(100, 10, 200);
+        var track = Guid.NewGuid();
+        session.BeginScan(1000, home);
+        session.Seen(track, 9000, 7, home, home, home, false, 0);
+        session.Evidence(new Observation
+        {
+            Kind = ObservationKind.EnemyAppeared, EnemyTrackId = track, GameId = 9000, LayoutId = 7,
+            HomePosition = [100f, 10f, 200f], SeenSpawning = true
+        });
+        session.BeginScan(2000, home);
+        session.Died(track, 9000, 7, home, home, 0);
+        session.DefeatLinked(track, 1);
+        Assert.Equal(PackOutcome.AlreadyDone, Assert.Single(session.Pack.Points).Outcome);
+        Assert.False(session.Pack.Status(home, 60, 2000, _ => true, -1).HasSpot);
+    }
+
+    [Fact]
     public void ThePackIsOffWhenPackWatchIsOff()
     {
         var session = new CollectorSession();
@@ -510,9 +651,9 @@ public class OverlayRoundOneFixTests
     // ---- observed deaths (killer unknown) at needed points ----
 
     private static CollectorSession ObservedSession(out Guid track, CoverageStatus status = CoverageStatus.ToConfirm,
-        bool matched = true, ushort fate = 0, bool packEnabled = true)
+        bool matched = true, ushort fate = 0, bool packEnabled = true, bool everyoneNearby = false)
     {
-        var session = new CollectorSession { PackEnabled = packEnabled, PackRadius = 60 };
+        var session = new CollectorSession { PackEnabled = packEnabled, PackEveryoneNearby = everyoneNearby };
         session.SetSnapshot(new CoverageSnapshot(Pagos, "x", [Row("layout:7", 9000, 7, 100, 200, status: status)]));
         track = Guid.NewGuid();
         var layout = matched ? 7u : 0u;
@@ -527,9 +668,62 @@ public class OverlayRoundOneFixTests
     }
 
     [Fact]
-    public void AnObservedDeathAtANeededPointJoinsThePack()
+    public void SwitchingToPartyWhileWaitingForALinkKeepsALatePartyKill()
     {
-        var session = ObservedSession(out _);
+        var session = ObservedSession(out var track, everyoneNearby: true);
+        session.PackEveryoneNearby = false;
+        Assert.Empty(session.Pack.Points);
+        session.DefeatLinked(track, 2);
+        Assert.Equal(PackOutcome.Pending, Assert.Single(session.Pack.Points).Outcome);
+    }
+
+    [Fact]
+    public void OwnPetCountsAsAnOwnKill()
+    {
+        var session = ObservedSession(out var track, matched: false);
+        session.DefeatLinked(track, (byte)ObjectCategory.OwnPet);
+        Assert.Equal(PackOutcome.Pending, Assert.Single(session.Pack.Points).Outcome);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OtherPlayerKillsOnlyJoinEveryoneNearby(bool matched)
+    {
+        var own = ObservedSession(out var first, matched: matched);
+        Assert.Empty(own.Pack.Points);
+        own.DefeatLinked(first, 3);
+        Assert.Empty(own.Pack.Points);
+
+        var all = ObservedSession(out var second, matched: matched, everyoneNearby: true);
+        all.DefeatLinked(second, 3);
+        Assert.Equal(PackOutcome.Pending, Assert.Single(all.Pack.Points).Outcome);
+        Assert.Equal(1, all.SortedDeaths(new OverlayDeath[1]));
+        all.PackEveryoneNearby = false;
+        Assert.Empty(all.Pack.Points);
+    }
+
+    [Fact]
+    public void EveryoneNearbySkipsOtherPlayersAtConfirmedPoints()
+    {
+        var session = ObservedSession(out var track, CoverageStatus.Confirmed, everyoneNearby: true);
+        session.DefeatLinked(track, 3);
+        Assert.Empty(session.Pack.Points);
+        session.BeginScan(2000, Vector3.Zero);
+        var next = Guid.NewGuid();
+        var home = new Vector3(100, 10, 200);
+        session.Seen(next, 9000, 7, home, home, home, false, 0);
+        session.DefeatLinked(next, 2);
+        session.Died(next, 9000, 7, home, home, 0);
+        Assert.Equal(PackOutcome.AlreadyDone, Assert.Single(session.Pack.Points).Outcome);
+        Assert.False(session.Pack.Status(home, 60, 2000, _ => true, -1).HasSpot);
+    }
+
+    [Fact]
+    public void AnObservedDeathAtANeededPointOnlyJoinsEveryoneNearby()
+    {
+        Assert.Empty(ObservedSession(out _).Pack.Points);
+        var session = ObservedSession(out _, everyoneNearby: true);
         var point = Assert.Single(session.Pack.Points);
         Assert.Equal("layout:7", point.Key);
         Assert.Equal(PackOutcome.Pending, point.Outcome);
@@ -546,7 +740,7 @@ public class OverlayRoundOneFixTests
     [Fact]
     public void AnObservedDeathTimesOutLikeAKill()
     {
-        var session = ObservedSession(out _);
+        var session = ObservedSession(out _, everyoneNearby: true);
         session.Pack.Expire(1500 + PackWatch.KeepMs + 1, _ => true);
         Assert.Equal(PackOutcome.TimedOut, Assert.Single(session.Pack.Points).Outcome);
     }
@@ -554,13 +748,13 @@ public class OverlayRoundOneFixTests
     [Fact]
     public void AnObservedDeathAtAConfirmedPointStaysOut()
     {
-        Assert.Empty(ObservedSession(out _, CoverageStatus.Confirmed).Pack.Points);
+        Assert.Empty(ObservedSession(out _, CoverageStatus.Confirmed, everyoneNearby: true).Pack.Points);
     }
 
     [Fact]
     public void AnUnmatchedObservedDeathStaysOut()
     {
-        var session = ObservedSession(out _, matched: false);
+        var session = ObservedSession(out _, matched: false, everyoneNearby: true);
         Assert.Null(Assert.Single(session.Deaths).PointKey);
         Assert.Empty(session.Pack.Points);
     }
@@ -568,17 +762,19 @@ public class OverlayRoundOneFixTests
     [Fact]
     public void AnObservedFateDeathStaysOut()
     {
-        Assert.Empty(ObservedSession(out _, fate: 1234).Pack.Points);
+        Assert.Empty(ObservedSession(out _, fate: 1234, everyoneNearby: true).Pack.Points);
     }
 
     [Fact]
     public void AnObservedDeathLaterLinkedAsYourKillIsOneEntry()
     {
-        var session = ObservedSession(out var track);
+        var session = ObservedSession(out var track, everyoneNearby: true);
         var before = Assert.Single(session.Pack.Points);
         session.DefeatLinked(track, 1);
         var after = Assert.Single(session.Pack.Points);
         Assert.Same(before, after);
+        session.PackEveryoneNearby = false;
+        Assert.Same(after, Assert.Single(session.Pack.Points));
         Assert.Equal(PackOutcome.Pending, after.Outcome);
         Assert.Equal(1, Assert.Single(session.Deaths).DefeatBy);
         // A second notice for the same track changes nothing either.
@@ -620,7 +816,7 @@ public class OverlayRoundOneFixTests
     [Fact]
     public void ObservedDeathsStayOutWhenPackWatchIsOff()
     {
-        Assert.Empty(ObservedSession(out _, packEnabled: false).Pack.Points);
+        Assert.Empty(ObservedSession(out _, packEnabled: false, everyoneNearby: true).Pack.Points);
     }
 
     // ---- settings and the edge arrow ----
@@ -630,9 +826,9 @@ public class OverlayRoundOneFixTests
     {
         var configuration = new PluginConfiguration();
         Assert.False(configuration.OverlayPackWatch);
+        Assert.False(configuration.OverlayPackEveryoneNearby);
         Assert.False(configuration.OverlayRings);
         Assert.Equal(60f, configuration.OverlayPackRadius);
-        configuration.OverlayEnabled = true;
         configuration.OverlayPackRadius = 200;
         Assert.Equal(80f, configuration.OverlayFeatures.PackRadius);
         configuration.OverlayPackRadius = 10;
@@ -645,12 +841,12 @@ public class OverlayRoundOneFixTests
     [Fact]
     public void ThePointerNeedsTheNearbyList()
     {
-        var configuration = new PluginConfiguration { OverlayEnabled = true };
+        var configuration = new PluginConfiguration();
         Assert.True(configuration.OverlayPointer);
         Assert.False(configuration.OverlayFeatures.Pointer);
-        configuration.OverlayNearbyList = true;
+        configuration.OverlayWindowEnabled = true;
         Assert.True(configuration.OverlayFeatures.Pointer);
-        configuration.OverlayEnabled = false;
+        configuration.OverlayGameEnabled = false;
         Assert.False(configuration.OverlayFeatures.Pointer);
     }
 

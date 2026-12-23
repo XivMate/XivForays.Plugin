@@ -45,13 +45,58 @@ internal static class PacketLootRecords
     }
 
     /// <summary>
+    /// Occult Crescent: the row takes the capture sequence, tick and nearby deaths and FATEs of its award packet, as recorded
+    /// evidence. The drop linker still decides the source, so no enemy track is resolved here. Rows without an award packet
+    /// (FATE reward lines, items taken from a coffer) have no game order to record.
+    /// </summary>
+    public static Observation StampOccultRow(Observation record, uint row, int item, long tickUs, PacketLedger ledger)
+    {
+        if (!LogNotices.IsKillDropRow(row) && !LogNotices.IsOccultPayRow(row))
+            return record;
+        var result = record;
+        return ledger.Guard(() =>
+        {
+            var pair = ledger.PairLoot(row, item, tickUs);
+            result = PacketStamp.ForNotice(record, pair, ledger.PathState, ledger.Why, ledger);
+        }) ? result : PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why, ledger);
+    }
+
+    /// <summary>The player must stand this close to the targeted coffer (yalms).</summary>
+    public const float CofferReach = 10f;
+
+    /// <summary>
+    /// Occult Crescent: a pickup without an award packet, while the targeted object is a coffer in reach, came from that
+    /// coffer. Recorded: no coffer item had an award packet. The packet path must be on, or a missing packet proves nothing.
+    /// A single award packet can still be missed without a gap being noticed, so a pickup shortly after a kill stays open.
+    /// Gil is never named: no recording shows what gives it here.
+    /// </summary>
+    public static Observation StampOccultCoffer(Observation record, ulong? cofferId, float distance, bool recentKill)
+    {
+        if (recentKill || !ForayZones.IsOccultCrescent(record.TerritoryId) || cofferId is not { } id || id == 0 || !(distance <= CofferReach) ||
+            record.NoticeRow is not { } row)
+            return record;
+        var unawarded = (LogNotices.IsKillDropRow(row) || LogNotices.IsOccultPayRow(row)) && OccultRewards.IsUnawarded(record);
+        return unawarded ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = id } : record;
+    }
+
+    /// <summary>
+    /// Whether kind 29 may list this pickup as a coffer's contents. In the Occult Crescent an item with an award packet came
+    /// from a kill, a FATE or an engagement, and a payout row only counts when a coffer is proven.
+    /// </summary>
+    public static bool CanBeCofferContents(Observation loot, bool payout) =>
+        !ForayZones.IsOccultCrescent(loot.TerritoryId) || loot.LootSource == (byte)LootSource.Coffer || !payout && loot.PktSeq == null;
+
+    /// <summary>
     /// An item row that arrives after its chat line: the chat route already made the record (no row, no packet link). The
     /// held record takes the row, the row's own tick and, for a kill drop row, the award packet pairing and the enemy track,
     /// exactly as a record made from the row would have.
     /// </summary>
-    public static Observation EnrichFromRow(Observation held, uint row, int itemParameter, long tickUs, PacketLedger ledger,
+    public static Observation EnrichFromRow(Observation held, uint row, int itemParameter, uint quantity, long tickUs, PacketLedger ledger,
         Func<Observation, Guid?> ownerTrack) =>
-        held.NoticeRow != null ? held : StampRow(held with { NoticeRow = row }, row, itemParameter, tickUs, ledger, ownerTrack);
+        held.NoticeRow != null ? held : StampRow(held with
+        {
+            NoticeRow = row, GameId = checked((uint)itemParameter), Quantity = quantity
+        }, row, itemParameter, tickUs, ledger, ownerTrack);
 
     /// <summary>
     /// The one finalize step for a loot record that leaves the burst hold (job 1508P): the packet values are set, then the

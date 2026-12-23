@@ -61,4 +61,7 @@ internal sealed class SyncWindow
         }
         return rowSync && synced ? (byte)1 : (byte)0;
     }
+
+    // No observed prompt does not rule out a filtered one.
+    public byte? FieldAt(long atMs, bool? liveSynced) => At(atMs, liveSynced) == 1 ? (byte)1 : null;
 }

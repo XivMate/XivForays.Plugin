@@ -15,7 +15,7 @@ internal readonly record struct ContainerNotice(Guid VisitId, uint SourceItem, u
 
 /// <summary>
 /// One lockbox opening (a net count drop of exactly one). <paramref name="Context"/> is the context captured at the
-/// opening in its own visit: in Eureka the shared context, in Kugane only <see cref="KuganeRecords.Basis"/> (no native
+/// opening in its own visit: in Eureka and Bozja the shared context, in Kugane only <see cref="KuganeRecords.Basis"/> (no native
 /// read). Its ObservedAtMs is the opening time.
 /// </summary>
 internal sealed record ContainerOpening(Observation Context, uint LockboxId, byte Place, long MonoMs)
@@ -292,12 +292,22 @@ internal static class KuganeRecords
 internal readonly record struct SlotChange(uint ItemBefore, int QuantityBefore, uint ItemAfter, int QuantityAfter);
 
 /// <summary>
-/// Lockbox count changes from one batch of raw inventory slot changes (one frame). The net change of each lockbox is
-/// summed over EVERY container the batch names (inventory, saddlebag, retainer, armoury), so a box moved between
-/// containers nets to 0 and is never an opening. No baseline read of the inventory is needed.
+/// Net changes across the four main bags. A mixed batch can be a transfer to storage.
 /// </summary>
 internal static class LockboxChanges
 {
+    public static bool IsBag(uint container) => container <= 3;
+
+    public static void ReadBatch<T>(byte place, IReadOnlyCollection<T> events, Func<T, bool> inBag,
+        Action<IReadOnlyCollection<T>> noteGains, Action<IReadOnlyCollection<T>, byte> readBoxes)
+    {
+        if (place is not (FieldworkRows.PlaceEureka or FieldworkRows.PlaceKugane or FieldworkRows.PlaceBozja))
+            return;
+        noteGains(events);
+        if (events.All(inBag))
+            readBoxes(events, place);
+    }
+
     /// <summary>The net change per lockbox item id in this batch (lockboxes with no net change are left out).</summary>
     public static Dictionary<uint, int> Net(IEnumerable<SlotChange> changes)
     {

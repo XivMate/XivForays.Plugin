@@ -13,6 +13,51 @@ public sealed class ChecklistTests
     private static readonly Guid Track = new(3, 0, 0, new byte[8]);
 
     [Fact]
+    public void SaveGate_DragAndBurstPersistLatest()
+    {
+        var settings = new SaveGate();
+        var counts = new SaveGate();
+        var tracker = new ChecklistTracker();
+        var state = new ChecklistState();
+        var saves = new List<(int Value, int Count)>();
+        var live = 0;
+        void Save() => saves.Add((live, new ChecklistState(state.PersistedCounts()).Get(Level, 11)));
+
+        for (var i = 1; i <= 120; i++)
+        {
+            live = i;
+            if (settings.FinishEdit(true, false, false))
+                Save();
+            Assert.True(settings.Dirty);
+            Assert.Empty(saves);
+        }
+        if (settings.FinishEdit(false, true, false))
+            Save();
+        Assert.Single(saves);
+        for (var i = 1; i <= 20; i++)
+        {
+            var track = new Guid(i, 0, 0, new byte[8]);
+            Assert.Null(tracker.Note(Defeat() with { EnemyTrackId = track }));
+            var match = tracker.Note(Gain() with { DefeatTrackId = track })!.Value;
+            if (state.Increment(match.Level, match.TaskId))
+                counts.Mark();
+            Assert.Equal(i, state.Get(Level, 11));
+        }
+        if (counts.Take())
+            Save();
+        live = 42;
+        Assert.False(settings.FinishEdit(true, false, false));
+        if (settings.Take()) // closed during the drag
+            Save();
+        Assert.False(counts.Take());
+        Assert.False(settings.Take());
+        Assert.False(settings.FinishEdit(false, false, false));
+        Assert.Equal(new[] { (120, 0), (120, 20), (42, 20) }, saves);
+        Assert.True(settings.FinishEdit(false, false, true)); // checkbox
+        Assert.False(settings.Take());
+    }
+
+    [Fact]
     public void MarkStepsRoundTripForEveryLevelAndTask()
     {
         Assert.Equal(40, ChecklistTasks.MarkExperiment);

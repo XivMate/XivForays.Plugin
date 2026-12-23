@@ -36,9 +36,19 @@ internal sealed class ObserverLog : IDisposable
     private static ObserverLog? current;
     private readonly ObserverQueue? queue;
     private readonly Task? worker;
-    private volatile bool enabled = true;
+    private volatile bool enabled;
     private string? fileName;
     private long records;
+    private volatile bool full;
+
+    /// <summary>Job 2044C: names this build in the file and on screen. It is never sent; uploads keep revision 39.</summary>
+    public const string Build = "cluster-capture-2044C.2";
+    public static readonly long StatEveryMs = 60_000;
+
+    /// <summary>The file cap was reached. Nothing was deleted; recording is off.</summary>
+    public bool Full => full;
+    /// <summary>Extra numbers for the statistics line. Read on the writer thread.</summary>
+    public Func<string>? Statistics { get; set; }
 
     public ObserverLog(string? path, string version)
     {
@@ -59,7 +69,18 @@ internal sealed class ObserverLog : IDisposable
     public long Dropped => queue?.Dropped ?? 0;
     public long Records => Interlocked.Read(ref records);
 
-    public void Enqueue(string line) => queue?.Enqueue(line);
+    public void Enqueue(string line)
+    {
+        if (enabled)
+            queue?.Enqueue(line + ObserverGroup.Suffix());
+    }
+
+    /// <summary>For lines that already carry their message and group.</summary>
+    public void EnqueueRaw(string line)
+    {
+        if (enabled)
+            queue?.Enqueue(line);
+    }
 
     public static void Write(string line)
     {
@@ -142,7 +163,9 @@ internal sealed class ObserverLog : IDisposable
 
     private async Task Drain(string directory, string version, ObserverQueue pending, DateTimeOffset sessionUtc)
     {
-        var files = new ObserverFiles(directory, version, sessionUtc: sessionUtc);
+        var files = new ObserverFiles(directory, version, sessionUtc: sessionUtc, deleteOldest: false,
+            headerNote: $" capture={Build} commit={BuildInfo.Commit:x8}");
+        var nextStat = Environment.TickCount64 + StatEveryMs;
         try
         {
             while (await pending.Reader.WaitToReadAsync().ConfigureAwait(false))
@@ -152,7 +175,14 @@ internal sealed class ObserverLog : IDisposable
                     try
                     {
                         if (!files.Write(DateTimeOffset.UtcNow, line))
+                        {
                             pending.Drop();
+                            if (files.Full)
+                            {
+                                enabled = false;
+                                full = true;
+                            }
+                        }
                     }
                     catch (Exception)
                     {
@@ -164,6 +194,11 @@ internal sealed class ObserverLog : IDisposable
 
                 try
                 {
+                    if (Environment.TickCount64 >= nextStat)
+                    {
+                        nextStat = Environment.TickCount64 + StatEveryMs;
+                        files.Write(DateTimeOffset.UtcNow, StatLine(pending, "minute"));
+                    }
                     files.Flush();
                 }
                 catch (Exception)
@@ -175,8 +210,25 @@ internal sealed class ObserverLog : IDisposable
         }
         finally
         {
+            try
+            {
+                if (files.FileName != null)
+                    files.Write(DateTimeOffset.UtcNow, StatLine(pending, "close"));
+            }
+            catch (Exception)
+            {
+                // The count is best effort when the file cannot be written.
+            }
             CloseFiles(files);
         }
+    }
+
+    private string StatLine(ObserverQueue pending, string when)
+    {
+        var extra = "";
+        try { extra = Statistics?.Invoke() ?? ""; }
+        catch (Exception) { extra = " extra=failed"; }
+        return FormattableString.Invariant($"tick={CaptureKey.TickUs()} wall={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} hook=stat when={when} dropped={pending.Dropped} records={Records}{extra}");
     }
 
     private static void CloseFiles(ObserverFiles files)

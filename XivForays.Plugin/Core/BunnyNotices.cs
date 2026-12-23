@@ -74,7 +74,7 @@ internal sealed class BunnyNoticePairing
                 cofferTokens.RemoveAt(paired);
                 return;
             }
-            if (cofferTokens.Count >= NoticePairing.MaxTokens)
+            if (cofferTokens.Count >= FieldworkRows.BunnyNoticeCapacity)
                 cofferTokens.RemoveAt(0);
             cofferTokens.Add(notice);
             emit(notice);

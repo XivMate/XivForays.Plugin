@@ -168,20 +168,22 @@ internal static class QuestCapture
     public static uint[][] ActiveQuests(IEnumerable<QuestStep> steps) => steps
         .Take(FieldworkRows.ActiveQuestLimit).Select(step => new uint[] { step.Id, step.Sequence }).ToArray();
 
-    /// <summary>Read the selected quests only for eligible notices. The engagement on a pickup is decided separately at settlement.</summary>
-    public static Observation WithBozjaJournal(Observation record, Func<QuestStep[]?> readSteps, uint? encounterId = null)
+    /// <summary>Read the selected quests only for eligible notices. No engagement is inferred from a journal.</summary>
+    public static Observation WithBozjaJournal(Observation record, Func<QuestStep[]?> readSteps)
     {
         var kill = record.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(record.DefeatBy);
         if (!ForayZones.IsBozjaField(record.TerritoryId) || (!kill && record.Kind != ObservationKind.Loot))
             return record;
 
-        return record with
-        {
-            JournalQuests = readSteps()?.Select(step => new uint[] { step.Id, step.Sequence }).ToArray(),
-            EncounterId = kill ? encounterId : record.EncounterId
-        };
+        // readSteps returns only the open relic quests (from the whole accepted journal), or null when unreadable.
+        return record with { ActiveRelicQuests = readSteps()?.Select(step => step.Id).ToArray() };
     }
 
+    /// <summary>
+    /// Replaces the own name and the given names, whole or a part of them, in any capitals. Names have Latin letters
+    /// only, so only a Latin letter or digit next to a match makes it another word: Japanese, Chinese and Korean text
+    /// puts its own letters directly after a name. The own name is also found with the German genitive s.
+    /// </summary>
     public static string Redact(string text, string localName, IEnumerable<string> otherNames)
     {
         var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -191,10 +193,13 @@ internal static class QuestCapture
         if (replacements.Count == 0)
             return text;
 
-        var alternatives = string.Join("|", replacements.Keys.OrderByDescending(name => name.Length).Select(Regex.Escape));
-        const string wordCharacter = @"[\p{L}\p{M}\p{N}]";
-        return Regex.Replace(text, $"(?<!{wordCharacter})(?:{alternatives})(?!{wordCharacter})",
-            match => replacements.GetValueOrDefault(match.Value, "<player>"), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        const string wordCharacter = @"[0-9A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0300-\u036F\u1E00-\u1EFF]";
+        var alternatives = string.Join("|", replacements.OrderByDescending(entry => entry.Key.Length).Select(entry =>
+            Regex.Escape(entry.Key).Replace("'", "['\u2019]") +
+            (entry.Value == "<player>" ? $"(?=s?(?!{wordCharacter}))" : $"(?!{wordCharacter})")));
+        return Regex.Replace(text, $"(?<!{wordCharacter})(?:{alternatives})",
+            match => replacements.GetValueOrDefault(match.Value.Replace('\u2019', '\''), "<player>"),
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static void AddParts(string name, string replacement, Dictionary<string, string> replacements)
@@ -205,6 +210,13 @@ internal static class QuestCapture
         foreach (var part in name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             replacements.TryAdd(part, replacement);
     }
+
+    public static HashSet<string> SpeakerNames(IEnumerable<string> names) =>
+        names.Where(name => name.Length != 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static bool KnownSpeaker(string speaker, IReadOnlySet<string> names) =>
+        speaker.Length != 0 && (speaker.All(c => c is '?' or '？') ||
+            speaker.Length <= FieldworkRows.DialogueTextLimit && names.Contains(speaker));
 
     public static string CapDialogue(string text)
     {

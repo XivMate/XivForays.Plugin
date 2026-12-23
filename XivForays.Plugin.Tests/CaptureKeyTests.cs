@@ -12,6 +12,39 @@ public sealed class CaptureKeyCollection;
 public sealed class CaptureKeyTests
 {
     [Fact]
+    public void NoticeBudget_RejectsNoiseBeforeAllocation()
+    {
+        var net = new NoticeNet();
+        var reads = 0;
+        var contexts = 0;
+        void Row(uint territory, int i)
+        {
+            if (!net.BeginFallback(territory, i))
+                return;
+            reads++;
+            if (net.Accept((uint)(100000 + i), [i], i))
+            {
+                _ = CaptureKey.Stamp(new Observation());
+                contexts++;
+            }
+        }
+
+        CaptureKey.Reset(71);
+        for (var i = 0; i < 10000; i++)
+            Row(ForayZones.BozjanSouthernFront, i);
+        Assert.Equal(0, reads);
+        Assert.Equal(0, contexts);
+        for (var i = 10000; i < 11000; i++)
+            Row(ForayZones.EurekaAnemos, i);
+        Assert.Equal(12, reads);
+        Assert.Equal(12, contexts);
+        Assert.Equal(11013, CaptureKey.Next());
+        Row(ForayZones.EurekaAnemos, 60000);
+        Assert.Equal(13, contexts);
+        CaptureKey.Reset();
+    }
+
+    [Fact]
     public void SequenceStartsAtOneAndIncreasesAcrossThreads()
     {
         CaptureKey.Reset(71);

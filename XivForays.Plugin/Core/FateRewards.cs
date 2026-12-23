@@ -18,6 +18,13 @@ internal readonly record struct RewardItem(uint ItemId, uint Amount, byte Flags)
     /// the currency with no "You obtain" line.
     /// </summary>
     public bool IsCurrency => (Flags & 64) != 0;
+
+    /// <summary>
+    /// Occult Crescent knowledge (45041) and phantom job EXP (45042). The window lists them as items with a flag byte that
+    /// changes from window to window. They never arrive as a pickup: their own notices (kind 23, rows 10952 and 10953) prove the gain.
+    /// </summary>
+    public bool IsOccultExp => IsOccultExpItem(ItemId);
+    public static bool IsOccultExpItem(uint item) => item is 45041 or 45042;
 }
 
 /// <summary>Why a listed reward was not received (kind 24 notReceived, third number).</summary>
@@ -172,6 +179,9 @@ internal sealed class FateRewardTracker
         public bool? InsideRadius { get; set; }
         public byte? FateLevel { get; set; }
         public RewardWindowRead? Window { get; set; }
+
+        /// <summary>The own mettle buffs when the reward window was read. Null when that read failed.</summary>
+        public int[][]? MettleBuffs { get; set; }
         public byte? Job { get; set; }
         public byte? JobLevel { get; set; }
         public byte Group { get; set; }
@@ -201,6 +211,7 @@ internal sealed class FateRewardTracker
     private readonly List<(Guid Visit, long AtMs)> uniqueNotices = new();
 
     public int PendingCount => pending.Count;
+    internal int NoticeCount => loot.Count + fullNotices.Count + cappedNotices.Count + uniqueNotices.Count;
     public event Action<FateExpCompletion>? ExpCompletion;
 
     /// <summary>
@@ -215,9 +226,17 @@ internal sealed class FateRewardTracker
     /// (1232, 1233), which are never FATE reward items.
     /// </summary>
     public static bool IsRewardLoot(Observation record) =>
+        !ForayZones.IsBozjaField(record.TerritoryId) &&
+        !(ForayZones.IsOccultCrescent(record.TerritoryId) && record.LootSource == (byte)LootSource.CriticalEngagement) &&
         record.Kind == ObservationKind.Loot && record.GameId != FieldworkRows.GilItemId &&
-        !(record.NoticeRow is { } row && LogNotices.IsKillDropRow(row)) &&
+        !(record.NoticeRow is { } row && (LogNotices.IsKillDropRow(row) && !IsOccultFateItem(record) ||
+            // An Occult Crescent payout is one pickup record. The FATE record never repeats it.
+            ForayZones.IsOccultCrescent(record.TerritoryId) && LogNotices.IsOccultPayRow(row))) &&
         record.DefeatTrackId == null && record.DefeatBy == null && record.PktVerdict != (byte)LinkVerdict.Linked;
+
+    // The award packets named the FATE of this item.
+    private static bool IsOccultFateItem(Observation record) => ForayZones.IsOccultCrescent(record.TerritoryId) &&
+        record.LootSource == (byte)LootSource.Skirmish && record.FateRewardId != null && record.PktSeq != null;
 
     /// <summary>
     /// A FATE reached an end state (kind 7 observation). <paramref name="insideRadius"/>: the player stood inside the
@@ -242,7 +261,7 @@ internal sealed class FateRewardTracker
 
     /// <summary>Notes a reward window and returns whether it is the first accepted read for the pending reward.</summary>
     public bool NoteWindow(Observation context, RewardWindowRead window, byte? fateLevel, byte? job, byte? jobLevel,
-        byte group)
+        byte group, int[][]? mettleBuffs = null)
     {
         if (!window.IsPlausible)
             return false;
@@ -257,6 +276,7 @@ internal sealed class FateRewardTracker
             return false;
         }
         p.Window = window;
+        p.MettleBuffs = mettleBuffs;
         p.WindowMs = context.ObservedAtMs;
         p.FateLevel ??= fateLevel;
         Player(p, job, jobLevel, group);
@@ -272,7 +292,7 @@ internal sealed class FateRewardTracker
     /// </summary>
     public void NoteLoot(Observation lootNotice)
     {
-        if (lootNotice.GameId is not { } item || item == 0)
+        if (ForayZones.IsBozjaField(lootNotice.TerritoryId) || lootNotice.GameId is not { } item || item == 0)
             return;
         var packetRow = lootNotice.NoticeRow is { } row && LogNotices.IsPacketLootRow(row);
         loot.Add(new LootNotice(lootNotice.VisitId, lootNotice.NoticeRow, item,
@@ -292,15 +312,22 @@ internal sealed class FateRewardTracker
     /// <summary>Finishes every record whose reward period is over.</summary>
     public void Tick(long nowMs, Action<Observation> emit)
     {
-        Assign(p => nowMs >= Due(p));
-        var overlaps = Overlaps();
-        foreach (var key in pending.Where(kv => nowMs >= Due(kv.Value)).OrderBy(kv => kv.Value.AnchorMs)
-                     .Select(kv => kv.Key).ToList())
-            Finish(key, overlaps[key], emit);
-        loot.RemoveAll(l => nowMs - l.AtMs > KeepLootMs);
-        fullNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
-        cappedNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
-        uniqueNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
+        try
+        {
+            Assign(p => nowMs >= Due(p));
+            var overlaps = Overlaps();
+            foreach (var key in pending.Where(kv => nowMs >= Due(kv.Value)).OrderBy(kv => kv.Value.AnchorMs)
+                         .Select(kv => kv.Key).ToList())
+                Finish(key, overlaps[key], emit);
+        }
+        finally
+        {
+            // Give a delayed tick its usual chance to assign loot before expiring any evidence.
+            loot.RemoveAll(l => nowMs - l.AtMs > KeepLootMs);
+            fullNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
+            cappedNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
+            uniqueNotices.RemoveAll(f => nowMs - f.AtMs > KeepLootMs);
+        }
     }
 
     /// <summary>Left the zone or instance: every record of another visit is finished now, with what it has.</summary>
@@ -411,7 +438,7 @@ internal sealed class FateRewardTracker
     }
 
     private static bool FitsRewardPeriod(LootNotice notice, Pending reward) =>
-        notice.Visit == reward.Context.VisitId &&
+        !ForayZones.IsBozjaField(reward.Context.TerritoryId) && notice.Visit == reward.Context.VisitId &&
         notice.AtMs >= reward.AnchorMs - PreMs && notice.AtMs <= reward.AnchorMs + PostMs;
 
     private static long ListedQuantity(RewardWindowRead? window, uint item) =>
@@ -466,7 +493,10 @@ internal sealed class FateRewardTracker
         int[][]? notReceived = null;
         int[][]? currencyPaid = null;
         int[][]? notInWindow = null;
-        if (window != null)
+        // The field window lists rewards. Neither delivery nor a per-item failure
+        // follows from listing, a missing cap line or a nearby inventory-full notice.
+        var field = ForayZones.IsBozjaField(p.Context.TerritoryId);
+        if (window != null && !field)
         {
             // Items the notices gave that the window does not list at all (a longer or different window than the rows read).
             var listedIds = window.Items.Select(i => i.ItemId).Concat(window.ExtraItems.Select(i => i.ItemId)).ToHashSet();
@@ -474,10 +504,13 @@ internal sealed class FateRewardTracker
                 .Select(g => new[] { (int)g.Key, (int)Math.Min(int.MaxValue, g.Sum(r => (long)r.Quantity)) }).ToArray();
             // Currency rows (the window's left side, flag 64) are paid straight into the currency: received unless
             // the "cannot carry any more" notice names that currency. Item rows are received only by a notice.
-            var currency = window.Items.Where(i => i.IsCurrency).GroupBy(i => i.ItemId)
+            var occult = ForayZones.IsOccultCrescent(p.Context.TerritoryId);
+            var items = occult ? window.Items.Where(i => !i.IsOccultExp).ToArray() : window.Items;
+            var currency = items.Where(i => !occult && i.IsCurrency).GroupBy(i => i.ItemId)
                 .ToDictionary(g => g.Key, g => g.Sum(i => (long)i.Amount));
-            var wanted = window.Items.Where(i => !i.IsCurrency)
-                .Concat(window.ExtraItems.Select(e => new RewardItem(e.ItemId, e.Amount, 0)))
+            var wanted = items.Where(i => occult || !i.IsCurrency)
+                .Concat(window.ExtraItems.Where(e => !occult || !RewardItem.IsOccultExpItem(e.ItemId))
+                    .Select(e => new RewardItem(e.ItemId, e.Amount, 0)))
                 .GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Sum(i => (long)i.Amount));
             var got = p.Received.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Sum(r => (long)r.Quantity));
             int Reason(uint item) => capped.Contains(item) ? NotReceivedReason.Capped
@@ -527,10 +560,11 @@ internal sealed class FateRewardTracker
             RewardCurrency = window?.Currency,
             RewardItems = window?.Items.Select(i => new[] { (int)i.ItemId, (int)i.Amount, (int)i.Flags }).ToArray(),
             RewardExtraItems = window?.ExtraItems.Select(i => new[] { (int)i.ItemId, (int)i.Amount }).ToArray(),
-            ReceivedItems = received,
+            ReceivedItems = field ? null : received,
             NotReceived = notReceived,
             CurrencyPaid = currencyPaid,
             ReceivedNotInWindow = notInWindow,
+            MettleBuffs = field ? p.MettleBuffs : null,
             RewardZone = ZoneFlag(p.Context.TerritoryId),
             InventoryFullNotices = (byte)Math.Min(fullCount, byte.MaxValue),
             OverlapCount = (byte)Math.Min(overlap, byte.MaxValue)

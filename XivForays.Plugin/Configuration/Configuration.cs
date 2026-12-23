@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Dalamud.Configuration;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Configuration;

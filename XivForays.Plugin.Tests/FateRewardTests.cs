@@ -560,6 +560,39 @@ public class FateRewardTests
         Assert.Equal([[(int)Poetics, 111]], r.CurrencyPaid);
     }
 
+    // The phantom EXP flag bytes recorded in South Horn windows of these FATEs. The rest of each window is a fixture.
+    [Theory]
+    [InlineData(1977u, 114, true)]
+    [InlineData(1968u, 162, false)]
+    [InlineData(1964u, 98, false)]
+    [InlineData(1963u, 130, false)]
+    public void OccultExpRowsAreNeitherMissingNorPaidItems(uint fate, int flags, bool notes)
+    {
+        const uint zone = ForayZones.SouthHorn;
+        var r = Assert.Single(Run(t =>
+        {
+            t.NoteEnd(End(fate, T0) with { TerritoryId = zone }, 20, true, 37, 100, 1);
+            t.NoteWindow(Context(T0 + 400) with { TerritoryId = zone }, RewardWindowRead.FromFields(fate, true, 0, 0, 0, 0, 0, 0,
+                [new RewardItem(45041, 0, 178), new RewardItem(45042, 160, (byte)flags)],
+                notes ? [new RewardItem(47738, 1, 0), new RewardItem(45042, 160, 0)] : []), 20, 37, 100, 1);
+        }));
+        Assert.Empty(r.CurrencyPaid!);
+        Assert.Equal(notes ? [[47738, 1, NotReceivedReason.Unknown]] : [], r.NotReceived!);
+        Assert.Equal([[45041, 0, 178], [45042, 160, flags]], r.RewardItems);
+    }
+
+    [Fact]
+    public void ARecordingChangeTakesBackAWaitingReward()
+    {
+        Assert.Empty(Run(t =>
+        {
+            t.NoteEnd(End(Louhi, T0), 35, true, 37, 80, 1);
+            t.NoteWindow(Context(T0 + 400), WithCurrency(Louhi, 0, 111), 35, 37, 80, 1);
+            Pay(t, T0);
+            t.Clear();
+        }));
+    }
+
     [Fact]
     public void CurrencyAtItsCapIsNotReceivedWithReasonCapped()
     {
@@ -679,7 +712,7 @@ public class FateRewardTests
     }
 
     [Fact]
-    public void ABozjaFateWithoutTheWindowKeepsTheNotices()
+    public void ABozjaFateWithoutTheWindowKeepsOnlyTheEnd()
     {
         var records = Run(t =>
         {
@@ -694,7 +727,35 @@ public class FateRewardTests
         Assert.False(document.RootElement.TryGetProperty("rewardElementalExperience", out _));
         Assert.Null(r.NotReceived);
         Assert.Null(r.ReceivedNotInWindow);
-        Assert.Equal(2, r.ReceivedItems!.Length);
+        Assert.Null(r.ReceivedItems);
+    }
+
+    [Theory]
+    [InlineData(920u, true)]
+    [InlineData(975u, false)]
+    public void FieldListingsDoNotProveDeliveryOrFailureEvenWithALookalikeLine(uint zone, bool capVisible)
+    {
+        var r = Assert.Single(Run(t =>
+        {
+            t.NoteEnd(InZone(End(Louhi, T0), zone), 35, true, 37, 80, 1);
+            t.NoteWindow(InZone(Context(T0 + 100), zone), WithCurrency(Louhi, 0, 111), 35, 37, 80, 1);
+            var line = InZone(Loot(Lockbox, 9, T0 + 200), zone) with { NoticeRow = null };
+            Assert.False(FateRewardTracker.IsRewardLoot(line));
+            t.NoteLoot(line);
+            t.NoteLoot(line with { NoticeRow = 2072, FateRewardId = Louhi });
+            t.NoteInventoryFull(Visit, T0 + 300);
+            t.NoteUnique(Visit, T0 + 300);
+            if (capVisible) t.NoteCapped(Visit, Poetics, T0 + 300);
+        }));
+        Assert.True(r.RewardEndSeen);
+        Assert.True(r.RewardWindowSeen);
+        Assert.NotEmpty(r.RewardItems!);
+        Assert.NotEmpty(r.RewardExtraItems!);
+        Assert.Equal((byte)1, r.InventoryFullNotices);
+        Assert.Null(r.ReceivedItems);
+        Assert.Null(r.NotReceived);
+        Assert.Null(r.ReceivedNotInWindow);
+        Assert.Null(r.CurrencyPaid);
     }
 
     [Fact]

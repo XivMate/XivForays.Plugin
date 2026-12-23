@@ -19,15 +19,16 @@ using XivMate.DataGathering.Forays.Dalamud.Core;
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 /// <summary>
-/// The optional collector overlay (General, "Collector overlay"; everything off by default). Downloads the public
-/// coverage file of the current Eureka field zone (anonymous, see <see cref="HttpCoverageFetcher"/>), follows the
+/// The optional collector overlay. Downloads the public
+/// coverage file of the current supported field zone (anonymous, see <see cref="HttpCoverageFetcher"/>), follows the
 /// existing 500 ms enemy scan through <see cref="CollectorSession"/>, and draws a small window plus projected labels
 /// on the ImGui background draw list. Read-only and passive: no targeting, movement, input, packets, camera, VFX or
-/// waymarks. Nothing is sent. With the master switch off it holds no timer, no scan hook and no download.
+/// waymarks. Nothing is sent. With all three displays off it holds no timer, no scan hook and no download.
 /// </summary>
 internal sealed class CollectorOverlayService : IDisposable
 {
     private const int TickMs = 500;
+    private const uint NeedsDataColour = 0xFF7FE07Fu;
     private const int MaxEmpty = 32;
     private const int MaxDeathRows = 5;
     private const int RingSegments = 48;
@@ -52,11 +53,12 @@ internal sealed class CollectorOverlayService : IDisposable
     private readonly SchedulerService scheduler;
     private readonly IPluginLog log;
     private readonly IDalamudPluginInterface pluginInterface;
-    private readonly CollectorSession session = new();
+    private readonly MemoryCoverageStore coverageFiles = new();
+    private readonly CollectorSession session;
+    private readonly ConfirmationUploads uploads;
     private readonly HashSet<uint> activeFates = new();
     private readonly Dictionary<byte, string> weatherNames = new();
-    private readonly Dictionary<string, ConditionState> conditionStates = new(StringComparer.Ordinal);
-    private bool night;
+    private readonly SpawnConditions conditions = new();
     private readonly ListRow[] rows = new ListRow[OverlayRates.MaxListRows];
     private readonly CoveragePoint?[] nearest = new CoveragePoint?[OverlayRates.MaxListRows];
     private readonly float[] nearestDistance = new float[OverlayRates.MaxListRows];
@@ -72,18 +74,31 @@ internal sealed class CollectorOverlayService : IDisposable
     private readonly Vector3[] packPoints = new Vector3[PackWatch.MaxPoints];
     private readonly bool[] packApproximate = new bool[PackWatch.MaxPoints];
     private readonly SpawnLabels labels = new();
-    private readonly MapPoint[] mapPoints = new MapPoint[MapRates.MaxMaxMarkers];
-    private readonly MapPointByDistance mapOrder = new();
+    private readonly LiveFieldMarkers liveMarkers = new();
+    private readonly OverlayDiagnostics diagnostics = new();
+    private string mapEmptyReason = "preparing";
+    private string emptyReason = "no candidates";
+    private bool updateFailed;
+    private readonly MapPoint[] standardPoints = new MapPoint[MapRates.MaxMaxMarkers];
+    private MapPoint[] bozjaPoints = [];
+    private MapPoint[] mapPoints = [];
+    private readonly BozjaCamps camps = new();
+    private readonly BozjaCamps.Camp[] visibleCamps = new BozjaCamps.Camp[BozjaCamps.Limit];
+    private readonly int[] visibleSingles = new int[MapRates.MaxMaxMarkers];
+    private bool mapVisible;
     private readonly Dictionary<string, string> pendingTimers = new(StringComparer.Ordinal);
     private int mapPointCount;
     private int mapPicked = -1;
     private string mapLine = "";
-    private string mapHoverKey = "";
+    private int mapHoverIndex = -1;
+    private BozjaCamps.Camp? mapHoverCamp;
     private string mapHoverText = "";
     private long mapHoverTick;
     private bool mapWasOpen;
     private int packCount;
-    private PackStatus pack;
+    private readonly OverlayErrorLimiter errors = new();
+    private readonly MapSheetRetry sheetRetry = new();
+    private PackStatus pack = PackStatus.Empty;
     private float packY;
     private long unixNow;
     private long tickNow;
@@ -115,7 +130,7 @@ internal sealed class CollectorOverlayService : IDisposable
 
     public CollectorOverlayService(Plugin plugin, IClientState clientState, IObjectTable objectTable, IGameGui gameGui,
         ICondition condition, IDataManager dataManager, IFateTable fateTable, ForayService forayService,
-        EnemyTrackingService enemies, SchedulerService scheduler, IPluginLog log, IDalamudPluginInterface pluginInterface)
+        EnemyTrackingService enemies, ObservationService observations, SchedulerService scheduler, IPluginLog log, IDalamudPluginInterface pluginInterface)
     {
         this.plugin = plugin;
         this.clientState = clientState;
@@ -126,6 +141,8 @@ internal sealed class CollectorOverlayService : IDisposable
         this.fateTable = fateTable;
         this.forayService = forayService;
         this.enemies = enemies;
+        uploads = observations.Confirmations;
+        session = new CollectorSession(uploads);
         this.scheduler = scheduler;
         this.log = log;
         this.pluginInterface = pluginInterface;
@@ -143,7 +160,7 @@ internal sealed class CollectorOverlayService : IDisposable
         BaldesionArsenal
     }
 
-    /// <summary>Applies the settings: the master switch starts or stops all overlay work.</summary>
+    /// <summary>Applies the settings: the first display starts the overlay and the last one stops it.</summary>
     public void ApplyConfig(Configuration.Configuration configuration)
     {
         features = configuration.OverlayFeatures;
@@ -152,8 +169,12 @@ internal sealed class CollectorOverlayService : IDisposable
             ticking = true;
             enemies.OverlayFaulted = false;
             fetcher ??= new HttpCoverageFetcher(pluginInterface.Manifest.AssemblyVersion.ToString());
-            var cache = Path.Combine(pluginInterface.GetPluginConfigDirectory(), "coverage-cache");
-            feed = new CoverageFeed(fetcher, new FileCoverageStore(cache));
+            feed = new CoverageFeed(fetcher, coverageFiles)
+            {
+#if XIVFORAYS_DEV
+                OpenLocal = CoverageFeed.OpenDevFile
+#endif
+            };
             scheduler.ScheduleOnFrameworkThread(Tick, TickMs);
         }
         else if (!features.Enabled && ticking)
@@ -163,15 +184,32 @@ internal sealed class CollectorOverlayService : IDisposable
 
         session.LocalOverrides = features.LocalConfirm;
         session.PackEnabled = features.PackWatch;
+        session.PackEveryoneNearby = features.PackEveryoneNearby;
         session.PackRadius = features.PackRadius;
         if (!features.PackWatch)
+        {
             session.Pack.Clear();
-        enemies.Overlay = features.NeedsScan ? session : null;
+            pack = PackStatus.Empty;
+            packCount = 0;
+        }
+
+        if (!features.DrawWindow)
+            pinnedKey = null;
+        UpdateScan();
+    }
+
+    private void UpdateScan()
+    {
+        enemies.Overlay = features.NeedsScan && support == ZoneSupport.Supported && !enemies.OverlayFaulted ? session : null;
     }
 
     private void Stop()
     {
         ticking = false;
+        mapVisible = false;
+        support = ZoneSupport.None;
+        hasPlayer = false;
+        flashUntilMs = 0;
         scheduler.CancelScheduledTask(Tick);
         enemies.Overlay = null;
         feed?.Stop();
@@ -180,7 +218,7 @@ internal sealed class CollectorOverlayService : IDisposable
         session.SetSnapshot(null);
         pinnedKey = null;
         rowCount = emptyCount = deathRowCount = packCount = mapPointCount = 0;
-        pack = default;
+        pack = PackStatus.Empty;
         selected = default;
         pendingTimers.Clear();
     }
@@ -192,17 +230,26 @@ internal sealed class CollectorOverlayService : IDisposable
         try
         {
             TickCore(Environment.TickCount64);
+            updateFailed = false;
         }
         catch (Exception ex)
         {
-            log.Warning($"Collector overlay update failed ({ex.GetType().Name}).");
+            updateFailed = true;
+            ReportFailure("update", ex);
         }
+    }
+
+    private void ReportFailure(string stage, Exception error)
+    {
+        if (errors.ShouldWrite(Environment.TickCount64, out var suppressed))
+            log.Warning($"Collector overlay {stage} failed ({error.GetType().Name}, {suppressed} suppressed).");
     }
 
     private void TickCore(long now)
     {
         if (feed == null)
             return;
+        hasPlayer = false;
         tickNow = now;
         unixNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         territory = clientState.IsLoggedIn ? clientState.TerritoryType : 0u;
@@ -210,50 +257,62 @@ internal sealed class CollectorOverlayService : IDisposable
         // A new visit (zone change, new instance) or an unsupported map: no state is carried over.
         if (visitId != forayService.VisitId || support != ZoneSupport.Supported)
         {
-            if (visitId != forayService.VisitId)
-                pinnedKey = null;
+            pinnedKey = null;
+            flashUntilMs = 0;
+            confirmLine = "";
             visitId = forayService.VisitId;
             session.Clear();
         }
 
-        // The scan feeds the session only on a supported field map (no work in the Arsenal, Bozja or the Crescent).
-        enemies.Overlay = features.NeedsScan && support == ZoneSupport.Supported && !enemies.OverlayFaulted ? session : null;
+        UpdateScan();
         feed.Tick(now, support == ZoneSupport.Supported ? territory : 0u);
-        session.SetSnapshot(feed.Snapshot);
-        var local = objectTable.LocalPlayer;
-        hasPlayer = local != null;
-        if (local != null)
-            player = local.Position;
-
+        session.SetSnapshot(feed.SnapshotForOverlay(now));
         statusLine = support switch
         {
             ZoneSupport.NotAvailable => "Coverage not available for this zone.",
             ZoneSupport.BaldesionArsenal => "Coverage not available here (Baldesion Arsenal).",
             ZoneSupport.Supported when enemies.OverlayFaulted =>
-                "Live feedback stopped after an error. Turn the overlay off and on again.",
+                "Live feedback stopped after an error. Turn all three displays off, then turn one back on.",
             ZoneSupport.Supported when features.NeedsScan && !session.ScanActive(now) =>
-                "Recording paused: live feedback needs Crowdsource data and Record in Eureka.",
+                territory == ForayZones.SouthHorn
+                    ? "Live feedback needs Crowdsource data and recording in Occult Crescent."
+                    : ForayZones.IsLiveCatalogueField(territory)
+                    ? "Live feedback needs Crowdsource data and recording in Bozja."
+                    : "Live feedback needs Crowdsource data and recording in Eureka.",
             _ => ""
         };
-        feedLine = support != ZoneSupport.Supported ? "" : FeedText(feed, now);
-        if (support != ZoneSupport.Supported || !hasPlayer)
+        feedLine = support != ZoneSupport.Supported ? "" :
+#if XIVFORAYS_DEV
+            LiveOnly && territory == ForayZones.SouthHorn ? "South Horn (dev): showing live records from this session" :
+            feed.State == CoverageFeedState.LocalDev ? "Coverage: local dev file" :
+#endif
+            LiveOnly && ForayZones.IsLiveCatalogueField(territory) ? "Bozja: live markers only (no spawn catalogue yet)" :
+            session.Snapshot is { Points.Count: 0 } ? "Global coverage unavailable (empty catalogue): local feedback only." :
+            FeedText(feed, now);
+        if (support != ZoneSupport.Supported || objectTable.LocalPlayer is not { } local)
         {
             rowCount = emptyCount = deathRowCount = packCount = mapPointCount = 0;
-            pack = default;
+            pack = PackStatus.Empty;
             selected = default;
             return;
         }
 
-        if (features.Conditions || features.Map)
+        player = local.Position;
+        hasPlayer = true;
+        var prepareMap = features.Map && mapVisible;
+        if (session.Snapshot != null && (features.Conditions || features.ListSpawnsNow || features.EmptyPoints || prepareMap))
             ReadConditions();
         BuildDeaths(now);
+        liveMarkers.PrepareCatalogue(session, territory, now);
         BuildNearest();
         BuildSelected(now);
         BuildPointerText();
         BuildConfirmations(now);
         BuildPack(now);
-        BuildMap();
+        BuildMarkers(prepareMap);
     }
+
+    private bool LiveOnly => LiveFieldMarkers.Applies(territory, session.Snapshot);
 
     private void BuildPointerText()
     {
@@ -276,7 +335,7 @@ internal sealed class CollectorOverlayService : IDisposable
     private void BuildPack(long now)
     {
         packCount = 0;
-        pack = default;
+        pack = PackStatus.Empty;
         if (!features.PackWatch)
             return;
         var watch = session.Pack;
@@ -319,7 +378,7 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         if (zone == 0 || !ForayZones.IsForayTerritory(zone))
             return ZoneSupport.None;
-        if (CoverageFeed.ZoneName(zone) == null)
+        if (CoverageFeed.ZoneName(zone) == null && !ForayZones.IsLiveCatalogueField(zone))
             return ZoneSupport.NotAvailable;
         if (mapId == 0)
             return ZoneSupport.None;
@@ -352,8 +411,7 @@ internal sealed class CollectorOverlayService : IDisposable
             activeFates.Add(fate.FateId);
         var weather = WeatherManager.Instance();
         weatherId = weather == null ? (byte)0 : weather->GetCurrentWeather();
-        night = ConditionCheck.IsNight(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        conditionStates.Clear();
+        conditions.Refresh(ConditionCheck.WeatherFor(territory, unixNow, WeatherName()), ConditionCheck.IsNight(unixNow), activeFates);
     }
 
     private string? WeatherName()
@@ -370,26 +428,11 @@ internal sealed class CollectorOverlayService : IDisposable
         return name.Length == 0 ? null : name;
     }
 
-    private ConditionState ConditionOf(CoveragePoint point) =>
-        features.Conditions ? EvaluateCondition(point) : ConditionState.Unknown;
-
-    /// <summary>The condition now (night, weather, FATE), whether or not box 8 is ticked (the map filter uses it).</summary>
-    private ConditionState EvaluateCondition(CoveragePoint point)
-    {
-        if (!conditionStates.TryGetValue(point.Condition, out var state))
-        {
-            state = ConditionCheck.Evaluate(point.Condition, ConditionCheck.WeatherFor(territory, unixNow, WeatherName()), night, activeFates);
-            if (conditionStates.Count < 256)
-                conditionStates[point.Condition] = state;
-        }
-
-        return state;
-    }
-
     private void BuildNearest()
     {
         rowCount = 0;
         emptyCount = 0;
+        emptyReason = "no candidates";
         var snapshot = session.Snapshot;
         if (snapshot == null)
             return;
@@ -404,19 +447,27 @@ internal sealed class CollectorOverlayService : IDisposable
         var display2 = features.DisplayYalms * features.DisplayYalms;
         foreach (var point in snapshot.Points)
         {
+            if (!point.CanGuide)
+                continue;
             var status = session.StatusOf(point, out _);
-            if (status == CoverageStatus.Confirmed)
+            if (status == CoverageStatus.Confirmed && !liveMarkers.TryGetNeed(point, out _))
                 continue;
             var dx = point.X - player.X;
             var dz = point.Z - player.Z;
             var d2 = dx * dx + dz * dz;
             var picked = point.Key == pinnedKey;
-            if (want > 0 && SpawnsNow.Shows(features.ListSpawnsNow, EvaluateCondition(point), picked))
+            if (want > 0 && conditions.Shows(features.ListSpawnsNow, point, picked))
                 Insert(point, MathF.Sqrt(d2), want);
-            if (features.EmptyPoints && emptyCount < MaxEmpty && d2 <= display2 && point.HeightKnown && !session.IsOccupied(point) &&
-                SpawnsNow.Shows(features.WorldSpawnsNow, EvaluateCondition(point), picked))
+            if (features.EmptyPoints && emptyCount < MaxEmpty && !session.IsOccupied(point))
             {
-                var greyed = ConditionOf(point) == ConditionState.Unavailable;
+                var skip = OverlayDiagnostics.EmptyGate(d2 <= display2, point.HeightKnown,
+                    point.HeightKnown && d2 <= display2 && conditions.Shows(features.WorldSpawnsNow, point, picked));
+                if (skip != null)
+                {
+                    emptyReason = skip;
+                    continue;
+                }
+                var greyed = conditions.Evaluate(point) == ConditionState.Unavailable;
                 empty[emptyCount++] = new EmptyMarker(point.Key, new Vector3(point.X, point.Y, point.Z), status,
                     point.Status == CoverageStatus.WalkPast, greyed, point.Key == pinnedKey);
             }
@@ -452,16 +503,18 @@ internal sealed class CollectorOverlayService : IDisposable
     private void Fill(ListRow row, CoveragePoint point, float distance)
     {
         var status = session.StatusOf(point, out var local);
-        var condition = ConditionOf(point);
+        var condition = conditions.Evaluate(point);
         row.Key = point.Key;
         row.Name = NameOf(point.Name, point.BnpcId);
         row.PinnedName = "> " + row.Name;
-        row.Status = (local != null ? "Confirmed locally" : CoverageStatusMap.Label(status)) +
+        var live = liveMarkers.TryGetNeed(point, out var need);
+        row.Status = (live ? LiveFieldMarkers.Label(need, true) :
+                     local != null ? "Confirmed locally" : CoverageStatusMap.Label(status)) +
                      (point.Qualifier != CoverageQualifier.None ? " (" + CoverageStatusMap.QualifierText(point.Qualifier) + ")" : "") +
                      (point.HeightKnown ? "" : ", height uncertain");
-        row.Colour = CoverageStatusMap.Colour(status);
+        row.Colour = CoverageStatusMap.Colour(live ? need : status);
         row.Distance = distance.ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(point.X - player.X, point.Z - player.Z);
-        row.Condition = features.Conditions ? point.Condition + (condition == ConditionState.Unavailable ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "") : "";
+        row.Condition = point.Condition + (condition == ConditionState.Unavailable ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "");
         row.Greyed = condition == ConditionState.Unavailable;
     }
 
@@ -480,21 +533,9 @@ internal sealed class CollectorOverlayService : IDisposable
             var row = deathRows[deathRowCount++];
             var point = death.PointKey != null && session.Snapshot?.ByKey.TryGetValue(death.PointKey, out var p) == true ? p : null;
             row.Anchor = death.Anchor;
-            row.Name = NameOf(point?.Name ?? "", death.BnpcId);
+            row.Name = LiveOnly ? (death.Caption.Length == 0 ? "Enemy" : death.Caption) : NameOf(point?.Name ?? "", death.BnpcId);
             row.Who = death.DefeatBy switch { 1 => "Your kill", 2 => "Party kill", _ => "Observed death" };
-            if (death.FateBound)
-            {
-                row.Timer = "FATE enemy: no timer";
-                row.Basis = "";
-                row.BasisText = "";
-            }
-            else
-            {
-                var estimate = RespawnTable.For(point?.BnpcId ?? death.BnpcId, point?.Condition ?? "", territory);
-                row.Timer = RespawnTimer.Text(territory, point?.Condition ?? "", estimate, Unix(death.DiedAtMs), unixNow, out var remaining);
-                row.Basis = RespawnTimer.Basis(estimate);
-                row.BasisText = row.Basis.Length == 0 || remaining < 0 ? "" : "(" + row.Basis + ")";
-            }
+            row.Timer = RespawnTimer.ForDeath(territory, death, point, Unix(death.DiedAtMs), unixNow);
 
             row.Lost = WatchRules.ContinuityLost(death.MaxPlayerDistance);
             row.Approximate = death.AnchorApproximate;
@@ -519,7 +560,7 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         selected = default;
         CoveragePoint? point = null;
-        if (pinnedKey != null && session.Snapshot?.ByKey.TryGetValue(pinnedKey, out var pinned) == true)
+        if (pinnedKey != null && session.Snapshot?.ByKey.TryGetValue(pinnedKey, out var pinned) == true && pinned.CanGuide)
             point = pinned;
         DeathRow? death = null;
         for (var i = 0; i < deathRowCount; i++)
@@ -531,7 +572,7 @@ internal sealed class CollectorOverlayService : IDisposable
             }
         }
 
-        if (point == null && death?.Key != null && session.Snapshot?.ByKey.TryGetValue(death.Key, out var byDeath) == true)
+        if (point == null && death?.Key != null && session.Snapshot?.ByKey.TryGetValue(death.Key, out var byDeath) == true && byDeath.CanGuide)
             point = byDeath;
         if (point == null && death == null && nearest[0] != null && session.Snapshot?.ByKey.TryGetValue(nearest[0]!.Key, out var first) == true)
             point = first;
@@ -546,14 +587,21 @@ internal sealed class CollectorOverlayService : IDisposable
         var stood = heightKnown && session.Meter.StoodWithin(anchor, OverlayRates.WatchYalms, now);
         var advice = WatchRules.Advice(distance, stood);
         var status = point != null ? session.StatusOf(point, out _) : CoverageStatus.Unknown;
+        var label = point != null ? CoverageStatusMap.Label(status) :
+            death is { Unmatched.Length: > 0 } ? death.Unmatched : "Unmatched point";
+        if (point != null && liveMarkers.TryGetNeed(point, out var need))
+        {
+            status = need;
+            label = LiveFieldMarkers.Label(need, false);
+        }
         selected = new Target(true, point?.Key, anchor, heightKnown,
             NameOf(point?.Name ?? death?.Name ?? "", point?.BnpcId ?? 0) + (pinnedKey != null && point?.Key == pinnedKey ? " (pinned)" : ""),
-            point != null ? CoverageStatusMap.Label(status) : death is { Unmatched.Length: > 0 } ? death.Unmatched : "Unmatched point",
+            label,
             CoverageStatusMap.Colour(status),
             distance.ToString("0", CultureInfo.InvariantCulture) + " / 80 y" + (heightKnown ? "" : " (horizontal, height uncertain)"),
             heightKnown ? session.Meter.WithinMs(anchor, OverlayRates.WatchYalms, now) / 5000f : 0f,
             WatchRules.Text(advice) + (death != null && death.Lost ? " | Respawn-watch continuity lost" : ""),
-            death != null ? "Respawn " + death.Timer + (death.Note.Length > 0 ? " (location " + death.Note + ")" : "") : "",
+            death != null ? (ForayZones.IsLiveCatalogueField(territory) ? "" : "Respawn ") + death.Timer + (death.Note.Length > 0 ? " (location " + death.Note + ")" : "") : "",
             point is { PhotoNeeded: true } ? (distance <= OverlayRates.PhotoYalms ? "Photo still needed: within 70 y" : "Photo still needed: get within 70 y") : "",
             advice == WatchAdvice.MoveCloser);
     }
@@ -561,28 +609,43 @@ internal sealed class CollectorOverlayService : IDisposable
     private void BuildConfirmations(long now)
     {
         var count = session.Confirmations.Count;
-        confirmLine = count == 0 ? "" : count.ToString(CultureInfo.InvariantCulture) + " confirmed locally, upload pending";
+        confirmLine = ConfirmationUploads.Line(territory, count, uploads.Pending);
         if (session.LastConfirmation is { } last && now - last.AtMs <= OverlayRates.ConfirmFlashMs)
         {
             flashAnchor = last.Anchor;
             flashKey = last.Key;
             flashUntilMs = last.AtMs + OverlayRates.ConfirmFlashMs;
             flashLabel = last.NoLayout ? "Spawn watched locally; server match uncertain" :
-                last.Provisional ? "Confirmed locally (new point)" : "Confirmed locally";
+                last.Provisional && !LiveOnly ? "Confirmed locally (new point)" : "Confirmed locally";
         }
     }
 
     /// <summary>
-    /// Feature 9: the points the map shows, filtered by the status boxes and the two "just spawning" filters, nearest
-    /// to the player first (the per-view cap keeps the nearest). Pending respawn timers come from the same estimates
-    /// as feature 2.
+    /// Without a catalogue prepare all three displays together. Otherwise prepare the visible map from
+    /// catalogue rows, nearest first, and leave live world labels to the existing matched-enemy pass.
     /// </summary>
-    private void BuildMap()
+    private void BuildMarkers(bool visible)
     {
+        mapPoints = standardPoints;
         mapPointCount = 0;
+        mapPicked = -1;
         pendingTimers.Clear();
-        if (!features.Map || session.Snapshot is not { } snapshot)
+        mapEmptyReason = "preparing";
+        if (LiveOnly)
+        {
+            mapPointCount = liveMarkers.Prepare(session, territory, tickNow, player, features, visible, mapPoints);
+            if (visible)
+                mapEmptyReason = liveMarkers.MapReason;
             return;
+        }
+        if (!visible)
+            return;
+        if (session.Snapshot is not { } snapshot)
+        {
+            mapEmptyReason = "no catalogue";
+            return;
+        }
+        mapEmptyReason = features.MapFilter.PendingOnly ? "pending only" : "no matching points";
         foreach (var death in session.Deaths)
         {
             if (death.PointKey == null || death.FateBound || pendingTimers.Count >= CollectorSession.MaxDeaths)
@@ -593,24 +656,20 @@ internal sealed class CollectorOverlayService : IDisposable
             pendingTimers[death.PointKey] = RespawnTimer.Text(territory, condition, estimate, Unix(death.DiedAtMs), unixNow, out _);
         }
 
-        var filter = features.MapFilter;
-        foreach (var point in snapshot.Points)
+        var bozja = ForayZones.IsLiveCatalogueField(territory);
+        var observations = 0;
+        if (bozja)
         {
-            if (mapPointCount >= mapPoints.Length)
-                break;
-            var status = session.StatusOf(point, out _);
-            var pending = pendingTimers.ContainsKey(point.Key);
-            var picked = point.Key == pinnedKey;
-            var condition = EvaluateCondition(point);
-            if (!filter.Shows(status, condition, pending, picked))
-                continue;
-            var dx = point.X - player.X;
-            var dz = point.Z - player.Z;
-            mapPoints[mapPointCount++] = new MapPoint(point, status, condition == ConditionState.Unavailable, pending, picked, dx * dx + dz * dz);
+            // Filter and group the entire export before culling to the visible map and spending the draw budget.
+            var capacity = snapshot.Points.Count + session.Live.Count + session.Deaths.Count;
+            if (bozjaPoints.Length < capacity)
+                bozjaPoints = new MapPoint[capacity + 64];
+            mapPoints = bozjaPoints;
+            observations = liveMarkers.Prepare(session, territory, tickNow, player, features, true, mapPoints,
+                unmatchedMapOnly: true);
         }
-
-        Array.Sort(mapPoints, 0, mapPointCount, mapOrder);
-        mapPicked = -1;
+        mapPointCount = MapPoint.Prepare(visible, session, features.MapFilter, pinnedKey, player, pendingTimers, conditions,
+            mapPoints, camps: bozja ? camps : null, observations: observations);
         for (var i = 0; i < mapPointCount && pinnedKey != null; i++)
             if (mapPoints[i].Picked)
             {
@@ -623,58 +682,126 @@ internal sealed class CollectorOverlayService : IDisposable
 
     public void Draw()
     {
-        if (!features.Enabled || !ticking || features.Hidden || support == ZoneSupport.None)
-            return;
-        if (features.HideInCombat && condition[ConditionFlag.InCombat])
-            return;
-        if (OverlayVisibility.Suppressed(clientState.IsGPosing,
-                condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78] ||
-                condition[ConditionFlag.OccupiedInCutSceneEvent]))
-            return;
+        mapVisible = false;
+        diagnostics.Begin(support == ZoneSupport.Supported, hasPlayer, features.DrawsWorld, features.Map);
         try
         {
-            DrawWindow();
-            if (support == ZoneSupport.Supported && hasPlayer && features.DrawsWorld)
+            var active = features.Enabled && ticking && support != ZoneSupport.None;
+            var blocked = OverlayDiagnostics.Visibility(features.Enabled, ticking, support != ZoneSupport.None,
+                active && features.HideInCombat && condition[ConditionFlag.InCombat], active && clientState.IsGPosing,
+                active && (condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78] ||
+                    condition[ConditionFlag.OccupiedInCutSceneEvent]));
+            if (blocked != null)
+            {
+                diagnostics.Stop(blocked);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Stop("visibility error");
+            ReportFailure("visibility", ex);
+            return;
+        }
+
+        if (updateFailed)
+            diagnostics.Stop("update error");
+        var ready = support == ZoneSupport.Supported && hasPlayer && !updateFailed;
+        try
+        {
+            if (ready && features.DrawsWorld)
                 DrawWorld(Environment.TickCount64);
-            if (support == ZoneSupport.Supported && hasPlayer && features.Map)
+        }
+        catch (Exception ex)
+        {
+            diagnostics.WorldReason = "world error";
+            ReportFailure("world", ex);
+        }
+
+        try
+        {
+            if (ready && features.Map)
                 DrawMap();
         }
         catch (Exception ex)
         {
-            log.Warning($"Collector overlay draw failed ({ex.GetType().Name}).");
+            diagnostics.MapReason = "map error";
+            ReportFailure("map", ex);
+        }
+
+        try
+        {
+            if (features.DrawWindow)
+                DrawWindow();
+        }
+        catch (Exception ex)
+        {
+            ReportFailure("window", ex);
+        }
+    }
+
+    public void DrawDiagnostics()
+    {
+        diagnostics.Format(Environment.TickCount64);
+        ImGui.PushTextWrapPos(0);
+        try
+        {
+            ImGui.TextUnformatted(diagnostics.WorldLine);
+            ImGui.TextUnformatted(diagnostics.MapLine);
+        }
+        finally
+        {
+            ImGui.PopTextWrapPos();
         }
     }
 
     private void DrawWindow()
     {
-        var listOrRange = features.NearbyList || features.Range || features.Respawn || features.LocalConfirm || features.PackWatch || features.Map;
-        if (!listOrRange && statusLine.Length == 0)
-            return;
         // A sensible first position and size; afterwards ImGui keeps where the window was put.
         ImGui.SetNextWindowPos(new Vector2(40, 260), ImGuiCond.FirstUseEver);
-        ImGui.SetNextWindowSize(new Vector2(480, 340), ImGuiCond.FirstUseEver);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(360, 120), new Vector2(1000, 1000));
-        if (!ImGui.Begin("Collector overlay##XivForaysCollector", ImGuiWindowFlags.NoFocusOnAppearing))
+        var statusOnly = support != ZoneSupport.Supported;
+        if (!statusOnly)
+            ImGui.SetNextWindowSize(new Vector2(480, 340), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(360, 80), new Vector2(1000, 1000));
+        var flags = ImGuiWindowFlags.NoFocusOnAppearing;
+        if (statusOnly)
+            flags |= ImGuiWindowFlags.AlwaysAutoResize;
+        var visible = ImGui.Begin(statusOnly ? "Collector overlay##XivForaysStatus" : "Collector overlay##XivForaysCollector", flags);
+        try
+        {
+            if (!visible)
+                return;
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 2));
+            try
+            {
+                DrawWindowContents();
+            }
+            finally
+            {
+                ImGui.PopStyleVar();
+            }
+        }
+        finally
         {
             ImGui.End();
-            return;
         }
+    }
 
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(6, 2));
+    private void DrawWindowContents()
+    {
+        DrawDiagnostics();
         if (statusLine.Length > 0)
             ImGui.TextWrapped(statusLine);
-        if (ImGui.SmallButton("Hide overlay"))
+        if (ImGui.SmallButton("Close window"))
         {
-            plugin.Configuration.OverlayHidden = true;
+            plugin.Configuration.OverlayWindowEnabled = false;
             plugin.Configuration.Save();
             ApplyConfig(plugin.Configuration);
+            return;
         }
 
         if (feedLine.Length > 0)
-        {
-            ImGui.SameLine();
-            ImGui.TextDisabled(feedLine);
-        }
+            ImGui.TextWrapped(feedLine);
 
         if (support == ZoneSupport.Supported)
         {
@@ -684,24 +811,30 @@ internal sealed class CollectorOverlayService : IDisposable
                 DrawPackLines();
             if (features.LocalConfirm)
             {
-                // Always two lines, so nothing below moves when a confirmation comes and goes.
+                // Reserve the flash line even when no confirmation is flashing.
                 if (Environment.TickCount64 < flashUntilMs)
                     ImGui.TextColored(Rgba(CoverageStatusMap.Colour(CoverageStatus.Confirmed)), flashLabel);
                 else
                     ImGui.TextDisabled(" ");
+                ImGui.PushTextWrapPos(0);
                 ImGui.TextDisabled(confirmLine.Length > 0 ? confirmLine : "No local confirmation pending.");
+                ImGui.PopTextWrapPos();
             }
 
             if (features.Range)
                 DrawSelected();
-            if (features.NearbyList)
+            if (features.NearbyList && LiveOnly)
+            {
+                ImGui.PushTextWrapPos(0);
+                foreach (var row in liveMarkers.Nearby)
+                    ImGui.TextColored(Rgba(CoverageStatusMap.Colour(row.Status)), row.Text);
+                ImGui.PopTextWrapPos();
+            }
+            else if (features.NearbyList)
                 DrawList();
             if (features.Respawn)
                 DrawDeaths();
         }
-
-        ImGui.PopStyleVar();
-        ImGui.End();
     }
 
     private void DrawPackLines()
@@ -767,43 +900,42 @@ internal sealed class CollectorOverlayService : IDisposable
 
         if (!ImGui.BeginTable("##XivForaysDeaths", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
             return;
-        ImGui.TableSetupColumn("who", ImGuiTableColumnFlags.WidthFixed, 80);
-        ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthFixed, 140);
-        ImGui.TableSetupColumn("timer", ImGuiTableColumnFlags.WidthFixed, 250);
-        ImGui.TableSetupColumn("where", ImGuiTableColumnFlags.WidthFixed, 70);
-        for (var i = 0; i < deathRowCount; i++)
+        try
         {
-            var row = deathRows[i];
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.Who);
-            ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.Name);
-            ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.Timer);
-            if (row.BasisText.Length > 0)
+            ImGui.TableSetupColumn("who", ImGuiTableColumnFlags.WidthFixed, 80);
+            ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthFixed, 140);
+            ImGui.TableSetupColumn("timer", ImGuiTableColumnFlags.WidthFixed, 250);
+            ImGui.TableSetupColumn("where", ImGuiTableColumnFlags.WidthFixed, 70);
+            for (var i = 0; i < deathRowCount; i++)
             {
-                ImGui.SameLine();
-                ImGui.TextDisabled(row.BasisText);
-            }
+                var row = deathRows[i];
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(row.Who);
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(row.Name);
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(row.Timer);
+                if (row.Lost)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(Amber, "lost");
+                }
 
-            if (row.Lost)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(Amber, "lost");
-            }
+                if (row.Note.Length > 0)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(Amber, row.Note);
+                }
 
-            if (row.Note.Length > 0)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(Amber, row.Note);
+                ImGui.TableNextColumn();
+                ImGui.TextDisabled(row.Distance);
             }
-
-            ImGui.TableNextColumn();
-            ImGui.TextDisabled(row.Distance);
         }
-
-        ImGui.EndTable();
+        finally
+        {
+            ImGui.EndTable();
+        }
     }
 
     private void DrawList()
@@ -815,42 +947,48 @@ internal sealed class CollectorOverlayService : IDisposable
             return;
         }
 
-        var columns = features.Conditions ? 4 : 3;
-        if (!ImGui.BeginTable("##XivForaysNearby", columns, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
+        if (!ImGui.BeginTable("##XivForaysNearby", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
             return;
-        ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthFixed, 150);
-        ImGui.TableSetupColumn("status", ImGuiTableColumnFlags.WidthFixed, 130);
-        ImGui.TableSetupColumn("where", ImGuiTableColumnFlags.WidthFixed, 70);
-        if (features.Conditions)
-            ImGui.TableSetupColumn("condition", ImGuiTableColumnFlags.WidthFixed, 200);
-        // Always the configured number of rows (blank when fewer points): no layout jump as points come and go.
-        for (var i = 0; i < features.ListRows; i++)
+        try
         {
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            if (i >= rowCount)
+            ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthFixed, 150);
+            ImGui.TableSetupColumn("status", ImGuiTableColumnFlags.WidthFixed, 130);
+            ImGui.TableSetupColumn("where", ImGuiTableColumnFlags.WidthFixed, 70);
+            ImGui.TableSetupColumn("condition", ImGuiTableColumnFlags.WidthFixed, 200);
+            // Always the configured number of rows (blank when fewer points): no layout jump as points come and go.
+            for (var i = 0; i < features.ListRows; i++)
             {
-                ImGui.TextDisabled(i == 0 ? "Nothing needed nearby." : " ");
-                continue;
-            }
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                if (i >= rowCount)
+                {
+                    ImGui.TextDisabled(i == 0 ? "Nothing needed nearby." : " ");
+                    continue;
+                }
 
-            var row = rows[i];
-            var pinned = row.Key == pinnedKey;
-            ImGui.PushID(i);
-            if (pinned)
-                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, 0x90A0602Au);
-            if (ImGui.Selectable(pinned ? row.PinnedName : row.Name, pinned, ImGuiSelectableFlags.SpanAllColumns))
-                pinnedKey = pinned ? null : row.Key;
-            ImGui.PopID();
-            ImGui.TableNextColumn();
-            var colour = Rgba(row.Colour);
-            if (row.Greyed)
-                colour.W = 0.45f;
-            ImGui.TextColored(colour, row.Status);
-            ImGui.TableNextColumn();
-            ImGui.TextUnformatted(row.Distance);
-            if (features.Conditions)
-            {
+                var row = rows[i];
+                var pinned = row.Key == pinnedKey;
+                ImGui.PushID(i);
+                try
+                {
+                    if (pinned)
+                        ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, 0x90A0602Au);
+                    if (ImGui.Selectable(pinned ? row.PinnedName : row.Name, pinned, ImGuiSelectableFlags.SpanAllColumns))
+                        pinnedKey = pinned ? null : row.Key;
+                }
+                finally
+                {
+                    ImGui.PopID();
+                }
+                ImGui.TableNextColumn();
+                var colour = Rgba(row.Colour);
+                if (row.Greyed)
+                    colour.W = 0.45f;
+                ImGui.PushTextWrapPos(0);
+                ImGui.TextColored(colour, row.Status);
+                ImGui.PopTextWrapPos();
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(row.Distance);
                 ImGui.TableNextColumn();
                 if (row.Greyed)
                     ImGui.TextDisabled(row.Condition);
@@ -858,14 +996,22 @@ internal sealed class CollectorOverlayService : IDisposable
                     ImGui.TextUnformatted(row.Condition);
             }
         }
-
-        ImGui.EndTable();
-        ImGui.TextDisabled(pinnedKey == null ? "Click a row to pick it: the game points to it." : "Picked: the game points to it. Click it again to let go.");
+        finally
+        {
+            ImGui.EndTable();
+        }
+        ImGui.TextDisabled(features.Pointer
+            ? pinnedKey == null ? "Click a row to pick it: the game points to it." : "Picked: the game points to it. Click it again to let go."
+            : pinnedKey == null ? "Click a row to pick it." : "Picked. Click the row again to let go.");
+        if (session.Snapshot.Unplaced.Count > 0 && ImGui.CollapsingHeader("Never seen without a location"))
+            foreach (var point in session.Snapshot.Unplaced)
+                if (conditions.Shows(features.ListSpawnsNow, point, false))
+                    ImGui.TextUnformatted(point.Name.Length > 0 ? point.Name : "Enemy");
     }
 
     private void DrawWorld(long now)
     {
-        var list = ImGui.GetBackgroundDrawList();
+        var list = ImGui.GetBackgroundDrawList(ImGui.GetMainViewport());
         var scale = features.MarkerScale;
         var alpha = features.Opacity;
         var display2 = features.DisplayYalms * features.DisplayYalms;
@@ -885,8 +1031,29 @@ internal sealed class CollectorOverlayService : IDisposable
         if (features.Pointer && pinnedKey != null && selected.Valid && selected.Key == pinnedKey)
             DrawPointer(list, alpha, scale);
 
-        // One label per spawn: the enemy marker first, then the confirmation flash, timers and empty markers only
-        // where no label is drawn yet (the flash used to be drawn on top of the respawned enemy's own marker).
+        // Live-only entries already combine the flash and the enemy by track, even in a tight group.
+        if (LiveOnly)
+        {
+            diagnostics.WorldReason = enemies.OverlayFaulted ? "scan error" : liveMarkers.WorldReason;
+            foreach (var marker in liveMarkers.World)
+            {
+                if (budget <= 0)
+                    break;
+                var clock = marker.Type == LiveFieldMarkers.Kind.Clock;
+                var flash = marker.Type == LiveFieldMarkers.Kind.Flash;
+                var spawn = marker.Type == LiveFieldMarkers.Kind.Spawn;
+                var colour = CoverageStatusMap.Colour(spawn ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed);
+                var at = marker.Position + new Vector3(0, clock ? 2f : 2.5f, 0);
+                if (Label(list, at, marker.Text, Colour(colour, flash ? 1f : alpha), flash ? scale * 1.2f : scale,
+                        clock ? Shape.Clock : spawn ? Shape.Question : Shape.Check, marker.Hollow, null, marker.Position, true))
+                    budget--;
+            }
+            return;
+        }
+
+        // Catalogue rows still share one claim across the live label, flash, timer and empty marker.
+        diagnostics.WorldReason = !features.EnemyMarkers ? "enemy markers off" :
+            session.Snapshot == null ? "no catalogue" : emptyReason;
         if (features.EnemyMarkers && session.Snapshot != null)
         {
             foreach (var enemy in session.LiveValues)
@@ -894,26 +1061,40 @@ internal sealed class CollectorOverlayService : IDisposable
                 if (budget <= 0 || liveBudget <= 0)
                     break;
                 if (Vector3.DistanceSquared(enemy.Position, player) > display2)
+                {
+                    diagnostics.Filtered("out of range");
                     continue;
-                CoverageStatus status;
+                }
+                var point = enemy.Match.Point;
                 OverlayConfirmation? local = null;
-                if (enemy.Match.Point is { } point)
-                    status = session.StatusOf(point, out local);
-                else
-                    status = CoverageStatus.Unknown;
+                var status = point == null ? CoverageStatus.Unknown : session.StatusOf(point, out local);
                 var flash = local != null && now - local.AtMs <= OverlayRates.ConfirmFlashMs;
-                if (status == CoverageStatus.Confirmed && !features.ShowConfirmed && !flash)
+                var confirmed = status == CoverageStatus.Confirmed;
+                var bozja = ForayZones.IsLiveCatalogueField(territory);
+                if (!bozja && confirmed && !features.ShowConfirmed && !flash)
+                {
+                    diagnostics.Filtered("confirmed hidden");
                     continue;
-                if (enemy.Match.Point is { } matched && !flash &&
-                    !SpawnsNow.Shows(features.WorldSpawnsNow, EvaluateCondition(matched), matched.Key == pinnedKey))
+                }
+                if (point != null && !flash && !conditions.Shows(features.WorldSpawnsNow, point, point.Key == pinnedKey))
+                {
+                    diagnostics.Filtered("spawn filter");
                     continue;
-                if (!labels.TryClaim(enemy.Match.Point?.Key, enemy.Anchor))
-                    continue;
-                var text = enemy.Match.Point == null
-                    ? UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId))
-                    : local != null ? "Confirmed locally" : CoverageStatusMap.Label(status);
-                if (Label(list, enemy.Position + new Vector3(0, 2.5f, 0), text, Colour(CoverageStatusMap.Colour(status), alpha), scale,
-                        ShapeOf(status), false))
+                }
+                var text = local != null ? "Confirmed locally" :
+                    point != null ? CoverageStatusMap.Label(status) :
+                    UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId));
+                if (bozja && !flash)
+                {
+                    if (point != null)
+                        status = liveMarkers.TryGetNeed(point, out var need) ? need : LiveFieldMarkers.Need(status);
+                    else
+                        status = session.LiveOnlyNeedsData(enemy, out _) ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
+                    text = LiveFieldMarkers.Label(status, false);
+                }
+                var colour = bozja || confirmed ? CoverageStatusMap.Colour(status) : NeedsDataColour;
+                if (Label(list, enemy.Position + new Vector3(0, 2.5f, 0), text, Colour(colour, alpha), scale,
+                        bozja ? ShapeOf(status) : confirmed ? Shape.Check : Shape.Circle, false, point?.Key, enemy.Anchor))
                 {
                     budget--;
                     liveBudget--;
@@ -921,9 +1102,9 @@ internal sealed class CollectorOverlayService : IDisposable
             }
         }
 
-        if (features.LocalConfirm && now < flashUntilMs && budget > 0 && labels.TryClaim(flashKey, flashAnchor))
+        if (features.LocalConfirm && now < flashUntilMs && budget > 0)
         {
-            if (Label(list, flashAnchor + new Vector3(0, 3f, 0), flashLabel, Colour(CoverageStatusMap.Colour(CoverageStatus.Confirmed), 1f), scale * 1.2f, Shape.Check, false))
+            if (Label(list, flashAnchor + new Vector3(0, 3f, 0), flashLabel, Colour(CoverageStatusMap.Colour(CoverageStatus.Confirmed), 1f), scale * 1.2f, Shape.Check, false, flashKey, flashAnchor))
                 budget--;
         }
 
@@ -931,9 +1112,12 @@ internal sealed class CollectorOverlayService : IDisposable
             for (var i = 0; i < deathRowCount && budget > 0; i++)
             {
                 var row = deathRows[i];
-                if (Vector3.DistanceSquared(row.Anchor, player) > display2 || !labels.TryClaim(row.Key, row.Anchor))
+                if (Vector3.DistanceSquared(row.Anchor, player) > display2)
+                {
+                    diagnostics.Filtered("out of range");
                     continue;
-                if (Label(list, row.Anchor + new Vector3(0, 2f, 0), row.Label, Colour(row.DefeatColour, alpha), scale, Shape.Clock, row.Approximate))
+                }
+                if (Label(list, row.Anchor + new Vector3(0, 2f, 0), row.Label, Colour(row.DefeatColour, alpha), scale, Shape.Clock, row.Approximate, row.Key, row.Anchor))
                     budget--;
             }
 
@@ -941,11 +1125,9 @@ internal sealed class CollectorOverlayService : IDisposable
             for (var i = 0; i < emptyCount && budget > 0; i++)
             {
                 var marker = empty[i];
-                if (!labels.TryClaim(marker.Key, marker.Position))
-                    continue;
-                var colour = Colour(CoverageStatusMap.Colour(marker.Status), marker.Greyed ? alpha * 0.4f : alpha);
+                var colour = Colour(NeedsDataColour, marker.Greyed ? alpha * 0.4f : alpha);
                 if (Label(list, marker.Position + new Vector3(0, 0.5f, 0), CoverageStatusMap.Label(marker.Status), colour,
-                        marker.Pinned ? scale * 1.2f : scale, ShapeOf(marker.Status), marker.Hollow))
+                        marker.Pinned ? scale * 1.2f : scale, Shape.Circle, marker.Hollow, marker.Key, marker.Position))
                     budget--;
             }
     }
@@ -1088,7 +1270,7 @@ internal sealed class CollectorOverlayService : IDisposable
     /// <summary>
     /// Feature 9: the spawn points drawn over the game's area map window (ImGui, read-only). The map image node of the
     /// open map gives where the map texture is on screen (it moves and scales with the game's zoom and pan), and the
-    /// map agent gives the open map's id, size factor and offsets. Drawn only while the map shows the player's own map,
+    /// map agent gives the open map and the Map sheet supplies size factor and offsets. Drawn only on the player's map,
     /// clipped to the map view, at most the configured number of markers (nearest first). No allocation per frame
     /// except the tooltip text, rebuilt only when the hovered point or the 500 ms data changes.
     /// </summary>
@@ -1100,36 +1282,28 @@ internal sealed class CollectorOverlayService : IDisposable
             mapWasOpen = false;
             mapOpenFrames = 0;
             SetMapLine(-1, 0, 0);
-            mapHoverKey = "";
+            mapHoverIndex = -1;
             return;
         }
 
+        diagnostics.Open = true;
+        diagnostics.Points = mapPointCount;
         var addon = (AddonAreaMap*)addonPtr.Address;
         var agent = AgentMap.Instance();
         var component = addon->ComponentMap;
-        if (agent == null || component == null || component->BaseMapImage == null)
+        var mapId = agent == null ? 0u : agent->SelectedMapId;
+        diagnostics.OwnMap = agent != null && OverlayDiagnostics.IsOwnMap(territory, mapId, agent->CurrentMapId, clientState.MapId);
+        var image = component == null || component->BaseMapImage == null ? null : &component->BaseMapImage->AtkResNode;
+        var shown = diagnostics.OwnMap && image != null && addon->AtkUnitBase.RootNode != null &&
+            addon->AtkUnitBase.Alpha != 0 && image->Width > 0 && image->Height > 0 && ShownOnScreen(image);
+        if (OverlayDiagnostics.MapGate(agent != null, component != null, image != null, diagnostics.OwnMap, shown) is { } reason)
         {
-            SetMapLine(-2, 0, 0);
+            diagnostics.MapReason = reason;
+            SetMapLine(agent == null || image == null ? -2 : !diagnostics.OwnMap ? -3 : -4, 0, 0);
             return;
         }
 
-        // Only the current zone's own map: a sub-map, region map or another zone's map draws nothing.
-        var mapId = agent->SelectedMapId;
-        if (mapId != clientState.MapId || (agent->CurrentMapId != 0 && mapId != agent->CurrentMapId) || agent->SelectedMapSizeFactor <= 0)
-        {
-            SetMapLine(-3, 0, 0);
-            return;
-        }
-
-        // Hidden, collapsed or faded out: nothing is drawn.
-        var image = &component->BaseMapImage->AtkResNode;
-        var root = addon->AtkUnitBase.RootNode;
-        if (root == null || addon->AtkUnitBase.Alpha == 0 || !ShownOnScreen(image) || image->Width == 0 || image->Height == 0)
-        {
-            SetMapLine(-4, 0, 0);
-            return;
-        }
-
+        mapVisible = true;
         // Read fresh every frame: the image node's on-screen rectangle (window position, window scale and the UI scale
         // are all in the node's screen values and transform), the map component's rectangle, zoom and pan.
         var origin = ImGui.GetMainViewport().Pos;
@@ -1162,6 +1336,12 @@ internal sealed class CollectorOverlayService : IDisposable
         {
             mapModelMapId = mapId;
             mapModel = -1;
+            mapSheetKnown = false;
+            sheetRetry.Reset();
+        }
+
+        if (!mapSheetKnown && sheetRetry.TryStart(Environment.TickCount64))
+        {
             // The Map sheet row of the open map: its OffsetX / OffsetY are the ones MapMath expects. The map agent holds
             // them with the other sign (Hydatos, map 515: agent 0/-475, sheet 0/475), which an offset 0 map cannot show.
             mapSheetKnown = dataManager.GetExcelSheet<Map>().TryGetRow(mapId, out var mapRow) && mapRow.SizeFactor > 0;
@@ -1170,8 +1350,9 @@ internal sealed class CollectorOverlayService : IDisposable
             mapSheetSizeFactor = mapSheetKnown ? mapRow.SizeFactor : 0;
         }
 
-        if (!mapSheetKnown)
+        if (OverlayDiagnostics.Projection(mapSheetKnown, true) is { } sheetReason)
         {
+            diagnostics.MapReason = sheetReason;
             SetMapLine(-2, 0, 0);
             return;
         }
@@ -1185,8 +1366,9 @@ internal sealed class CollectorOverlayService : IDisposable
         Span<float> gaps = stackalloc float[MapModels.Count];
         var view = MapCalibration.Resolve(frame, offsetX, offsetY, sizeFactor, playerXz, hasArrow ? arrow : null, ref mapModel,
             gaps, out var model, out _);
-        if (!view.Valid)
+        if (OverlayDiagnostics.Projection(true, view.Valid) is { } viewReason)
         {
+            diagnostics.MapReason = viewReason;
             SetMapLine(-2, 0, 0);
             return;
         }
@@ -1218,80 +1400,165 @@ internal sealed class CollectorOverlayService : IDisposable
                 $"Collector overlay map view: map {mapId}, size factor {sizeFactor}, offset {offsetX}/{offsetY} (sheet; agent size factor {agent->SelectedMapSizeFactor}, offset {agent->SelectedOffsetX}/{agent->SelectedOffsetY}), image {image->Width}x{image->Height} at {imageMin.X:0}/{imageMin.Y:0} to {imageMax.X:0}/{imageMax.Y:0}, transform {image->Transform.M11:0.###}/{image->Transform.M22:0.###}, walked scale {walked.X:0.###}/{walked.Y:0.###}, addon scale {addon->AtkUnitBase.Scale:0.###}, part {part.X}/{part.Y} {part.Z}x{part.W}, frame {frameMin.X:0}/{frameMin.Y:0} to {frameMax.X:0}/{frameMax.Y:0}, zoom {frame.Zoom:0.####}, pan {frame.Pan.X:0.#}/{frame.Pan.Y:0.#}, component zoom {component->MapScale:0.####} pan {component->MapOffsetX:0.#}/{component->MapOffsetY:0.#} size {component->MapWidth:0.#}x{component->MapHeight:0.#}, map centre {frame.MapCentre.X:0}/{frame.MapCentre.Y:0}, arrow {arrowText}, player {playerOnMap.X:0}/{playerOnMap.Y:0}, model {MapModels.Name(model)}, map check {gap} px{(aligned ? " (aligned)" : "")}; model gaps: {gapText}"));
         }
 
-        var list = ImGui.GetBackgroundDrawList();
-        list.PushClipRect(view.ClipMin, view.ClipMax, true);
-
-        // Calibration cross where the maths (before any shift) puts the player: it should sit on the game's player arrow.
-        var cross = Colour(0xFFFF40FFu, 1f);
-        list.AddLine(playerOnMap - new Vector2(6f, 0f), playerOnMap + new Vector2(6f, 0f), cross, 1.5f);
-        list.AddLine(playerOnMap - new Vector2(0f, 6f), playerOnMap + new Vector2(0f, 6f), cross, 1.5f);
-        var alpha = features.Opacity;
-        var size = 4.5f * features.MarkerScale;
-        var mouse = ImGui.GetMousePos();
-        var hoverLimit = MathF.Max(MapRates.HoverPixels, size + 2f);
+        var list = ImGui.GetBackgroundDrawList(ImGui.GetMainViewport());
         var hovered = -1;
-        var hoveredDistance = hoverLimit * hoverLimit;
-        var budget = features.MapMaxMarkers;
+        BozjaCamps.Camp? hoveredCamp = null;
         var drawn = 0;
-        var pickedAt = -1;
-        for (var i = 0; i < mapPointCount && drawn < budget; i++)
+        list.PushClipRect(view.ClipMin, view.ClipMax, true);
+        try
         {
-            var marker = mapPoints[i];
-            var screen = view.ToScreen(marker.Point.X, marker.Point.Z);
-            if (!view.Visible(screen, size))
-                continue;
-            drawn++;
-            if (marker.Picked)
-                pickedAt = i;
-            var colour = Colour(CoverageStatusMap.Colour(marker.Status), marker.Greyed ? alpha * 0.4f : alpha);
-            MapShape(list, screen, size, colour, ShapeOf(marker.Status), marker.Status == CoverageStatus.WalkPast);
-            if (marker.Pending)
-                list.AddCircle(screen, size + 3f, Colour(0xFFB0D64Du, alpha), 16, 2f);
-            var d2 = Vector2.DistanceSquared(mouse, screen);
-            if (d2 < hoveredDistance)
+            // Calibration cross where the maths (before any shift) puts the player: it should sit on the game's player arrow.
+            var cross = Colour(0xFFFF40FFu, 1f);
+            list.AddLine(playerOnMap - new Vector2(6f, 0f), playerOnMap + new Vector2(6f, 0f), cross, 1.5f);
+            list.AddLine(playerOnMap - new Vector2(0f, 6f), playerOnMap + new Vector2(0f, 6f), cross, 1.5f);
+            var alpha = features.Opacity;
+            var size = 4.5f * features.MarkerScale;
+            var mouse = ImGui.GetMousePos();
+            var hoverLimit = MathF.Max(MapRates.HoverPixels, size + 2f);
+            var hoveredDistance = hoverLimit * hoverLimit;
+            var budget = features.MapMaxMarkers;
+            var singles = mapPointCount;
+            var grouped = mapPointCount > 0 && !LiveOnly && BozjaCamps.Grouped(territory, frame.Zoom);
+            if (grouped)
             {
-                hoveredDistance = d2;
-                hovered = i;
+                drawn = camps.Select(view, size, mapPoints, visibleSingles.AsSpan(0, budget), visibleCamps, out singles);
+                hoveredCamp = DrawCamps(list, view, drawn, size, alpha, mouse, ref hoveredDistance);
             }
-        }
+            var pickedAt = -1;
+            for (var n = 0; n < singles && drawn < budget; n++)
+            {
+                var i = grouped ? visibleSingles[n] : n;
+                var marker = mapPoints[i];
+                var screen = view.ToScreen(marker.X, marker.Z);
+                if (!view.Visible(screen, size))
+                    continue;
+                drawn++;
+                if (marker.Picked)
+                    pickedAt = i;
+                var observed = marker.Point == null && marker.Pending;
+                var status = marker.Point is { } point && liveMarkers.TryGetNeed(point, out var need) ? need : marker.Status;
+                var colour = Colour(observed ? NeedsDataColour : CoverageStatusMap.Colour(status), marker.Greyed ? alpha * 0.4f : alpha);
+                MapShape(list, screen, size, colour, observed ? Shape.Circle : ShapeOf(status), status == CoverageStatus.WalkPast);
+                if (marker.Pending)
+                    list.AddCircle(screen, size + 3f, Colour(0xFFB0D64Du, alpha), 16, 2f);
+                var d2 = Vector2.DistanceSquared(mouse, screen);
+                if (d2 < hoveredDistance)
+                {
+                    hoveredDistance = d2;
+                    hovered = i;
+                    hoveredCamp = null;
+                }
+            }
 
-        // The picked point (always, even beyond the marker cap): a large ring and a cross, on top.
-        if (mapPicked >= 0 && mapPicked < mapPointCount &&
-            view.ToScreen(mapPoints[mapPicked].Point.X, mapPoints[mapPicked].Point.Z) is var at && view.Visible(at, size))
+            // The picked point (always, even beyond the marker cap): a large ring and a cross, on top.
+            if (mapPicked >= 0 && mapPicked < mapPointCount &&
+                view.ToScreen(mapPoints[mapPicked].X, mapPoints[mapPicked].Z) is var at && view.Visible(at, size))
+            {
+                var picked = mapPoints[mapPicked];
+                if (pickedAt < 0)
+                {
+                    drawn++;
+                    var faint = ForayZones.IsLiveCatalogueField(territory) && picked.Status == CoverageStatus.Confirmed;
+                    MapShape(list, at, size, Colour(CoverageStatusMap.Colour(picked.Status), faint ? alpha * 0.4f : alpha), ShapeOf(picked.Status),
+                        picked.Status == CoverageStatus.WalkPast);
+                }
+                var pointer = Colour(0xFF40E0FFu, 1f);
+                list.AddCircle(at, size + 8f, Colour(0xFF000000u, 0.6f), 24, 4f);
+                list.AddCircle(at, size + 8f, pointer, 24, 2.5f);
+                list.AddLine(at - new Vector2(size + 14f, 0), at - new Vector2(size + 5f, 0), pointer, 2f);
+                list.AddLine(at + new Vector2(size + 5f, 0), at + new Vector2(size + 14f, 0), pointer, 2f);
+            }
+
+            if (features.PackWatch && pack.Line.Length > 0)
+                DrawPackOnMap(list, view, alpha);
+        }
+        finally
         {
-            var picked = mapPoints[mapPicked];
-            if (pickedAt < 0)
-                MapShape(list, at, size, Colour(CoverageStatusMap.Colour(picked.Status), alpha), ShapeOf(picked.Status),
-                    picked.Status == CoverageStatus.WalkPast);
-            var pointer = Colour(0xFF40E0FFu, 1f);
-            list.AddCircle(at, size + 8f, Colour(0xFF000000u, 0.6f), 24, 4f);
-            list.AddCircle(at, size + 8f, pointer, 24, 2.5f);
-            list.AddLine(at - new Vector2(size + 14f, 0), at - new Vector2(size + 5f, 0), pointer, 2f);
-            list.AddLine(at + new Vector2(size + 5f, 0), at + new Vector2(size + 14f, 0), pointer, 2f);
+            list.PopClipRect();
         }
-
-        if (features.PackWatch && pack.Line.Length > 0)
-            DrawPackOnMap(list, view, alpha);
-        list.PopClipRect();
+        diagnostics.FinishMap(drawn, LiveOnly && enemies.OverlayFaulted ? "scan error" : mapEmptyReason);
         SetMapLine(drawn, mapPointCount, gap, aligned);
 
-        if (hovered >= 0 && !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow))
+        if ((hovered >= 0 || hoveredCamp != null) && !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow))
         {
-            var marker = mapPoints[hovered];
-            if (marker.Point.Key != mapHoverKey || mapHoverTick != tickNow)
+            if (hovered != mapHoverIndex || hoveredCamp != mapHoverCamp || mapHoverTick != tickNow)
             {
-                mapHoverKey = marker.Point.Key;
+                mapHoverIndex = hovered;
+                mapHoverCamp = hoveredCamp;
                 mapHoverTick = tickNow;
-                mapHoverText = MapTooltip(marker);
+                mapHoverText = hoveredCamp?.Tooltip(session) ?? MapTooltip(mapPoints[hovered]);
             }
 
             ImGui.BeginTooltip();
-            ImGui.TextUnformatted(mapHoverText);
-            ImGui.EndTooltip();
+            try
+            {
+                ImGui.TextUnformatted(mapHoverText);
+            }
+            finally
+            {
+                ImGui.EndTooltip();
+            }
         }
     }
 
+    private BozjaCamps.Camp? DrawCamps(ImDrawListPtr list, MapView view, int count, float size, float alpha,
+        Vector2 mouse, ref float hoverDistance)
+    {
+        BozjaCamps.Camp? hovered = null;
+        Span<Vector2> centres = stackalloc Vector2[count];
+        for (var i = 0; i < count; i++)
+        {
+            var centre = visibleCamps[i].Centre;
+            centres[i] = view.ToScreen(centre.X, centre.Y);
+        }
+
+        // Keep counts compact in dense groups. An action that would cover another count stays in the tooltip.
+        Span<Vector2> labels = stackalloc Vector2[count];
+        var labelCount = 0;
+        var font = ImGui.GetFont();
+        var height = MathF.Max(11f, size * 2.7f);
+        for (var i = 0; i < count; i++)
+        {
+            var camp = visibleCamps[i];
+            var at = centres[i];
+            var opacity = camp.Greyed ? alpha * 0.4f : alpha;
+            var colour = Colour(CoverageStatusMap.Colour(camp.Status), opacity);
+            var shadow = Colour(0xFF000000u, opacity);
+            MapShape(list, at, size, colour, ShapeOf(camp.Status), camp.Status == CoverageStatus.WalkPast);
+            if (camp.Status == CoverageStatus.ToConfirm)
+                list.AddQuadFilled(at - Vector2.UnitY * size, at + Vector2.UnitX * size,
+                    at + Vector2.UnitY * size, at - Vector2.UnitX * size, colour);
+            var number = at + new Vector2(size + 2, -height / 2);
+            list.AddText(font, height, number + Vector2.One, shadow, camp.Number, 0f);
+            list.AddText(font, height, number, colour, camp.Number, 0f);
+            var d2 = Vector2.DistanceSquared(mouse, at);
+            if (d2 < hoverDistance)
+            {
+                hoverDistance = d2;
+                hovered = camp;
+            }
+
+            var label = number + Vector2.UnitX * height * (0.6f * camp.Number.Length + 0.35f);
+            var width = height * 9f;
+            var fits = label.X + width <= view.ClipMax.X;
+            for (var j = 0; fits && j < count; j++)
+                if (j != i && MathF.Abs(centres[j].Y - at.Y) < height &&
+                    centres[j].X > at.X && centres[j].X < label.X + width + size)
+                    fits = false;
+            for (var j = 0; fits && j < labelCount; j++)
+                if (MathF.Abs(labels[j].Y - label.Y) < height && MathF.Abs(labels[j].X - label.X) < width)
+                    fits = false;
+            if (!fits)
+                continue;
+            labels[labelCount++] = label;
+            list.AddText(font, height, label + Vector2.One, shadow, camp.Action, 0f);
+            list.AddText(font, height, label, colour, camp.Action, 0f);
+        }
+        return hovered;
+    }
+
     private int mapLineDrawn = int.MinValue;
+    private long nextMapLine;
     private int mapLineTotal = int.MinValue;
     private int mapLineGap = int.MinValue;
     private bool mapLineAligned;
@@ -1306,8 +1573,12 @@ internal sealed class CollectorOverlayService : IDisposable
     /// <summary>The map line of the window, rebuilt only when a number changes (drawn below 0: a state code).</summary>
     private void SetMapLine(int drawn, int total, int gap, bool aligned = false)
     {
+        var now = Environment.TickCount64;
+        if (!features.DrawWindow || now < nextMapLine)
+            return;
         if (drawn == mapLineDrawn && total == mapLineTotal && gap == mapLineGap && aligned == mapLineAligned)
             return;
+        nextMapLine = now + TickMs;
         mapLineDrawn = drawn;
         mapLineTotal = total;
         mapLineGap = gap;
@@ -1372,14 +1643,20 @@ internal sealed class CollectorOverlayService : IDisposable
 
     private string MapTooltip(MapPoint marker)
     {
-        var point = marker.Point;
-        var level = session.LevelOf(point.BnpcId);
+        if (marker.Point is not { } point)
+            return marker.LiveText ?? "";
+        var level = ForayZones.IsLiveCatalogueField(territory) && point.Level > 0 ? point.Level : session.LevelOf(point.BnpcId);
         var text = NameOf(point.Name, point.BnpcId) + (level > 0 ? "  Lv " + level.ToString(CultureInfo.InvariantCulture) : "") + "\n" +
-                   (session.Confirmations.ContainsKey(point.Key) && marker.Status == CoverageStatus.Confirmed ? "Confirmed locally" : CoverageStatusMap.Label(marker.Status)) +
+                   (liveMarkers.TryGetNeed(point, out var need) ? LiveFieldMarkers.Label(need, true) :
+                       session.Confirmations.ContainsKey(point.Key) && marker.Status == CoverageStatus.Confirmed ? "Confirmed locally" : CoverageStatusMap.Label(marker.Status)) +
                    (point.Qualifier != CoverageQualifier.None ? " (" + CoverageStatusMap.QualifierText(point.Qualifier) + ")" : "") +
-                   (point.HeightKnown ? "" : ", height uncertain") + "\n" +
+                   (point.Area ? point.AreaSize is > 0 ? $" ({point.AreaSize:0.#} y area)" : " (area)" :
+                       point.HeightKnown ? "" : ", height uncertain") + "\n" +
                    "When: " + (point.Condition.Length > 0 ? point.Condition : "unknown") +
-                   (marker.Greyed ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "");
+                   (marker.Greyed && (!ForayZones.IsLiveCatalogueField(territory) || marker.Status != CoverageStatus.Confirmed)
+                       ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "");
+        if (ForayZones.IsLiveCatalogueField(territory) && !liveMarkers.TryGetNeed(point, out _))
+            text += "\n" + LiveFieldMarkers.Label(marker.Status, true);
         if (marker.Pending && pendingTimers.TryGetValue(point.Key, out var timer))
             text += "\nRespawn " + timer;
         if (marker.Picked)
@@ -1480,23 +1757,28 @@ internal sealed class CollectorOverlayService : IDisposable
         ref var flags = ref list.Flags;
         var saved = flags;
         flags &= ~ImDrawListFlags.AntiAliasedFill;
-        for (var i = 0; i < AreaSegments; i++)
+        try
         {
-            var j = (i + 1) % AreaSegments;
-            if (centreOk && fillOk[i] && fillOk[j])
-                list.AddTriangleFilled(centreScreen, fillScreen[i], fillScreen[j], colour);
-            for (var band = 1; band < AreaBands; band++)
+            for (var i = 0; i < AreaSegments; i++)
             {
-                var ii = (band - 1) * AreaSegments + i;
-                var ij = (band - 1) * AreaSegments + j;
-                var oi = band * AreaSegments + i;
-                var oj = band * AreaSegments + j;
-                if (fillOk[ii] && fillOk[ij] && fillOk[oi] && fillOk[oj])
-                    list.AddQuadFilled(fillScreen[ii], fillScreen[oi], fillScreen[oj], fillScreen[ij], colour);
+                var j = (i + 1) % AreaSegments;
+                if (centreOk && fillOk[i] && fillOk[j])
+                    list.AddTriangleFilled(centreScreen, fillScreen[i], fillScreen[j], colour);
+                for (var band = 1; band < AreaBands; band++)
+                {
+                    var ii = (band - 1) * AreaSegments + i;
+                    var ij = (band - 1) * AreaSegments + j;
+                    var oi = band * AreaSegments + i;
+                    var oj = band * AreaSegments + j;
+                    if (fillOk[ii] && fillOk[ij] && fillOk[oi] && fillOk[oj])
+                        list.AddQuadFilled(fillScreen[ii], fillScreen[oi], fillScreen[oj], fillScreen[ij], colour);
+                }
             }
         }
-
-        flags = saved;
+        finally
+        {
+            flags = saved;
+        }
     }
 
     /// <summary>The projection of a world point that is in front of the camera (on or off screen), finite.</summary>
@@ -1540,9 +1822,12 @@ internal sealed class CollectorOverlayService : IDisposable
     };
 
     /// <summary>One projected marker: shape, then the short word on a dark backing. False when off screen.</summary>
-    private bool Label(ImDrawListPtr list, Vector3 world, string text, uint colour, float scale, Shape shape, bool hollow)
+    private bool Label(ImDrawListPtr list, Vector3 world, string text, uint colour, float scale, Shape shape, bool hollow,
+        string? key, Vector3 anchor, bool uniqueTrack = false)
     {
-        if (!gameGui.WorldToScreen(world, out var screen))
+        var front = gameGui.WorldToScreen(world, out var screen, out var inView);
+        var claimed = front && inView && (uniqueTrack || labels.TryClaim(key, anchor));
+        if (!diagnostics.TryLabel(front, inView, claimed))
             return false;
         var size = 7f * scale;
         var backing = Colour(0xFF000000u, ((colour >> 24) & 0xFF) / 255f * 0.6f);
@@ -1586,6 +1871,7 @@ internal sealed class CollectorOverlayService : IDisposable
         var at = new Vector2(screen.X - textSize.X / 2, screen.Y + size + 3);
         list.AddRectFilled(at - new Vector2(3, 1), at + textSize + new Vector2(3, 1), backing, 3f);
         list.AddText(at, colour, text);
+        diagnostics.Drawn++;
         return true;
     }
 
@@ -1621,8 +1907,8 @@ internal sealed class CollectorOverlayService : IDisposable
 
     public void Dispose()
     {
-        Stop();
-        fetcher?.Dispose();
+        PluginLifetime.TryStop(Stop, m => log.Warning(m));
+        PluginLifetime.TryStop(() => fetcher?.Dispose(), m => log.Warning(m));
         fetcher = null;
     }
 
@@ -1646,8 +1932,6 @@ internal sealed class CollectorOverlayService : IDisposable
         public string Name = "";
         public string Who = "";
         public string Timer = "";
-        public string Basis = "";
-        public string BasisText = "";
         public string Distance = "";
         public bool Lost;
         public bool Approximate;
@@ -1665,19 +1949,6 @@ internal sealed class CollectorOverlayService : IDisposable
         public string Unmatched = "";
 
         public uint DefeatColour => Who == "Your kill" ? 0xFFB0D64Du : 0xFFD0D0D0u;
-    }
-
-    /// <summary>One spawn point the map may draw (feature 9), with what the filters decided at the last tick.</summary>
-    private readonly record struct MapPoint(CoveragePoint Point, CoverageStatus Status, bool Greyed, bool Pending, bool Picked, float Distance2);
-
-    /// <summary>Nearest first; ties by key so the order is stable.</summary>
-    private sealed class MapPointByDistance : IComparer<MapPoint>
-    {
-        public int Compare(MapPoint a, MapPoint b)
-        {
-            var c = a.Distance2.CompareTo(b.Distance2);
-            return c != 0 ? c : string.CompareOrdinal(a.Point.Key, b.Point.Key);
-        }
     }
 
     private readonly record struct EmptyMarker(string Key, Vector3 Position, CoverageStatus Status, bool Hollow, bool Greyed, bool Pinned);

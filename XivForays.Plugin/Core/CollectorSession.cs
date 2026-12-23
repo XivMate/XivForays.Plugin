@@ -22,15 +22,22 @@ internal sealed class OverlayEnemy
     public Vector3? Home { get; set; }
 
     public Vector3 Position { get; set; }
+    public string Caption { get; set; } = "";
+    public byte Level { get; set; }
+    public string Name { get; set; } = "";
     public bool InCombat { get; set; }
     public PointMatch Match { get; set; }
     public int MatchedVersion { get; set; } = -1;
     public long SeenScan { get; set; }
+    public long FirstSeenAtMs { get; init; }
+    public bool ResolvedPackPoint { get; set; }
 }
 
 /// <summary>A death the overlay counts down for (feature 2).</summary>
 internal sealed class OverlayDeath
 {
+    public Vector3 DeathPosition { get; init; }
+    public string Caption { get; init; } = "";
     public Guid TrackId { get; init; }
     public uint BnpcId { get; init; }
     public uint LayoutId { get; init; }
@@ -53,8 +60,11 @@ internal sealed class OverlayDeath
     public long DiedAtMs { get; init; }
     public bool FateBound { get; init; }
 
-    /// <summary>0 = observed death (killer unknown), 1 = your kill, 2 = a party member's kill (kind 13 defeat links).</summary>
+    /// <summary>0 = unknown, 1 = own, 2 = party, 3 = other player. Pet kills use the owner's category.</summary>
     public byte DefeatBy { get; set; }
+
+    public bool OwnOrParty => LogNotices.IsOwnOrParty(DefeatBy);
+    public bool WatchedLocally { get; init; }
 
     /// <summary>The death joined the pack watch (a later defeat link does not add it again).</summary>
     public bool InPack { get; set; }
@@ -66,6 +76,7 @@ internal sealed class OverlayDeath
 internal sealed class OverlayConfirmation
 {
     public required string Key { get; init; }
+    public ConfirmationUploads.Key UploadKey { get; init; }
 
     /// <summary>The track whose appearance made it (provisional ones are keyed by it).</summary>
     public Guid TrackId { get; init; }
@@ -87,7 +98,7 @@ internal sealed class OverlayConfirmation
 /// local confirmations. Fed from the existing 500 ms enemy scan (framework thread); reads only. Cleared on visit
 /// change, zone change, recording stop and when the overlay is turned off. Never restored from an earlier instance.
 /// </summary>
-internal sealed class CollectorSession
+internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 {
     public const int MaxDeaths = 64;
     public const int MaxConfirmations = 256;
@@ -99,7 +110,7 @@ internal sealed class CollectorSession
     private readonly Dictionary<string, OverlayConfirmation> confirmations = new(StringComparer.Ordinal);
     private readonly List<string> confirmedDrop = new();
     // Tracks with a provisional confirmation that has a layout id (no allocation when the labels ask per frame).
-    private readonly HashSet<Guid> watchedNew = new();
+    private readonly Dictionary<Guid, OverlayConfirmation> watchedNew = new();
     // A defeat notice can name a track before the scan saw it at HP 0.
     private readonly Dictionary<Guid, byte> pendingDefeats = new();
     // Enemy levels seen this session (game data, not visit state): the map tooltip shows them.
@@ -110,14 +121,22 @@ internal sealed class CollectorSession
 
     public WatchMeter Meter { get; } = new();
 
-    /// <summary>
-    /// Pack watch: own and party kills, and observed deaths at needed points, waiting for their respawn, anchored at the
-    /// respawn spot.
-    /// </summary>
+    /// <summary>Pack watch waits at the spawn anchors of the selected kills.</summary>
     public PackWatch Pack { get; } = new();
 
     /// <summary>Pack watch on: kills are added to <see cref="Pack"/>.</summary>
     public bool PackEnabled { get; set; }
+
+    public bool PackEveryoneNearby
+    {
+        get;
+        set
+        {
+            if (field && !value)
+                Pack.KeepOwnAndParty();
+            field = value;
+        }
+    }
 
     /// <summary>The keep-within radius of the pack watch (yalms).</summary>
     public float PackRadius { get; set; } = PackWatch.DefaultRadius;
@@ -148,6 +167,7 @@ internal sealed class CollectorSession
         claimed.Clear();
         deaths.Clear();
         confirmations.Clear();
+        uploads?.Clear();
         watchedNew.Clear();
         pendingDefeats.Clear();
         Pack.Clear();
@@ -175,7 +195,10 @@ internal sealed class CollectorSession
                 confirmedDrop.Add(key);
         foreach (var key in confirmedDrop)
             if (confirmations.Remove(key, out var dropped))
+            {
                 watchedNew.Remove(dropped.TrackId);
+                uploads?.Forget(dropped.UploadKey);
+            }
     }
 
     public void BeginScan(long nowMs, Vector3? player)
@@ -194,11 +217,11 @@ internal sealed class CollectorSession
 
     /// <summary>A live enemy this scan. The match is made once per track (and again only when the file changes).</summary>
     public void Seen(Guid trackId, uint bnpcId, uint layoutId, Vector3? home, Vector3 firstPosition, Vector3 position,
-        bool inCombat, ushort fateId)
+        bool inCombat, ushort fateId, string name = "", byte level = 0)
     {
         if (!live.TryGetValue(trackId, out var enemy))
         {
-            enemy = new OverlayEnemy { TrackId = trackId, BnpcId = bnpcId };
+            enemy = new OverlayEnemy { TrackId = trackId, BnpcId = bnpcId, FirstSeenAtMs = NowMs };
             live[trackId] = enemy;
         }
 
@@ -206,24 +229,33 @@ internal sealed class CollectorSession
         enemy.FateId = fateId;
         if (enemy.Home == null && home != null)
             enemy.Home = home;
-        if (enemy.MatchedVersion < 0 || !enemy.AnchorIsHome && enemy.Home != null)
+        var newAnchor = enemy.MatchedVersion < 0 || !enemy.AnchorIsHome && enemy.Home != null;
+        if (newAnchor)
         {
             enemy.Anchor = enemy.Home ?? firstPosition;
             enemy.AnchorIsHome = enemy.Home != null;
         }
 
         enemy.Position = position;
+        if (enemy.Name != name || enemy.Level != level)
+        {
+            enemy.Name = name;
+            enemy.Level = level;
+            enemy.Caption = level == 0 ? name : (name.Length == 0 ? "" : name + "  ") + "Lv " + level;
+        }
         enemy.InCombat = inCombat;
         enemy.SeenScan = scan;
         if (enemy.MatchedVersion != snapshotVersion)
             Bind(enemy);
         // It is up again: any countdown of the same point ends.
-        if (enemy.Match.Point is { } point)
+        if (enemy.Match.Point is { } point && deaths.Count > 0)
+            deaths.RemoveAll(d => d.PointKey == point.Key && d.TrackId != trackId);
+        if (PackEnabled && newAnchor && !enemy.ResolvedPackPoint && Pack.MatchRespawn(enemy) is { } match)
         {
-            if (deaths.Count > 0)
-                deaths.RemoveAll(d => d.PointKey == point.Key && d.TrackId != trackId);
-            if (Pack.Points.Count > 0)
-                Pack.Respawned(point.Key, NowMs, HasPlayer ? Vector3.Distance(Player, enemy.Anchor) : float.MaxValue, PackRadius);
+            Pack.Respawned(match.Key, NowMs, HasPlayer ? PackWatch.DistanceTo(match, Player) : float.MaxValue, PackRadius);
+            enemy.ResolvedPackPoint = true;
+            if (match.Death != null)
+                deaths.Remove(match.Death);
         }
     }
 
@@ -246,6 +278,8 @@ internal sealed class CollectorSession
             deaths.RemoveAt(0);
         var death = new OverlayDeath
         {
+            DeathPosition = deathPosition,
+            Caption = enemy?.Caption ?? "",
             TrackId = trackId,
             BnpcId = bnpcId,
             LayoutId = layoutId,
@@ -256,6 +290,7 @@ internal sealed class CollectorSession
             MatchKind = enemy?.Match.Kind ?? MatchKind.None,
             DiedAtMs = NowMs,
             FateBound = fateId != 0,
+            WatchedLocally = PackEnabled && enemy != null && !LiveOnlyNeedsData(enemy, out _),
             MaxPlayerDistance = HasPlayer ? Vector3.Distance(anchor, Player) : 0,
             DefeatBy = pendingDefeats.Remove(trackId, out var by) ? by : (byte)0
         };
@@ -269,8 +304,8 @@ internal sealed class CollectorSession
     /// <summary>
     /// A non-FATE death joins the pack watch, anchored exactly like its countdown (the death's
     /// <see cref="OverlayDeath.Anchor"/>: the matched row, else the home, else the death spot flagged approximate). An
-    /// own or party kill always joins. An observed death (killer unknown) joins only when it matched a coverage point
-    /// that is not Confirmed: only then is it known to be an enemy whose respawn is still needed.
+    /// own or party kill always joins. Everyone nearby also includes other players' kills and deaths with an
+    /// unknown killer at needed rows. Only own and party kills can count as already done.
     /// </summary>
     private void AddToPack(OverlayDeath death)
     {
@@ -279,13 +314,14 @@ internal sealed class CollectorSession
         CoveragePoint? point = null;
         if (death.PointKey != null)
             snapshot?.ByKey.TryGetValue(death.PointKey, out point);
-        var alreadyDone = point != null && StatusOf(point, out _) == CoverageStatus.Confirmed;
-        if (death.DefeatBy == 0 && (point == null || alreadyDone))
+        var alreadyDone = death.WatchedLocally || point != null && StatusOf(point, out _) == CoverageStatus.Confirmed;
+        if (!death.OwnOrParty && (!PackEveryoneNearby || alreadyDone || (death.DefeatBy == 0 && point == null)))
             return;
         death.InPack = true;
         Pack.Killed(new PackPoint
         {
             Key = PackKey(death),
+            Death = death,
             Name = point?.Name ?? "",
             BnpcId = point?.BnpcId ?? death.BnpcId,
             Anchor = death.Anchor,
@@ -310,9 +346,11 @@ internal sealed class CollectorSession
         return false;
     }
 
-    /// <summary>A kind 13 defeat notice linked to this track: 1 = your kill, 2 = a party member's.</summary>
+    /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)
     {
+        if (defeatBy == (byte)ObjectCategory.OwnPet)
+            defeatBy = (byte)ObjectCategory.Self;
         foreach (var death in deaths)
             if (death.TrackId == trackId)
             {
@@ -335,7 +373,7 @@ internal sealed class CollectorSession
         var count = 0;
         foreach (var rank in DefeatOrder)
             for (var i = deaths.Count - 1; i >= 0 && count < n; i--)
-                if (deaths[i].DefeatBy == rank)
+                if ((deaths[i].OwnOrParty ? deaths[i].DefeatBy : 0) == rank)
                     buffer[count++] = deaths[i];
         return count;
     }
@@ -348,12 +386,20 @@ internal sealed class CollectorSession
     /// </summary>
     public OverlayConfirmation? Evidence(Observation record)
     {
-        if (record.Kind == ObservationKind.EnemyAppeared && record.Respawn is { } respawn)
+        if (record.Kind == ObservationKind.EnemyAppeared && record.Respawn is { } respawn &&
+            deaths.Find(d => d.TrackId == respawn.PreviousTrackId) is { } previous)
         {
-            foreach (var d in deaths)
-                if (d.TrackId == respawn.PreviousTrackId && Pack.Points.Count > 0)
-                    Pack.Respawned(PackKey(d), NowMs, HasPlayer ? Vector3.Distance(Player, d.Anchor) : float.MaxValue, PackRadius);
-            deaths.RemoveAll(d => d.TrackId == respawn.PreviousTrackId);
+            deaths.Remove(previous);
+            // Seen runs first. A layout-only capture link can point farther away or to a second nearby death.
+            var appeared = record.EnemyTrackId is { } id ? live.GetValueOrDefault(id) : null;
+            var canUseLink = previous.PointKey != null || (appeared == null && respawn.AnchorDistance <= OverlayRates.MatchYalms);
+            if (PackEnabled && previous.InPack && canUseLink && appeared?.ResolvedPackPoint != true &&
+                previous.BnpcId == record.GameId && previous.DiedAtMs < NowMs)
+            {
+                Pack.Respawned(PackKey(previous), NowMs, HasPlayer ? Vector3.Distance(Player, previous.Anchor) : float.MaxValue, PackRadius);
+                if (appeared != null)
+                    appeared.ResolvedPackPoint = true;
+            }
         }
         var evidence = LocalConfirmation.Evaluate(record);
         if (evidence == LocalEvidence.None || record.EnemyTrackId is not { } trackId)
@@ -382,6 +428,7 @@ internal sealed class CollectorSession
         var confirmation = new OverlayConfirmation
         {
             Key = key,
+            UploadKey = new(trackId, record.Kind, record.ObservedAtMs),
             TrackId = trackId,
             Anchor = anchor,
             BnpcId = bnpc,
@@ -391,8 +438,9 @@ internal sealed class CollectorSession
             Provisional = point == null
         };
         confirmations[key] = confirmation;
+        uploads?.Watch(confirmation.UploadKey);
         if (confirmation is { Provisional: true, NoLayout: false })
-            watchedNew.Add(trackId);
+            watchedNew[trackId] = confirmation;
         LastConfirmation = confirmation;
         return confirmation;
     }
@@ -412,7 +460,7 @@ internal sealed class CollectorSession
         }
     }
 
-    /// <summary>The status the overlay shows for a row, with the local override; <paramref name="local"/> = pending upload.</summary>
+    /// <summary>The status the overlay shows for a row, with the local override; <paramref name="local"/> = awaiting public coverage.</summary>
     public CoverageStatus StatusOf(CoveragePoint point, out OverlayConfirmation? local)
     {
         if (LocalOverrides && point.Status != CoverageStatus.Confirmed && confirmations.TryGetValue(point.Key, out local))
@@ -427,7 +475,27 @@ internal sealed class CollectorSession
     /// The spawn of this unmatched track was watched cleanly with a layout id: a provisional "local:" confirmation that
     /// the server will turn into a new point.
     /// </summary>
-    public bool WatchedNewPoint(Guid trackId) => watchedNew.Contains(trackId);
+    public bool WatchedNewPoint(Guid trackId) => watchedNew.ContainsKey(trackId);
+
+    /// <summary>Without a catalogue only a clean local confirmation changes the marker to drop data.</summary>
+    public bool LiveOnlyNeedsData(OverlayEnemy enemy, out OverlayConfirmation? local)
+    {
+        if (watchedNew.TryGetValue(enemy.TrackId, out local))
+            return false;
+        if (enemy.Home is not { } home || enemy.LayoutId == 0)
+            return true;
+
+        // A respawn can have a new track. Reuse evidence only for the same layout, enemy and home.
+        foreach (var confirmation in watchedNew.Values)
+            if (confirmation.LayoutId == enemy.LayoutId && confirmation.BnpcId == enemy.BnpcId &&
+                CoverageMatcher.DistanceXz(confirmation.Anchor.X, confirmation.Anchor.Z, home.X, home.Z) <= OverlayRates.MatchYalms)
+            {
+                local = confirmation;
+                return false;
+            }
+
+        return true;
+    }
 
     private static string LocalKey(Guid trackId) => "local:" + trackId.ToString("N");
 

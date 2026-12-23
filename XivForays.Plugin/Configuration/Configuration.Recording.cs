@@ -8,6 +8,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Configuration;
 /// </summary>
 public partial class Configuration
 {
+    internal UploadScope Consent(bool sharing) => new(sharing, RecordEureka, RecordBozja, RecordOccultCrescent,
+        RecordLockboxesInKugane, RecordQuestNpcsOutsideEureka);
+
     private bool recordEureka = true, recordBozja = true, recordOccultCrescent = true;
 
     /// <summary>Record in Eureka (Anemos, Pagos, Pyros, Hydatos incl. the Baldesion Arsenal). On by default.</summary>
@@ -31,9 +34,6 @@ public partial class Configuration
     /// </summary>
     [Newtonsoft.Json.JsonIgnore]
     public int BozjaOptOuts { get; private set; }
-
-    /// <summary>Include non-relic quests in new Bozja field snapshots. Off on fresh and older configurations.</summary>
-    public bool RecordFullBozjaJournal { get; set; }
 
     /// <summary>Record in the Occult Crescent (South Horn, North Horn). On by default.</summary>
     public bool RecordOccultCrescent { get => recordOccultCrescent; set => Set(ref recordOccultCrescent, value); }

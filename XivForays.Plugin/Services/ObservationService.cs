@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
+using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -19,21 +23,66 @@ internal sealed class ObservationService(
     SchedulerService scheduler,
     ApiService api,
     PacketLedger ledger,
+    IFramework framework,
+    IChatGui chat,
     IPluginLog log) : IModule
 {
-    private readonly object gate = new();
     private readonly ObservationBatcher batcher = new();
     private readonly UploadPolicy policy = new();
+    private readonly ConcurrentQueue<UploadNotice> notices = new();
+    private ObservationUploader? uploaderField;
     private int uploading;
-    private volatile bool enabled;
+
+    // In memory only: this plugin leaves nothing on the player's PC but its settings.
+    private readonly UnsentQueue queue = new();
+    private ObservationUploader uploader => uploaderField ??= new(batcher, queue, policy,
+        () => api.Scope, () => api.Owner, api.UploadObservations, () => Environment.TickCount64, Tell) { Attempted = Attempted };
+
+    private object gate => uploader.Gate;
     private UploadOutcome? lastWarned;
     private UploadOutcome? lastOutcome;
     private DateTimeOffset? lastAcceptedAt;
+    private DebugSummary.Error? lastFailure, queueError;
     private int failuresBeforeRecovery;
     private int droppedAtFirstFailure;
+    private long accepted;
     private readonly Dictionary<uint, (byte WeatherId, byte Rate)[]> weatherTables = new();
 
-    public bool Enabled => enabled;
+    public bool Enabled => uploader.Enabled;
+
+    /// <summary>A key or address problem now, for the settings window; empty when none.</summary>
+    internal string Problem => uploader.Problem;
+    internal QueueStatus Waiting => queue.Status;
+
+    /// <summary>The player says the records of an earlier key are their own (System tab).</summary>
+    internal void ClaimEarlierRecords() => queue.ClaimHeld(api.Owner); // at once, so it is only about what was shown
+
+    internal int PendingCount { get { lock (gate) return batcher.PendingCount; } }
+
+    private void Tell(UploadNotice notice)
+    {
+        if (notice.Red)
+            log.Warning(notice.Text);
+        else
+            log.Information(notice.Text);
+        notices.Enqueue(notice);
+    }
+
+    // Chat lines wait until the player is in the game; at the title screen nobody would see them.
+    private void ShowNotices(IFramework _)
+    {
+        if (notices.IsEmpty || !clientState.IsLoggedIn)
+            return;
+        while (notices.TryDequeue(out var notice))
+        {
+            if (notice.Red)
+                chat.PrintError(notice.Text);
+            else
+                chat.Print(notice.Text);
+        }
+    }
+    internal int DroppedDeathLimit { get { lock (gate) return batcher.DroppedDeathLimit; } }
+    internal ConfirmationUploads Confirmations { get; } = new();
 
     /// <summary>The upload queue now (Debug tab, job 2210P). Numbers only, in memory only.</summary>
     internal UploadStatus Status()
@@ -41,31 +90,45 @@ internal sealed class ObservationService(
         lock (gate)
         {
             var now = Environment.TickCount64;
-            return new UploadStatus(batcher.PendingCount, batcher.InFlightCount, batcher.RetryBatches, batcher.Accepted,
-                batcher.DroppedQueueFull, batcher.DroppedBulkFull, batcher.DroppedRefused, batcher.DroppedTooLarge,
+            var kept = Waiting;
+            return new UploadStatus(batcher.PendingCount, batcher.InFlightCount + (int)Math.Min(kept.Records, int.MaxValue / 2), kept.Batches, accepted,
+                batcher.DroppedQueueFull + (int)Math.Min(kept.LostFull, int.MaxValue / 2), batcher.DroppedBulkFull, batcher.DroppedRefused + (int)Math.Min(kept.RefusedRecords, int.MaxValue / 2), batcher.DroppedTooLarge,
                 policy.ConsecutiveFailures, lastOutcome, lastAcceptedAt,
-                policy.NextAttemptAtMs > now ? (int)((policy.NextAttemptAtMs - now) / 1000) : 0);
+                policy.NextAttemptAtMs > now ? (int)((policy.NextAttemptAtMs - now) / 1000) : 0, batcher.DroppedInvalid, lastFailure, queueError);
         }
     }
 
-    private int DroppedTotal() => batcher.DroppedQueueFull + batcher.DroppedBulkFull + batcher.DroppedRefused + batcher.DroppedTooLarge;
+    internal void RefreshConsent()
+    {
+        lock (gate)
+            uploader.RefreshConsent();
+    }
+
+    private int DroppedTotal() => batcher.DroppedQueueFull + batcher.DroppedBulkFull + batcher.DroppedRefused +
+                                  batcher.DroppedTooLarge + batcher.DroppedInvalid +
+                                  (int)Math.Min(queue.Status.LostFull + queue.Status.RefusedRecords, int.MaxValue / 2);
+
+    private bool loaded;
 
     public void LoadConfig(Configuration.Configuration configuration)
     {
-        if (configuration.CanCrowdsourceData == enabled)
+        var on = configuration.CanCrowdsourceData;
+        if (loaded && on == uploader.Enabled)
             return;
 
-        lock (gate)
+        if (!loaded)
+            framework.Update += ShowNotices;
+        loaded = true;
+        if (on)
         {
-            enabled = configuration.CanCrowdsourceData;
-            if (!enabled)
-                batcher.Clear();
-        }
-
-        if (enabled)
+            uploader.Enable();
             scheduler.ScheduleOnNewThread(UploadObservations, UploadPolicy.WorkerIntervalMs);
+        }
         else
+        {
+            uploader.Stop();
             scheduler.CancelScheduledTask(UploadObservations);
+        }
     }
 
     // All game reads are performed by the producer on the framework thread.
@@ -177,6 +240,10 @@ internal sealed class ObservationService(
         // A visit-end flush of a visit this copy recorded in is still admitted after it gave the lease up (it is not fresh capture).
         if (!forayService.Admits(observation.VisitId))
             return false;
+        // Every upload record passes here, so no quest outside the list can be queued from any route (job 1832R).
+        if (EurekaQuests.Keep(observation) is not { } kept)
+            return false;
+        observation = kept;
         // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
         // require the existing independent Kugane lockbox path.
         if (QuestCapture.IsQuestKind(observation.Kind))
@@ -188,16 +255,46 @@ internal sealed class ObservationService(
         else if (ForayZones.QuestZones.Contains(observation.TerritoryId) && !ForayZones.IsEureka(observation.TerritoryId) &&
                  !KuganeRecords.IsAllowed(observation))
             return false;
+        var queued = observation;
+        void Enqueue(PacketPath path)
+        {
+            queued = CaptureKey.Stamp(PacketStamp.AtEnqueue(observation, path, ledger.Why));
+            batcher.Enqueue(queued);
+        }
+
         lock (gate)
         {
-            if (!enabled)
+            if (!uploader.Enabled || !api.Scope.Allows(observation))
                 return false;
 
+            uploader.CheckOwner();
+            var full = batcher.DroppedQueueFull + batcher.DroppedBulkFull;
             // The ledger lock covers both the path decision and enqueue, including off-thread gap notifications.
-            if (!ledger.Guard(() => batcher.Enqueue(CaptureKey.Stamp(
-                    PacketStamp.AtEnqueue(observation, ledger.PathState, ledger.Why)))))
-                batcher.Enqueue(CaptureKey.Stamp(PacketStamp.AtEnqueue(observation, PacketPath.Off, ledger.Why)));
-            return true;
+            if (!ledger.Guard(() => Enqueue(ledger.PathState)))
+                Enqueue(PacketPath.Off);
+            if (batcher.DroppedQueueFull + batcher.DroppedBulkFull != full)
+                queueError = new(DateTimeOffset.UtcNow, DebugSummary.Problem.QueueFull);
+        }
+
+        if (queued.Kind is ObservationKind.SelfDefeat or ObservationKind.EnemyDied or ObservationKind.Loot)
+            forayService.Attribution.Note(queued, queued.Kind == ObservationKind.Loot ? DebugItemName(queued.GameId) : null);
+        return true;
+    }
+
+    private string? DebugItemName(uint? itemId)
+    {
+        if (itemId is not { } id)
+            return null;
+        try
+        {
+            if (BozjaPickups.IsKeyItem(id))
+                return dataManager.GetExcelSheet<EventItem>().TryGetRow(id, out var key) ? key.Name.ExtractText() : null;
+            return dataManager.GetExcelSheet<Item>().TryGetRow(id % 500_000, out var item) ? item.Name.ExtractText() : null;
+        }
+        catch (Exception)
+        {
+            // A missing display name must not interrupt capture.
+            return null;
         }
     }
 
@@ -208,40 +305,11 @@ internal sealed class ObservationService(
 
         try
         {
-            ObservationBatch? batch;
-            lock (gate)
-            {
-                if (cancellationToken.IsCancellationRequested || !enabled || !batcher.HasWork ||
-                    !policy.CanAttempt(Environment.TickCount64))
-                    return;
-
-                // At most 256 records and 400 KB serialized per batch; a 413 splits it (see ObservationBatcher).
-                batch = batcher.Next();
-                if (batch == null)
-                    return;
-            }
-
-            if (!enabled)
-                return;
-
-            var outcome = api.UploadObservations(batch, cancellationToken).GetAwaiter().GetResult();
-            int failures, dropped;
-            lock (gate)
-            {
-                failures = policy.ConsecutiveFailures;
-                var keep = policy.Record(outcome, Environment.TickCount64);
-                batcher.Complete(batch, outcome, keep);
-                lastOutcome = outcome;
-                if (outcome == UploadOutcome.Accepted)
-                    lastAcceptedAt = DateTimeOffset.UtcNow;
-                dropped = DroppedTotal();
-                if (outcome is UploadOutcome.Retry or UploadOutcome.Unreachable && failures == 0)
-                    droppedAtFirstFailure = dropped;
-            }
-
-            if (outcome == UploadOutcome.Accepted && failures > 0)
-                failuresBeforeRecovery = failures;
-            Report(outcome, dropped);
+            var invalid = batcher.DroppedInvalid;
+            uploader.Tick(cancellationToken);
+            if (batcher.DroppedInvalid != invalid)
+                lock (gate)
+                    queueError = new(DateTimeOffset.UtcNow, DebugSummary.Problem.InvalidRecord);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -249,12 +317,43 @@ internal sealed class ObservationService(
         }
         catch (Exception ex)
         {
+            lock (gate)
+            {
+                lastOutcome = null;
+                lastFailure = new(DateTimeOffset.UtcNow, DebugSummary.Problem.Upload);
+            }
             log.Warning($"Foray observation upload failed ({ex.GetType().Name}).");
         }
         finally
         {
             Volatile.Write(ref uploading, 0);
         }
+    }
+
+    private void Attempted(UploadResult result, ObservationBatch batch)
+    {
+        var outcome = result.Outcome;
+        int dropped;
+        lock (gate)
+        {
+            lastOutcome = outcome;
+            if (outcome == UploadOutcome.Accepted)
+            {
+                accepted += batch.Observations.Length;
+                lastAcceptedAt = DateTimeOffset.UtcNow;
+                Confirmations.Accepted(batch);
+            }
+            else
+                lastFailure = new(DateTimeOffset.UtcNow, DebugSummary.Problem.Upload, outcome);
+            dropped = DroppedTotal();
+            if (outcome is UploadOutcome.Retry or UploadOutcome.Unreachable)
+            {
+                if (failuresBeforeRecovery == 0)
+                    droppedAtFirstFailure = dropped;
+                failuresBeforeRecovery = policy.ConsecutiveFailures;
+            }
+        }
+        Report(outcome, dropped);
     }
 
     // One line per change of state, never the key, URL or body.
@@ -264,7 +363,7 @@ internal sealed class ObservationService(
         {
             if (failuresBeforeRecovery > 0)
                 log.Information($"XivForays: uploads work again after {failuresBeforeRecovery} failed attempts; " +
-                                $"{dropped - droppedAtFirstFailure} records were dropped meanwhile (queue full), the rest are being sent.");
+                                $"{dropped - droppedAtFirstFailure} records were dropped meanwhile, the rest are being sent.");
             failuresBeforeRecovery = 0;
             lastWarned = null;
             return;
@@ -285,20 +384,24 @@ internal sealed class ObservationService(
         log.Warning(outcome switch
         {
             UploadOutcome.EndpointMissing =>
-                "XivForays: observations endpoint returned 404; the web friends branch is not deployed. New data is being dropped.",
+                "XivForays: the upload address returned 404 or a redirect. Records are kept in memory and tried again every 5 minutes.",
             UploadOutcome.Unauthorized =>
-                "XivForays: the server refused the API key (401/403). Check the key in /xivforays config. Uploads paused.",
-            UploadOutcome.Drop => "XivForays: the server rejected an observation batch (HTTP 4xx); it was dropped.",
-            _ => "XivForays: observation upload failed (server error or timeout); records are kept in memory and retried " +
-                 "about every minute until the server is back (oldest dropped when the queue is full)."
+                "XivForays: the server refused the API key (401/403). Records are kept in memory. Check the key in /xivforays config.",
+            UploadOutcome.Drop => "XivForays: the server rejected an observation batch (HTTP 4xx); it is lost.",
+            _ => "XivForays: observation upload failed (server error or timeout); records are kept in memory and tried again " +
+                 "about every minute until the server is back."
         });
     }
 
+    // What was not sent yet is lost: nothing is written to the player's PC.
     public void Dispose()
     {
-        if (!enabled)
+        if (!loaded)
             return;
-
-        LoadConfig(new Configuration.Configuration());
+        framework.Update -= ShowNotices;
+        if (uploader.Enabled)
+            scheduler.CancelScheduledTask(UploadObservations);
+        if (uploader.Stop() is > 0 and var lost)
+            log.Information($"XivForays: {lost} records were not sent before the plugin closed; they are lost.");
     }
 }

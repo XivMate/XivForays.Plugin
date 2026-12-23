@@ -25,6 +25,27 @@ public sealed class ForayService : IDisposable
     private bool cachedMapRecordable;
 
     public Guid VisitId { get; private set; } = Guid.NewGuid();
+    internal DebugAttribution Attribution { get; } = new();
+    private ChatFilterCheck chatFilters = new();
+    private int filterVersion;
+
+    internal ChatFilterCheck ChatFilters
+    {
+        get
+        {
+            if (filterVersion != RecordingVersion)
+            {
+                chatFilters = new();
+                filterVersion = RecordingVersion;
+            }
+            return chatFilters;
+        }
+    }
+
+    internal void ClearChatFilters() => chatFilters = new();
+
+    internal string? ChatFilterWarning => plugin.Configuration.CanCrowdsourceData && IsInRecordableTerritory()
+        ? ChatFilters.Read(Environment.TickCount64).Warning : null;
 
     public ForayService(IClientState clientState, ICondition condition, IDataManager dataManager, Plugin plugin)
     {
@@ -36,8 +57,8 @@ public sealed class ForayService : IDisposable
         clientState.TerritoryChanged += OnTerritoryChanged;
         if (plugin.RecorderLease is { } lease)
         {
-            lease.TookOver += OnLeaseChange;
-            lease.Lost += OnLeaseChange;
+            lease.TookOver += StartVisit;
+            lease.Lost += StartVisit;
             lease.GaveUp += OnGaveUp;
         }
     }
@@ -60,7 +81,12 @@ public sealed class ForayService : IDisposable
 
     // Taking the lease over, or losing it, starts a new visit id: the modules close what they hold exactly as on a
     // zone change. A visit that starts this way is not a zone entry.
-    private void OnLeaseChange() => VisitId = Guid.NewGuid();
+    private void StartVisit()
+    {
+        VisitId = Guid.NewGuid();
+        Attribution.StartVisit(VisitId);
+        ClearChatFilters();
+    }
 
     internal static bool IsEureka(uint territory) => ForayZones.IsEureka(territory);
     internal static bool IsOccultCrescent(uint territory) => ForayZones.IsOccultCrescent(territory);
@@ -74,7 +100,6 @@ public sealed class ForayService : IDisposable
     /// <summary>Rises each time Bozja is unticked.</summary>
     public int BozjaOptOuts => plugin.Configuration.BozjaOptOuts;
 
-    public bool RecordFullBozjaJournal => plugin.Configuration.RecordFullBozjaJournal;
 
     /// <summary>The "Record lockbox openings in Kugane" opt-in (job 0056C), read live.</summary>
     public bool RecordsLockboxesInKugane => plugin.Configuration.RecordLockboxesInKugane;
@@ -118,13 +143,14 @@ public sealed class ForayService : IDisposable
     }
 
     /// <summary>
-    /// Kind 26 (field work P4): where a lockbox opening can be recorded now: 1 a recorded Eureka zone, 2 Kugane with the
-    /// opt-in "Record lockbox openings in Kugane" on (territory only: the lockpick NPC's spot is not known), else 0.
+    /// Kind 26: 1 a recorded Eureka zone, 2 opted-in Kugane, 3 a recorded Bozja zone, else 0.
     /// </summary>
     public byte LockboxPlace()
     {
         if (ForayZones.IsEureka(territoryId))
             return IsInRecordableTerritory() ? FieldworkRows.PlaceEureka : (byte)0;
+        if (ForayZones.IsBozja(territoryId))
+            return IsInRecordableTerritory() ? FieldworkRows.PlaceBozja : (byte)0;
         return IsInKuganeOptIn() ? FieldworkRows.PlaceKugane : (byte)0;
     }
 
@@ -140,7 +166,7 @@ public sealed class ForayService : IDisposable
         forayTerritory = ForayZones.IsForayTerritory(territory);
         cachedMapId = uint.MaxValue;
         cachedMapRecordable = false;
-        VisitId = Guid.NewGuid();
+        StartVisit();
     }
 
     public void Dispose()
@@ -148,8 +174,8 @@ public sealed class ForayService : IDisposable
         clientState.TerritoryChanged -= OnTerritoryChanged;
         if (plugin.RecorderLease is { } lease)
         {
-            lease.TookOver -= OnLeaseChange;
-            lease.Lost -= OnLeaseChange;
+            lease.TookOver -= StartVisit;
+            lease.Lost -= StartVisit;
             lease.GaveUp -= OnGaveUp;
         }
     }

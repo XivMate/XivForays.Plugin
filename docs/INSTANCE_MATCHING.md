@@ -10,8 +10,7 @@ There is no readable per-instance id in Eureka:
 - `Director.ContentId` is the content row (the same for every instance of a zone).
 - `UIState.PublicInstance.InstanceId` is for numbered overworld instances; it is not expected to be set in forays
   (unverified: kind 19 sends it when non-zero, so the raw store will show it if it is).
-- The zone server id is not in any static struct we read; it arrives only in the zone-in packet (see "What other
-  plugins use" below).
+- The zone server number comes from the zone-in packet. See [zone server id](#zone-server-id-capture-revision-32).
 
 Kind 19 still records all three raw (`instanceStartTs`, `directorRowId`, `publicInstanceId`) in case a patch fills
 them in, plus `currentWorldId` (the local player's own current world). Checked on the server (job 2210P, 22 Nov):
@@ -25,24 +24,27 @@ A foray instance holds players from many worlds: all worlds of a data centre, an
 checked in game for Eureka). So `currentWorldId` is a weak hint only: two visits on different worlds can share an
 instance. Rule 1 below no longer requires the same world.
 
-What other plugins use: EurekaHelper (snorux, `EurekaHelper/System/ZoneManager.cs` lines 44 to 52) hooks the
-game's InitZone handler and reads the first two bytes of the zone-in packet as a server id (then the territory id);
-people in the same instance see the same server id. It is not in any static client struct we read
-(FFXIVClientStructs GameMain has territory, map and content finder fields only) and reading it needs a hook, which
-this plugin does not use (read only, no hooks). See analysis/reports/plugin-robust-1122 in BestiaryGeneration.
+## Zone server id (capture revision 32)
 
-## Zone server id (dev builds only, job 2318S)
+The earlier development hook used a signature scan and treated argument three as the packet pointer.
+The installed API 15 ClientStructs binding for `PacketDispatcher.HandleZoneInitPacket` places the
+packet second and a byte third. The original hook could miss the handler or read the wrong argument.
+Both output paths already copied the cached number. Source inspection cannot establish which failure
+occurred during a particular visit.
 
-Dev builds (`XIVFORAYS_DEV`, every local build unless `-p:XivForaysDev=false`) hook the game's InitZone handler
-read only, as EurekaHelper does (`Services/ZoneServerHook.cs`, `Core/ZoneServer.cs`): the first two ushorts of the
-zone-in packet are the zone server id and the territory id. Kind 19 (`situation.zoneServerId`) and kind 14
-(`zoneServerId`) carry the server id while the territory matches the last zone-in; it is left out otherwise. If the
-signature is not found the hook stays off and the field stays empty (dalamud.log says so once). Release builds do not
-contain the hook until the test below has passed.
+Both builds install the typed read-only hook as soon as configuration is available.
+`Services/ZoneServerHook.cs` checks sharing and the incoming `TerritoryTypeId` before reading
+`ZoneInitPacket.ServerId`. These are separate 16-bit packet fields. The dispatcher entity argument
+passes straight through to the original and is never stored. `Core/ZoneServer.cs` supplies the nonzero
+number to kind 19 (`situation.zoneServerId`) and kind 14 (`zoneServerId`) for the matching territory
+across map changes. A new packet replaces the old pair. Opt-out and unload clear it.
+If the address is unavailable the hook stays off and logs a warning. Loading or enabling sharing
+after entry cannot recover a missed packet. No request is sent to the game.
 
-### Two-client test (the maintainer runs it; both clients on dev builds of this branch)
+### Two-client test before release
 
-1. Both clients: `/xivforays` Debug tab open; check dalamud.log has "zone server hook on" for each client.
+1. Start both clients with sharing enabled before entry. Check for "zone server hook on" in each
+   Dalamud log. Include the release configuration and confirm `buildDev=false` on its batches.
 2. Same instance: player A enters Anemos; player B joins A's party and enters through the same instance (party
    entry). Wait 2 minutes and note the clock time.
 3. Different instance: B leaves and re-enters alone until B is in another instance (a different instance shows other
@@ -51,10 +53,12 @@ contain the hook until the test below has passed.
    back).
 5. Then a job checks RawIngest (counts only): in each "same" window both keys' kind 19 and 14 records have the same
    `zoneServerId`; in each "different" window they differ; no record carries it for a territory other than the client's last zone-in.
-6. Pass: all same windows equal and all different windows differ. Then the hook can go into a release build (remove
-   the `#if XIVFORAYS_DEV` around the hook in `Plugin.cs` and `Services/ZoneServerHook.cs`, document it in
-   WHAT_WE_COLLECT.md and the changelog, bump CaptureRevision). Fail (equal across different instances): the id is
-   per server process, not per instance; keep it as a hint only, or drop it.
+6. Repeat in the Southern Front and Zadnor. Confirm both kinds are populated after entry, absent
+   after opt-out and re-enable until a fresh packet, and refreshed on re-entry. Check nearer and
+   farther party members at the same defeat and pickup using the two recorder positions and counts.
+7. Pass only if all shared windows have equal nonzero numbers and all separate windows differ.
+   Missing values leave coverage unverified. Equal values in different instances rule out using the
+   number alone. Until validated, use the offline rule below.
 
 ## Offline rule (exporter)
 

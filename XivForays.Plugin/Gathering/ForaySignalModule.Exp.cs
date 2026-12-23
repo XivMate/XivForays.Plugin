@@ -8,7 +8,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 // Kind 25 samples Eureka EXP and level. Positive gains wait for reward evidence before pairing with a defeat.
 internal sealed partial class ForaySignalModule
 {
-    private readonly ExpQueue expQueue = new();
+    private readonly ExpQueue expQueue = new(bufferWarnings);
     private Guid? expVisit;
 
     private void ClearExp()
@@ -21,8 +21,8 @@ internal sealed partial class ForaySignalModule
     {
         if (linker.FollowRecordingVersion(forayService.RecordingVersion))
         {
+            boundFieldDeaths.Clear();
             ClearExp();
-            chainPairing.Clear();
             chainEnd.Clear();
             playerContext.ClearChain();
             enemies.ClearDefeatPreviews();
@@ -31,6 +31,7 @@ internal sealed partial class ForaySignalModule
         var visit = forayService.VisitId;
         if (expVisit is { } previousVisit && previousVisit != visit)
         {
+            boundFieldDeaths.Clear();
             FlushDepartedExp(visit);
             defeatPacketSeqs.Clear();
         }
@@ -43,6 +44,12 @@ internal sealed partial class ForaySignalModule
             return;
         var mono = Environment.TickCount64;
         PrepareExpScope();
+        // Only the kind 7 callback carries EndMs. A reward window read is not another end.
+        if (ForayZones.IsOccultCrescent(completion.TerritoryId) && completion.EndMs is { } endMs)
+        {
+            linker.NoteFateEnd(completion.VisitId, completion.FateId, endMs);
+            potHunt.NoteFateEnd(completion.VisitId, completion.FateId, mono);
+        }
         expQueue.NoteCompletion(completion, mono);
     }
 

@@ -45,9 +45,24 @@ internal static class PacketStamp
         record with { PktBalance = balance.HasValue ? (byte)balance.Value : null };
 
     /// <summary>Called under the ledger guard at the final enqueue boundary so a gap cannot split the decision.</summary>
-    public static Observation AtEnqueue(Observation record, PacketPath path, PacketPathWhy why) =>
-        path == PacketPath.On ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null } :
-        Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why };
+    public static Observation AtEnqueue(Observation record, PacketPath path, PacketPathWhy why)
+    {
+        // The packet itself is direct evidence even when the notice linker has a gap.
+        if (record.Kind == ObservationKind.DeathPacket)
+            return record;
+        record = path == PacketPath.On
+            ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null }
+            : Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why };
+        if (!ForayZones.IsBozjaField(record.TerritoryId)) return record;
+        if (record.Kind == ObservationKind.Loot) return BozjaPickups.AtEnqueue(record);
+        if (path != PacketPath.On && record.Kind == ObservationKind.SelfDefeat &&
+            record.EnemyMatch == (byte)EnemyMatch.ActorDeath)
+            return BozjaDefeats.Open(record, record.EnemyCandidates) with
+            {
+                GameId = null, EnemyTrackId = null, DeathPacketDefeatBy = null
+            };
+        return record;
+    }
 
     public static Balance? BalanceFor(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeatPackets)
     {
@@ -64,6 +79,7 @@ internal static class PacketStamp
 
     public static Observation Clear(Observation record) => record with
     {
+        KillerInParty = null, KillerFromNotice = null, DropAnswer = null, LinkKind = null, LinkRule = null, LinkTable = null, FieldLootDeath = null,
         PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,

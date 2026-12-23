@@ -87,8 +87,7 @@ public class OwnNameLootTests
         Assert.Contains(memberLine[..memberLine.IndexOf(" obtains", System.StringComparison.Ordinal)], OwnNameLoot.NameForms(memberName));
         Assert.NotNull(OwnNameLoot.Normalize(memberLine, Own)); // the text alone cannot tell them apart
         Assert.Null(OwnNameLoot.OwnLine(sourceIsLocalPlayer: false, memberLine, Own));
-        Assert.Null(LootChatNotice.Read([8u], OwnNameLoot.OwnLine(false, memberLine, Own) ?? memberLine, "lightning crystal",
-            englishClient: true));
+        Assert.Null(LootChatNotice.Read([8u], OwnNameLoot.OwnLine(false, memberLine, Own) ?? memberLine, "lightning crystal"));
     }
 
     [Fact]
@@ -110,23 +109,21 @@ public class OwnNameLootTests
     public void NameFormsAreTheGamesFourDisplayForms() =>
         Assert.Equal(["Abc Defg", "Abc D.", "A. Defg", "A. D."], OwnNameLoot.NameForms(Own));
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void LootChatNoticeTakesTheOwnNameFormAfterNormalizing(bool english)
+    [Fact]
+    public void LootChatNoticeTakesTheOwnNameFormAfterNormalizing()
     {
         const string line = "Abc D. obtains 7 lightning crystals.";
-        Assert.Null(LootChatNotice.Read([8u], line, "lightning crystal", englishClient: true));
+        Assert.Null(LootChatNotice.Read([8u], line, "lightning crystal"));
         var text = OwnNameLoot.Normalize(line, Own) ?? line;
-        Assert.Equal((8u, (uint?)7), LootChatNotice.Read([8u], text, "lightning crystal", english));
+        Assert.Equal((8u, (uint?)7), LootChatNotice.Read([8u], text, "lightning crystal"));
     }
 
     [Fact]
-    public void AnotherPlayersLineStaysRefusedOnAnEnglishClient()
+    public void AnotherPlayersLineStaysRefused()
     {
         const string line = "Xyz Q. obtains 7 lightning crystals.";
         var text = OwnNameLoot.Normalize(line, Own) ?? line;
-        Assert.Null(LootChatNotice.Read([8u], text, "lightning crystal", englishClient: true));
+        Assert.Null(LootChatNotice.Read([8u], text, "lightning crystal"));
     }
 
     [Theory]

@@ -13,6 +13,10 @@ internal static class CaptureKey
     private static long start = Stopwatch.GetTimestamp();
 
     public static long SessionId => Interlocked.Read(ref sessionId);
+#if XIVFORAYS_DEV
+    /// <summary>The last number handed out. Reading it does not use one up.</summary>
+    public static long Last => Interlocked.Read(ref sequence);
+#endif
     public static long Next() => Interlocked.Increment(ref sequence);
     public static long TickUs() => Stopwatch.GetElapsedTime(Interlocked.Read(ref start)).Ticks / 10;
 

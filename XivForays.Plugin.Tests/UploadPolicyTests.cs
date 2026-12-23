@@ -25,7 +25,8 @@ public class UploadPolicyTests
     [InlineData(400, UploadOutcome.Drop)]
     [InlineData(413, UploadOutcome.TooLarge)]
     [InlineData(422, UploadOutcome.Drop)]
-    [InlineData(302, UploadOutcome.Drop)]
+    [InlineData(302, UploadOutcome.EndpointMissing)]
+    [InlineData(405, UploadOutcome.EndpointMissing)]
     [InlineData(404, UploadOutcome.EndpointMissing)]
     [InlineData(401, UploadOutcome.Unauthorized)]
     [InlineData(403, UploadOutcome.Unauthorized)]
@@ -75,14 +76,16 @@ public class UploadPolicyTests
     }
 
     [Theory]
-    [InlineData(UploadOutcome.Drop, 0L)]
-    [InlineData(UploadOutcome.EndpointMissing, UploadPolicy.PermanentFailurePauseMs)]
-    [InlineData(UploadOutcome.Unauthorized, UploadPolicy.PermanentFailurePauseMs)]
-    public void ClientErrorsAreNeverRetried(object outcome, long pause)
+    [InlineData(UploadOutcome.Drop, 0L, false)]
+    [InlineData(UploadOutcome.EndpointMissing, UploadPolicy.PermanentFailurePauseMs, true)]
+    [InlineData(UploadOutcome.Unauthorized, UploadPolicy.PermanentFailurePauseMs, true)]
+    public void ARefusedKeyOrAddressPausesAndKeepsTheBatchButARefusedBatchDoesNot(object outcome, long pause, bool keep)
     {
         var policy = new UploadPolicy();
-        Assert.False(policy.Record((UploadOutcome)outcome, 10_000));
+        Assert.Equal(keep, policy.Record((UploadOutcome)outcome, 10_000));
         Assert.Equal(pause == 0 ? 0 : 10_000 + pause, policy.NextAttemptAtMs);
         Assert.Equal(pause == 0, policy.CanAttempt(10_000));
+        policy.Reset(); // the key was changed
+        Assert.True(policy.CanAttempt(10_000));
     }
 }

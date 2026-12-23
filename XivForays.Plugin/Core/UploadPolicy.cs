@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -10,13 +12,13 @@ internal enum UploadOutcome
     /// <summary>5xx (the server answered with an error): keep the batch and retry after a backoff.</summary>
     Retry,
 
-    /// <summary>Any other 4xx: the server will never accept this batch, so drop it (never retried).</summary>
+    /// <summary>Any other 4xx: the server will never accept this batch. It is dropped, counted and never retried.</summary>
     Drop,
 
-    /// <summary>404: the route is not deployed (web friends branch missing). Drop, warn once, pause.</summary>
+    /// <summary>404, 405, 410 or a redirect: the upload address does not work. Nothing is wrong with the batch: keep it and pause.</summary>
     EndpointMissing,
 
-    /// <summary>401/403: the key is missing, wrong or disabled. Drop and pause.</summary>
+    /// <summary>401/403: the key is missing, wrong or disabled. Keep everything and pause until the key works.</summary>
     Unauthorized,
 
     /// <summary>413: the request body is over the server's limit. Split the batch in two and send both halves (no backoff).</summary>
@@ -29,11 +31,20 @@ internal enum UploadOutcome
     Unreachable
 }
 
+/// <summary>One answer. <paramref name="Status"/> is the HTTP status, 0 without an answer.</summary>
+/// <param name="NotStored">The server certainly stored nothing: it never got the request, or refused it before
+/// storing (key check, rate limit, size limit, no such route). Anything else may have been stored.</param>
+internal readonly record struct UploadResult(UploadOutcome Outcome, int Status = 0, bool NotStored = false)
+{
+    public static UploadResult Of(int status) =>
+        new(UploadPolicy.Classify(status, false), status, status is 401 or 403 or 404 or 405 or 410 or 413 or 429 or >= 300 and < 400);
+}
+
 /// <summary>
 /// Upload load policy, shared by every upload stream. Dependency-free so it can be unit tested.
 /// Batching: the worker runs every <see cref="WorkerIntervalMs"/>, sends at most
 /// <see cref="MaxBatchSize"/> records and holds at most <see cref="MaxPending"/> (plus <see cref="MaxPendingBulk"/>
-/// enemy samples) in memory, oldest dropped. Nothing is written to disk. Retries back off exponentially from
+/// enemy samples) in memory, oldest dropped. Observation batches wait in memory (see UnsentQueue). Nothing is written to disk. Retries back off exponentially from
 /// <see cref="BaseBackoffMs"/> to <see cref="MaxBackoffMs"/> and go on while the server is down (job 2210P: a batch
 /// is no longer given up while the server is down; see ObservationBatcher for the retry ring). The legacy streams (FATE,
 /// enemy positions) keep their own small queues.
@@ -42,6 +53,7 @@ internal sealed class UploadPolicy
 {
     public const int WorkerIntervalMs = 2000;
     public const int MaxBatchSize = 256;
+    public const int MaxDeathsPerVisit = 5_000;
 
     /// <summary>
     /// Serialized bytes per observations batch: well under the live server's 512 KB request limit (a 256-record pose
@@ -85,13 +97,13 @@ internal sealed class UploadPolicy
             return UploadOutcome.Unreachable;
         if (status >= 500)
             return UploadOutcome.Retry;
-        if (status == 404)
+        if (status is 404 or 405 or 410 or >= 300 and < 400)
             return UploadOutcome.EndpointMissing;
         if (status == 413)
             return UploadOutcome.TooLarge;
         if (status is 401 or 403)
             return UploadOutcome.Unauthorized;
-        // 3xx (redirects are disabled) and other 4xx: retrying cannot help.
+        // Other 4xx: the server read the batch and refused its content. Retrying cannot help.
         return UploadOutcome.Drop;
     }
 
@@ -107,6 +119,19 @@ internal sealed class UploadPolicy
 
     public bool CanAttempt(long nowMs) => nowMs >= nextAttemptAtMs;
 
+    // Include synchronous send failures. Cancellation during disable or unload belongs to the worker.
+    public static async Task<UploadResult> Send(Func<Task<UploadResult>> send, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await send().ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new UploadResult(UploadOutcome.Unreachable);
+        }
+    }
+
     /// <summary>Records the result of one attempt. Returns true when the current batch should be kept for a retry.</summary>
     public bool Record(UploadOutcome outcome, long nowMs)
     {
@@ -116,7 +141,8 @@ internal sealed class UploadPolicy
             nextAttemptAtMs = outcome is UploadOutcome.EndpointMissing or UploadOutcome.Unauthorized
                 ? nowMs + PermanentFailurePauseMs
                 : 0;
-            return false;
+            // The server stored nothing and the batch is fine: keep it for when the key or address works.
+            return outcome is UploadOutcome.EndpointMissing or UploadOutcome.Unauthorized;
         }
 
         consecutiveFailures++;
@@ -124,6 +150,13 @@ internal sealed class UploadPolicy
         LastFailureAtMs = nowMs;
         // Kept for a retry: a server outage must not cost the data (job 2210P). The queues are bounded instead.
         return true;
+    }
+
+    /// <summary>The key or address was changed: try again at once.</summary>
+    public void Reset()
+    {
+        consecutiveFailures = 0;
+        nextAttemptAtMs = 0;
     }
 
     /// <summary>Environment.TickCount64 of the last transient failure; 0 when none.</summary>

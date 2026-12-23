@@ -79,7 +79,7 @@ internal sealed record PendingExp(
 /// The kind 25 bookkeeping, pure so every order of events can be replayed in tests: pending notices, the samples and
 /// defeats they link to, and the notice times that decide the shared sample window (bit 128).
 /// </summary>
-internal sealed class ExpQueue
+internal sealed class ExpQueue(BufferWarnings? warnings = null)
 {
     /// <summary>At most this many notices wait; one more emits the oldest at once with flag 64.</summary>
     public const int MaxPending = FateExpClassifier.MaxPending;
@@ -88,8 +88,12 @@ internal sealed class ExpQueue
     private const int KeepNotices = 128;
 
     private readonly DefeatPairing<ExpDefeat> defeats = new(d => d.Record.DefeatBy, d => d.Resolved);
-    // Entries leave on the drop linker's completion callback. Its pending limit bounds outstanding lookups.
-    private readonly Dictionary<long, ExpDefeat> unresolved = new();
+    // A new key exists before the linker can complete its oldest pending defeat. Allow that handoff
+    // and spare room for missed callbacks. Removing a key never fabricates a resolved enemy.
+    internal const int MaxUnresolved = 2 * DropLinker.MaxPending;
+    internal const long UnresolvedLifetimeMs = 60_000;
+    private readonly OrderedDictionary<long, ExpDefeat> unresolved = new();
+    internal int UnresolvedCount => unresolved.Count;
     private readonly FateExpClassifier classifier = new();
     private readonly List<PendingExp> pending = [];
     private readonly List<(Guid Visit, GainSample Sample)> samples = [];
@@ -136,8 +140,23 @@ internal sealed class ExpQueue
         var entry = new ExpDefeat(defeat);
         defeats.Add(defeat, entry);
         var key = ++defeatKey;
+        if (unresolved.Count >= MaxUnresolved)
+        {
+            unresolved.RemoveAt(0);
+            warnings?.Dropped("unresolved EXP defeats");
+        }
         unresolved.Add(key, entry);
         return key;
+    }
+
+    public void ExpireDefeats(long nowMs)
+    {
+        while (unresolved.Count > 0 &&
+               nowMs - unresolved.GetAt(0).Value.Record.ObservedAtMs >= UnresolvedLifetimeMs)
+        {
+            unresolved.RemoveAt(0);
+            warnings?.Dropped("unresolved EXP defeats");
+        }
     }
 
     /// <summary>
@@ -253,6 +272,9 @@ internal sealed class ExpQueue
             pending.RemoveAt(i--);
         }
         defeats.FlushOtherVisits(current);
+        for (var i = unresolved.Count - 1; i >= 0; i--)
+            if (unresolved.GetAt(i).Value.Record.VisitId != current)
+                unresolved.RemoveAt(i);
         challenges.RemoveAll(c => c.Visit != current);
         gains.RemoveAll(g => g.Gain.VisitId != current);
 

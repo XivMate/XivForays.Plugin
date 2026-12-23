@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -29,8 +28,10 @@ internal sealed class FateModule(
     private readonly Dictionary<uint, Models.Fate> legacy = new();
     private const int MaxQueuedFates = 32;
     private readonly UploadPolicy policy = new();
-    private ConcurrentQueue<Models.Fate> queue = new();
+    private readonly LegacyUploadQueue<Models.Fate> queue = new(MaxQueuedFates, fate => (uint)fate.TerritoryId);
+    internal void RefreshConsent() => queue.Retain(api.Scope);
     private Guid visitId;
+    private readonly RecordingWatch recording = new();
     private volatile bool enabled;
 
     public bool Enabled => enabled;
@@ -54,12 +55,22 @@ internal sealed class FateModule(
             lifecycle.Clear();
             legacy.Clear();
             rewardTracker.Clear();
-            queue = new();
+            queue.Retain(default);
         }
+    }
+
+    /// <summary>A Record in toggle moved: FATEs seen before it are forgotten without a record, also when leaving.</summary>
+    internal void FollowRecording()
+    {
+        if (!recording.Moved(forayService.RecordingVersion))
+            return;
+        lifecycle.Clear();
+        legacy.Clear();
     }
 
     private void FateTick()
     {
+        FollowRecording();
         if (!enabled)
             return;
 
@@ -181,25 +192,24 @@ internal sealed class FateModule(
     private void QueueLegacy(Models.Fate fate, Observation context)
     {
         fate.EndedAt = context.ObservedAtMs / 1000;
-        if (queue.Count >= MaxQueuedFates)
-            queue.TryDequeue(out _);
         queue.Enqueue(fate);
     }
 
     private void FateUpload(CancellationToken cancellationToken)
     {
-        var pending = queue;
-        if (cancellationToken.IsCancellationRequested || !enabled || !policy.CanAttempt(Environment.TickCount64) ||
-            !pending.TryDequeue(out var fate))
+        queue.KeepOnly(api.Owner);
+        if (cancellationToken.IsCancellationRequested || !enabled || !policy.CanAttempt(Environment.TickCount64))
             return;
 
+        if (queue.Start(() => api.Scope, item => api.UploadFate(item, cancellationToken)) is not { } attempt)
+            return;
+        var retry = false;
         try
         {
-            var outcome = api.UploadFate(fate, cancellationToken).GetAwaiter().GetResult();
+            var outcome = attempt.Request.GetAwaiter().GetResult();
             var failuresBefore = policy.ConsecutiveFailures;
-            // Retry only transient failures (5xx/timeout), with backoff; 4xx records are dropped.
-            if (policy.Record(outcome, Environment.TickCount64) && enabled && pending.Count < MaxQueuedFates)
-                pending.Enqueue(fate);
+            // Retry only transient failures (5xx/timeout), with backoff; 4xx records are dropped, a refused key keeps them.
+            retry = policy.Record(outcome, Environment.TickCount64) && enabled;
             if (outcome != UploadOutcome.Accepted && failuresBefore == 0)
                 log.Warning($"FATE completion upload failed ({outcome}).");
         }
@@ -210,6 +220,10 @@ internal sealed class FateModule(
         catch (Exception ex)
         {
             log.Warning($"FATE completion upload failed ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            queue.Complete(attempt.Item, retry);
         }
     }
 

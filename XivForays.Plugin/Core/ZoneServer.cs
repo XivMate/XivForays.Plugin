@@ -3,10 +3,8 @@ using System.Threading;
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// The zone server id from the last zone-in packet (job 2318S): the first two bytes of InitZone, then the territory id,
-/// read by Services.ZoneServerHook (dev builds only, XIVFORAYS_DEV). Players in the same instance are expected to see
-/// the same number (EurekaHelper's "Server ID"); a two-client test must confirm it per instance before release builds
-/// get the hook (docs/INSTANCE_MATCHING.md). A server number, not a person. Pure and thread safe.
+/// Last permitted ZoneInitPacket.ServerId, scoped to its TerritoryTypeId. Instance uniqueness
+/// still needs the two-client check in docs/INSTANCE_MATCHING.md.
 /// </summary>
 internal static class ZoneServer
 {
@@ -26,6 +24,14 @@ internal static class ZoneServer
         var zone = (ushort)(p & 0xFFFF);
         var server = (ushort)(p >> 16);
         return zone == territory && server != 0 ? server : null;
+    }
+
+    // The client's current territory can still be the old one during a transfer.
+    public static void Retain(UploadScope scope)
+    {
+        var p = Interlocked.Read(ref packed);
+        if (p != 0 && !scope.Allows((uint)((p - 1) & 0xFFFF)))
+            Interlocked.CompareExchange(ref packed, 0, p);
     }
 
     public static void Clear() => Interlocked.Exchange(ref packed, 0);

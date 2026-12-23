@@ -19,9 +19,9 @@ using LogMessageRow = Lumina.Excel.Sheets.LogMessage;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
-// Kind 26 container opened (field work P4, job 0056C): Eureka lockboxes only. Dalamud's IGameInventory raw change event
+// Kind 26 container opened: Eureka and Bozja lockboxes. Dalamud's IGameInventory raw change event
 // (Dalamud's own per-frame comparison of the inventory; the plugin reads the event only, calls no game function and
-// writes nothing), subscribed only while an opening can be recorded (a recorded Eureka zone, or Kugane with the opt-in
+// writes nothing), subscribed only while an opening can be recorded (a recorded Eureka or Bozja zone, or Kugane with the opt-in
 // on). The matching is Core.ContainerMatcher. Every matcher call and every subscription change happens on the framework
 // thread; windows and expiry use Environment.TickCount64.
 // Bunny coffers use a separate notice and object-table matcher (kind 29).
@@ -100,10 +100,10 @@ internal sealed partial class ForaySignalModule
         {
             switch (e)
             {
-                case InventoryItemAddedArgs a when (uint)a.Item.ContainerType <= 3:
+                case InventoryItemAddedArgs a when LockboxChanges.IsBag((uint)a.Item.ContainerType):
                     LootCounters.InventoryGain(a.Item.BaseItemId, now);
                     break;
-                case InventoryItemChangedArgs c when (uint)c.Item.ContainerType <= 3 &&
+                case InventoryItemChangedArgs c when InBag(c) &&
                                                       c.Item.BaseItemId == c.OldItemState.BaseItemId &&
                                                       c.Item.Quantity > c.OldItemState.Quantity:
                     LootCounters.InventoryGain(c.Item.BaseItemId, now);
@@ -137,8 +137,27 @@ internal sealed partial class ForaySignalModule
                 return;
             }
 
-            NoteLootGains(events);
-            slotChanges.Clear();
+            LockboxChanges.ReadBatch(forayService.LockboxPlace(), events, InBag, NoteLootGains, ReadBoxChanges);
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray inventory change reading failed ({ex.GetType().Name}).");
+        }
+    }
+
+    private static bool InBag(InventoryEventArgs change) => change switch
+    {
+        InventoryItemAddedArgs a => LockboxChanges.IsBag((uint)a.Item.ContainerType),
+        InventoryItemRemovedArgs r => LockboxChanges.IsBag((uint)r.Item.ContainerType),
+        InventoryItemChangedArgs c => LockboxChanges.IsBag((uint)c.Item.ContainerType) &&
+                                      LockboxChanges.IsBag((uint)c.OldItemState.ContainerType),
+        _ => false
+    };
+
+    private void ReadBoxChanges(IReadOnlyCollection<InventoryEventArgs> events, byte place)
+    {
+        try
+        {
             foreach (var e in events)
             {
                 var change = e switch
@@ -155,10 +174,6 @@ internal sealed partial class ForaySignalModule
 
             if (slotChanges.Count == 0)
                 return;
-            // Checked live: the cached place is refreshed only once a second (a zone change in between must not count).
-            var place = forayService.LockboxPlace();
-            if (place == 0)
-                return;
 #if XIVFORAYS_DEV
             if (ObserverLog.Recording)
                 foreach (var change in slotChanges)
@@ -174,16 +189,16 @@ internal sealed partial class ForaySignalModule
 #endif
                 if (!LockboxChanges.IsOpening(net))
                     continue;
-                // Eureka: the shared context of this visit. Kugane: time, visit, territory and map only (no native call).
+                // Eureka and Bozja use shared context. Kugane uses time, visit, territory and map only (no native call).
                 basis ??= place == FieldworkRows.PlaceKugane
                     ? KuganeRecords.Basis(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), forayService.VisitId, forayService.CurrentMapId)
                     : observations.GetContext();
                 containers.Opened(new ContainerOpening(basis, itemId, place, mono));
             }
         }
-        catch (Exception ex)
+        finally
         {
-            log.Warning($"Foray inventory change reading failed ({ex.GetType().Name}).");
+            slotChanges.Clear();
         }
     }
 
@@ -300,6 +315,7 @@ internal sealed partial class ForaySignalModule
     {
         var visit = forayService.VisitId;
         var now = Environment.TickCount64;
+        FollowLootPairing();
         if (lootPairing.Records(route, visit, item, quantity, now, source))
             containers.Exchange(visit, source, item, quantity, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), now,
                 discarded);
@@ -347,7 +363,7 @@ internal sealed partial class ForaySignalModule
     }
 
     /// <summary>
-    /// Finished openings: place 1 through <see cref="Emit"/>, place 2 straight to the upload queue while the Kugane
+    /// Finished openings: places 1 and 3 through <see cref="Emit"/>, place 2 straight to the upload queue while the Kugane
     /// opt-in is on (Emit's gate is for the foray zones only; ObservationService.Record checks the Kugane shape again).
     /// </summary>
     private void EmitContainers(List<ContainerResult> results)

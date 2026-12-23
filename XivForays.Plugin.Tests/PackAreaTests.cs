@@ -225,7 +225,6 @@ public class PackAreaTests
     {
         var configuration = new XivMate.DataGathering.Forays.Dalamud.Configuration.Configuration
         {
-            OverlayEnabled = true,
             OverlayPackWatch = true
         };
         Assert.False(configuration.OverlayPackRings);

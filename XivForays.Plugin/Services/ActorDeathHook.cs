@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Network;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Network;
 using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
@@ -16,6 +17,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly IPluginLog log;
     private readonly PacketLedger ledger;
     private readonly ActionDamageHook damage;
+    private readonly Func<long, long, uint, uint, uint, Observation> recordDeath;
+    private bool deathUploadWarned;
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
@@ -71,7 +74,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 #endif
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
-        Func<bool> sharing, IPluginLog log, PacketLedger ledger, ActionDamageHook damage)
+        Func<bool> sharing, IPluginLog log, PacketLedger ledger, ActionDamageHook damage,
+        Func<long, long, uint, uint, uint, Observation> recordDeath)
     {
         this.framework = framework;
         this.forays = forays;
@@ -79,6 +83,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         this.log = log;
         this.ledger = ledger;
         this.damage = damage;
+        this.recordDeath = recordDeath;
         guard.Install(() => PacketDispatcher.Addresses.HandleActorControlPacket.Value, address =>
         {
             hook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleActorControlPacket>(address, Detour);
@@ -98,6 +103,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
         long seq = 0, tick = 0;
+        Observation? deathPacket = null;
         try
         {
             seq = CaptureKey.Next();
@@ -115,7 +121,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         // Feed packets before the handler, which can raise a notice synchronously.
         try
         {
-            if (PacketLedger.AcceptsPacket(category, a1, a2))
+            // Use the same victim gate for reward candidates and their wire join targets.
+            if (PacketLedger.AcceptsPacket(category, a1, a2) && (category != 6 || DeathPackets.IsBattleNpc(entity)))
             {
                 if (!framework.IsInFrameworkUpdateThread)
                     ledger.MarkGap("thread");
@@ -123,18 +130,43 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 {
                     ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                     ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                    if (category == 6 && seq > 0)
+                    {
+                        try { deathPacket = recordDeath(seq, tick, entity, a1, a2); }
+                        catch (Exception)
+                        {
+                            if (!deathUploadWarned)
+                            {
+                                deathUploadWarned = true;
+                                Warn("Death packet could not be queued.");
+                            }
+                        }
+                    }
+                    if (category is 6 or 517)
+                    {
+                        try
+                        {
+                            if (Plugin.ObjectTable.LocalPlayer is { } player)
+                                forays.ChatFilters.Packet(category, entity, a1, player.EntityId, Environment.TickCount64);
+                        }
+                        catch (Exception)
+                        {
+                            // An unavailable local player must not disable the packet ledger.
+                        }
+                    }
                 }
             }
         }
         catch (Exception) { ledger.Disable("hook"); }
         try
         {
-            if (Bozja is { } bozja && sharing() && BozjaPickups.Reads(forays.TerritoryId, category, a1, a2))
+            if (Bozja is { } bozja && sharing() && BozjaPickups.Reads(forays.TerritoryId, category))
             {
                 if (!framework.IsInFrameworkUpdateThread || seq == 0 || !forays.IsInRecordableTerritory())
                     bozja.Gap();
                 else
-                    bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3);
+                    bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3,
+                        deathPacket);
             }
         }
         catch (Exception) { Bozja?.Gap(); }

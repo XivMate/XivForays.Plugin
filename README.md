@@ -26,58 +26,92 @@ Sharing is off on a fresh install. The main recording areas are Eureka Anemos, P
 | What | Fields |
 | --- | --- |
 | Every record | record kind, UTC time, a random visit ID (new on every zone entry), zone and map ID, and weather ID on applicable records. In Eureka your current/effective elemental level and sync flag, in the Occult Crescent your current/effective Knowledge Level |
-| Coverage heartbeat (every 30 s) | your own position (x, y, z) and the game version. No name, job, world or character ID |
+| Coverage heartbeat (every 30 s) | your own position (x, y, z), the game version and, when known, numeric flags for missing loot and defeat lines. No name, job, world or character ID |
 | Enemy poses | settled position, rotation, scale, model, skeleton, animation and raw state flags of enemies near you; form changes; the moment an enemy starts fighting (angles, distance, your movement/casting state). Other players appear only as a category (self, party, other player, pet, NPC) |
 | Your foray context (on change, at most every 5 s, and every 60 s) | job and level, elemental/knowledge level, magia board, chain timer, dead/mounted/in combat, a short allow-list of foray buffs, your own current world (server), and your party's size plus each member's job, level, role and foray level (Eureka elemental level, synced level and sync flag; Bozja resistance rank; Occult knowledge level and synced level). No names, IDs or other players' worlds |
 | Enemies near you | game NPC ID, a random per-enemy track ID, position, levels, element, mutated/adapted, in-combat, model ID and scale; when they appear, die in view, leave view, change, move 15+ yalms, and every 30 s. The legacy snapshot with the enemy's game-defined name is off by default since 0.0.0.13 |
 | FATEs | FATE ID, game-defined FATE name (legacy route), centre, radius, start time, progress, state |
 | Critical engagements (Bozja, Zadnor, Occult Crescent) | encounter ID, state, progress, start time, seconds left, marker position and radius |
-| Quest item drops in the Bozjan Southern Front and Zadnor | With Bozja recording on, your pickups (including key items) and your own and party kills include quest numbers and steps. **Relic quests only** shares accepted Resistance weapon quests by default. Choose **Full journal** to share every accepted normal quest. These kills also include your current critical engagement when known. |
+| Mettle rewards in the Bozjan Southern Front and Zadnor | the mettle amount of a skirmish or critical engagement reward, and whether you had the High Morale buff on those and on FATE rewards |
+| Quest item drops in the Bozjan Southern Front and Zadnor | With Bozja recording on, your pickups (including key items) and your own and party kills include only the IDs of your open Resistance weapon quests. Quest steps stay on your PC. Item pickups can link to an enemy you or a party member killed, or to one ending critical engagement. Uncertain sources stay unknown. |
 | Eurekan kettle light (Pagos, Pyros) | the game's message number for each light notice (grade, full, forge), the kettle value before and after when readable, the kill or FATE it followed (monster id, level, mutated/adapted, your chain, own or party kill as a category), your party size. Numbers only; the message text is not read |
-| FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists and the items you received (item ids and amounts), which listed items did not arrive, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
+| FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists, received and missing items outside the Southern Front and Zadnor, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
 | Coffers, bunnies, pots, carrots | game object ID, kind, grade when known, position |
 | Your own loot, EXP chain and defeat notices, and your party's defeat notices (any client language) | item ID and quantity, chain number, the monster when identified (game ids), the killer category, and possible sources for drops and chain credit. The plugin keeps only numbers from these notices |
-| Field work capture (dev line, not released yet) | your elemental EXP messages as numbers (amount, bonus, EXP and level before and after, the kill before it), your deaths (KO and revive time, raise seen, EXP and level before and after), when your EXP chain ends and why, other players' kills near you as a category only (never who), the two numbers you type after `/xivforays mark` (the checklist buttons send the same kind of mark), and Eureka lockbox openings (which box and the items received). Kugane lockboxes have their own setting, off by default. No names or text |
-| Eureka quest activity | NPC interactions, NPC names and dialogue, your active normal quest steps and quest changes, cutscene timing, and your position. Kugane and Rhalgr's Reach have a separate setting, **Record quest activity outside Eureka**, off by default. |
+| Defeat and pickup context | your position, your party size including you (1 solo) and how many other members are visible within 30 yalms. Enemy death packets have separate records with timing, killer category, enemy type and distance when known. The zone entry packet can supply a zone server number for matching visits. |
+| Field work capture | your elemental EXP messages as numbers (amount, bonus, EXP and level before and after, the kill before it), your deaths (KO and revive time, raise seen, EXP and level before and after), when your EXP chain ends and why, other players' kills near you as a category only (never who), the two numbers you type after `/xivforays mark` (the checklist buttons send the same kind of mark), and Eureka and Bozja lockbox openings (which box and the items received). Kugane lockboxes have their own setting, off by default. No names or text |
+| Eureka quest activity | NPC interactions, NPC names and dialogue, your steps and changes in the four Eureka quests (this activity names no other quest), cutscene timing, and your position. Kugane and Rhalgr's Reach have a separate setting, **Record quest activity outside Eureka**, off by default. |
 
 Every upload carries the plugin version and the API key you entered (to authenticate). The server stores the key with legacy enemy/FATE records and a SHA-256 of it with the newer records. The server also sees your IP address as part of normal web traffic.
 
-**Never sent or logged:** player chat, player names, character/content/account IDs, other players' positions, names or IDs of your party members (only their job, level, role and foray level), inventory, retainers, screenshots, or files. The plugin reads NPC dialogue from the game's dialogue windows and NPC channels. It replaces the local character name with `<player>` in dialogue and filters other player references as described in [what we collect](docs/WHAT_WE_COLLECT.md). Local logs contain short status messages and exclude dialogue, request bodies and API keys.
+**No player chat is sent; NPC speech can contain a name.** Your own name is replaced in it, and so are the names of players you can see. NPC speech is recorded only with Eureka quest activity, and in Kugane and Rhalgr's Reach if you tick that setting. You cannot type any text into a record.
+
+**Never sent or logged:** player chat, character/content/account IDs, other players' positions, IDs of your party members (only their job, level, role and foray level), inventory, retainers, screenshots, or files. The plugin reads NPC dialogue from the game's dialogue windows and NPC channels. It replaces the local character name with `<player>` in dialogue and filters other player references as described in [what we collect](docs/WHAT_WE_COLLECT.md). Local logs contain short status messages and exclude dialogue, request bodies and API keys.
 
 Turn off **Crowdsource data** in `/xivforays config` under **General** to stop collecting and clear pending uploads (a request already in flight may still finish). See [what we collect](docs/WHAT_WE_COLLECT.md) for a plain summary and the [capture specification](docs/CAPTURE_SPEC.md) for field names and limits.
 
-## Collector overlay (optional, from 0.0.0.16)
+## Collector overlay
 
-An optional helper for collectors in the four Eureka field zones (Anemos, Pagos, Pyros, Hydatos). It is **off by
-default**, and each part has its own checkbox so it can be turned on one at a time. Find it in `/xivforays config`,
-**General**, section **Collector overlay**:
+Open `/xivforays config` and choose **General**. On a new install the game and map overlays are on, the
+collector window is off and sharing is off. Choose any combination of the three switches.
 
-- **Enable collector overlay** is the master switch. Off means no downloads, no window, no drawing and no extra work
-  in the enemy scan.
-- 1 nearby needed list (pick a row and the game points to it), 2 respawn countdown, 3 range and readiness,
-  4 "Confirmed locally" feedback, 5 status markers over visible enemies (with **Show confirmed**), 6 markers on empty
-  needed points, 7 pack watch (with optional single-point 80 y / 70 y rings), 8 spawn conditions. Options: display
-  distance (default 100 y, up to 150 y), marker scale and opacity, max markers (64), list rows, hide while in combat,
-  and a quick **Hide overlay**.
+- **Enable Collector Game Overlay** marks enemies and empty spawn points.
+  **Show what each enemy still needs (spawn point or drop data)** controls the markers.
+  **Show respawn countdown** adds a clock after a death. **Pack watch helper** shows where to stand to watch
+  several respawns together. It follows your kills and your party's kills by default. The best spot disappears
+  when the last point clears, even without a spawn map.
+- **Enable Collector Map Overlay** adds points to your current area map. Choose which types to see or select
+  **Pending respawn only**. Hover a point for details.
+  With coverage in the Southern Front or Zadnor, hover a camp to see what enemies need or zoom in to see individual points and areas.
+- **Enable Collector Window** lists nearby points, spawn conditions and how close you are to being ready to
+  watch a spawn. Pick a row to get directions with the game overlay on. **Close window** leaves both overlays
+  alone. Turn the window on again in General to reopen it.
 
-What it does and does not do:
+Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
+watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
+until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn
+shows as **Confirmed** after the next coverage update, which runs once a day. Bozja has no site map yet,
+so its confirmations stay local for the visit.
 
-- It downloads the public coverage file of the zone you are in (`https://beta.xivforays.com/live/coverage-<zone>.json`,
-  the same data the site shows) about every 3 minutes, with a cache check so an unchanged file costs very little. The
-  request is anonymous: no API key, no cookies, no character, world or position. The last good file is kept in the
-  plugin's own folder so the overlay works offline. **It sends nothing.**
-- It only reads. It never targets, moves, presses keys, sends game packets, changes the camera or places waymarks. The
-  labels are drawn on screen at projected world positions; they are not occlusion aware.
-- Live feedback (timers, readiness, "Confirmed locally") comes from the normal recording scan, so it needs
-  **Crowdsource data** and **Record in Eureka**. The overlay never changes what is recorded (capture revision
-  unchanged).
-- "Confirmed locally" uses the same rule as the server: an enemy seen spawning with a valid home, or a respawn watched
-  from within 100 y. A respawn timer is an estimate (about 50 s for ordinary enemies, 146 s for night-only and
-  191 s for weather-only enemies, measured from collected data) and never confirms anything. Night and weather enemies
-  say when they can be back ("Back at night (ET 18:00, in ~12 min)") while their condition is not met.
-- Bozja, Zadnor, the Occult Crescent and the Baldesion Arsenal show "Coverage not available".
+The four Eureka fields have spawn maps. While a map is downloading, unavailable or empty, an active scan
+still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
+In the two Bozja fields and in Eureka without coverage, **Spawn point needed** means kill once and watch
+the respawn. A lavender question mark or amber diamond marks the spot. Once confirmed, a teal check and
+**Drop data needed** ask for many kills for the drop rate. Hover on the map or read the window for the
+full instructions. Without a catalogue, window rows show observations only and cannot be picked.
+In the Bozjan Southern Front and Zadnor, clocks without a spawn map show how long ago an enemy died,
+for example **died 2:15 ago**. In all six fields without a catalogue, the area map shows nearby enemies and the places
+where you saw enemies die. **Pending respawn only** hides live enemies. The status boxes apply to catalogue rows.
+There are no empty points to show until a spawn map is available. The helper skips Castrum Lacus Litore,
+the Dalriada, Delubrum Reginae, the Baldesion Arsenal and the Occult Crescent.
 
-The in-game test checklist is [docs/COLLECTOR_OVERLAY_TEST.md](docs/COLLECTOR_OVERLAY_TEST.md).
+Live markers, timers and local confirmations use the existing recording scan. They need **Crowdsource data**
+and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your
+screen. It cannot move you, target enemies or change the game.
+
+With any display on, the plugin checks for a public spawn map for your current supported field every three
+minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
+character, world or position. Switch off all three displays to stop downloads, drawing and extra scan work.
+Your recording choices stay the same.
+
+**Advanced** has display distance, marker size and opacity, marker and row limits, confirmed Eureka enemies,
+Pack watch distance, **Count kills from**, **Pack watch: ring at each spawn point** and **Hide while in combat**.
+For Pack watch, choose **Me and my party** or **Everyone nearby**. The second option includes other players' kills
+and deaths with an unknown killer at mapped points that still need a spawn check. Confirmed points never move the best spot.
+Advanced also has **Capture pass**.
+
+**Upgrading** keeps the displays your old settings used, including the window if it showed map or timer
+information. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
+If you had the master switch off, all three stay off. Your combat setting still applies.
+Overlay settings version 3 switches off the single-point watch and photo rings once and hides their
+checkbox. Your Pack watch distance and separate ring setting carry over. **Count kills from** starts at **Me and my party**.
+
+**Debug** opens with a **Summary** of the zone, recording status, last upload, records and last error.
+In Bozja it also counts numeric pickup notices for clusters, fragments and other items. Counts are for this
+plugin session. **Details** holds the previous controls and diagnostics. Light gains appear only in Eureka.
+
+If nothing appears, check the **World** and **Map** counts and reasons in the collector window or in
+**Advanced**, then see the [overlay checklist](docs/COLLECTOR_OVERLAY_TEST.md).
 
 ## Documentation index
 

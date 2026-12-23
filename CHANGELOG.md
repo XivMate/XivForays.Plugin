@@ -1,6 +1,83 @@
 # Changelog
 
-## Unreleased (capture revision 25)
+## 0.0.0.27 (capture revision 43; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+
+What changes for you:
+
+- **Your records are safer.** With a wrong or missing API key, or while the server is down, the plugin keeps your records in memory and sends them once it works again. A red line in chat tells you what to do. Records not sent when you close the game are lost, as before.
+- **No files.** The plugin writes no files of its own on your PC. Dalamud saves its settings and keeps its own log.
+- **No typed text.** The command `/xivforays quest <note>` is gone, because a player's name typed into a note could be sent. No player chat is sent; NPC speech can contain a name.
+- **Bozja and Zadnor.** Pickups say which enemy, skirmish or critical engagement they came from when that is certain. Mettle from skirmishes and engagements is recorded, and so are lockboxes you open.
+- **Occult Crescent.** Silver, gold and tomestones are recorded, and so is what you get from coffers, FATEs and critical engagements, with the source when it is certain.
+- **Eureka.** Quest activity lists only the four Eureka quests.
+- **Enemy deaths near you** are recorded with the enemy type and whether you, your party or someone else made the kill, never who.
+- **Switching an area off** now also forgets what was seen there and was not sent yet. Switching it on again starts fresh.
+- **Collector overlay.** The game markers, map markers and window each have their own switch under General. If you had hidden the overlay, it may show again once.
+
+Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
+
+### Details: added last (capture revision 41 to 43)
+
+- Opening a Southern Front or Zadnor lockbox is recorded, with what came out, under the same setting as the rest of the Bozja records. Kugane still has its own setting. An opening that gives another lockbox is left out, so the rates have a small bias. Not yet tested in game.
+- In the Occult Crescent, payouts and items from a critical engagement now name the engagement when its end is seen up to 1.5 seconds before or after the payout, also when you had just killed something. Before, late ones stayed without a source. Checked against recordings only.
+- In the Occult Crescent, a pickup taken from a coffer now says so and names the coffer it came from. Pot coffer records also list the silver and gold. Not yet tested in game.
+- In the Occult Crescent, an item the game awards with a FATE's payout names that FATE. Not seen in a recording yet.
+- Pot coffer and carrot hint records in the North Horn now name their pot FATE too. Only the South Horn's two were known before.
+- In the Occult Crescent, FATE reward records no longer report phantom job experience as "not received".
+- In the Occult Crescent, a pickup is left without a source when two things could have given it: a FATE and an engagement ending together, a kill whose notice is missing, or a coffer opened right after a kill.
+- In the Occult Crescent, a FATE payout names its FATE also when you killed several enemies just before.
+- Switching an area off now also forgets what was seen there and was not a record yet, such as a FATE reward that was still waiting, a running FATE, enemies and portals. Switching it on again starts fresh.
+
+### Details: capture revision 27 to 40
+
+- A wrong, missing or switched-off API key no longer throws records away while the game runs. A red line in chat says what to do, and the records are sent once the key works. A new key takes effect at once and no longer turns sharing off. Records from an earlier key that worked wait for that key, or for the button in the System tab.
+- The memory for records that wait is larger: 64 MB, many hours of play. A red line in chat says when the server has been unreachable for five minutes and when the memory is full. Records that were not sent when you close the game are lost, as before.
+- The plugin writes no files of its own any more. Dalamud saves its settings and keeps its own log. The public coverage files of the collector overlay are kept in memory; the old folder `coverage-cache` in the plugin's settings folder is not used any more and you can delete it.
+- Your own name is now also removed from NPC speech when other letters follow it directly, as in Japanese, Chinese and Korean text or with a German genitive s. No player chat is sent; NPC speech can contain a name.
+- In the Occult Crescent, silver, gold and tomestone payouts are recorded once each, and drops and payouts carry the game's own order number when the game sends one. Phantom job experience, knowledge points and items you cannot carry more of are recorded too. Not yet tested in game (capture revision 40).
+- Enemy death records add a second killer category when the game leaves the first one empty. Drop links do not use it (capture revision 40).
+- In the Occult Crescent, pot coffers and carrots are recognised, coffer and hint records name the pot FATE when certain, and receipts, FATE rewards and your own critical engagement ends list your open Occult Crescent quests from a fixed list. Not yet tested in game (capture revision 39).
+- Quest activity names only the four Eureka quests. Every other quest is left out of it. Bozja pickups and defeats still list your open relic weapon quests. Earlier versions sent all active normal quests with their steps (capture revision 36).
+- In the Bozjan Southern Front and Zadnor, a late second reward no longer moves to an older kill, For Want of a Memory no longer switches off the drop check for other items, and a defeat whose name fits two enemy types stays unknown. Each linked pickup records how long after the kill it came (capture revision 36).
+- In the Bozjan Southern Front and Zadnor, rewards from skirmishes, critical engagements and FATEs record whether you had High Morale when the reward arrived (capture revision 35, read time fixed in 36). It raises the mettle you earn.
+- Pickups from kills in your party now link for clusters too, your own kills in packs are matched to their death packets, and the party size counts you (capture revision 34).
+- Capture revision 33 links item pickups in the Bozjan Southern Front and Zadnor to your own kills or a party member's kills. The link records the killer category without identifying the party member.
+- Capture revision 32 records enemy death packets even without a defeat notice. Defeat and pickup notices include your position and party counts. Both builds can report the zone server number on entry. Instance matching still needs a two-client check.
+- Kill, drop and chain notices no longer depend on the client language where the game gives a numbered message (capture revision 31).
+- The main window and Debug tab warn when your loot or defeat lines go missing. Check Log Filters in Character Configuration and enable the affected messages. The recording heartbeat reports each channel's status as a number when known (capture revision 30).
+- A stalled writer or failed capture tick can no longer build up unlimited diagnostic lines, unresolved EXP defeats or pending light gains. FATE reward notices now expire even if finishing a reward fails.
+- Failed starts clean up workers and hooks. The expanded Debug enemy table reuses formatted rows between one-second refreshes.
+
+## 0.0.0.26 (capture revision 26, no separate release; first published in 0.0.0.27)
+
+- In the Bozjan Southern Front and Zadnor, we keep your pickups and skip the link rather than guess which enemy or event gave them. Debug counts numbered pickup notices. A loot line alone stays separate.
+- In those two areas, defeat notices keep the killer category and can now identify the enemy type when all nearby enemy deaths agree, even after the enemy disappears. This leaves individual kill and drop links unchanged. Notices omit damage and chain. Reward windows show what was listed and leave payment unknown.
+- Outside those two areas, when several enemies of the same name die together, defeat notices can now identify each enemy from matching death packets in order.
+- Pack watch follows your kills and your party's kills by default. Choose **Everyone nearby** in Advanced to include other players.
+- The best spot clears when the last enemy respawns, even without a spawn map. Confirmed points no longer move it.
+- With coverage in the Southern Front and Zadnor, the area map groups nearby points into camps. Hover for enemy tasks or zoom in for individual points. Area sightings never guide you to an exact spawn. Development builds can preview a local coverage file.
+- Live markers in Bozja and in Eureka without a spawn map distinguish a single spawn check from the many kills needed for drop rates. Map tooltips and window rows explain each task.
+- The collector window shows when the server accepts local confirmations and explains when to expect a site map update.
+- Overlay settings version 3 switches off the single-point watch and photo rings and hides their checkbox. Pack watch keeps its best spot and optional rings.
+- Debug opens with a short summary including recording, uploads, errors and Bozja pickup counts. Expand Details for diagnostics. Light gains appear only in Eureka.
+- The Debug summary shows who got the last kill and where the last pickup came from this visit, with local times.
+- An active Eureka scan now shows nearby enemies in the game and on the area map even when the spawn catalogue is missing or empty. Respawn clocks keep counting down. In Anemos, Pagos and Pyros, a stale map agent value no longer hides the correct field map.
+- Pending defeat notices share one visible enemy scan per retry tick. Unrelated notices skip extra processing outside Eureka and after the notice limit is reached.
+- A record that cannot be encoded for upload is skipped and counted as invalid in Debug. Other records in the batch still go through.
+- Advanced sliders apply live and save on release or when you leave the tab. Checkboxes still save immediately. Automatic checklist updates save together once per frame.
+- The collector loads cached coverage in the background, skips marker preparation while the area map is closed and checks spawn conditions only when needed.
+- Choose the Collector Game Overlay, Map Overlay and Window separately in General. New installs start with game and map on and the window off. Close window now leaves the other displays alone. Advanced holds display options, combat hiding, Capture pass and Bozja quests.
+- Upgrading clears the old Hide overlay setting once. Previously hidden displays may return. An old master switch set to off keeps all three off. Saved filters, sizes and the combat preference carry over.
+- Without a spawn catalogue, the Southern Front and Zadnor now show nearby enemies and local death spots on the area map. Game markers show enemy names and levels when known, time since death and local confirmations. Enemies standing close together keep separate markers. Missing catalogues are checked again on the normal slow schedule.
+- The collector window and Advanced show how many markers reached each display and why a display is empty. The area map uses the Map sheet for scale even if the map agent has no scale yet.
+- Fixed a Pack watch error that could interrupt drawing. The window, game and map now draw independently, repeated errors are limited and map data is retried after a failed lookup.
+- Privacy (capture revision 26): chat and notice handlers check the message type before reading anything; private chat is never read. NPC dialogue from unrecognised named speakers is skipped. Numeric game notices and quest notes stay.
+- Turning off an area drops its waiting uploads; turning off sharing drops all waiting uploads.
+- Only the friends API and services on this computer receive the API key.
+- Lockbox recording skips changes involving storage outside the four main bags.
+- The development observer starts off and development logs rotate automatically.
+
+## 0.0.0.24 (capture revision 25)
 
 - In the Bozjan Southern Front and Zadnor, every recording heartbeat now includes the capture revision, even when loot listening is off.
 - Kills in those two areas now omit `outsiderTouched` when player attribution is unclear, including a zero-damage action after a party hit. Known NPC actions do not affect the answer. An outsider's Provoke still counts. Eureka is unchanged.

@@ -42,6 +42,15 @@ public class MainWindow : Window, IDisposable
 
         ImGui.Spacing();
 
+        if (forayService.ChatFilterWarning is { } warning)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.35f, 0.35f, 1f));
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted(warning);
+            ImGui.PopTextWrapPos();
+            ImGui.PopStyleColor();
+        }
+
         // Normally a BeginChild() would have to be followed by an unconditional EndChild(),
         // ImRaii takes care of this after the scope ends.
         // This works for all ImGui functions that require specific handling, examples are BeginTable() or Indent().

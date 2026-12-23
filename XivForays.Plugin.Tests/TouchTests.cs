@@ -15,7 +15,8 @@ public class TouchTests
     private static JsonElement KillRow(uint territory, DamageTotals totals, byte defeatBy = 2) =>
         JsonSerializer.SerializeToElement(DamageRecords.Apply(new Observation
         {
-            Kind = ObservationKind.SelfDefeat, TerritoryId = territory, DefeatBy = defeatBy
+            Kind = ObservationKind.SelfDefeat, TerritoryId = territory, DefeatBy = defeatBy,
+            EnemyMatch = (byte)EnemyMatch.ActorDeath, EnemyTrackId = new Guid(1, 0, 0, new byte[8])
         }, totals, 0), ObservationJson.Options);
 
     [Theory]
@@ -43,7 +44,7 @@ public class TouchTests
     public void BozjaIgnoresKnownNpcActionsButCountsOutsiderProvoke()
     {
         var damage = new DamageAccumulator();
-        damage.Hit(100, DamageSide.Party, 80, 100, true, 1);
+        damage.Hit(100, DamageSide.Party, 100, 100, true, 1);
         damage.Hit(100, DamageSide.Own, 0, 100, false, 2);
         JsonElement Row() => KillRow(ForayZones.Zadnor, damage.Find(100)!.Value);
         Assert.False(Row().GetProperty("outsiderTouched").GetBoolean());
@@ -59,21 +60,22 @@ public class TouchTests
     }
 
     [Fact]
-    public void BozjaTouchRulesOnlyChangeKills()
+    public void OnlyAnIdentifiedDeathCanSupplyFieldTouchEvidence()
     {
         var damage = new DamageAccumulator();
-        damage.Hit(100, DamageSide.Party, 80, 100, true, 1);
-        var kill = new Observation { Kind = ObservationKind.SelfDefeat, TerritoryId = ForayZones.Zadnor };
+        damage.Hit(100, DamageSide.Party, 100, 100, true, 1);
+        var kill = new Observation { Kind = ObservationKind.SelfDefeat, TerritoryId = ForayZones.Zadnor,
+            EnemyMatch = (byte)EnemyMatch.ActorDeath, EnemyTrackId = new Guid(1, 0, 0, new byte[8]) };
         var loot = kill with { Kind = ObservationKind.Loot };
         var totals = damage.Find(100)!.Value.AtDeath(DamageSide.Npc, null);
         Assert.False(DamageRecords.Apply(kill, totals, 0).OutsiderTouched);
-        Assert.True(DamageRecords.Apply(loot, totals, 0).OutsiderTouched);
+        Assert.Null(DamageRecords.Apply(loot, totals, 0).OutsiderTouched);
 
         damage.Hit(100, DamageSide.Unknown, 0, 100, false, 2);
         Assert.Null(DamageRecords.Apply(kill, damage.Find(100), 0).OutsiderTouched);
-        Assert.False(DamageRecords.Apply(loot, damage.Find(100), 0).OutsiderTouched);
+        Assert.Null(DamageRecords.Apply(loot, damage.Find(100), 0).OutsiderTouched);
         damage.Drop(100);
-        damage.Hit(100, DamageSide.Party, 80, 100, true, 3);
+        damage.Hit(100, DamageSide.Party, 100, 100, true, 3);
         Assert.False(DamageRecords.Apply(kill, damage.Find(100), 0).OutsiderTouched);
     }
 
@@ -92,6 +94,30 @@ public class TouchTests
         var totals = damage.Find(100)!.Value;
         Assert.False(KillRow(zone, totals, 3).TryGetProperty("outsiderTouched", out _));
         Assert.True(KillRow(ForayZones.EurekaPagos, totals, 3).GetProperty("outsiderTouched").GetBoolean());
+    }
+
+    [Fact]
+    public void MissingFirstActionCannotEstablishNoOutsider()
+    {
+        var totals = new DamageTotals(50, 0, 0, 0, 100, false);
+        Assert.False(KillRow(ForayZones.Zadnor, totals).TryGetProperty("outsiderTouched", out _));
+        Assert.False(KillRow(ForayZones.Zadnor, totals with { FirstHit = true })
+            .TryGetProperty("outsiderTouched", out _));
+        Assert.True(KillRow(ForayZones.Zadnor, totals with { OutsiderActions = 1 })
+            .GetProperty("outsiderTouched").GetBoolean());
+    }
+
+    [Fact]
+    public void FieldSyncKeepsPositiveEvidenceAndLeavesMissedPromptsUnknown()
+    {
+        var window = new SyncWindow();
+        Assert.Null(window.FieldAt(10, false));
+        Assert.Equal((byte)1, window.FieldAt(10, true));
+        window.Note(SyncWindow.SyncedRow, 11, true);
+        Assert.Null(window.FieldAt(12, false));
+        window.Note(SyncWindow.PromptRow, 13, true);
+        Assert.Equal((byte)1, window.FieldAt(14, false));
+        Assert.Null(window.FieldAt(60014, false));
     }
 
     [Fact]

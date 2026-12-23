@@ -1,0 +1,257 @@
+using System.Text.Json;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using Xunit;
+
+namespace XivForays.Plugin.Tests;
+
+// Drop rule version 2 (job 2027R). The numbers in the names are its steps.
+public sealed class DropRuleTests
+{
+    private const uint Matamata = 11803, Sprite = 11849, Tormentor = 11833, Legion = 11839;
+    private const uint Skill = 30886, Care = 30888, Awakening = 30889, Memory = 31573, Cluster = 31135, Lockbox = 31357;
+
+    private static DropRule.Entry Death(long seq, long us, uint? enemy, bool own = true) => new(seq, us, own, enemy, 0);
+    private static DropRule.Entry Reward(long seq, long us, uint item, bool own = true) => new(seq, us, own, null, item);
+
+    private static void Check(DropRule.Answer answer, long? death, long award, bool away, params DropRule.Entry[] evidence) =>
+        Assert.Equal(new DropRule.Result(answer, death), DropRule.Evaluate(evidence, award, away, DropTable.Embedded));
+
+    private static void Linked(long death, long award, params DropRule.Entry[] evidence) =>
+        Check(DropRule.Answer.Linked, death, award, false, evidence);
+    private static void Open(long award, params DropRule.Entry[] evidence) =>
+        Check(DropRule.Answer.Open, null, award, false, evidence);
+    private static void Far(long award, params DropRule.Entry[] evidence) =>
+        Check(DropRule.Answer.OutOfSight, null, award, false, evidence);
+
+    [Fact]
+    public void Step1ARunWithALockboxIsAPayout()
+    {
+        DropRule.Entry[] run = [Death(1, 0, Matamata), Reward(2, 1_000, Skill), Reward(3, 21_000, 12345), Reward(4, 41_000, Lockbox)];
+        Check(DropRule.Answer.Event, null, 2, false, run);
+        // 20 ms apart at most, and any player's lockbox marks it.
+        Check(DropRule.Answer.Event, null, 2, false, [.. run[..3], Reward(4, 41_000, Lockbox, own: false)]);
+        Linked(1, 2, [.. run[..3], Reward(4, 41_001, Lockbox)]);
+    }
+
+    [Theory]
+    [InlineData(12_000, true)]
+    [InlineData(12_001, false)]
+    public void Step2StraightBehindIsTwelveMilliseconds(long gap, bool linked)
+    {
+        DropRule.Entry[] run = [Death(1, 0, Legion, own: false), Reward(2, gap, Cluster)];
+        if (linked) Linked(1, 2, run);
+        else Open(2, run);
+    }
+
+    [Fact]
+    public void Step2AMemoryFollowsItsFragmentClusterOrDeath()
+    {
+        Linked(1, 3, Death(1, 0, Tormentor), Reward(2, 9_000, Awakening), Reward(3, 20_000, Memory));
+        Linked(1, 3, Death(1, 0, Legion), Reward(2, 9_000, Cluster), Reward(3, 20_000, Memory));
+        Linked(1, 2, Death(1, 0, Legion), Reward(2, 9_000, Memory));
+    }
+
+    [Fact]
+    public void Step2AnEnemyCannotPayTheOtherSort()
+    {
+        Far(2, Death(1, 0, Legion), Reward(2, 300, Skill));
+        Far(2, Death(1, 0, Matamata), Reward(2, 300, Cluster));
+        // An enemy never seen before could pay either.
+        Linked(1, 2, Death(1, 0, null), Reward(2, 300, Cluster));
+    }
+
+    [Fact]
+    public void Step3aASecondFragmentOpensBoth()
+    {
+        DropRule.Entry[] run = [Death(1, 0, Tormentor), Reward(2, 300, Awakening), Reward(3, 600, Awakening)];
+        Open(2, run);
+        Open(3, run);
+    }
+
+    [Fact]
+    public void Step3bTwoDeathsTogetherStayOpenUnlessARewardOrSortSeparatesThem()
+    {
+        Open(3, Death(1, 0, Tormentor), Death(2, 12_000, Tormentor), Reward(3, 12_300, Awakening));
+        Linked(2, 3, Death(1, 0, Tormentor), Death(2, 12_001, Tormentor), Reward(3, 12_300, Awakening));
+        Linked(2, 3, Death(1, 0, Legion), Death(2, 1_000, Tormentor), Reward(3, 1_300, Awakening));
+        Linked(3, 4, Death(1, 0, Tormentor), Reward(2, 200, Awakening), Death(3, 1_000, Tormentor), Reward(4, 1_300, Awakening));
+    }
+
+    [Fact]
+    public void Step3cAnOwnKillThatAlwaysPaysIsServedFirst()
+    {
+        Open(3, Death(1, 0, Sprite), Death(2, 50_000, Tormentor, own: false), Reward(3, 50_300, Awakening));
+        Linked(2, 3, Death(1, 0, Sprite, own: false), Death(2, 50_000, Tormentor, own: false), Reward(3, 50_300, Awakening));
+        Linked(2, 3, Death(1, 0, Sprite), Death(2, 100_301, Tormentor, own: false), Reward(3, 100_301, Awakening));
+    }
+
+    [Fact]
+    public void Step4ALateFragmentReturnsOnlyToTheOneOwnKillThatAlwaysPays()
+    {
+        Linked(1, 2, Death(1, 0, Matamata), Reward(2, 78_000, Skill));
+        Open(2, Death(1, 0, Matamata, own: false), Reward(2, 78_000, Skill));
+        Open(2, Death(1, 0, Tormentor), Reward(2, 78_000, Awakening));
+        Open(3, Death(1, 0, Matamata), Death(2, 20_000, Tormentor), Reward(3, 78_000, Skill));
+        DropRule.Entry[] two = [Death(1, 0, Matamata), Reward(2, 40_000, Skill), Reward(3, 78_000, Skill)];
+        Open(2, two);
+        Open(3, two);
+    }
+
+    [Fact]
+    public void Step5NothingWithinATenthOfASecondIsOutOfSight()
+    {
+        Far(2, Death(1, 0, Matamata), Reward(2, 100_001, Skill));
+        Far(1, Reward(1, 0, Skill));
+        Far(3, Death(1, 0, Matamata), Reward(2, 300, Skill), Reward(3, 50_000, Skill));
+    }
+
+    [Fact]
+    public void Step6AKillThatMayHavePaidNothingIsOnlyLikelyWhileAMemberIsAway()
+    {
+        Check(DropRule.Answer.Likely, 1, 2, true, Death(1, 0, Legion), Reward(2, 300, Cluster));
+        Check(DropRule.Answer.Likely, 1, 2, true, Death(1, 0, Tormentor), Reward(2, 300, Awakening));
+        Check(DropRule.Answer.Likely, 1, 3, true, Death(1, 0, Tormentor), Reward(2, 300, Awakening), Reward(3, 600, Memory));
+        Check(DropRule.Answer.Likely, 1, 2, true, Death(1, 0, Matamata), Reward(2, 300, Memory));
+        Check(DropRule.Answer.Linked, 1, 2, true, Death(1, 0, Matamata, own: false), Reward(2, 300, Skill));
+        Check(DropRule.Answer.Linked, 1, 3, true, Death(1, 0, Matamata), Reward(2, 300, Skill), Reward(3, 600, Memory));
+    }
+
+    [Fact]
+    public void OtherPlayersRewardsAndOtherItemsAreNotAnswered()
+    {
+        DropRule.Entry[] run = [Death(1, 0, Matamata), Reward(2, 100, Skill, own: false), Reward(3, 200, 12345), Reward(4, 300, Skill)];
+        Linked(1, 4, run);
+        Assert.Null(DropRule.Evaluate(run, 2, false, DropTable.Embedded));
+        Assert.Null(DropRule.Evaluate(run, 3, false, DropTable.Embedded));
+    }
+
+    // ---- in the plugin ----
+
+    private const uint Front = 920, Local = 16, Partner = 17, Outsider = 0x10000099, Nobody = 0xE0000000;
+    private static readonly Guid Visit = new(1, 0, 0, new byte[8]);
+
+    private static Observation Pickup(uint item, uint enemy, uint killer = Local, long gap = 300, byte? total = 2,
+        byte? near = 1, uint zone = Front, bool seen = true, uint[]? quests = null, PacketPath path = PacketPath.On,
+        Func<Observation, Observation>? change = null, uint? owner = null)
+    {
+        const uint entity = 0x40000001;
+        var cache = new SeenEnemyCache();
+        cache.Reset(Visit);
+        if (seen) cache.Remember(entity, enemy, 1, new Guid(7, 0, 0, new byte[8]));
+        var party = new BozjaParty(Local, 2, [Local, Partner]);
+        var sent = new List<Observation>();
+        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(change?.Invoke(o) ?? o, path, PacketPathWhy.None)),
+            fieldParty: () => party, seenActor: cache.SeenActor, ownerOf: _ => owner);
+        const long death = 3_000_000;
+        route.Follow(Visit, 1, 1_000_000);
+        for (var us = 1_100_000L; us <= death; us += 100_000) route.Drain(us);
+        route.Packet(Visit, zone, 1, 10, death, entity, 6, killer, killer, 0);
+        var next = death + 100_000;
+        for (; next < death + gap; next += 100_000) route.Drain(next);
+        var cluster = item == Cluster;
+        route.Packet(Visit, zone, 1, 11, death + gap, Local, 517, cluster ? 4576u : 1232u, cluster ? 1u : item, cluster ? item : 0);
+        route.TakeRow(new Observation
+        {
+            Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = zone, PartyTotal = total, PartyWithin30 = near,
+            ActiveRelicQuests = quests
+        }, cluster ? 4576u : 1232u, item, 1, death + gap + 100, party: party);
+        for (; next <= death + 2_000_000; next += 100_000) route.Drain(next);
+        return Assert.Single(sent);
+    }
+
+    private static void AssertNoLink(Observation loot, DropRule.Answer? answer)
+    {
+        Assert.Equal((byte?)answer, loot.DropAnswer);
+        Assert.Equal((byte)LootSource.NotKnown, loot.LootSource);
+        Assert.NotEqual((byte)LinkVerdict.Linked, loot.PktVerdict);
+        Assert.Null(loot.PktOwnerSeq);
+        Assert.Null(loot.DefeatTrackId);
+        Assert.Null(loot.LinkRule);
+        Assert.Null(loot.LinkKind);
+        Assert.Null(loot.KillerFromNotice);
+    }
+
+    [Theory]
+    [InlineData(Local, (byte)1)]
+    [InlineData(Partner, (byte)2)]
+    [InlineData(Outsider, (byte)3)]
+    [InlineData(Nobody, (byte)4)]
+    public void ALinkSaysWhoseKillItWas(uint killer, byte kind)
+    {
+        var loot = Pickup(Cluster, Legion, killer);
+        Assert.Equal((byte)DropRule.Answer.Linked, loot.DropAnswer);
+        Assert.Equal((byte)LootSource.Enemy, loot.LootSource);
+        Assert.Equal(LinkRule.V4, loot.LinkRule);
+        Assert.Equal(kind, loot.LinkKind);
+        Assert.Equal(10L, loot.PktOwnerSeq);
+        Assert.Equal(new Guid(7, 0, 0, new byte[8]), loot.DefeatTrackId);
+        var wire = JsonSerializer.SerializeToElement(loot, ObservationJson.Options);
+        Assert.Equal(1, wire.GetProperty("dropAnswer").GetInt32());
+    }
+
+    // A summoned creature's kill is its owner's. With no readable owner it is nobody's, not "another player's".
+    [Theory]
+    [InlineData(Local, (byte)1)]
+    [InlineData(Partner, (byte)2)]
+    [InlineData(Outsider, (byte)3)]
+    [InlineData(null, (byte)4)]
+    public void ASummonsKillIsItsOwners(uint? owner, byte kind)
+    {
+        var loot = Pickup(Cluster, Legion, 0x40000777, owner: owner);
+        Assert.Equal(10L, loot.PktOwnerSeq);
+        Assert.Equal(kind, loot.LinkKind);
+        // The late step serves the recorder's own kill only.
+        Assert.Equal(owner == Local, Pickup(Skill, Matamata, 0x40000777, gap: 78_000, owner: owner).PktOwnerSeq == 10);
+    }
+
+    [Theory]
+    [InlineData((byte)3, (byte)1)]
+    [InlineData((byte)2, null)]
+    [InlineData(null, null)]
+    public void LikelyIsNeverALinkButNamesItsDeath(byte? total, byte? near)
+    {
+        var loot = Pickup(Cluster, Legion, total: total, near: near);
+        AssertNoLink(loot, DropRule.Answer.Likely);
+        Assert.Equal(10L, loot.PktOrderDeathSeq);
+    }
+
+    [Fact]
+    public void OpenAndOutOfSightCarryTheAnswerOnly()
+    {
+        AssertNoLink(Pickup(Awakening, Tormentor, gap: 78_000), DropRule.Answer.Open);
+        AssertNoLink(Pickup(Awakening, Tormentor, gap: 100_001), DropRule.Answer.OutOfSight);
+        AssertNoLink(Pickup(Cluster, Matamata), DropRule.Answer.OutOfSight);
+    }
+
+    // The plugin's own checks only take a link away.
+    [Fact]
+    public void AnUnseenEnemyOrAFragmentItCannotPayStaysOpen()
+    {
+        AssertNoLink(Pickup(Skill, Matamata, seen: false), DropRule.Answer.Open);
+        AssertNoLink(Pickup(Care, Matamata), DropRule.Answer.Open);
+        // A memory needs no quest list: the table never speaks against it.
+        Assert.Equal((byte)LinkRule.TableVerdict.TableUnknown, Pickup(Memory, Matamata).LinkTable);
+    }
+
+    [Fact]
+    public void ZadnorAndOtherItemsKeepTheOlderRule()
+    {
+        var zadnor = Pickup(Skill, Matamata, Partner, zone: 975, gap: 500_000);
+        Assert.Equal(LinkRule.V3, zadnor.LinkRule);
+        Assert.Null(zadnor.DropAnswer);
+        Assert.Null(Pickup(Lockbox, Matamata).DropAnswer);
+    }
+
+    [Fact]
+    public void TheFinalCheckRemovesAChangedOrUntrustedAnswer()
+    {
+        AssertNoLink(Pickup(Skill, Matamata, path: PacketPath.Degraded), null);
+        AssertNoLink(Pickup(Skill, Matamata, change: o => o with { DropAnswer = null }), null);
+        AssertNoLink(Pickup(Skill, Matamata, change: o => o with { DropAnswer = (byte)DropRule.Answer.Likely }), DropRule.Answer.Likely);
+        AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkRule = LinkRule.V3 }), null);
+        AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkKind = (byte)LinkRule.Kind.Other }), null);
+        AssertNoLink(Pickup(Cluster, Legion, total: 3, change: o => o with { LootSource = (byte)LootSource.Enemy, LinkRule = LinkRule.V4 }),
+            DropRule.Answer.Likely);
+    }
+}

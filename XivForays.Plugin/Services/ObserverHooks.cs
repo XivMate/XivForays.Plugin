@@ -16,8 +16,6 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 internal sealed unsafe class ObserverHooks : IDisposable
 {
-    internal const string PacketUnavailable =
-        "PacketDispatcher.OnReceivePacket accepts an untyped pointer and the installed binding exposes no opcode, size and sequence header layout";
     private const string CofferUnavailable =
         "the treasure and event-play bindings do not identify a coffer route; treasure recorded zero calls and event play recorded no coffer calls, so coffer visibility uses object-table edges";
 
@@ -35,6 +33,9 @@ internal sealed unsafe class ObserverHooks : IDisposable
     private readonly IPluginLog log;
     private volatile bool inScope;
     private bool reportedGaps;
+
+    /// <summary>Job 2044C: the raw message, currency and window recorder.</summary>
+    internal ObserverMessageHook? Messages { get; set; }
 
     public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath, ActionDamageHook damage)
     {
@@ -62,7 +63,6 @@ internal sealed unsafe class ObserverHooks : IDisposable
                 return;
             reportedGaps = true;
             ReportGap("trs,evp", CofferUnavailable);
-            ReportGap("pkt", PacketUnavailable);
         }
     }
 
@@ -76,8 +76,8 @@ internal sealed unsafe class ObserverHooks : IDisposable
         $"Observer: {(output.Enabled ? "on" : "off")}, " +
         $"{(actorDeath.Installed ? $"ac {Interlocked.Read(ref actorControlCalls)}, death callbacks off thread {actorDeath.OffThreadDrops}" : "ac not available (hook unavailable)")}, " +
         $"fx {(fx.Installed ? Interlocked.Read(ref fxCalls).ToString() : "not available")}, {inv.Status}, {invu.Status}, " +
-        $"{npc.Status}, trs off (coffers use object table), {evp.Status}, pkt not available ({PacketUnavailable}), " +
-        $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}";
+        $"{npc.Status}, trs off (coffers use object table), {evp.Status}, " +
+        $"rec {output.Records}, dropped {output.Dropped}, file {output.FileName ?? "-"}{(Messages is { } messages ? "\n" + messages.Status : "")}";
 
     internal IReadOnlyList<string> UnattachedHooks
     {
@@ -115,6 +115,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
                 Environment.CurrentManagedThreadId);
             output.Enqueue(ObserverLine.ActorControl(entry, entity, category, a1, a2, a3, a4, a5,
                 a6, a7, a8, target.Id, recorded));
+            Messages?.Control(entity, category, a1);
         }
         catch (Exception)
         {
@@ -175,13 +176,14 @@ internal sealed unsafe class ObserverHooks : IDisposable
     {
         var seq = ObserverSeq.Next();
         var snapshot = InventorySnapshot(packet);
+        var old = OldSlot(packet);
         inv.Original(target, packet);
         if (!ShouldObserve)
             return;
         try
         {
             inv.Count();
-            NoteInventory(seq, packet, false, snapshot);
+            NoteInventory(seq, packet, false, snapshot, old);
         }
         catch (Exception)
         {
@@ -193,13 +195,14 @@ internal sealed unsafe class ObserverHooks : IDisposable
     {
         var seq = ObserverSeq.Next();
         var snapshot = InventorySnapshot(packet);
+        var old = OldSlot(packet);
         invu.Original(target, packet);
         if (!ShouldObserve)
             return;
         try
         {
             invu.Count();
-            NoteInventory(seq, packet, true, snapshot);
+            NoteInventory(seq, packet, true, snapshot, old);
         }
         catch (Exception)
         {
@@ -212,14 +215,14 @@ internal sealed unsafe class ObserverHooks : IDisposable
         try
         {
             var tick = CaptureKey.TickUs();
-            if (!ShouldObserve || packet == null) return null;
+            if (!ShouldObserve || packet == null || !LockboxChanges.IsBag(packet->InventoryType)) return null;
             return (tick, new ObserverInventory(packet->ContextId, packet->InventoryType, packet->Slot, packet->ItemId,
                 packet->Quantity, packet->ItemFlags, packet->Condition, packet->SpiritbondOrCollectability, packet->GlamourId));
         }
         catch (Exception) { actorDeath.DisablePacketPath(); return null; }
     }
 
-    private void NoteInventory(long seq, InventoryItemPacket* packet, bool update, (long Tick, ObserverInventory Item)? snapshot)
+    private void NoteInventory(long seq, InventoryItemPacket* packet, bool update, (long Tick, ObserverInventory Item)? snapshot, string old)
     {
         var entry = ObserverEvent.Now(seq);
         if (packet == null)
@@ -228,11 +231,24 @@ internal sealed unsafe class ObserverHooks : IDisposable
             return;
         }
 
+        var bag = LockboxChanges.IsBag(packet->InventoryType);
+        if (bag ? snapshot == null : packet->InventoryType is < 2000 or > 2999)
+            return;
         var item = new ObserverInventory(packet->ContextId, packet->InventoryType, packet->Slot, packet->ItemId,
             packet->Quantity, packet->ItemFlags, packet->Condition, packet->SpiritbondOrCollectability, packet->GlamourId);
-        if (snapshot is { } raw)
+        // Currency, crystals and key items (2000 on) are only written to the file. The ledger gets the bags, as before.
+        if (bag && snapshot is { } raw)
             actorDeath.NoteInventory(seq, raw.Tick, raw.Item.Context, raw.Item.Container, raw.Item.Slot, raw.Item.Item, raw.Item.Quantity, update);
-        output.Enqueue(ObserverLine.Inventory(entry, update, item, packet->Materia, packet->MateriaGrades, packet->Stains));
+        output.Enqueue(ObserverLine.Inventory(entry, update, item, packet->Materia, packet->MateriaGrades, packet->Stains) + old);
+    }
+
+    private string OldSlot(InventoryItemPacket* packet)
+    {
+        try
+        {
+            return ShouldObserve && packet != null ? ObserverMessageHook.Old(packet->InventoryType, packet->Slot) : "";
+        }
+        catch (Exception) { return ""; }
     }
 
     private void SpawnNpc(uint target, SpawnNpcPacket* packet)

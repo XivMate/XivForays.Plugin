@@ -141,11 +141,14 @@ internal static class DebugStatus
             causes.Add($"{Count(uploads.DroppedRefused)} refused by the server");
         if (uploads.DroppedTooLarge > 0)
             causes.Add($"{Count(uploads.DroppedTooLarge)} too large to send");
+        if (uploads.DroppedInvalid > 0)
+            causes.Add($"{Count(uploads.DroppedInvalid)} invalid");
 
         if (causes.Count == 0)
             return new Line("Lost records: none", true);
 
-        var total = (long)uploads.DroppedQueueFull + uploads.DroppedBulkFull + uploads.DroppedRefused + uploads.DroppedTooLarge;
+        var total = (long)uploads.DroppedQueueFull + uploads.DroppedBulkFull + uploads.DroppedRefused +
+                    uploads.DroppedTooLarge + uploads.DroppedInvalid;
         return new Line($"Lost records: {Count(total)} ({string.Join(", ", causes)})", false);
     }
 
@@ -168,4 +171,5 @@ internal static class DebugStatus
 /// <summary>The observations upload queue as numbers (Debug tab). Nothing here is sent anywhere.</summary>
 internal sealed record UploadStatus(int Pending, int InFlight, int RetryBatches, long Accepted, int DroppedQueueFull,
     int DroppedBulkFull, int DroppedRefused, int DroppedTooLarge, int ConsecutiveFailures, UploadOutcome? LastOutcome,
-    DateTimeOffset? LastAcceptedAt, int NextAttemptInSeconds);
+    DateTimeOffset? LastAcceptedAt, int NextAttemptInSeconds, int DroppedInvalid = 0,
+    DebugSummary.Error? LastFailure = null, DebugSummary.Error? QueueError = null);

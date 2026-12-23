@@ -15,6 +15,7 @@ internal sealed class ChecklistService(Plugin plugin, IPluginLog log)
     private readonly object gate = new();
     private readonly ChecklistState state = new(plugin.Configuration.ChecklistCounts);
     private readonly ChecklistTracker tracker = new();
+    private readonly SaveGate edits = new();
     private ChecklistSnapshot? snapshot;
 
     public void Note(Observation observation)
@@ -22,7 +23,7 @@ internal sealed class ChecklistService(Plugin plugin, IPluginLog log)
         lock (gate)
         {
             if (tracker.Note(observation) is { } tick && state.Increment(tick.Level, tick.TaskId))
-                Save();
+                Changed();
         }
     }
 
@@ -57,9 +58,10 @@ internal sealed class ChecklistService(Plugin plugin, IPluginLog log)
                 return false;
 
             if (state.Increment(level, taskId))
-                Save();
-            return true;
+                Changed();
         }
+        Flush();
+        return true;
     }
 
     public void Undo(int level, int taskId)
@@ -68,8 +70,9 @@ internal sealed class ChecklistService(Plugin plugin, IPluginLog log)
         {
             if (taskId is >= ChecklistTasks.ContributionPlain and <= ChecklistTasks.ContributionOneInStance &&
                 state.Decrement(level, taskId))
-                Save();
+                Changed();
         }
+        Flush();
     }
 
     public void Reset(int level)
@@ -77,14 +80,32 @@ internal sealed class ChecklistService(Plugin plugin, IPluginLog log)
         lock (gate)
         {
             if (state.Reset(level))
-                Save();
+                Changed();
         }
+        Flush();
     }
 
-    private void Save()
+    private void Changed()
     {
         snapshot = null;
-        plugin.Configuration.ChecklistCounts = state.PersistedCounts();
+        edits.Mark();
+    }
+
+    public void EndFrame(IFramework _)
+    {
+        if (edits.Dirty)
+            Flush();
+    }
+
+    public void Flush()
+    {
+        lock (gate)
+        {
+            if (!edits.Take())
+                return;
+            plugin.Configuration.ChecklistCounts = state.PersistedCounts();
+        }
+
         try
         {
             plugin.Configuration.Save();

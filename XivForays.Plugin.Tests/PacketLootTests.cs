@@ -99,7 +99,7 @@ public class PacketLootTests
             var s = ++seq;
             if (PacketLedger.AcceptsNotice(row, eureka))
                 Ledger.AddNotice(s, row, TickUs(ms), [(int)p0, (int)p1]);
-            if (!rows || IntakeOf.Row(Visit, row, Param, eureka, ms) is not { } result)
+            if (!rows || IntakeOf.Row(Visit, row, Param, eureka ? ForayZones.EurekaPagos : 0u, ms) is not { } result)
                 return null;
             if (!result.Record)
             {
@@ -107,7 +107,7 @@ public class PacketLootTests
                 if (LogNotices.IsPacketLootRow(row))
                 {
                     if (result.ChatOrdinal is { } chat && Burst.Revise(Visit, chat, held =>
-                            PacketLootRecords.EnrichFromRow(held, row, (int)p0, TickUs(ms), Ledger, Track)))
+                            PacketLootRecords.EnrichFromRow(held, row, (int)p0, result.Quantity, TickUs(ms), Ledger, Track)))
                         Enriched++;
                     else
                         RowAfterChatGone++;
@@ -117,13 +117,13 @@ public class PacketLootTests
             return Record(ms, result.ItemId, result.Quantity, row, TickUs(ms), (int)p0);
         }
 
-        public Observation? Chat(long ms, uint item, uint qty, bool local = true, string? text = null, bool english = true)
+        public Observation? Chat(long ms, uint item, uint qty, bool local = true, string? text = null)
         {
             Step(ms);
             if (!chat)
                 return null;
             text ??= qty == 1 ? "You obtain a thing." : $"You obtain {qty} things.";
-            var found = IntakeOf.Chat(Visit, local, [item], text, "thing", english, Own, ms);
+            var found = IntakeOf.Chat(Visit, local, [item], text, "thing", Own, ms);
             if (found.Outcome != LootIntake.ChatOutcome.Taken)
                 return null;
             var record = Record(ms, found.ItemId, found.Quantity ?? 1, null, null, 0);
@@ -334,13 +334,14 @@ public class PacketLootTests
     // ---- no chat, other languages, abbreviated names ----
 
     [Fact]
-    public void GermanChatLineIsRefusedAndTheRowStillGivesOneRecord()
+    public void TranslatedChatFirstStillGivesOneNumericReceipt()
     {
         var rig = new Rig();
-        Assert.Null(rig.Chat(1000, 21801, 2, text: "Du erhältst 2 Protokristalle.", english: true));
-        Assert.NotNull(rig.Row(1001, 1233, 21801, 2));
-        Assert.Single(rig.Finish());
-        Assert.Equal(2u, rig.Records[0].Quantity);
+        Assert.NotNull(rig.Chat(1000, 21801, 2, text: "Du erhältst 2 Protokristalle."));
+        Assert.Null(rig.Row(1001, 1233, 21801, 2));
+        var record = Assert.Single(rig.Finish());
+        Assert.Equal(1233u, record.NoticeRow);
+        Assert.Equal(2u, record.Quantity);
     }
 
     [Fact]
@@ -383,14 +384,25 @@ public class PacketLootTests
         Assert.True(pairing.Records(LootPairing.Route.Structured, visit, 99, 1, 0));
         Assert.Equal(1, pairing.Count);
         // A refused line (party member) after the token expired: the count drops, the outcome must still be Refused.
-        var refused = intake.Chat(visit, false, [21801], "x obtains a thing.", "thing", true, "Own Name", LootPairing.TokenMs + 500);
+        var refused = intake.Chat(visit, false, [21801], "x obtains a thing.", "thing", "Own Name", LootPairing.TokenMs + 500);
         Assert.Equal(LootIntake.ChatOutcome.Refused, refused.Outcome);
         // Prune through a taken line, and a row-then-chat pair is Paired.
-        Assert.True(intake.Row(visit, 1232, i => i == 0 ? 21801 : 0, true, 10_000) is { Record: true });
-        var paired = intake.Chat(visit, true, [21801], "You obtain a thing.", "thing", true, "Own Name", 10_030);
+        Assert.True(intake.Row(visit, 1232, i => i == 0 ? 21801 : 0, ForayZones.EurekaPagos, 10_000) is { Record: true });
+        var paired = intake.Chat(visit, true, [21801], "You obtain a thing.", "thing", "Own Name", 10_030);
         Assert.Equal(LootIntake.ChatOutcome.Paired, paired.Outcome);
-        var taken = intake.Chat(visit, true, [21802], "You obtain a thing.", "thing", true, "Own Name", 20_000);
+        var taken = intake.Chat(visit, true, [21802], "You obtain a thing.", "thing", "Own Name", 20_000);
         Assert.Equal(LootIntake.ChatOutcome.Taken, taken.Outcome);
+    }
+
+    [Fact]
+    public void NumericRowReplacesMissingStackSizeAndNormalizedItemInTheHold()
+    {
+        var held = new Observation { Kind = ObservationKind.Loot, GameId = 42 };
+        var enriched = PacketLootRecords.EnrichFromRow(held, 2072, 1000042, 7, 1000, new PacketLedger(), _ => null);
+        Assert.Equal(1000042u, enriched.GameId);
+        Assert.Equal(7u, enriched.Quantity);
+        Assert.Equal(2072u, enriched.NoticeRow);
+        Assert.Equal(1000L, enriched.LootRowTickUs);
     }
 
     [Fact]
@@ -438,7 +450,7 @@ public class PacketLootTests
     }
 
     [Fact]
-    public void NewRowsAreReadInEurekaOnly()
+    public void RowsOutsideForaysAreIgnored()
     {
         var rig = new Rig();
         Assert.Null(rig.Row(1000, 1233, 21801, 2, eureka: false));
@@ -974,12 +986,14 @@ public class PacketLootTests
     }
 
     [Fact]
-    public void KillDropRowsReachTheLedgerInEurekaOnly()
+    public void KillDropRowsReachTheLedgerInEurekaAndTheOccultCrescent()
     {
         Assert.True(PacketLedger.AcceptsNotice(1232, true));
         Assert.True(PacketLedger.AcceptsNotice(1233, true));
         Assert.False(PacketLedger.AcceptsNotice(1232, false));
         Assert.False(PacketLedger.AcceptsNotice(1233, false));
+        Assert.True(PacketLedger.AcceptsNotice(1232, false, true));
+        Assert.True(PacketLedger.AcceptsNotice(1233, false, true));
         Assert.True(PacketLedger.AcceptsNotice(557, false));
         Assert.False(PacketLedger.AcceptsNotice(2071, true));
         var rig = new Rig();
@@ -1220,8 +1234,79 @@ public class PacketLootTests
         Assert.Equal(1, check.Confirmed);
     }
 
+    [Fact]
+    public void RedeliveredFateEndPacketsDoNotEvictAnotherFatesId()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        rig.Row(1010, 2071, 22508, 0);
+        for (var i = 0; i < 64; i++) rig.FateEnd(1020 + i, 1400);
+        Assert.Null(Assert.Single(rig.Finish()).FateRewardId);
+    }
+
+    [Fact]
+    public void ResentFateEndPacketKeepsTheNewestTickForTheRowWindow()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        rig.FateEnd(1200, 1367);
+        rig.Row(1400, 2071, 22508, 0);
+        Assert.Equal(1367u, Assert.Single(rig.Finish()).FateRewardId);
+    }
+
+    [Fact]
+    public void ResentFateEndStaysAmbiguousWithAnotherFateInTheRowWindow()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1367);
+        rig.FateEnd(1200, 1367);
+        rig.FateEnd(1400, 1400);
+        rig.Row(1400, 2071, 22508, 0);
+        Assert.Null(Assert.Single(rig.Finish()).FateRewardId);
+    }
+
+    [Fact]
+    public void ResentFateEndWithAnEarlierTickKeepsBothTicks()
+    {
+        // The resend arrives after the first packet but carries an earlier tick: both ticks stay in the list, so a loot row
+        // near either one still finds the id (the round 1 fix had kept only the newest arrival).
+        var rig = new Rig();
+        rig.FateEnd(1400, 1367);
+        rig.FateEnd(1000, 1367);
+        Assert.Equal([1367u], rig.Ledger.FateEndIdsNear(Visit, 1_450_000, PacketLootRecords.FateSpanUs));
+        Assert.Equal([1367u], rig.Ledger.FateEndIdsNear(Visit, 1_000_000, PacketLootRecords.FateSpanUs));
+        Assert.Empty(rig.Ledger.FateEndIdsNear(Visit, 1_700_000, PacketLootRecords.FateSpanUs));
+    }
+
+    [Fact]
+    public void ResentFateEndWithAnEarlierTickStillTagsARowNearTheLaterTick()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1400, 1367);
+        rig.FateEnd(1000, 1367);
+        rig.Row(1500, 2071, 22508, 0);
+        Assert.Equal(1367u, Assert.Single(rig.Finish()).FateRewardId);
+    }
+
+    [Fact]
+    public void AtTheCapTheOldestResendGoesBeforeAnyOtherFatesId()
+    {
+        var rig = new Rig();
+        rig.FateEnd(1000, 1111); // an older unique id: a plain oldest-first drop would lose it
+        rig.FateEnd(1001, 1367);
+        rig.FateEnd(1002, 1367); // the resend, a different tick
+        for (var i = 0; i < PacketLedger.FateEndCapacity - 3; i++) rig.FateEnd(1003 + i, (uint)(2000 + i));
+        rig.FateEnd(1100, 3000); // one over the cap: the oldest entry of the resent id goes
+        const long Tight = 500; // microseconds, so one entry's tick is told apart from the next
+        Assert.Contains(1111u, rig.Ledger.FateEndIdsNear(Visit, 1_000_000, Tight));
+        Assert.DoesNotContain(1367u, rig.Ledger.FateEndIdsNear(Visit, 1_001_000, Tight)); // the older resend is gone
+        Assert.Contains(1367u, rig.Ledger.FateEndIdsNear(Visit, 1_002_000, Tight)); // the newer one stays
+        Assert.Contains(3000u, rig.Ledger.FateEndIdsNear(Visit, 1_100_000, Tight));
+        Assert.Equal(PacketLedger.FateEndCapacity, rig.Ledger.FateEndIdsNear(Visit, 1_050_000, 1_000_000).Length);
+    }
+
     // ---- capture revision ----
 
     [Fact]
-    public void CaptureRevisionIsTwentyFive() => Assert.Equal(25, ContextRules.CaptureRevision);
+    public void CaptureRevisionIsFortyThree() => Assert.Equal(43, ContextRules.CaptureRevision);
 }

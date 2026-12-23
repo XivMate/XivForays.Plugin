@@ -11,7 +11,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 // Owned by the background writer. Names use the load's UTC day, then a numeric segment.
 internal sealed class ObserverFiles(string directory, string version,
-    long fileCap = 1_000_000_000, long totalCap = 20_000_000_000, DateTimeOffset? sessionUtc = null) : IDisposable
+    long fileCap = 1_000_000_000, long totalCap = 20_000_000_000, DateTimeOffset? sessionUtc = null,
+    bool deleteOldest = true, string? headerNote = null) : IDisposable
 {
     private static readonly Regex FilePattern = new(
         @"\Aobserver-(?<day>[0-9]{8})(?:\.(?<part>[1-9][0-9]*))?\.log(?:\.gz)?\z",
@@ -27,6 +28,9 @@ internal sealed class ObserverFiles(string directory, string version,
     private long totalBytes;
 
     public string? FileName => Path.GetFileName(openPath);
+
+    /// <summary>All files together reached the cap and none may be deleted, so writing has stopped.</summary>
+    public bool Full { get; private set; }
 
     public static string Name(string day, int segment) =>
         segment == 0 ? $"observer-{day}.log" : string.Create(CultureInfo.InvariantCulture, $"observer-{day}.{segment}.log");
@@ -51,7 +55,7 @@ internal sealed class ObserverFiles(string directory, string version,
         {
             started ??= utc;
             var day = started.Value.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var header = ObserverLine.Header(version, started.Value, SessionId);
+            var header = ObserverLine.Header(version, started.Value, SessionId) + headerNote;
             var headerBytes = Utf8.GetByteCount(header) + 1L;
             if (bytes + headerBytes > Math.Min(fileCap, totalCap))
                 return false;
@@ -98,6 +102,8 @@ internal sealed class ObserverFiles(string directory, string version,
     private bool MakeRoom((FileInfo Info, string Day, int Segment)[] files, string keep, long additional)
     {
         totalBytes = files.Sum(f => f.Info.Length);
+        if (!deleteOldest)
+            return !(Full = totalBytes + additional > totalCap);
         foreach (var file in files)
         {
             if (totalBytes + additional <= totalCap)

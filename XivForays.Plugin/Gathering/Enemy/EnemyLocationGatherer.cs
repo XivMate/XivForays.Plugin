@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using Dalamud.Plugin.Services;
@@ -15,11 +14,14 @@ internal sealed class EnemyLocationGatherer(
     ObservationService observations,
     SchedulerService scheduler,
     IPluginLog log,
-    ApiService api) : IModule
+    ApiService api,
+    ForayService forayService) : IModule
 {
     private const int MaxQueuedSnapshots = 10;
     private readonly UploadPolicy policy = new();
-    private ConcurrentQueue<List<EnemyPosition>> queue = new();
+    private readonly LegacyUploadQueue<List<EnemyPosition>> queue = new(MaxQueuedSnapshots, snapshot => (uint)snapshot[0].TerritoryId);
+    internal void RefreshConsent() => queue.Retain(api.Scope);
+    private readonly RecordingWatch recording = new();
     private long lastSnapshot;
     private long lastPeriodicSample;
     private volatile bool enabled;
@@ -32,7 +34,7 @@ internal sealed class EnemyLocationGatherer(
         poseCapture.CapturePass = configuration.CapturePass;
         legacySnapshots = configuration.LegacyEnemySnapshots;
         if (!legacySnapshots)
-            queue = new();
+            queue.Retain(default);
         if (configuration.CanCrowdsourceData == enabled)
             return;
 
@@ -49,12 +51,20 @@ internal sealed class EnemyLocationGatherer(
             scheduler.CancelScheduledTask(EnemyTick);
             scheduler.CancelScheduledTask(EnemyUpload);
             enemies.Reset();
-            queue = new();
+            queue.Retain(default);
         }
+    }
+
+    /// <summary>A Record in toggle moved: enemies seen before it are forgotten without a record.</summary>
+    internal void FollowRecording()
+    {
+        if (recording.Moved(forayService.RecordingVersion))
+            enemies.Reset();
     }
 
     private void EnemyTick()
     {
+        FollowRecording();
         if (!enabled || !enemies.IsInRecordableTerritory())
             return;
 
@@ -73,8 +83,6 @@ internal sealed class EnemyLocationGatherer(
             lastSnapshot = now;
             if (snapshot.Count > 0)
             {
-                if (queue.Count >= MaxQueuedSnapshots)
-                    queue.TryDequeue(out _);
                 queue.Enqueue(snapshot);
             }
         }
@@ -86,18 +94,19 @@ internal sealed class EnemyLocationGatherer(
 
     private void EnemyUpload(CancellationToken cancellationToken)
     {
-        var pending = queue;
-        if (cancellationToken.IsCancellationRequested || !enabled || !policy.CanAttempt(Environment.TickCount64) ||
-            !pending.TryDequeue(out var snapshot))
+        queue.KeepOnly(api.Owner);
+        if (cancellationToken.IsCancellationRequested || !enabled || !policy.CanAttempt(Environment.TickCount64))
             return;
 
+        if (queue.Start(() => api.Scope, item => api.UploadEnemyPosition(item, cancellationToken)) is not { } attempt)
+            return;
+        var retry = false;
         try
         {
-            var outcome = api.UploadEnemyPosition(snapshot, cancellationToken).GetAwaiter().GetResult();
+            var outcome = attempt.Request.GetAwaiter().GetResult();
             var failuresBefore = policy.ConsecutiveFailures;
-            // Retry only transient failures (5xx/timeout), with backoff; 4xx batches are dropped.
-            if (policy.Record(outcome, Environment.TickCount64) && enabled && pending.Count < MaxQueuedSnapshots)
-                pending.Enqueue(snapshot);
+            // Retry only transient failures (5xx/timeout), with backoff; 4xx batches are dropped, a refused key keeps them.
+            retry = policy.Record(outcome, Environment.TickCount64) && enabled;
             if (outcome != UploadOutcome.Accepted && failuresBefore == 0)
                 log.Warning($"Enemy position upload failed ({outcome}).");
         }
@@ -108,6 +117,10 @@ internal sealed class EnemyLocationGatherer(
         catch (Exception ex)
         {
             log.Warning($"Enemy position upload failed ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            queue.Complete(attempt.Item, retry);
         }
     }
 

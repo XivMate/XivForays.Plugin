@@ -19,7 +19,7 @@ public class DropLinkingTests
 
     private static Observation Context(long at, Guid? visit = null) => new()
     {
-        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = 920
+        ObservedAtMs = at, VisitId = visit ?? Visit, TerritoryId = ForayZones.DelubrumReginae
     };
 
     private static Observation Defeat(long at, byte by = 1, Guid? visit = null) =>
@@ -235,6 +235,90 @@ public class DropLinkingTests
 
     // ---- which enemy ----
 
+    private static (int Index, EnemyMatch Match, byte Candidates)? CompareScans(DefeatCandidate[] candidates, bool hasName)
+    {
+        var old = DefeatMatch.Choose(candidates, hasName, T0);
+        using var scan = new DefeatScan<int>(() => candidates.Select(c => new VisibleDeath<int>(
+            c.Index, Track, c.NameMatches ? 1u : 2u, c.DiedSinceLastScan, c.DiedAtMs, c.Distance)), _ => false);
+        var current = scan.Choose(hasName ? 1u : null, T0);
+        Assert.Equal(old, current);
+        return current;
+    }
+
+    [Fact]
+    public void ResolveTick_EnumeratesOnceAndNeverReusesClaims()
+    {
+        var old = Run(shared: false);
+        var current = Run(shared: true);
+        Assert.Equal(8000, old.Visits);
+        Assert.Equal(400, current.Visits);
+        Assert.Equal(old.Records.ToArray(), current.Records.ToArray());
+        Assert.Equal(20, current.Records.Count);
+        Assert.Equal((byte)EnemyMatch.NameNearest, current.Records[0].EnemyMatch);
+        Assert.Equal((byte)2, current.Records[0].EnemyCandidates);
+        Assert.Single(current.Records, d => d.EnemyTrackId == Track);
+        Assert.Equal(18, current.Records.Count(d => d.EnemyMatch == (byte)EnemyMatch.None));
+
+        static (int Visits, List<Observation> Records) Run(bool shared)
+        {
+            var visits = 0;
+            var claimed = new HashSet<Guid>();
+            var records = new List<Observation>();
+            var linker = new DropLinker();
+            IEnumerable<VisibleDeath<Guid>> Read()
+            {
+                for (var i = 0; i < 400; i++)
+                {
+                    visits++;
+                    if (i < 3)
+                    {
+                        var track = i == 2 ? Track : new Guid(i + 1, 0, 0, new byte[8]);
+                        yield return new VisibleDeath<Guid>(track, track, i == 2 ? 2u : 1u, true, null, 10 - i);
+                    }
+                }
+            }
+
+            void Tick(long now)
+            {
+                using var scan = new DefeatScan<Guid>(Read, claimed.Contains);
+                linker.Tick(now, (d, name, final, at) =>
+                {
+                    (Guid Target, EnemyMatch Match, byte Candidates)? choice;
+                    if (shared)
+                        choice = scan.Choose(name, at);
+                    else
+                    {
+                        var found = Read().Where(c => !claimed.Contains(c.Track)).ToList();
+                        var candidates = found.Select((c, i) => new DefeatCandidate(i, c.Name == name,
+                            c.NewlyDead, c.DiedAtMs, c.Distance)).ToArray();
+                        choice = DefeatMatch.Choose(candidates, name.HasValue, at) is { } best
+                            ? (found[best.Index].Target, best.Match, best.Candidates) : null;
+                    }
+                    if (choice is not { } hit)
+                        return NeverFinds(d, name, final, at);
+                    var match = d with { EnemyMatch = (byte)hit.Match, EnemyCandidates = hit.Candidates };
+                    if (!DefeatMatch.Claims(d.DefeatBy, hit.Match))
+                        return match;
+                    Assert.True(claimed.Add(hit.Target));
+                    return match with { EnemyTrackId = hit.Target };
+                }, records.Add);
+            }
+
+            for (var i = 0; i < 20; i++)
+                linker.Defeat(Defeat(T0) with { NoticeOrdinal = i + 1 }, i == 0 ? 1u : 2u, NeverFinds, records.Add);
+            Tick(T0 + 100);
+            var first = visits;
+            Assert.Equal(18, linker.PendingCount);
+            Tick(T0 + DropLinker.ResolveMs);
+            Assert.Equal(0, linker.PendingCount);
+            Assert.Equal(first + (shared ? 400 : 7200), visits);
+            visits = 0;
+            Tick(T0 + 2000);
+            Assert.Equal(0, visits);
+            return (first, records);
+        }
+    }
+
     [Fact]
     public void ANameMatchWins()
     {
@@ -243,7 +327,7 @@ public class DropLinkingTests
             new DefeatCandidate(0, false, true, null, 1),
             new DefeatCandidate(1, true, true, null, 20)
         };
-        var choice = DefeatMatch.Choose(candidates, hasName: true, T0);
+        var choice = CompareScans(candidates, hasName: true);
         Assert.Equal((1, EnemyMatch.WeakNameOnly, (byte)1), choice);
     }
 
@@ -257,33 +341,33 @@ public class DropLinkingTests
             new DefeatCandidate(2, true, true, null, 10) // died since the last scan, near
         };
         Assert.Equal((2, EnemyMatch.NameNearest, (byte)3),
-            DefeatMatch.Choose(candidates, true, T0));
+            CompareScans(candidates, true));
 
         var seenDead = new[]
         {
             new DefeatCandidate(0, true, false, T0 - 2000, 1),
             new DefeatCandidate(1, true, false, T0 - 500, 50)
         };
-        Assert.Equal(1, DefeatMatch.Choose(seenDead, true, T0)!.Value.Index);
+        Assert.Equal(1, CompareScans(seenDead, true)!.Value.Index);
     }
 
     [Fact]
     public void StaleDeathsAreNotCandidates()
     {
         var candidates = new[] { new DefeatCandidate(0, true, false, T0 - DefeatMatch.FreshMs - 1, 1) };
-        Assert.Null(DefeatMatch.Choose(candidates, true, T0));
+        Assert.Null(CompareScans(candidates, true));
     }
 
     [Fact]
     public void NamedNoticeNeverTakesAnUnrelatedFreshDeath()
     {
         var candidates = new[] { new DefeatCandidate(0, false, true, null, 5) };
-        Assert.Null(DefeatMatch.Choose(candidates, hasName: true, T0));
+        Assert.Null(CompareScans(candidates, hasName: true));
 
         // The English chat fallback has no name row: any fresh death on any attempt.
         var two = new[] { new DefeatCandidate(0, false, true, null, 9), new DefeatCandidate(1, false, true, null, 3) };
-        Assert.Equal((1, EnemyMatch.FreshNearest, (byte)2), DefeatMatch.Choose(two, hasName: false, T0));
-        Assert.Null(DefeatMatch.Choose([], false, T0));
+        Assert.Equal((1, EnemyMatch.FreshNearest, (byte)2), CompareScans(two, hasName: false));
+        Assert.Null(CompareScans([], false));
     }
 
     // ---- linking ----
@@ -638,5 +722,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesOutsiderTouchAndSyncWindowFlags() => Assert.Equal(25, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(43, ContextRules.CaptureRevision);
 }

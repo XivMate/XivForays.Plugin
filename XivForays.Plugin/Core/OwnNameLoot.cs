@@ -8,9 +8,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// but a client whose chat shows the player's own name (a name display setting, or another plugin that rewrites "You"
 /// into the name when the line is formatted) writes "[own name] obtains ...", with the name in one of the game's display
 /// forms: full name ("First Last"), surname abbreviated ("First L."), forename abbreviated ("F. Last") or initials
-/// ("F. L."). Such a client recorded gil (a LogMessage row) and no item, because the item pickup has no LogMessage row and
-/// the chat fallback took only "You obtain ". The caller still requires the loot channel from the local player; the name
-/// is compared in memory only and never stored or sent. Dependency-free for tests.
+/// ("F. L."). Only the fallback needs this normalization. The caller still requires the loot channel from the local
+/// player. The name is compared in memory only and never stored or sent.
 /// </summary>
 internal static class OwnNameLoot
 {

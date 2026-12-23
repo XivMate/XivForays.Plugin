@@ -6,12 +6,32 @@ using Xunit;
 
 namespace XivForays.Plugin.Tests;
 
-/// <summary>Job 2318S: the zone server id from the zone-in packet (dev builds only) and where it goes on the wire.</summary>
+/// <summary>Zone-in stamping in both builds. Native dispatch needs the two-client check.</summary>
 [Collection("ZoneServer")] // ZoneServer is static: these tests must not run in parallel with each other
 public class ZoneServerTests : IDisposable
 {
     public ZoneServerTests() => ZoneServer.Clear();
     public void Dispose() => ZoneServer.Clear();
+
+    [Fact]
+    public void StampingFollowsPacketTerritoryAcrossMapChangesAndClearsAtOptOut()
+    {
+        var scope = new UploadScope(true, false, true, false, false, false);
+        var context = new Observation { TerritoryId = 937, MapId = 1 };
+        ZoneServer.Note(1234, 937);
+        ZoneServer.Retain(scope);
+        Assert.Null(Heartbeat.Create(context with { TerritoryId = 936 }, Vector3.Zero).ZoneServerId);
+        var heartbeat = Heartbeat.Create(context with { MapId = 2 }, Vector3.Zero);
+        var situation = new PlayerContext { ZoneServerId = ZoneServer.For(context.TerritoryId) };
+        Assert.Equal((ushort)1234, heartbeat.ZoneServerId);
+        Assert.Equal(heartbeat.ZoneServerId, situation.ZoneServerId);
+        ZoneServer.Retain(scope with { Bozja = false });
+        ZoneServer.Retain(scope);
+        Assert.Null(Heartbeat.Create(context, Vector3.Zero).ZoneServerId);
+        ZoneServer.Note(5678, 937);
+        ZoneServer.Retain(scope with { Sharing = false });
+        Assert.Null(ZoneServer.For(937));
+    }
 
     [Fact]
     public void TheIdIsGivenOnlyForTheTerritoryOfTheLastZoneIn()

@@ -199,15 +199,20 @@ public sealed class CaptureRevision16Tests
         Assert.Equal(2, records[^1].ExpLinkProposedOrdinal);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EitherNoticeRouteCanArriveFirstWithoutRestartingTheChain(bool structuredFirst)
+    [Fact]
+    public void NumericChainRetainsItsTimerAndDeathWithoutChat()
     {
-        var routes = new ChainNoticePairing();
-        Assert.True(routes.Records(Guid.Empty, 1, structuredFirst, 1000));
-        Assert.False(routes.Records(Guid.Empty, 1, !structuredFirst, 1010));
-        Assert.True(routes.Records(Guid.Empty, 1, structuredFirst, 1020));
+        var ledger = new PacketLedger();
+        ledger.Add(1, 1000, 0x40000001, 6, 1, 0, 0, 0, 0, 0);
+        ledger.Add(2, 1100, 1, 12, 1, 3000, 0, 0, 0, 0);
+        ledger.AddNotice(3, 549, 1200, [1, 30]);
+        var row = LogNotices.Chain(549, i => i == 0 ? 1 : 30)!.Value;
+        var pair = ledger.PairChain((int)row.Number, 1200);
+        Assert.Equal(1L, pair?.Link?.OwnerDeathSeq);
+        Assert.Equal(30u, row.SecondsLeft);
+        var chain = new ChainEndDetector();
+        Assert.Null(chain.Notice(Notice(ObservationKind.Chain, 1000, 1), row.Number, row.SecondsLeft));
+        Assert.Null(chain.Sample(Notice(ObservationKind.Chain, 1100, 2), 0, 0));
     }
 
     [Fact]

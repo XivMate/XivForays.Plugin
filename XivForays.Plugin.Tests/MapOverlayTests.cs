@@ -202,17 +202,15 @@ public class MapOverlayTests
     [Fact]
     public void SpawnsNowIsOnByDefaultForTheListAndTheWorldMarkers()
     {
-        var config = new PluginConfiguration { OverlayEnabled = true, OverlayNearbyList = true };
+        var config = new PluginConfiguration { OverlayWindowEnabled = true };
         Assert.True(config.OverlayFeatures.ListSpawnsNow);
         Assert.True(config.OverlayFeatures.WorldSpawnsNow);
         config.OverlayListSpawnsNow = false;
         config.OverlayWorldSpawnsNow = false;
         Assert.False(config.OverlayFeatures.ListSpawnsNow);
         Assert.False(config.OverlayFeatures.WorldSpawnsNow);
-        // The master switch and the list switch gate them.
         Assert.False(new PluginConfiguration().OverlayFeatures.ListSpawnsNow);
-        Assert.False(new PluginConfiguration().OverlayFeatures.WorldSpawnsNow);
-        Assert.False(new PluginConfiguration { OverlayEnabled = true }.OverlayFeatures.ListSpawnsNow);
+        Assert.False(new PluginConfiguration { OverlayGameEnabled = false }.OverlayFeatures.WorldSpawnsNow);
     }
 
     [Fact]
@@ -287,13 +285,9 @@ public class MapOverlayTests
     }
 
     [Fact]
-    public void MapSettingsAreOffByDefaultAndClamped()
+    public void MapSettingsAreOnByDefaultAndClamped()
     {
-        var config = new PluginConfiguration();
-        Assert.False(config.OverlayFeatures.Map);
-        config.OverlayMap = true;
-        Assert.False(config.OverlayFeatures.Map); // master switch off
-        config.OverlayEnabled = true;
+        var config = new PluginConfiguration { OverlayGameEnabled = false };
         Assert.True(config.OverlayFeatures.Map);
         Assert.True(config.OverlayFeatures.NeedsScan);
         Assert.False(config.OverlayFeatures.DrawsWorld); // the map alone draws nothing in the world

@@ -7,8 +7,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Models;
 /// One upload. <see cref="CaptureRevision"/> (job 2210P) is the capture logic version (Core.ContextRules.CaptureRevision)
 /// of every record in the batch, so the server can tell old and new capture rules apart for every kind, not only kind 19.
 /// The server keeps unknown envelope members in RawIngest (Envelope, on the batch's first document).
+/// <see cref="BuildCommit"/> and <see cref="BuildDev"/> (job 1240L) name the exact build (git commit as a number, dev or release) that made the batch.
 /// </summary>
-internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations, int? CaptureRevision = null);
+internal sealed record ObservationBatch(int SchemaVersion, Guid BatchId, Observation[] Observations, int? CaptureRevision = null, uint? BuildCommit = null, bool? BuildDev = null);
 
 internal enum ObservationKind
 {
@@ -62,7 +63,7 @@ internal enum ObservationKind
     /// <summary>Field work P1 (job 2356P): one Eureka elemental EXP notice (gain, loss, level up or down, far below level) with its kill link, chain, party and EXP before and after. Numbers only. See docs/CAPTURE_SPEC.md.</summary>
     ElementalExp = 25,
 
-    /// <summary>Field work P4 (job 0056C): a Eureka lockbox opened (its inventory count dropped by one) with the loot notices around it. Numbers and game ids only. See docs/CAPTURE_SPEC.md.</summary>
+    /// <summary>A Eureka or Bozja lockbox opened with a matching exchange notice. Numbers and game ids only. See docs/CAPTURE_SPEC.md.</summary>
     ContainerOpened = 26,
 
     /// <summary>Field work P6 (job 2356P): a marker from /xivforays mark &lt;experiment&gt; &lt;step&gt; (two integers, no text) with the shared context.</summary>
@@ -76,7 +77,8 @@ internal enum ObservationKind
     NpcInteraction = 32,
     Dialogue = 33,
     QuestState = 34,
-    Cutscene = 35
+    Cutscene = 35,
+    DeathPacket = 36
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -119,7 +121,7 @@ internal sealed record Observation
     public uint? PlayerKnowledgeLevel { get; init; }
     public uint? PlayerEffectiveKnowledgeLevel { get; init; }
     public uint? GameId { get; init; }
-    /// <summary>Kind 11 and paired kind 29: treasure ID. Kinds 32 and 33: a confirmed NPC or event object ID.</summary>
+    /// <summary>Kind 11 and paired kind 29: treasure ID. Kind 9 with <see cref="LootSource"/> 4: the coffer's kind 11 ID. Kinds 32 and 33: a confirmed NPC or event object ID.</summary>
     public ulong? ObjectId { get; init; }
     public byte? TargetKind { get; init; }
     /// <summary>Kind 31: the note as received, local player name replaced by a placeholder.</summary>
@@ -133,8 +135,18 @@ internal sealed record Observation
     public string? DialogueText { get; init; }
     public byte? DialogueChannel { get; init; }
     public uint[][]? ActiveQuests { get; init; }
-    /// <summary>Bozja field pickups and own or party kills: selected accepted quests and steps in slot order. Null if unknown.</summary>
-    public uint[][]? JournalQuests { get; init; }
+    /// <summary>Bozja field pickups and own or party kills carry open Resistance weapon quest IDs in slot order.
+    /// Empty when none match, null when the journal or relic list is unavailable. In the Occult Crescent, item receipts,
+    /// FATE rewards and joined engagement ends carry the open quests from <see cref="Core.OccultQuests"/> only.</summary>
+    public uint[]? ActiveRelicQuests { get; init; }
+    /// <summary>Kinds 29 and 30 in the Occult Crescent: the pot FATE (1976 or 1977, in the North Horn 2072 or 2073) that started this coffer hunt.
+    /// Absent when that is not certain.</summary>
+    public uint? PotFateId { get; init; }
+    /// <summary>Kinds 29 and 30: true after the pot offered a second coffer (notice 10994) in the same hunt.</summary>
+    public bool? PotContinuation { get; init; }
+    /// <summary>Kind 12 end record in the Occult Crescent: true when the game named this engagement as the player's own
+    /// while it was being fought.</summary>
+    public bool? JoinedEncounter { get; init; }
     public uint? QuestId { get; init; }
     public byte? QuestSequence { get; init; }
     public byte? QuestChange { get; init; }
@@ -248,7 +260,7 @@ internal sealed record Observation
 
     // Drop linking (capture revision 4). Categories and game ids only: never a name or another player's id.
 
-    /// <summary>Kind 13: kill category, 1 own, 2 party, 3 other player. Kinds 9, 10 and 25: of the linked defeat.</summary>
+    /// <summary>Kind 13: kill category, 0 unknown in the Bozja fields, 1 own, 2 party, 3 other player. Kinds 9, 10 and 25: of the linked defeat.</summary>
     public byte? DefeatBy { get; init; }
 
     /// <summary>Kind 13: the enemy's form bits (1 mutated, 2 adapted; 0 normal), as Core.PoseMath.Form.</summary>
@@ -269,13 +281,29 @@ internal sealed record Observation
     /// <summary>Kind 13: the original notice's killer category before matching ActorControl evidence.</summary>
     public byte? NoticeDefeatBy { get; init; }
 
-    /// <summary>Kind 13: the category reported by a single compatible death packet, even if it conflicts with the notice.</summary>
+    /// <summary>Kind 36 killer category, also on kind 13 for the matching death packet.</summary>
     public byte? DeathPacketDefeatBy { get; init; }
+
+    /// <summary>
+    /// Kind 36: category of the packet's second killer field, only when its first is empty and the second names a player
+    /// (a damage-over-time kill): 1 own, 2 party, 3 another player, 0 not resolved. Evidence only, it never links a drop.
+    /// </summary>
+    public byte? DeathPacketSecondBy { get; init; }
+
+    /// <summary>
+    /// Kind 9, Bozja field: 1 when the death packet named no killer and the only defeat notice for it says whose kill
+    /// it was. Absent on a link whose packet names the killer.
+    /// </summary>
+    public byte? KillerFromNotice { get; init; }
+
+    /// <summary>Kind 36: three-dimensional distance from the recorder to the enemy in yalms.</summary>
+    public float? DeathDistance { get; init; }
 
     /// <summary>The enemyTrackId of the linked defeat, when the enemy was found.</summary>
     public Guid? DefeatTrackId { get; init; }
 
-    /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice.</summary>
+    /// <summary>Kinds 9, 10 and 25: ms from the linked defeat notice to this notice. On a linked Bozja field pickup: ms from
+    /// the death packet to the award packet, rounded up (from capture revision 36).</summary>
     public uint? DefeatAgeMs { get; init; }
 
     /// <summary>Kinds 9, 10 and 25: 1 sole candidate, 3 other-player fallback, 5 open. Values 2 and 4 are historical.</summary>
@@ -336,13 +364,12 @@ internal sealed record Observation
     public uint? FateRewardCandidateId { get; init; }
 
     /// <summary>
-    /// Kind 9 in the Bozjan Southern Front and Zadnor: what gave the item, decided once when the pickup is complete (<see cref="Core.LootSource"/>): 0 not known, 1 an enemy,
-    /// 2 a skirmish (<see cref="FateRewardId"/>), 3 a critical engagement. For an enemy <see cref="PktVerdict"/> says how sure:
-    /// 1 exactly one enemy, 2 one of several that died together. Absent in other zones.
+    /// Bozja field or Occult Crescent pickup source. 0 unknown, 1 enemy, 2 skirmish or FATE,
+    /// 3 critical engagement, 4 coffer (Occult Crescent only). Absent in other zones.
     /// </summary>
     public byte? LootSource { get; init; }
 
-    /// <summary>Bozja fields: the player's critical engagement at an own or party kill, or the source of a kind 9 engagement award. Same id as kind 12 <c>gameId</c>.</summary>
+    /// <summary>Source of a kind 9 engagement award. Same id as kind 12 <c>gameId</c>.</summary>
     public uint? EncounterId { get; init; }
 
     /// <summary>Kind 9, <see cref="LootSource"/> 3: the raw number the game sent when the player joined that engagement; the same for every run of it.</summary>
@@ -360,7 +387,13 @@ internal sealed record Observation
     /// <summary>Kind 14: the loot and defeat notice hook is attached.</summary>
     public bool? LootListening { get; init; }
 
-    /// <summary>Kind 14, dev builds only (job 2318S): the zone server id from the last zone-in packet for this territory.</summary>
+    /// <summary>Kind 14: 1 for silence after a local award, 0 for a received loot line, absent if unknown.</summary>
+    public int? LootSilent { get; init; }
+
+    /// <summary>Kind 14: 1 for silence after a local kill, 0 for a received defeat notice, absent if unknown.</summary>
+    public int? DefeatSilent { get; init; }
+
+    /// <summary>Kind 14: server number from the last permitted zone-in for this territory.</summary>
     public ushort? ZoneServerId { get; init; }
 
     // Kettle light (kind 20). Row ids and numbers only: the notice text is never read. Also uses gameId (bnpc id),
@@ -370,7 +403,7 @@ internal sealed record Observation
     /// <summary>Kind 20: the kettle yield counter (whole kettles) before the change; absent when it cannot be read.</summary>
     public int? LightYieldBefore { get; init; }
 
-    /// <summary>Kinds 10, 13, 20, 22 and 25: sequence of the packet paired at the notice; kind 13 uses its death packet.</summary>
+    /// <summary>Sequence of the packet paired at the notice. Kind 36 uses its own capture sequence.</summary>
     public long? PktSeq { get; init; }
 
     /// <summary>The paired packet's monotonic hook-entry tick in microseconds, not the notice context tick.</summary>
@@ -382,9 +415,31 @@ internal sealed record Observation
     /// <summary>The owner death's capture sequence, only for a linked reward; never a runtime entity.</summary>
     public long? PktOwnerSeq { get; init; }
 
+    /// <summary>Kind 9: version of the rule that linked a Bozja field award to its enemy.</summary>
+    public string? LinkRule { get; init; }
+
+    /// <summary>Kind 9: 1 if the drop table agrees, 2 if the enemy or eligible item pairing is unknown.</summary>
+    public byte? LinkTable { get; init; }
+
     /// <summary>
-    /// Kind 9 from a kill drop row: the death packet directly before the award packet in capture order with no other death
-    /// between them, within the ownership span; null when there is none. Equal to the owner when the link is Linked.
+    /// Kind 9: linked Bozja field kill, 1 own or 2 party. Under link-v4 also 3 another player's and 4 not named.
+    /// Absent without an enemy link.
+    /// </summary>
+    public byte? LinkKind { get; init; }
+
+    /// <summary>
+    /// Kind 9, Southern Front fragments, memories and clusters: the answer of drop rule version 2. 1 linked, 2 likely,
+    /// 3 open, 4 out of sight, 5 event payout. Only 1 carries an enemy link. For 2 the kill is <see cref="PktOrderDeathSeq"/>.
+    /// Absent when the packet evidence was not complete enough to ask the rule.
+    /// </summary>
+    public byte? DropAnswer { get; init; }
+
+    /// <summary>Runtime only. Recheck the selected death at enqueue even if the candidate list was capped.</summary>
+    [JsonIgnore] internal (long Seq, long TickUs, uint? Base, Core.LinkRule.Kind Kind)? FieldLootDeath { get; init; }
+
+    /// <summary>
+    /// Kind 9 from a kill drop row: the preceding death in packet order within the ownership span.
+    /// Bozja field awards skip deaths already used for a pickup. Equal to the owner when linked.
     /// Capture-local like <see cref="PktCandidates"/>; never a runtime entity.
     /// </summary>
     public long? PktOrderDeathSeq { get; init; }
@@ -443,7 +498,7 @@ internal sealed record Observation
     /// <summary>Packet path, 0 off, 1 on, 2 degraded or unpaired.</summary>
     public byte? PacketPath { get; init; }
 
-    /// <summary>Packet path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure.</summary>
+    /// <summary>Packet path reason, 0 none, 1 hook, 2 gap, 3 unpaired, 4 guard failure, 5 ambiguous field award.</summary>
     public byte? PacketPathWhy { get; init; }
 
     public int? DmgOwn { get; init; }
@@ -527,6 +582,12 @@ internal sealed record Observation
 
     /// <summary>Kind 20, FATE link: 1 when the player stood inside the FATE radius at completion (a proxy for credit), 0 outside.</summary>
     public byte? LightFateCredit { get; init; }
+
+    /// <summary>Runtime party size. Prefer the receipt snapshot, falling back to the roster when unavailable.</summary>
+    [JsonIgnore] internal byte? PartySize { get => PartyTotal ?? field; init; }
+
+    /// <summary>Bozja field kinds 9 and 13: death packet killer on the party roster (1 yes, 0 no).</summary>
+    public byte? KillerInParty { get; init; }
 
     /// <summary>Kind 20: the player's party size (1 = solo), a number only.</summary>
     public byte? GroupSize { get; init; }
@@ -646,6 +707,21 @@ internal sealed record Observation
 
     /// <summary>Kind 24: elemental experience from the reward window. Absent when the window was not read.</summary>
     public uint? RewardElementalExperience { get; init; }
+
+    /// <summary>
+    /// Kind 9, Bozja field: the mettle gain chat row (log row 9635, amount in its second parameter) that arrived with the
+    /// completion this pickup is credited to. Carried by the first pickup of that skirmish or critical engagement block only.
+    /// </summary>
+    public uint? MettleGain { get; init; }
+
+    /// <summary>
+    /// Kinds 9 (Bozja skirmish or critical engagement credit, lootSource 2 or 3) and 24 (Bozja FATE reward): the player's own
+    /// mettle buffs when the reward arrived, [[statusId, param, timeLeftDs]]. The only one known is High Morale (status 2365,
+    /// "Mettle earned is increased"). An empty array means the buffs were read and none was active. Absent means unknown
+    /// (records from before capture revision 35, or the status list could not be read), never "no buff". From revision 36 it is
+    /// read only when the reward arrives (the item or mettle row, or the reward window for kind 24), never later.
+    /// </summary>
+    public int[][]? MettleBuffs { get; init; }
 
     /// <summary>Kind 24: the window's flag byte for the experience line, raw.</summary>
     public byte? RewardExperienceFlags { get; init; }
@@ -778,13 +854,13 @@ internal sealed record Observation
     // matched loot) and observedAtMs (the inventory change). Never a position. In Kugane only the fields of
     // Core.KuganeRecords are set. Rules and windows: Core/FieldworkRows.cs.
 
-    /// <summary>Kind 26: 1 a Eureka lockbox (inventory count dropped by one).</summary>
+    /// <summary>Kind 26: 1 a lockbox (inventory count dropped by one).</summary>
     public byte? ContainerKind { get; init; }
 
     /// <summary>Kind 26, lockbox: the Item row id of the lockbox whose count dropped.</summary>
     public uint? ContainerItemId { get; init; }
 
-    /// <summary>Kind 26: where it was opened: 1 a Eureka zone, 2 Kugane (only with the Kugane opt-in).</summary>
+    /// <summary>Kind 26: where it was opened: 1 a Eureka zone, 2 opted-in Kugane, 3 a Bozja zone.</summary>
     public byte? Place { get; init; }
 
     /// <summary>Kind 26: ms from the opening to each received item's exchange notice, negative when the notice came first.</summary>
@@ -797,9 +873,14 @@ internal sealed record Observation
     public long? NoticeAtMs { get; init; }
     public long? PairedAtMs { get; init; }
     public long? PairedFromNoticeMs { get; init; }
+    // Recorder position, including kinds 9 and 13 at notice time. Kind 13 X/Y/Z remain the enemy position.
     public float? PlayerX { get; init; }
     public float? PlayerY { get; init; }
     public float? PlayerZ { get; init; }
+    /// <summary>Kinds 9 and 13: other party members visible within 30 yalms.</summary>
+    public byte? PartyWithin30 { get; init; }
+    /// <summary>Kinds 9 and 13: total members including the recorder (1 solo), including unloaded members.</summary>
+    public byte? PartyTotal { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }
     public long? GoneAtMs { get; init; }

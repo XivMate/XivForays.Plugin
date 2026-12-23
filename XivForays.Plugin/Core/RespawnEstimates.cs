@@ -25,16 +25,18 @@ internal static class RespawnTable
     /// <summary>Fewer samples than this are not trusted on their own for one enemy.</summary>
     public const int MinSamples = 5;
 
-    /// <summary>Night-only enemies, all measured ones together (Anemos, Pagos, Pyros): median 146 s, n 248.</summary>
+    /// <summary>Night-only enemies, all measured ones together (Anemos, Pagos, Pyros): median 146 s, n 248.
+    /// Hydatos Ashkin match it (plugin records: 146.0 s, n 123), so Hydatos night-only enemies use it too.</summary>
     public static readonly RespawnSample NightClass = new(146, 248);
 
-    /// <summary>Weather-only enemies, all measured ones together (Anemos, Pagos, Pyros): median 191 s, n 233.</summary>
+    /// <summary>Weather-only enemies, all measured ones together (Anemos, Pagos, Pyros): median 191 s, n 233.
+    /// Hydatos sprites match it (plugin records: 190.6 s, n 170), so Hydatos weather-only enemies use it too.</summary>
     public static readonly RespawnSample WeatherClass = new(191, 233);
 
     // Measured from a death to the next appearance of the same layout in the same visit, while the enemy's condition
     // held, counting only clean pairs (the respawn was seen spawning, or watched within 100 y). Every layout stayed
-    // within 1 s of its enemy's median. Ordinary enemies: median 51 s (p25 50, p75 51), n 3269. Hydatos: no kills in
-    // the data yet. Keyed by bnpc id.
+    // within 1 s of its enemy's median. Ordinary enemies: median 51 s (p25 50, p75 51), n 3269. Hydatos has no per-enemy
+    // values yet; its night-only and weather-only enemies use the class values above. Keyed by bnpc id.
     private static readonly Dictionary<uint, RespawnSample> Measured = new()
     {
         // Anemos: Val Revenant: median 146 s, n 9
@@ -138,18 +140,21 @@ internal static class RespawnTable
 
     /// <summary>
     /// The estimate of one enemy: its measured median when there are enough samples; else the class value of a
-    /// night-only or weather-only enemy in a zone where the class was measured; else the ordinary default for an
+    /// night-only or weather-only enemy in Anemos, Pagos, Pyros or Hydatos (night and weather together stay unknown); else the ordinary default for an
     /// any-time enemy; else unknown.
     /// </summary>
     public static RespawnEstimate For(uint bnpcId, string condition, uint territory) => For(bnpcId, condition, territory, Measured);
 
     internal static RespawnEstimate For(uint bnpcId, string condition, uint territory, IReadOnlyDictionary<uint, RespawnSample> table)
     {
+        // The compiled estimates and ordinary fallback come from Eureka fields only.
+        if (ForayZones.IsBozjaField(territory))
+            return default;
         if (table.TryGetValue(bnpcId, out var sample) && sample.Count >= MinSamples)
             return new RespawnEstimate(sample.MedianSeconds, sample.Count, true);
         if (!SpawnCondition.TryParse(condition, out var parsed) || parsed.AnyTime)
             return new RespawnEstimate(OverlayRates.RespawnEstimateSeconds, 0, true);
-        var measuredZone = territory is ForayZones.EurekaAnemos or ForayZones.EurekaPagos or ForayZones.EurekaPyros;
+        var measuredZone = territory is ForayZones.EurekaAnemos or ForayZones.EurekaPagos or ForayZones.EurekaPyros or ForayZones.EurekaHydatos;
         if (!parsed.Fate && measuredZone)
         {
             if (parsed.Night == true && parsed.Weathers == null)
@@ -167,6 +172,15 @@ internal static class RespawnTable
 /// <summary>The respawn line of one death: a countdown, a "back at night" / "needs weather" text, or unknown.</summary>
 internal static class RespawnTimer
 {
+    public static string ForDeath(uint territory, OverlayDeath death, CoveragePoint? point, long diedMs, long nowMs)
+    {
+        if (death.FateBound && !ForayZones.IsBozjaField(territory))
+            return "FATE enemy: no timer";
+        var condition = point?.Condition ?? "";
+        var estimate = RespawnTable.For(point?.BnpcId ?? death.BnpcId, condition, territory);
+        return Text(territory, condition, estimate, diedMs, nowMs, out _);
+    }
+
     /// <summary>
     /// The text for a death. <paramref name="diedUnixMs"/> and <paramref name="nowUnixMs"/> are wall clock ms (the
     /// forecast needs them). When the condition does not hold now the next window is shown instead of a countdown.
@@ -175,6 +189,12 @@ internal static class RespawnTimer
         out int remainingSeconds)
     {
         remainingSeconds = -1;
+        if (!estimate.HasTimer && ForayZones.IsBozjaField(territory))
+        {
+            var elapsed = Math.Max(0L, nowUnixMs - diedUnixMs) / 1000;
+            return string.Create(CultureInfo.InvariantCulture, $"died {elapsed / 60}:{elapsed % 60:00} ago");
+        }
+
         if (SpawnCondition.TryParse(condition, out var parsed) && parsed.Forecastable)
         {
             var window = EorzeaClock.Window(territory, condition, nowUnixMs);

@@ -21,9 +21,34 @@ internal enum EnemyMatch : byte
 /// <summary>One enemy that could be the target of a defeat notice: HP 0 now, not yet linked to another notice.</summary>
 internal readonly record struct DefeatCandidate(int Index, bool NameMatches, bool DiedSinceLastScan, long? DiedAtMs, float Distance);
 
+internal readonly record struct VisibleDeath<T>(T Target, Guid Track, uint Name, bool NewlyDead, long? DiedAtMs, float Distance);
+
+/// <summary>One framework pass. Claims can change between notices even when the visible objects do not.</summary>
+internal sealed class DefeatScan<T>(Func<IEnumerable<VisibleDeath<T>>> read, Func<Guid, bool> claimed) : IDisposable
+{
+    private List<VisibleDeath<T>>? deaths;
+    private readonly List<DefeatCandidate> candidates = [];
+
+    public (T Target, EnemyMatch Match, byte Candidates)? Choose(uint? name, long nowMs)
+    {
+        deaths ??= read().ToList();
+        candidates.Clear();
+        for (var i = 0; i < deaths.Count; i++)
+        {
+            var death = deaths[i];
+            if (!claimed(death.Track))
+                candidates.Add(new DefeatCandidate(i, death.Name == name, death.NewlyDead, death.DiedAtMs, death.Distance));
+        }
+        return DefeatMatch.Choose(candidates, name.HasValue, nowMs) is { } best
+            ? (deaths[best.Index].Target, best.Match, best.Candidates) : null;
+    }
+
+    public void Dispose() => deaths = null;
+}
+
 /// <summary>
 /// Picks the enemy of a defeat notice. The notice names its target only by its name row, so a name match is preferred;
-/// without one (the English chat fallback, or a name row that is not a BNpcName), any fresh death is a candidate.
+/// without a usable BNpcName row, any fresh death is a candidate.
 /// Among several, the freshest death wins (died since the last scan, then the latest death), then the
 /// nearest to the player.
 /// </summary>
@@ -38,6 +63,7 @@ internal static class DefeatMatch
     /// candidate count but no track, enemy id, form, levels or position, so several notices never point at one corpse.
     /// </summary>
     public static Observation Fill(Observation defeat, EnemyMatch match, byte candidates, Func<Observation> withEnemy) =>
+        ForayZones.IsBozjaField(defeat.TerritoryId) ? BozjaDefeats.Open(defeat, candidates) :
         Claims(defeat.DefeatBy, match)
             ? withEnemy()
             : defeat with { EnemyMatch = (byte)match, EnemyCandidates = candidates };
@@ -53,6 +79,27 @@ internal static class DefeatMatch
         killer is ObjectCategory.Self or ObjectCategory.Party or ObjectCategory.OtherPlayer
             ? defeat with { DefeatBy = (byte)killer }
             : defeat;
+
+    public static Observation? FromActorDeath(Observation defeat, ActorDeathEvidence.Match packet, Guid? track,
+        bool claimed, Guid? visibleTrack, byte visibleCount)
+    {
+        if (ForayZones.IsBozjaField(defeat.TerritoryId))
+            return BozjaDefeats.Open(defeat, visibleCount);
+        if (!packet.Open && packet.Death == null)
+            return null;
+
+        var packetBy = packet.Killer == ObjectCategory.None ? (byte?)null : (byte)packet.Killer;
+        var visibleConflict = visibleCount == 1 && visibleTrack != track;
+        if (packet.Open || track == null || claimed || visibleConflict)
+            return defeat with { EnemyMatch = (byte)EnemyMatch.ActorDeathOpen, EnemyCandidates = visibleCount,
+                DeathPacketDefeatBy = packetBy };
+
+        return ApplyActorKiller(defeat, packet.Killer) with
+        {
+            EnemyTrackId = track, EnemyMatch = (byte)EnemyMatch.ActorDeath, EnemyCandidates = visibleCount,
+            DeathPacketDefeatBy = packetBy
+        };
+    }
 
     public static (int Index, EnemyMatch Match, byte Candidates)? Choose(IReadOnlyList<DefeatCandidate> candidates,
         bool hasName, long nowMs)
@@ -121,9 +168,11 @@ internal sealed class DropLinker
 
     private readonly List<Entry> recentLootDefeats = new();
     private (Guid Visit, long At)? lootEvicted;
+    private readonly OccultRewards occult = new();
+    private readonly List<(Observation Open, Entry? Defeat, bool Fixed)> occultLoot = [];
     private (Guid Visit, uint Number)? lastChain;
 
-    public int PendingCount => pending.Count;
+    public int PendingCount => pending.Count + occultLoot.Count;
     public int? RecordingVersion { get; private set; }
 
     public bool FollowRecordingVersion(int version)
@@ -182,21 +231,52 @@ internal sealed class DropLinker
         DrainChains(emit);
     }
 
+    public void NoteFateEnd(Guid visit, uint fateId, long atMs) => occult.NoteFateEnd(visit, fateId, atMs);
+
+    public void NoteEncounterEnd(Guid visit, uint id, long atMs, bool wasBattle) =>
+        occult.NoteEncounterEnd(visit, id, atMs, wasBattle);
+
     /// <summary>A loot notice, with a candidate when a FATE has recently finished.</summary>
     public void Loot(Observation record, uint? fateCandidate, Action<Observation> emit)
     {
         var candidates = recentLootDefeats.Where(d => InWindow(d, record)).ToArray();
         var incomplete = lootEvicted is { } lost && lost.Visit == record.VisitId &&
             record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs;
-        if (fateCandidate != null || ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
+        var isOccult = ForayZones.IsOccultCrescent(record.TerritoryId);
+        // Proven at the row: a coffer pickup needs no nearby end or kill.
+        if (isOccult && record.LootSource == (byte)LootSource.Coffer)
         {
-            emit(record with
+            emit(record);
+            return;
+        }
+        var rewardRow = record.NoticeRow is { } row && LogNotices.IsFateRewardRow(row);
+        if (isOccult || rewardRow || fateCandidate != null || ForayZones.IsEureka(record.TerritoryId) || candidates.Length > 1 || incomplete)
+        {
+            var open = record with
             {
                 FateRewardCandidateId = fateCandidate,
                 ExpLinkMethod = (byte)ExpLinkMethod.Open,
                 ExpLinkCandidates = candidates.Length,
-                ExpLinkCandidateOrdinals = candidates.Select(d => d.Record.NoticeOrdinal).OfType<long>().ToArray()
-            });
+                ExpLinkCandidateOrdinals = candidates.Select(d => d.Record.NoticeOrdinal).OfType<long>().ToArray(),
+                LootSource = isOccult ? (byte)LootSource.NotKnown : record.LootSource
+            };
+            // Several or missing defeats leave the source open. A chat copy still waits for its numbered row.
+            var settled = incomplete || candidates.Length > 1;
+            if (!isOccult || settled && record.NoticeRow != null && !OccultRewards.IsDeathless(open))
+            {
+                emit(open);
+                return;
+            }
+
+            // Ends can follow the pickup. Pin the sole defeat now so later notices cannot change the candidates.
+            occult.Follow(record.VisitId);
+            occult.NoteAward(open);
+            if (occultLoot.Count == MaxHeld)
+            {
+                emit(occultLoot[0].Open);
+                occultLoot.RemoveAt(0);
+            }
+            occultLoot.Add((open, settled ? null : candidates.SingleOrDefault(), settled));
             return;
         }
         if (candidates.Length == 0)
@@ -209,6 +289,36 @@ internal sealed class DropLinker
         {
             CandidateOrdinals = defeat.Record.NoticeOrdinal is { } ordinal ? [ordinal] : null
         }.Annotate(record), defeat, emit);
+    }
+
+    // A numeric row can follow a chat copy during the event window or while a kill is resolving.
+    public bool RevisePickup(Guid visit, long ordinal, uint row, uint item, uint quantity,
+        Func<Observation, Observation>? stamp = null)
+    {
+        bool Matches(Observation o) => o.VisitId == visit && o.NoticeOrdinal == ordinal &&
+            o.Kind == ObservationKind.Loot && o.NoticeRow == null;
+        Observation Update(Observation o)
+        {
+            var updated = o with { NoticeRow = row, GameId = item, Quantity = quantity };
+            return stamp?.Invoke(updated) ?? updated;
+        }
+        var index = occultLoot.FindIndex(p => Matches(p.Open));
+        if (index >= 0)
+        {
+            var (open, defeat, settled) = occultLoot[index];
+            open = Update(open);
+            occult.NoteAward(open);
+            occultLoot[index] = (open, defeat, settled);
+            return true;
+        }
+        foreach (var entry in pending)
+        {
+            index = entry.Held.FindIndex(Matches);
+            if (index < 0) continue;
+            entry.Held[index] = Update(entry.Held[index]);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>A chain notice takes its own newest unconsumed defeat, independently of elemental EXP and loot.</summary>
@@ -286,6 +396,39 @@ internal sealed class DropLinker
             pending.RemoveAt(i--);
         }
         DrainChains(emit);
+        if (occultLoot.Count == 0)
+            return;
+
+        occult.Prune(nowMs);
+        for (var i = 0; i < occultLoot.Count; i++)
+        {
+            var (open, defeat, settled) = occultLoot[i];
+            if (nowMs - open.ObservedAtMs <= OccultRewards.HoldMs(open))
+                continue;
+            occultLoot.RemoveAt(i--);
+            var decided = settled && !OccultRewards.IsDeathless(open) ? open
+                : occult.Decide(open, defeat?.Record.PktSeq, killsKnown: !settled);
+            if (decided.LootSource == (byte)LootSource.Enemy)
+                Linked(decided, defeat, emit);
+            else
+                emit(decided);
+        }
+    }
+
+    private void FlushOccult(Action<Observation> emit, Guid? current = null)
+    {
+        // A visit boundary cuts the forward window short. Preserve the receipt without credit.
+        for (var i = 0; i < occultLoot.Count; i++)
+        {
+            if (occultLoot[i].Open.VisitId == current)
+                continue;
+            emit(occultLoot[i].Open);
+            occultLoot.RemoveAt(i--);
+        }
+        if (current is { } visit)
+            occult.Follow(visit);
+        else
+            occult.Clear();
     }
 
     /// <summary>Emits everything still held (unresolved defeats as they are) and forgets the last defeat.</summary>
@@ -294,6 +437,7 @@ internal sealed class DropLinker
         foreach (var entry in pending)
             Complete(entry, emit);
         DrainChains(emit);
+        FlushOccult(emit);
         pending.Clear();
         recentLootDefeats.Clear();
         lootEvicted = null;
@@ -319,14 +463,20 @@ internal sealed class DropLinker
         }
         DrainChains(emit);
 
+        FlushOccult(emit, current);
         recentLootDefeats.RemoveAll(d => d.Record.VisitId != current);
         if (lootEvicted?.Visit != current)
             lootEvicted = null;
     }
 
+    /// <summary>The plugin closes: pickups that still wait for an end are sent without a source instead of lost.</summary>
+    public void FlushLoot(Action<Observation> emit) => FlushOccult(emit);
+
     /// <summary>Drops everything (sharing turned off).</summary>
     public void Clear()
     {
+        occult.Clear();
+        occultLoot.Clear();
         pending.Clear();
         recentLootDefeats.Clear();
         lootEvicted = null;
@@ -367,7 +517,7 @@ internal sealed class DropLinker
         {
             if (defeat.Held.Count >= MaxHeld)
             {
-                emit(defeat.Held[0] with { ExpLinkMethod = (byte)ExpLinkMethod.Open });
+                emit(Unlinked(defeat.Held[0]));
                 defeat.Held.RemoveAt(0);
             }
 
@@ -392,11 +542,19 @@ internal sealed class DropLinker
         entry.Held.Clear();
     }
 
+    private static Observation Unlinked(Observation record) => record with
+    {
+        ExpLinkMethod = (byte)ExpLinkMethod.Open,
+        LootSource = ForayZones.IsOccultCrescent(record.TerritoryId) && record.Kind == ObservationKind.Loot
+            ? (byte)LootSource.NotKnown : record.LootSource
+    };
+
     private static Observation Link(Observation record, Entry entry)
     {
         var defeat = entry.Record;
-        if (defeat.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen)
-            return record with { ExpLinkMethod = (byte)ExpLinkMethod.Open };
+        if (defeat.EnemyMatch == (byte)EnemyMatch.ActorDeathOpen ||
+            record.NoticeRow is { } row && LogNotices.IsFateRewardRow(row))
+            return Unlinked(record);
 
         var killChain = record.Kind == ObservationKind.Loot && defeat.EnemyTrackId.HasValue
             ? entry.PairedChainNumber ?? entry.DefeatChainNumber

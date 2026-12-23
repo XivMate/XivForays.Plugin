@@ -28,7 +28,11 @@ public interface ITab
             Draw(configuration);
             ImGui.EndTabItem();
         }
+        else
+            Flush(configuration);
     }
+
+    void Flush(Configuration.Configuration configuration) { }
 
     /// <summary>
     /// Internal implementation for drawing tab content

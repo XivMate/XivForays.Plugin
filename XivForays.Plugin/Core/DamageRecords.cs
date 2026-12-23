@@ -14,7 +14,9 @@ internal static class DamageRecords
 
     public static long? DeathSequence(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeats)
     {
-        if (!Eligible(record)) return null;
+        // The field ledger has timing candidates only. It cannot select the death for
+        // a notice, even when the oldest packet is the only packet left after replay.
+        if (!Eligible(record) || ForayZones.IsBozjaField(record.TerritoryId)) return null;
         if (record.Kind == ObservationKind.SelfDefeat && record.PacketPath == 1 && record.PktSeq is { } death &&
             ledger.DeathOf(death) != null) return death;
         if (record.Kind is ObservationKind.Chain or ObservationKind.ElementalExp or ObservationKind.KettleLight or ObservationKind.LightGain &&
@@ -32,16 +34,29 @@ internal static class DamageRecords
     private static bool? OutsiderTouched(Observation record, DamageTotals? totals, byte why)
     {
         var bozjaKill = record.Kind == ObservationKind.SelfDefeat && ForayZones.IsBozjaField(record.TerritoryId);
-        if (bozjaKill && totals is { UnresolvedTouch: true } or { Unknown: > 0 }) return null;
+        if (bozjaKill && (why != 0 || totals is null or { UnresolvedTouch: true } or { UnresolvedClaim: true } or { Unknown: > 0 })) return null;
         if (record.DefeatBy == 3 || record.NoticeDefeatBy == 3) return true;
         if (totals is not { } t || why != 0) return null;
         // Other damage includes NPCs. Only resolved players establish an outsider on a Bozja kill.
-        return bozjaKill ? t.OutsiderPlayerTouched : t.OutsiderTouched;
+        if (!bozjaKill) return t.OutsiderTouched;
+        if (t.OutsiderPlayerTouched) return true;
+        return t.FirstHit && t.MaxHp > 0 && (double)t.Own + t.Party + t.Other >= t.MaxHp ? false : null;
     }
+
+    internal static Observation WithoutAttribution(Observation record) => record with
+    {
+        DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,
+        DmgCoverage = null, DmgPath = null, DmgPathWhy = null, FirstTouch = null,
+        OutsiderTouched = null, OutsiderActions = null
+    };
 
     public static Observation Apply(Observation record, DamageTotals? totals, byte why)
     {
         if (!Eligible(record)) return record;
+        if (ForayZones.IsBozjaField(record.TerritoryId) &&
+            (record.Kind != ObservationKind.SelfDefeat || record.EnemyTrackId == null ||
+             record.EnemyMatch != (byte)EnemyMatch.ActorDeath))
+            return WithoutAttribution(record);
         var outsiderTouched = OutsiderTouched(record, totals, why);
         if (totals is not { } t || why != 0)
             return record with { DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,

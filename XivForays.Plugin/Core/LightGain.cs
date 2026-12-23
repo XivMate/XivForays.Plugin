@@ -242,9 +242,19 @@ internal sealed class NoticeNet
         inWindow = 0;
     }
 
+    public bool BeginFallback(uint territory, long nowMs)
+    {
+        // The former territory probe stamped a throwaway context, even for rejected rows.
+        _ = CaptureKey.Next();
+        return ForayZones.IsEureka(territory) && HasBudget(nowMs);
+    }
+
+    private bool HasBudget(long nowMs) => inWindow < MaxPerWindow || nowMs - windowStart >= WindowMs;
+
     public bool Accept(uint row, ReadOnlySpan<int> parameters, long nowMs)
     {
-        if (row == 0 || LightGainRows.Type(row) != null || FieldworkRows.ExpRows.Contains(row))
+        if (!HasBudget(nowMs) || row == 0 || LightGainRows.Type(row) != null || FieldworkRows.ExpRows.Contains(row) ||
+            EurekaQuests.NoticeRows.Contains(row))
             return false;
         var key = row + ":" + string.Join(",", parameters.ToArray());
         if (seen.TryGetValue(key, out var at) && nowMs - at < DedupeMs)
@@ -255,8 +265,6 @@ internal sealed class NoticeNet
             inWindow = 0;
         }
 
-        if (inWindow >= MaxPerWindow)
-            return false;
         inWindow++;
         seen[key] = nowMs;
         if (seen.Count > 256)
@@ -277,7 +285,6 @@ internal sealed class LightGainLog(string? filePath = null)
     public const int Keep = 5;
     private readonly List<LightRow> rows = [];
 #if XIVFORAYS_DEV
-    private bool csvChecked;
     private readonly string? csvPath = filePath == null ? null : Path.ChangeExtension(filePath, ".csv");
 #endif
 
@@ -307,10 +314,7 @@ internal sealed class LightGainLog(string? filePath = null)
             if (csvPath != null)
                 try
                 {
-                    // Written on a worker thread (job 1350F); the header check is made once, here, for the first row.
-                    var header = !csvChecked && !File.Exists(csvPath);
-                    csvChecked = true;
-                    LineAppender.Append(csvPath, (header ? LightRow.CsvHeader + Environment.NewLine : "") + row.Csv() + Environment.NewLine);
+                    LineAppender.Append(csvPath, row.Csv() + Environment.NewLine, LightRow.CsvHeader + Environment.NewLine);
                 }
                 catch (Exception)
                 {
@@ -421,6 +425,18 @@ internal sealed record PendingGain(long NoticeMs, long DueMs, Observation Contex
 /// <summary>Builds the kind 22 record from a finished notice. Pure, so the order of events seen in game can be replayed in tests.</summary>
 internal static class GainRecords
 {
+    internal const int MaxPending = 256;
+
+    public static void Enqueue(List<PendingGain> pending, PendingGain gain, BufferWarnings warnings)
+    {
+        if (pending.Count >= MaxPending)
+        {
+            pending.RemoveAt(0);
+            warnings.Dropped("pending light gains");
+        }
+        pending.Add(gain);
+    }
+
     /// <summary>Builds the kind 22 record from a finished notice: the 3 s kill link, the before sample and the after sample.</summary>
     public static Observation Build(
         PendingGain pending, GainSample? after, (GainKill Kill, uint GapMs)? kill, GainSample? before,

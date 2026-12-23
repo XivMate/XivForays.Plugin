@@ -118,13 +118,27 @@ internal sealed partial class ForaySignalModule
     }
 
     /// <summary>Kind 23: an unmatched LogMessage row with its integer parameters (numbers only), throttled and deduped.</summary>
-    private void RecordNotice(uint row, int[] parameters)
+    private void RecordNotice(uint row, int[] parameters, long now)
     {
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (!noticeNet.Accept(row, parameters, now))
             return;
         var context = observations.GetContext();
         if (!ForayZones.IsEureka(context.TerritoryId))
+            return;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
+#endif
+        Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
+    }
+
+    /// <summary>
+    /// Occult Crescent job EXP, knowledge and "cannot carry any more" rows as they came. Never thinned out: two equal
+    /// payouts are two records.
+    /// </summary>
+    private void RecordOccultNotice(uint row, int[] parameters)
+    {
+        var context = observations.GetContext();
+        if (!ForayZones.IsOccultCrescent(context.TerritoryId))
             return;
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
@@ -152,7 +166,8 @@ internal sealed partial class ForaySignalModule
 #endif
         NoteOrder("light row " + row, context.ObservedAtMs);
         var snapshot = playerContext.Snapshot(context);
-        pendingGains.Add(new PendingGain(context.ObservedAtMs, context.ObservedAtMs + GainHoldMs, context, snapshot, row, type, parameters));
+        GainRecords.Enqueue(pendingGains, new PendingGain(context.ObservedAtMs, context.ObservedAtMs + GainHoldMs,
+            context, snapshot, row, type, parameters), bufferWarnings);
     }
 
     /// <summary>Called every 1 s signal tick in Eureka: takes the sample and finishes light notices that are due.</summary>
@@ -266,7 +281,7 @@ internal sealed partial class ForaySignalModule
         if (enemy == "" && o.GameId != null)
             enemy = "id " + o.GameId;
         var ids = o.Situation is { } s ? s.Statuses.Select(x => x[0]).ToArray() : [];
-        var names = ids.Select(StatusName).Where(x => x is "Elemental EXP Up" or "Elemental Blessing: EXP" or "Elemental Harmony").ToArray();
+        var names = ids.Where(ContextRules.IsElementalExpBuff).Select(StatusName).Where(name => name.Length != 0).ToArray();
         var amount = o.GainAmount;
         var wrapped = o.GainYieldBefore != null && o.GainYieldAfter != null && o.GainYieldBefore != o.GainYieldAfter;
         return new LightRow(DateTimeOffset.FromUnixTimeMilliseconds(o.ObservedAtMs), o.ChainNumber, chainGap, o.GainType ?? 0, amount,

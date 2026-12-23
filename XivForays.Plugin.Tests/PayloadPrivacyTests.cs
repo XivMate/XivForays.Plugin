@@ -7,32 +7,117 @@ using Xunit;
 
 namespace XivForays.Plugin.Tests;
 
-public class PayloadPrivacyTests
+public partial class PayloadPrivacyTests
 {
+    [Fact]
+    public void DeathPacketHasOnlyNumericEvidenceAndTheVisitGuid()
+    {
+        var packet = DeathPackets.Create(Guid.Empty, 920, 1, 100, 2, 300, 4, ObjectCategory.Party,
+            Vector3.Zero, new(3, 4, 0));
+        AssertReviewed(packet);
+        var wire = JsonSerializer.SerializeToElement(packet, ObservationJson.Options);
+        Assert.Equal(36, wire.GetProperty("kind").GetInt32());
+        Assert.Equal(5f, wire.GetProperty("deathDistance").GetSingle());
+        Assert.Equal(2, wire.GetProperty("deathPacketDefeatBy").GetInt32());
+        Assert.All(wire.EnumerateObject().Where(p => p.Name != "visitId"),
+            property => Assert.Equal(JsonValueKind.Number, property.Value.ValueKind));
+        Assert.Equal(Names("kind visitId territoryId mapId observedAtMs captureSession captureSeq captureTickUs " +
+            "gameId pktSeq pktTickUs deathPacketDefeatBy deathDistance").Order(), Paths(wire).Order());
+    }
+
+    [Fact]
+    public void NoticesRetainOnlyRecorderCoordinatesAndPartyCountsEvenWhenHeld()
+    {
+        foreach (var kind in new[] { ObservationKind.Loot, ObservationKind.SelfDefeat })
+        {
+            var original = Context with { Kind = kind };
+            var snapshot = NoticeSnapshot.Apply(original, new(1, 2, 3),
+                [new Vector3(1, 32, 3), new Vector3(1, 32.1f, 3), null, new Vector3(float.NaN, 2, 3)], true);
+            var record = PacketStamp.AtEnqueue(snapshot, PacketPath.Off, PacketPathWhy.Gap);
+            AssertReviewed(record);
+            var wire = JsonSerializer.SerializeToElement(record, ObservationJson.Options);
+            Assert.Equal(1f, wire.GetProperty("playerX").GetSingle());
+            Assert.Equal(2f, wire.GetProperty("playerY").GetSingle());
+            Assert.Equal(3f, wire.GetProperty("playerZ").GetSingle());
+            Assert.Equal(5, wire.GetProperty("partyTotal").GetInt32());
+            Assert.Equal(1, wire.GetProperty("partyWithin30").GetInt32());
+            Assert.False(wire.TryGetProperty("x", out _));
+            var solo = NoticeSnapshot.Apply(original, Vector3.Zero, [], true);
+            Assert.Equal((byte)1, solo.PartyTotal);
+            Assert.Equal((byte)0, solo.PartyWithin30);
+            var unknown = NoticeSnapshot.Apply(original, Vector3.Zero, [], false);
+            Assert.Null(unknown.PartyTotal);
+            Assert.Null(unknown.PartyWithin30);
+            var invalid = NoticeSnapshot.Apply(original, new(float.PositiveInfinity, 2, 3), [], true);
+            Assert.Null(invalid.PlayerX);
+            Assert.Null(invalid.PartyWithin30);
+            AssertReviewed(invalid);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void PartyTotalIncludesSelfAndUnloadedMembersButNearCountExcludesBoth(byte size)
+    {
+        foreach (var kind in new[] { ObservationKind.Loot, ObservationKind.SelfDefeat })
+        {
+            var snapshot = NoticeSnapshot.Apply(Context with { Kind = kind }, Vector3.Zero,
+                new Vector3?[size - 1], true);
+            Assert.Equal(size, snapshot.PartyTotal);
+            Assert.Equal(size, snapshot.PartySize);
+            Assert.Equal((byte)0, snapshot.PartyWithin30);
+        }
+    }
+
     [Fact]
     public void BozjaPickupOmitsUnrelatedQuestsAndUnknownJournal()
     {
         var pickup = new Observation { TerritoryId = 975, Kind = ObservationKind.Loot };
         QuestStep[] steps = [new(65537, 2), new(65538, 3)];
         JsonElement Wire(IReadOnlySet<uint>? ids) => JsonSerializer.SerializeToElement(
-            QuestCapture.WithBozjaJournal(pickup, () => BozjaJournal.Filter(steps, false, ids)), ObservationJson.Options);
+            QuestCapture.WithBozjaJournal(pickup, () => BozjaJournal.Filter(steps, ids)), ObservationJson.Options);
 
-        Assert.Equal("[[65538,3]]", Wire(new HashSet<uint> { 65538 }).GetProperty("journalQuests").GetRawText());
-        Assert.Equal(0, Wire(new HashSet<uint> { 65539 }).GetProperty("journalQuests").GetArrayLength());
-        Assert.False(Wire(null).TryGetProperty("journalQuests", out _));
+        Assert.Equal("[65538]", Wire(new HashSet<uint> { 65538 }).GetProperty("activeRelicQuests").GetRawText());
+        Assert.Equal(0, Wire(new HashSet<uint> { 65539 }).GetProperty("activeRelicQuests").GetArrayLength());
+        Assert.False(Wire(null).TryGetProperty("activeRelicQuests", out _));
     }
 
     [Fact]
-    public void BozjaJournalSendsOnlyNumericPairsAndDistinguishesEmptyFromUnreadable()
+    public void BozjaKillAndPickupSendOnlyOpenRelicQuestIdsWithoutSteps()
+    {
+        QuestStep[] journal = [new(70001, 1), new(69507, 2), new(70002, 3), new(69506, 4), new(70003, 5)];
+        var relicQuests = new HashSet<uint> { 69506, 69507 };
+        var kill = new Observation { TerritoryId = 920, Kind = ObservationKind.SelfDefeat, DefeatBy = 1 };
+        var pickup = new Observation { TerritoryId = 975, Kind = ObservationKind.Loot };
+
+        foreach (var record in new[] { kill, pickup })
+        {
+            var stamped = QuestCapture.WithBozjaJournal(record, () => BozjaJournal.Filter(journal, relicQuests));
+            var json = JsonSerializer.Serialize(stamped, ObservationJson.Options);
+            using var wire = JsonDocument.Parse(json);
+            Assert.False(wire.RootElement.TryGetProperty("journalQuests", out _));
+            Assert.Equal("[69507,69506]", wire.RootElement.GetProperty("activeRelicQuests").GetRawText());
+            foreach (var step in journal)
+                Assert.DoesNotContain($"[{step.Id},{step.Sequence}]", json);
+            Assert.DoesNotContain("70001", json);
+            Assert.DoesNotContain("70002", json);
+            Assert.DoesNotContain("70003", json);
+        }
+    }
+
+    [Fact]
+    public void BozjaJournalSendsOnlyIdsAndDistinguishesEmptyFromUnreadable()
     {
         var kill = new Observation { TerritoryId = 920, Kind = ObservationKind.SelfDefeat, DefeatBy = 2 };
         JsonElement Wire(QuestStep[]? steps) => JsonSerializer.SerializeToElement(
             QuestCapture.WithBozjaJournal(kill, () => steps), ObservationJson.Options);
 
-        Assert.False(Wire(null).TryGetProperty("journalQuests", out _));
-        Assert.Equal(0, Wire([]).GetProperty("journalQuests").GetArrayLength());
+        Assert.False(Wire(null).TryGetProperty("activeRelicQuests", out _));
+        Assert.Equal(0, Wire([]).GetProperty("activeRelicQuests").GetArrayLength());
         var read = Wire([new QuestStep(65537, 2, true, 1234)]);
-        Assert.Equal("[[65537,2]]", read.GetProperty("journalQuests").GetRawText());
+        Assert.Equal("[65537]", read.GetProperty("activeRelicQuests").GetRawText());
         Assert.False(read.TryGetProperty("questVariables", out _));
     }
 
@@ -44,6 +129,7 @@ public class PayloadPrivacyTests
         accumulator.Hit(123456789, side, 73, 100, true, 876543219, 765432198, 654321987);
         var original = new Observation { Kind = ObservationKind.SelfDefeat };
         var stamped = DamageRecords.Apply(original, accumulator.Find(123456789), 0);
+        AssertReviewed(stamped);
         var json = JsonSerializer.Serialize(stamped, ObservationJson.Options);
         using var wire = JsonDocument.Parse(json);
         using var baseline = JsonDocument.Parse(JsonSerializer.Serialize(original, ObservationJson.Options));
@@ -124,6 +210,25 @@ public class PayloadPrivacyTests
         }
     }
 
+    [Theory]
+    [InlineData(9, 0)]
+    [InlineData(13, 1)]
+    public void FieldPartyEvidenceAddsOnlyTwoNumbers(int kind, byte flag)
+    {
+        var bare = new Observation { TerritoryId = 920, Kind = (ObservationKind)kind };
+        var record = bare with { PartyTotal = 1, KillerInParty = flag };
+        AssertReviewed(record);
+        var wire = JsonSerializer.SerializeToElement(record, ObservationJson.Options);
+        var original = JsonSerializer.SerializeToElement(bare, ObservationJson.Options);
+        Assert.Equal(new[] { "killerInParty", "partyTotal" }, Paths(wire).Except(Paths(original)).Order());
+        Assert.Equal((byte)1, wire.GetProperty("partyTotal").GetByte());
+        Assert.Equal(flag, wire.GetProperty("killerInParty").GetByte());
+#if XIVFORAYS_DEV
+        var line = ObserverLine.Record(new ObserverEvent(1, 2, 3, 4), kind, details: record);
+        Assert.Contains($" killerInParty={flag}", line);
+#endif
+    }
+
     private static readonly string[] PersonalFragments =
         ["name", "sender", "chat", "message", "text", "content", "account", "character", "world", "party", "retainer", "key", "ip"];
 
@@ -176,7 +281,7 @@ public class PayloadPrivacyTests
     }
 
     // Walks the upload type and every nested record: only numbers, bools, enums, Guids (random track/visit ids) and
-    // arrays of those or of nested upload records. Kind 33 alone has two allow-listed string fields.
+    // arrays of those or of nested upload records. Reviewed strings are notes, dialogue and the fixed link rule version.
     private static void AssertOnlyApprovedFields(Type type, HashSet<Type> seen)
     {
         if (!seen.Add(type))
@@ -187,7 +292,8 @@ public class PayloadPrivacyTests
             while (t.IsArray)
                 t = t.GetElementType()!;
             if (type == typeof(Observation) &&
-                property.Name is nameof(Observation.DialogueSpeaker) or nameof(Observation.DialogueText) or nameof(Observation.NoteText))
+                property.Name is nameof(Observation.DialogueSpeaker) or nameof(Observation.DialogueText) or nameof(Observation.NoteText)
+                    or nameof(Observation.LinkRule))
             {
                 Assert.Equal(typeof(string), t);
                 continue;
@@ -202,6 +308,11 @@ public class PayloadPrivacyTests
                 AssertOnlyApprovedFields(t, seen);
 
             var name = property.Name.ToLowerInvariant();
+            if (type == typeof(Observation) && property.Name is nameof(Observation.PartyTotal) or nameof(Observation.PartyWithin30) or nameof(Observation.KillerInParty))
+            {
+                Assert.Equal(typeof(byte?), property.PropertyType);
+                continue;
+            }
             if (type == typeof(Observation) && property.Name == nameof(Observation.DmgParty))
             {
                 Assert.Equal(typeof(int?), property.PropertyType); // One party-side total, never member identities or arrays.
@@ -225,6 +336,7 @@ public class PayloadPrivacyTests
     public void HeartbeatCarriesOnlyOwnPositionAndContext()
     {
         var heartbeat = Heartbeat.Create(Context, new Vector3(1.5f, 2.5f, -3.5f));
+        AssertReviewed(heartbeat);
         var json = JsonSerializer.Serialize(heartbeat, ObservationJson.Options);
         using var document = JsonDocument.Parse(json);
         var keys = document.RootElement.EnumerateObject().Select(p => p.Name).Order().ToArray();
@@ -305,6 +417,7 @@ public class PayloadPrivacyTests
         Assert.Equal(33, (int)ObservationKind.Dialogue);
         Assert.Equal(34, (int)ObservationKind.QuestState);
         Assert.Equal(35, (int)ObservationKind.Cutscene);
-        Assert.Equal(Enumerable.Range(1, 35), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(36, (int)ObservationKind.DeathPacket);
+        Assert.Equal(Enumerable.Range(1, 36), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

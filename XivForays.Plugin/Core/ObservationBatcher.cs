@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
-/// The observations upload queue, in memory only (nothing is written to disk). Pending records sit in two bounded
+/// The records that wait to be packed into a batch, in memory only (nothing is written to disk). In the plugin each
+/// batch goes straight to <see cref="UnsentQueue"/> (<see cref="Taken"/>), which sends and retries it. Pending records sit in two bounded
 /// queues: <see cref="ObservationKind.EnemySample"/> records (the bulk, about half of all records) in their own queue of
 /// at most <see cref="UploadPolicy.MaxPendingBulk"/>, everything else (deaths, loot, poses, form changes, context ...)
 /// in the main queue of at most <see cref="UploadPolicy.MaxPending"/>. When a queue is full its oldest record is dropped,
@@ -24,33 +26,41 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal sealed class ObservationBatcher
 {
     /// <summary>The batch envelope around the records: {"schemaVersion":1,"batchId":"...","observations":[...],"captureRevision":7}.</summary>
-    public const int EnvelopeBytes = 128;
+    public const int EnvelopeBytes = 160;
 
     /// <summary>Server errors, each while the server was accepting other batches, after which a batch is dropped.</summary>
     public const int StrikesToDrop = 5;
 
-    private sealed class Entry(ObservationBatch batch)
+    private sealed class Entry(ObservationBatch batch, string owner)
     {
-        public ObservationBatch Batch { get; } = batch;
+        public string Owner { get; set; } = owner;
+        public ObservationBatch Batch { get; set; } = batch;
         public int Strikes;
         public long AcceptedAtLastFailure = -1;
     }
 
-    private readonly Queue<Observation> pending = new();
-    private readonly Queue<Observation> bulk = new();
+    // Each record keeps the key it was recorded under (UploadOwner); a batch never mixes two.
+    private readonly record struct Row(Observation Record, string Owner);
+
+    private readonly Queue<Row> pending = new();
+    private readonly Queue<Row> bulk = new();
     private readonly Queue<Entry> retry = new();
 
     // Halves of a 413'd batch, sent before any new records (oldest first).
-    private readonly LinkedList<Observation[]> split = new();
+    private readonly LinkedList<Entry> split = new();
     private readonly Func<Observation, int> sizeOf;
     private readonly int maxRecords;
     private readonly int maxBytes;
     private readonly int maxPending;
     private readonly int maxBulk;
     private Entry? current;
+    private ObservationBatch? sending;
     private bool preferNew;
     private long acceptedBatches;
     private int retryRecords;
+    private Guid deathVisit;
+    private int visitDeaths;
+    public int DroppedDeathLimit { get; private set; }
 
     public ObservationBatcher(Func<Observation, int>? sizeOf = null, int maxRecords = UploadPolicy.MaxBatchSize,
         int maxBytes = UploadPolicy.MaxBatchBytes, int maxPending = UploadPolicy.MaxPending,
@@ -62,6 +72,12 @@ internal sealed class ObservationBatcher
         this.maxPending = maxPending;
         this.maxBulk = maxBulk;
     }
+
+    /// <summary>The key new records are recorded under.</summary>
+    public string Owner { get; set; } = UploadOwner.None;
+
+    /// <summary>The key of the batch <see cref="Next"/> gave out last.</summary>
+    public string SendingOwner => current?.Owner ?? UploadOwner.None;
 
     /// <summary>Records waiting for a batch (main and bulk queues).</summary>
     public int PendingCount => pending.Count + bulk.Count;
@@ -75,7 +91,7 @@ internal sealed class ObservationBatcher
             foreach (var entry in retry)
                 n += entry.Batch.Observations.Length;
             foreach (var half in split)
-                n += half.Length;
+                n += half.Batch.Observations.Length;
             return n;
         }
     }
@@ -87,6 +103,9 @@ internal sealed class ObservationBatcher
 
     /// <summary>Records dropped because a single record alone was refused as too large.</summary>
     public int DroppedTooLarge { get; private set; }
+
+    /// <summary>Individual records that could not be encoded as strict JSON.</summary>
+    public int DroppedInvalid { get; private set; }
 
     /// <summary>Records dropped because the main queue was full (the server was unreachable for a long time).</summary>
     public int DroppedQueueFull { get; private set; }
@@ -111,12 +130,101 @@ internal sealed class ObservationBatcher
         retry.Clear();
         retryRecords = 0;
         current = null;
+        sending = null;
+    }
+
+    public void Retain(UploadScope scope)
+    {
+        if (!scope.Sharing)
+        {
+            Clear();
+            return;
+        }
+
+        void Filter(Queue<Row> queue)
+        {
+            for (var i = queue.Count; i > 0; --i)
+            {
+                var row = queue.Dequeue();
+                if (scope.Allows(row.Record))
+                    queue.Enqueue(row);
+            }
+        }
+
+        Filter(pending);
+        Filter(bulk);
+        for (var node = split.First; node != null;)
+        {
+            var next = node.Next;
+            FilterBatch(node.Value);
+            if (node.Value.Batch.Observations.Length == 0)
+                split.Remove(node);
+            node = next;
+        }
+
+        // Keep the original id for retries, including when the response was lost.
+        void FilterBatch(Entry entry)
+        {
+            var kept = entry.Batch.Observations.Where(scope.Allows).ToArray();
+            if (kept.Length != entry.Batch.Observations.Length)
+                entry.Batch = entry.Batch with { Observations = kept };
+        }
+
+        retryRecords = 0;
+        for (var i = retry.Count; i > 0; --i)
+        {
+            var entry = retry.Dequeue();
+            FilterBatch(entry);
+            if (entry.Batch.Observations.Length == 0)
+                continue;
+            retry.Enqueue(entry);
+            retryRecords += entry.Batch.Observations.Length;
+        }
+        if (current != null)
+        {
+            FilterBatch(current);
+            if (current.Batch.Observations.Length == 0)
+            {
+                current = null;
+                sending = null;
+            }
+        }
     }
 
     public void Enqueue(Observation observation)
     {
-        (observation.Kind == ObservationKind.EnemySample ? bulk : pending).Enqueue(observation);
+        if (observation.Kind == ObservationKind.DeathPacket && !AdmitDeath(observation.VisitId))
+            return;
+        (observation.Kind == ObservationKind.EnemySample ? bulk : pending).Enqueue(new Row(observation, Owner));
         Trim();
+    }
+
+    // Deaths arrive synchronously in visit order. Charge each slot once, including across
+    // opt-out and retries. Only pending rows can be evicted without rewriting a sent batch.
+    private bool AdmitDeath(Guid visit)
+    {
+        if (visit != deathVisit)
+        {
+            deathVisit = visit;
+            visitDeaths = 0;
+        }
+        if (visitDeaths < UploadPolicy.MaxDeathsPerVisit)
+        {
+            visitDeaths++;
+            return true;
+        }
+
+        DroppedDeathLimit++;
+        var removed = false;
+        for (var n = pending.Count; n > 0; n--)
+        {
+            var row = pending.Dequeue();
+            if (!removed && row.Record.Kind == ObservationKind.DeathPacket && row.Record.VisitId == visit)
+                removed = true;
+            else
+                pending.Enqueue(row);
+        }
+        return removed;
     }
 
     /// <summary>Records held now: waiting, and in the retry ring (the batch being sent and 413 halves not counted).</summary>
@@ -145,7 +253,7 @@ internal sealed class ObservationBatcher
                 DroppedBulkFull++;
             }
             else if (OldestRetry() is { } oldest && (pending.Count == 0 ||
-                                                     FirstAt(oldest) <= pending.Peek().ObservedAtMs))
+                                                     FirstAt(oldest) <= pending.Peek().Record.ObservedAtMs))
             {
                 // Remove that batch and keep the others in their retry order.
                 for (var n = retry.Count; n > 0; n--)
@@ -182,7 +290,9 @@ internal sealed class ObservationBatcher
     /// The batch to send now: a split half first, then, taking turns, a batch from the retry ring and a new batch;
     /// whichever exists when the other does not.
     /// </summary>
-    public ObservationBatch? Next()
+    public ObservationBatch? Next() => sending = SelectBatch();
+
+    private ObservationBatch? SelectBatch()
     {
         if (current != null)
             return current.Batch;
@@ -190,13 +300,13 @@ internal sealed class ObservationBatcher
         if (split.First is { } half)
         {
             split.RemoveFirst();
-            return (current = new Entry(NewBatch(half.Value))).Batch;
+            return (current = half.Value).Batch;
         }
 
         var canNew = pending.Count > 0 || bulk.Count > 0;
         preferNew = !preferNew;
-        if (canNew && (preferNew || retry.Count == 0))
-            return (current = new Entry(NewBatch(Take()))).Batch;
+        if (canNew && (preferNew || retry.Count == 0) && Take(out var owner) is { Length: > 0 } fresh)
+            return (current = new Entry(NewBatch(fresh), owner)).Batch;
         if (retry.Count == 0)
             return null;
         current = retry.Dequeue();
@@ -204,29 +314,53 @@ internal sealed class ObservationBatcher
         return current.Batch;
     }
 
-    private Observation[] Take()
+    private Observation[] Take(out string owner)
     {
         var records = new List<Observation>();
         var bytes = EnvelopeBytes;
-        Fill(pending, records, ref bytes);
-        Fill(bulk, records, ref bytes);
+        owner = (pending.Count > 0 ? pending : bulk).Peek().Owner;
+        Fill(pending, records, owner, ref bytes);
+        Fill(bulk, records, owner, ref bytes);
         return records.ToArray();
     }
 
-    private void Fill(Queue<Observation> from, List<Observation> records, ref int bytes)
+    private void Fill(Queue<Row> from, List<Observation> records, string owner, ref int bytes)
     {
-        while (from.Count > 0 && records.Count < maxRecords)
+        while (from.Count > 0 && records.Count < maxRecords && from.Peek().Owner == owner)
         {
-            var size = sizeOf(from.Peek()) + 1; // + the comma
+            int size;
+            try
+            {
+                size = sizeOf(from.Peek().Record) + 1; // + the comma
+            }
+            catch (Exception ex) when (ex is ArgumentException or JsonException or NotSupportedException)
+            {
+                // Strict JSON rejects non-finite numbers with ArgumentException.
+                from.Dequeue();
+                DroppedInvalid++;
+                continue;
+            }
             if (records.Count > 0 && bytes + size > maxBytes)
                 return;
-            records.Add(from.Dequeue());
+            records.Add(from.Dequeue().Record);
             bytes += size;
         }
     }
 
     private static ObservationBatch NewBatch(Observation[] records) =>
-        new(1, Guid.NewGuid(), records, ContextRules.CaptureRevision);
+        new(1, Guid.NewGuid(), records, ContextRules.CaptureRevision, BuildInfo.Commit, BuildInfo.Dev);
+
+    /// <summary>The batch from <see cref="Next"/> is in the unsent queue now, which sends it.</summary>
+    public void Taken(ObservationBatch batch)
+    {
+        if (current == null || !ReferenceEquals(batch, sending))
+            return;
+        current = null;
+        sending = null;
+    }
+
+    /// <summary>A batch taken from here could not be encoded after all: its records are lost and counted.</summary>
+    public void Unreadable(ObservationBatch batch) => DroppedInvalid += batch.Observations.Length;
 
     /// <summary>
     /// The result for <paramref name="batch"/>. <paramref name="keep"/> is the policy's retry decision (true for a
@@ -235,10 +369,11 @@ internal sealed class ObservationBatcher
     /// </summary>
     public void Complete(ObservationBatch batch, UploadOutcome outcome, bool keep)
     {
-        if (current == null || !ReferenceEquals(batch, current.Batch))
+        if (current == null || !ReferenceEquals(batch, sending))
             return;
         var entry = current;
         current = null;
+        sending = null;
 
         if (outcome == UploadOutcome.Accepted)
         {
@@ -247,6 +382,9 @@ internal sealed class ObservationBatcher
             return;
         }
 
+        batch = entry.Batch;
+        if (batch.Observations.Length == 0)
+            return;
         if (outcome == UploadOutcome.TooLarge)
         {
             var records = batch.Observations;
@@ -257,14 +395,14 @@ internal sealed class ObservationBatcher
             }
 
             var middle = records.Length / 2;
-            split.AddFirst(records[middle..]);
-            split.AddFirst(records[..middle]);
+            split.AddFirst(new Entry(NewBatch(records[middle..]), entry.Owner));
+            split.AddFirst(new Entry(NewBatch(records[..middle]), entry.Owner));
             return;
         }
 
         if (!keep)
         {
-            // Refused for good (4xx) or the route or key is missing: the server will never take this batch.
+            // Refused for good (4xx): the server will never take this batch.
             DroppedRefused += batch.Observations.Length;
             return;
         }
