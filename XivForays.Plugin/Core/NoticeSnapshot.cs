@@ -13,14 +13,25 @@ internal static class NoticeSnapshot
             return record;
         var valid = float.IsFinite(origin.X) && float.IsFinite(origin.Y) && float.IsFinite(origin.Z);
         byte near = 0;
+        var farthest = 0f;
+        var allSeen = others.Length > 0;
         foreach (var member in others)
-            if (member is { } point && Vector3.DistanceSquared(origin, point) <= 30 * 30)
+        {
+            var distance = member is { } point ? Vector3.Distance(origin, point) : float.NaN;
+            if (member is { } close && Vector3.DistanceSquared(origin, close) <= 30 * 30)
                 near++;
+            // A position that was never filled in cannot be a distance on a map.
+            if (distance <= 10_000)
+                farthest = MathF.Max(farthest, distance);
+            else
+                allSeen = false;
+        }
         return record with
         {
             PlayerX = valid ? origin.X : null, PlayerY = valid ? origin.Y : null, PlayerZ = valid ? origin.Z : null,
             PartyTotal = rosterKnown ? (byte)(others.Length + 1) : null,
-            PartyWithin30 = rosterKnown && valid ? near : null
+            PartyWithin30 = rosterKnown && valid ? near : null,
+            PartyFarthest = rosterKnown && valid && allSeen ? (int)MathF.Ceiling(farthest) : null
         };
     }
 }

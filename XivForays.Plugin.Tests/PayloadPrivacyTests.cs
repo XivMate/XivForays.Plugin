@@ -313,9 +313,9 @@ public partial class PayloadPrivacyTests
                 Assert.Equal(typeof(byte?), property.PropertyType);
                 continue;
             }
-            if (type == typeof(Observation) && property.Name == nameof(Observation.DmgParty))
+            if (type == typeof(Observation) && property.Name is nameof(Observation.DmgParty) or nameof(Observation.PartyFarthest))
             {
-                Assert.Equal(typeof(int?), property.PropertyType); // One party-side total, never member identities or arrays.
+                Assert.Equal(typeof(int?), property.PropertyType); // One party-side total or distance, never member identities or arrays.
                 continue;
             }
             if (type == typeof(Observation) && name == "objectid")

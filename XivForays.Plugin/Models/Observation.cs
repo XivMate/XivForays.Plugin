@@ -913,6 +913,10 @@ internal sealed record Observation
     public byte? PartyWithin30 { get; init; }
     /// <summary>Kinds 9 and 13: total members including the recorder (1 solo), including unloaded members.</summary>
     public byte? PartyTotal { get; init; }
+    /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
+    public int? PartyFarthest { get; init; }
+    /// <summary>Kinds 9, 13 and 36: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
+    public int? ServerOffsetMs { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }
     public long? GoneAtMs { get; init; }

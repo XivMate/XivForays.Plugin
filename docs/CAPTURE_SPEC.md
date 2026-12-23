@@ -98,6 +98,16 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 51 adds numbers for lining up the records of two players in one instance. No rule changes.
+
+- `serverOffsetMs` (kinds 9, 13 and 36): milliseconds to add to `observedAtMs` to get the server's time. It comes from the
+  game's Eorzea time, which follows the server, in steps of about 50 ms. `frameworkUtc` on kind 19 is no substitute: it is the
+  PC's own clock. Checked on 26,458 packets of 21 to 23 December: the second worked out this way was the one in the packet's
+  header or the one before it, while the PC's clock was one or two seconds behind. When the game stalls, a single value can be
+  off by the length of the stall, so use the middle value of several records.
+- `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
+  solo or when the position of any member is unknown.
+
 Capture revision 35 adds `mettleBuffs` to Bozjan Southern Front and Zadnor rewards: kind 9 with
 `lootSource` 2 (skirmish) or 3 (critical engagement) and kind 24. It holds the recorder's own
 mettle buffs when the reward arrived as `[[statusId, param, timeLeftDs]]`. The only one known is
@@ -139,7 +149,8 @@ readings on the framework thread while sharing is enabled.
   Revisions 32 and 33 excluded the recorder (0 solo). `partyWithin30` counts only other members
   with a visible position at most 30 yalms away in 3D (0 solo).
   A changing or unreadable roster omits both counts. Invalid recorder coordinates omit the position
-  and near count. Only counts leave the callback. No party positions or identifiers are sent.
+  and near count. Only counts and, from revision 51, the farthest distance leave the callback. No party positions or
+  identifiers are sent.
 
 Capture revision 31 uses numeric defeat and chain notices in every foray. An English system
 line can no longer count an extra kill, suppress a chain row or clear the defeat warning.

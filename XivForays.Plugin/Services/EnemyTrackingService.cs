@@ -464,7 +464,7 @@ public sealed class EnemyTrackingService(
             catch (Exception) { /* Leave it unresolved. */ }
         }
         return DeathPackets.Create(visit, forayService.TerritoryId, forayService.CurrentMapId,
-            at, seq, tick, gameId, by, origin, target, second);
+            at, seq, tick, gameId, by, origin, target, second) with { ServerOffsetMs = GameClock.ServerOffsetMs() };
     }
 
     /// <summary>The player behind a summoned creature, or null. The death record and the pickup route both use this.</summary>

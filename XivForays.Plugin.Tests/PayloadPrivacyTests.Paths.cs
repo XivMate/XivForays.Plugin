@@ -22,7 +22,7 @@ public partial class PayloadPrivacyTests
         "pktFateSeqs[] pktFateTicksUs[] pktFateCategories[] pktFateIds[] pktFateStates[] pktBalance pktAmbiguous pktChainNumber pktChainSecondsX100 " +
         "hitProof dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy ";
     private const string Notice = "noticeRow noticeOrdinal chainNumber chainAgeMs ";
-    private const string Recorder = "playerX playerY playerZ partyWithin30 partyTotal ";
+    private const string Recorder = "playerX playerY playerZ partyWithin30 partyTotal partyFarthest serverOffsetMs ";
     private const string Burst = "burstLevelChanged burstUnsynced burstOwnKo burstIncompleteRoster burstIncompleteWindow ";
     private const string Link = "defeatBy defeatTrackId defeatAgeMs expLinkMethod expLinkCandidates expLinkCandidateOrdinals[] " +
         "expLinkProposedOrdinal " + Burst;
@@ -102,7 +102,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.Dialogue => "objectId dialogueSpeaker dialogueText dialogueChannel",
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
-            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance",
+            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 

@@ -19,7 +19,8 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 50;
+    public const int CaptureRevision = 51;
+    // 51: pickups, defeats and death packets carry serverOffsetMs, pickups and defeats partyFarthest. No rule changed.
     // 49: a Southern Front drop straight behind its death (2 ms, nothing between) of an enemy that the player or the party hit or
     //     killed is linked also while a party member is away. Likely drops carry hitProof too.
     //     Zadnor fragments, memories and clusters follow the same drop rule (link-v4, dropAnswer).
