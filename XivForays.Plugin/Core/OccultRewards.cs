@@ -91,6 +91,10 @@ internal sealed class OccultRewards
     public static bool IsUnawarded(Observation open) => open.PktSeq == null &&
         open.PacketPath == (byte)PacketPath.Degraded && open.PacketPathWhy == (byte)PacketPathWhy.Unpaired;
 
+    /// <summary>A receipt that several or missing kills cannot decide: an award without a death, or a FATE's reward line.</summary>
+    public static bool WaitsForEvent(Observation open) => IsDeathless(open) ||
+        open.NoticeRow is { } row && LogNotices.IsFateRewardRow(row);
+
     /// <summary>How long a receipt waits for an end that is seen after it.</summary>
     public static long HoldMs(Observation open) => IsDeathless(open) ? EncounterSpanMs : SpanMs;
 

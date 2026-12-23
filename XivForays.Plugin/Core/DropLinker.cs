@@ -265,7 +265,7 @@ internal sealed class DropLinker
             };
             // Several or missing defeats leave the source open. A chat copy still waits for its numbered row.
             var settled = incomplete || candidates.Length > 1;
-            if (!isOccult || settled && record.NoticeRow != null && !OccultRewards.IsDeathless(open))
+            if (!isOccult || settled && record.NoticeRow != null && !OccultRewards.WaitsForEvent(open))
             {
                 emit(open);
                 return;
@@ -430,7 +430,7 @@ internal sealed class DropLinker
             if (nowMs - open.ObservedAtMs <= OccultRewards.HoldMs(open))
                 continue;
             occultLoot.RemoveAt(i--);
-            var decided = settled && !OccultRewards.IsDeathless(open) ? open
+            var decided = settled && !OccultRewards.WaitsForEvent(open) ? open
                 : occult.Decide(open, defeat?.Record.PktSeq, killsKnown: !settled);
             if (decided.LootSource == (byte)LootSource.Enemy)
                 Linked(decided, defeat, emit);

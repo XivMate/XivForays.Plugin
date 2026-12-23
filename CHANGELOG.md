@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.27 (capture revision 46; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+## 0.0.0.27 (capture revision 47; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
 
 What changes for you:
 
@@ -16,8 +16,10 @@ What changes for you:
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 
-### Details: added last (capture revision 41 to 46)
+### Details: added last (capture revision 41 to 47)
 
+- An item a FATE pays in the Occult Crescent, such as the field notes, now names its FATE also when something died just before. In Eureka the same goes for the few times the game stalled for a moment. A FATE's record no longer says that you did not get an item that did arrive. Checked against recordings only (capture revision 47).
+- A reward line the plugin does not know yet is now kept as numbers, in every zone, so a new or rare item is not lost. So is mettle that cannot be tied to one engagement or skirmish (capture revision 47).
 - In the Occult Crescent, silver, gold and items from a field coffer name that coffer also when the game sends them as an award, as in the North Horn. Keep the coffer targeted until everything has come. When a kill, a FATE or an encounter pays or ends in the same moment, they stay without a source (capture revision 46).
 - The phantom job EXP of an Occult Crescent critical encounter now names that encounter (capture revision 45).
 - A Bozja or Zadnor critical engagement that pays mettle and no item is recorded with its mettle. Not seen in a recording yet (capture revision 45).

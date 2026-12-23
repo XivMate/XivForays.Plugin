@@ -53,6 +53,7 @@ A request already on its way cannot be recalled.
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills** come from the game's numbered notices.
+  A reward notice of yours that the plugin does not know yet is kept as its number and its values, without text.
   From capture revision 31, the plugin reads pickup numbers in Occult Crescent and Delubrum
   Reginae as well as Eureka and the Bozja fields. These numbers work in every client language.
   A local loot line can fill in a missing pickup. The plugin uses the item link and reads the

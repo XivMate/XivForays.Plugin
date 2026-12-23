@@ -462,8 +462,11 @@ internal sealed class FateRewardTracker
                                               c.AtMs <= p.AnchorMs + PostMs).Select(c => c.ItemId).ToHashSet();
         var uniqueCount = uniqueNotices.Count(u => u.Visit == key.Visit && u.AtMs >= p.AnchorMs - PreMs &&
                                                    u.AtMs <= p.AnchorMs + PostMs);
+        // Reward lines that came in this period but whose FATE stayed open. This FATE can have paid them.
+        var open = loot.Where(l => !l.Claimed && l.FateId == null && l.Row is { } row && LogNotices.IsFateRewardRow(row) &&
+            FitsRewardPeriod(l, p)).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => (long)l.Quantity));
         pending.Remove(key);
-        if (Build(p, fullCount, overlap, capped, uniqueCount) is { } record)
+        if (Build(p, fullCount, overlap, capped, uniqueCount, open) is { } record)
             emit(record);
     }
 
@@ -477,7 +480,8 @@ internal sealed class FateRewardTracker
     /// the window with a success or a listed item, or a received item, or a successful end with the player inside the
     /// radius.
     /// </summary>
-    private static Observation? Build(Pending p, int fullCount, int overlap, IReadOnlySet<uint> capped, int uniqueCount)
+    private static Observation? Build(Pending p, int fullCount, int overlap, IReadOnlySet<uint> capped, int uniqueCount,
+        IReadOnlyDictionary<uint, long> open)
     {
         var window = p.Window;
         var success = window?.Success ?? p.End?.Outcome == FateOutcome.Success;
@@ -517,6 +521,10 @@ internal sealed class FateRewardTracker
                 : fullCount > 0 ? NotReceivedReason.InventoryFull
                 : uniqueCount > 0 ? NotReceivedReason.Unique
                 : NotReceivedReason.Unknown;
+            // An open line is neither received nor missing here: the pickup record holds it.
+            foreach (var (item, quantity) in open)
+                if (wanted.ContainsKey(item))
+                    got[item] = got.GetValueOrDefault(item) + quantity;
             var missing = wanted.Where(w => w.Value > got.GetValueOrDefault(w.Key))
                 .Select(w => new[]
                 {

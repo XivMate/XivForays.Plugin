@@ -173,7 +173,9 @@ public sealed class BozjaRewardBlockReplayTests
         var gains = sent.Where(o => o.Kind == ObservationKind.Notice).ToArray();
         if (!recorded)
         {
-            Assert.Empty(gains);
+            // No source, and no gain that a sum could count: only the raw line, once.
+            Assert.Equal(beside == "two gains" ? [15000, 6000] : [15000], gains.Select(g => g.NoticeParams![1]));
+            Assert.All(gains, g => Assert.True(g is { NoticeRow: 9635, LootSource: null, EncounterId: null, MettleGain: null }));
             return;
         }
         var gain = Assert.Single(gains);

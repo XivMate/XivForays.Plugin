@@ -19,7 +19,10 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 46;
+    public const int CaptureRevision = 47;
+    // 47: a FATE's own item lines (rows 2071, 2072) in the Occult Crescent name their FATE by its end packet, whatever died just
+    // before, and in Eureka also when the game stalled. Kind 24 no longer lists a line that came, but stayed open, as not received.
+    // Kind 23 keeps every reward line that no other route reads, in all zones, and every mettle gain without a source.
     // 46: a field coffer's silver, gold and items that come with an award packet name it (North Horn obols). Silver of a FATE or
     //     an engagement needs the phantom job EXP or tomestones that come with it.
     // 45: an engagement's phantom job EXP (kind 23, row 10953) names it, lootSource 3 with encounterId. A Bozja engagement

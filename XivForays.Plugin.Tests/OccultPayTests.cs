@@ -26,6 +26,7 @@ public sealed partial class OccultPayTests
         public ulong? Coffer { get; init; }
         public float CofferDistance { get; init; } = 2f;
         public uint CofferBase { get; init; }
+        public uint? FateCandidate { get; init; }
 
         public Rig(uint zone = ForayZones.SouthHorn)
         {
@@ -76,7 +77,7 @@ public sealed partial class OccultPayTests
                 record = PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger);
                 if (CofferBase == 0)
                     record = PacketLootRecords.StampFieldCoffer(record, Coffer, CofferDistance, Ledger);
-                Linker.Loot(record, null, Send);
+                Linker.Loot(record, FateCandidate, Send);
             }
             else if (read is { ChatOrdinal: { } chat } late)
                 Assert.True(Linker.RevisePickup(Visit, chat, row, late.ItemId, late.Quantity,

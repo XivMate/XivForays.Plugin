@@ -203,11 +203,12 @@ internal sealed partial class ForaySignalModule
     }
 
     /// <summary>Reads item and quantity parameters from the English template, independently of the client language.</summary>
-    private void NoteContainerExchange(ILogMessage message)
+    // False only for a line that this route should have read and could not: the caller keeps it raw.
+    private bool NoteContainerExchange(ILogMessage message)
     {
         if (forayService.LockboxPlace() == 0 ||
             !data.GetExcelSheet<LogMessageRow>(ClientLanguage.English).TryGetRow(message.LogMessageId, out var row))
-            return;
+            return true;
 
         uint Number(ReadOnlySeExpression expression, bool itemLink = false)
         {
@@ -262,15 +263,17 @@ internal sealed partial class ForaySignalModule
 #endif
                     RecordContainerExchange(LootPairing.Route.Structured, source, item, quantity,
                         message.LogMessageId == LogNotices.ExchangeDiscardedRow);
+                    return true;
                 }
-                return;
+                return false;
             }
 
             if (!FieldworkRows.IsLockbox(item) || quantity != 1)
-                return;
+                return false;
             source = item;
             printedAmount = 0;
         }
+        return false;
     }
 
     private void NoteContainerFallback(ReadOnlySeString message)

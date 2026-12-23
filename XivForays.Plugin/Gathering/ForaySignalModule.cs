@@ -219,8 +219,7 @@ internal sealed partial class ForaySignalModule(
         {
             int? Int(int index) => message.TryGetIntParameter(index, out var value) ? value : null;
             var now = Environment.TickCount64;
-            if (LogNotices.IsExchange(row))
-                NoteContainerExchange(message);
+            var unknownExchange = LogNotices.IsExchange(row) && !NoteContainerExchange(message);
             RecordQuestNotice(message);
 
             if (!recordable)
@@ -248,6 +247,7 @@ internal sealed partial class ForaySignalModule(
 #endif
                 var fullContext = observations.GetContext();
                 rewardTracker.NoteInventoryFull(fullContext.VisitId, fullContext.ObservedAtMs);
+                RecordUnlistedReward(message, row, false);
                 return;
             }
 
@@ -351,6 +351,9 @@ internal sealed partial class ForaySignalModule(
                 RecordOccultNotice(row, NoticeParameters(message), tick);
                 return;
             }
+
+            if (RecordUnlistedReward(message, row, unknownExchange))
+                return;
 
             var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             if (noticeNet.BeginFallback(forayService.TerritoryId, at))

@@ -51,6 +51,9 @@ internal static class PacketLootRecords
     /// </summary>
     public static Observation StampOccultRow(Observation record, uint row, int item, long tickUs, PacketLedger ledger)
     {
+        // A FATE reward line keeps its own tick: the FATE end packets name its FATE when it leaves the hold (AtEmit).
+        if (LogNotices.IsFateRewardRow(row))
+            return record with { LootRowTickUs = tickUs };
         if (!LogNotices.IsKillDropRow(row) && !LogNotices.IsOccultPayRow(row))
             return record;
         var result = record;
@@ -186,14 +189,33 @@ internal static class PacketLootRecords
                 result = record with { DefeatTrackId = track };
         }
         else if (record.LootRowTickUs is { } tick)
-        {
-            var ids = ledger.FateEndIdsNear(record.VisitId, tick, FateSpanUs);
-            if (ids.Length == 1)
-                result = record with { FateRewardId = ids[0] };
-        }
+            result = NameFate(record, tick, ledger);
         if (ReferenceEquals(result, record))
             return record;
         var fallback = record.PacketFallback ?? new PacketFallback();
         return result with { PacketFallback = fallback with { Loot = PacketFallback.Snapshot(record) } };
+    }
+
+    /// <summary>
+    /// A FATE reward line can trail its end packet by more than <see cref="FateSpanUs"/> when the game stalls (recorded: 285 to
+    /// 519 ms, 10 of 776 lines). Up to this span it is named only when that packet is the only one and names the FATE that the
+    /// game's own table showed finishing.
+    /// </summary>
+    public const long LateFateSpanUs = 750_000;
+
+    private static Observation NameFate(Observation record, long tick, PacketLedger ledger)
+    {
+        var ids = ledger.FateEndIdsNear(record.VisitId, tick, FateSpanUs);
+        if (ids.Length == 0 && record.FateRewardCandidateId is { } finishing &&
+            ledger.FateEndIdsNear(record.VisitId, tick, LateFateSpanUs) is [var late] && late == finishing)
+            ids = [late];
+        if (!ForayZones.IsOccultCrescent(record.TerritoryId))
+            return ids.Length == 1 ? record with { FateRewardId = ids[0] } : record;
+        if (ids.Length == 0)
+            return record;
+        // Only a FATE sends these lines, so a kill beside one says nothing. Two FATEs, or a table that names another: open.
+        return ids.Length == 1 && (record.FateRewardId ?? ids[0]) == ids[0] && (record.FateRewardCandidateId ?? ids[0]) == ids[0]
+            ? record with { LootSource = (byte)LootSource.Skirmish, FateRewardId = ids[0], FateRewardCandidateId = null }
+            : record.FateRewardId == null ? record : record with { LootSource = (byte)LootSource.NotKnown, FateRewardId = null };
     }
 }

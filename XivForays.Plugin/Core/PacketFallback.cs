@@ -30,7 +30,11 @@ internal sealed record PacketFallback(Observation? Gain = null, Observation? Ket
                 EnemyKnowledgeLevel = identity.EnemyKnowledgeLevel, LightCandidateTracks = identity.LightCandidateTracks
             };
         if (fallback.Loot is { } loot)
-            record = record with { DefeatTrackId = loot.DefeatTrackId, FateRewardId = loot.FateRewardId };
+            record = record with
+            {
+                DefeatTrackId = loot.DefeatTrackId, FateRewardId = loot.FateRewardId,
+                FateRewardCandidateId = loot.FateRewardCandidateId, LootSource = loot.LootSource
+            };
         if (fallback.Exp is { } exp)
             record = record with
             {

@@ -131,6 +131,29 @@ internal sealed partial class ForaySignalModule
         Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
     }
 
+    private readonly Dictionary<uint, uint> logKinds = [];
+
+    /// <summary>
+    /// A reward line that no other route reads, in every recorded zone: kept raw with its numbers, never thinned out and
+    /// never given a source. Another player's line is not the recorder's reward.
+    /// </summary>
+    private bool RecordUnlistedReward(global::Dalamud.Game.Chat.ILogMessage message, uint row, bool exchange)
+    {
+        if (!logKinds.TryGetValue(row, out var kind))
+            logKinds[row] = kind = data.GetExcelSheet<Lumina.Excel.Sheets.LogMessage>().TryGetRow(row, out var line) ? line.LogKind.RowId : 0;
+        if (!exchange && !LogNotices.IsRewardNotice(row, kind))
+            return false;
+        if (message.SourceEntity is { IsPlayer: true } source && objects.LocalPlayer is { } player &&
+            (source.HomeWorldId != player.HomeWorld.RowId || source.Name.ExtractText() != player.Name.TextValue))
+            return false;
+        Emit(observations.GetContext() with
+        {
+            Kind = ObservationKind.Notice, NoticeRow = row,
+            NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
+        });
+        return true;
+    }
+
     /// <summary>
     /// Occult Crescent job EXP, knowledge and "cannot carry any more" rows as they came. Never thinned out: two equal
     /// payouts are two records.

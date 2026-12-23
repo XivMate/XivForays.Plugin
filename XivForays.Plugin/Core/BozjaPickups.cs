@@ -222,6 +222,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         {
             Drop();
             Send(p => p.Row != null, nowUs, forced: true);
+            SendMettle(nowUs, forced: true);
             Forget();
         }
         else
@@ -237,6 +238,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         Observe(nowUs);
         Drop();
         Send(_ => true, nowUs, forced: true);
+        SendMettle(nowUs, forced: true);
         receipts.Clear();
         truncatedThrough = long.MinValue;
         Forget();
@@ -253,6 +255,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             held.Clear();
             waiting.Clear();
             receipts.Clear();
+            mettles.Clear();
             Gap();
         }
         seenOptOuts = now;
@@ -426,25 +429,36 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
 
     // An engagement can pay mettle and no item. Its gain is then a record of its own (kind 23), on the terms of an item: one
     // end after battle within a second, nothing else ending. Runs after every pickup that could still take the mettle.
-    private void SendMettle(long nowUs)
+    // Any other gain that no pickup took is kept raw, without a source, so it can be told from the zone's ends later.
+    private void SendMettle(long nowUs, bool forced = false)
     {
-        foreach (var mettle in mettles.Where(m => !m.Settled && nowUs - m.TickUs > RowHoldUs + EndUs).ToArray())
+        foreach (var mettle in mettles.Where(m => !m.Settled && (forced || nowUs - m.TickUs > RowHoldUs + EndUs)).ToArray())
         {
             mettle.Settled = true;
-            if (mettle.Used || mettle.Context is not { } context || mettle.In != stretch ||
-                mettle.In.Gaps != System.Threading.Volatile.Read(ref gaps) || mayLeave?.Invoke(context.TerritoryId) == false ||
-                mettle.TickUs - RowHoldUs < mettle.SinceUs || mettle.TickUs - RowHoldUs <= lostUs || lastStallUs > mettle.TickUs)
+            if (mettle.Used || mettle.Context is not { } context || mayLeave?.Invoke(context.TerritoryId) == false)
                 continue;
+            var raw = context with
+            {
+                Kind = ObservationKind.Notice, NoticeRow = LogNotices.MettleRow, NoticeParams = [0, checked((int)mettle.Amount), 0]
+            };
+            if (forced || mettle.In != stretch || mettle.In.Gaps != System.Threading.Volatile.Read(ref gaps) ||
+                mettle.TickUs - RowHoldUs < mettle.SinceUs || mettle.TickUs - RowHoldUs <= lostUs || lastStallUs > mettle.TickUs)
+            {
+                emit(raw);
+                continue;
+            }
             bool Near(Stretch s, long tickUs, long spanUs) => s == mettle.In && Math.Abs(tickUs - mettle.TickUs) <= spanUs;
             // An item beside it, credited or not, already tells of this payout.
             if (rows.Any(r => Near(r.In, r.TickUs, EndUs) && r.Id is 1232 or 1233 or 2071 or 2072) ||
                 mettles.Any(m => m != mettle && Near(m.In, m.TickUs, RowHoldUs)) ||
                 skirmishes.Any(e => Near(e.In, e.TickUs, RowHoldUs)) ||
                 engagements.Where(e => Near(e.In, e.TickUs, RowHoldUs)).Take(2).ToArray() is not [{ WasBattle: true } end])
-                continue;
-            emit(context with
             {
-                Kind = ObservationKind.Notice, NoticeRow = LogNotices.MettleRow, NoticeParams = [0, checked((int)mettle.Amount), 0],
+                emit(raw);
+                continue;
+            }
+            emit(raw with
+            {
                 MettleGain = mettle.Amount, MettleBuffs = mettle.Buffs,
                 LootSource = (byte)LootSource.CriticalEngagement, EncounterId = end.Id
             });

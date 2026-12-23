@@ -62,6 +62,21 @@ internal static class LogNotices
         IsOccultPayRow(rowId) && intParameter(0) is > 0 and var amount && intParameter(1) is > 0 and var item
             ? ((uint)item, (uint)amount) : null;
 
+    /// <summary>
+    /// The net under every reward (capture revision 47): a row that no other route took, but that the game prints in its loot
+    /// channel (LogMessage sheet, LogKind 62), or one of the two character EXP rows. Kept raw, so an unknown reward is never lost.
+    /// </summary>
+    public static bool IsRewardNotice(uint rowId, uint logKind) => logKind == 62 || rowId is 588 or 589;
+
+    /// <summary>Up to six raw parameters. One that is no number reads as 0, so the numbers after it keep their place.</summary>
+    public static int[] RawParameters(int count, Func<int, int?> parameter)
+    {
+        var values = new int[Math.Clamp(count, 0, 6)];
+        for (var i = 0; i < values.Length; i++)
+            values[i] = parameter(i) ?? 0;
+        return values;
+    }
+
     /// <summary>"You obtain [amount] gil.": lnum1 = amount (loot notice, kind 62).</summary>
     public static readonly IReadOnlySet<uint> GilRows = new HashSet<uint> { 1258, 1605 };
 
