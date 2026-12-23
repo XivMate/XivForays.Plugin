@@ -865,7 +865,7 @@ layout (quantity first). The four item rows are no longer kind 23. The packet ru
   has its item behind it no longer competes. One without an item keeps the award open (verdict 2) when it died within 12 ms of
   that death, and keeps a second item open. With one death in the span a first item may come late, as before (recorded: up to
   125 ms). A further item more than 2 ms behind the last one stays open: once, in Bozja, such an item was from a kill the game
-  did not send. In the recordings since 1 Dec 2026 this links 81 more items; none is lost and none changes its enemy.
+  did not send. In the recordings since 26 Nov 2026 this links 81 more items; none is lost and none changes its enemy.
 - **Challenge Log gil (Eureka, Bozja and Zadnor, revision 50):** the server names the entry in ActorControl 523 (entry, 0, gil) and
   sends the gil's award (517, row 1258) behind it (62 of 62 in recordings, at most 11 ms). Both can stand between a death and that
   kill's item. The row 1258 pickup then has `lootSource` 5 and `challengeLogEntry`, no kill candidates, and is never listed as a
