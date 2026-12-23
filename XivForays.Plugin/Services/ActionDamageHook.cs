@@ -164,6 +164,9 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private DamageSide Side(uint source) =>
         DamageAccumulator.ResolveSide(source, player, partyIds.AsSpan(0, partyCount), new NativeOwners());
 
+    private bool Ours(uint target) =>
+        target != 0 && (target == player || partyIds.AsSpan(0, partyCount).Contains(target));
+
     // An outsider action needs a player at the root of the owner chain (the player, or a pet or chocobo that player owns).
     // An enemy acting on another enemy has no player root and is never an outsider touch.
     private static DamageSide TouchSide(uint source, DamageSide side)
@@ -195,10 +198,16 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             {
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
                 var touchSide = TouchSide(source, side);
+                // Only a player's side takes the damage back to an enemy: the enemy is the caster, the player or party member its target.
+                var attacker = caster != null && caster->EntityId == source && source >> 28 == 4 ? Find(source) : null;
                 var count = Math.Min((int)header->NumTargets, 32);
                 for (var i = 0; i < count; i++)
                 {
                     if (targets[i].Type != 0) continue;
+                    if (attacker != null && Ours(targets[i].ObjectId))
+                        foreach (ref var effect in effects[i].Effects)
+                            if (DamageAccumulator.Returns(effect.Type, effect.Value, effect.Param3, effect.Param4))
+                                damage.Reflect(source, (ulong)attacker, attacker->BaseId);
                     var obj = Find(targets[i].ObjectId);
                     if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
                         obj->OwnerId is not (0 or 0xE0000000)) continue;
@@ -230,12 +239,19 @@ internal sealed unsafe class ActionDamageHook : IDisposable
 #endif
     }
 
-    internal void Death(long seq, uint entity, uint killer)
+    /// <summary>
+    /// Settles the hits on a dead enemy and says whether it can have paid the player. Call it before the death enters any
+    /// evidence. The killer counts also when hits are not being read.
+    /// </summary>
+    internal HitProof Death(long seq, uint entity, uint killer, uint second)
     {
+        var named = Named(HitRule.Named(killer, second), out var partyRead);
         try
         {
-            if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || seq == 0) return;
+            if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || player == 0 || seq == 0)
+                return HitRule.At(null, false, named, partyRead, false);
             var obj = Find(entity);
+            var reflected = obj != null && damage.Reflected(entity, (ulong)obj, obj->BaseId);
             if (obj != null && !damage.Matches(entity, (ulong)obj, obj->BaseId)) damage.Drop(entity);
             var totals = damage.Find(entity);
             if (totals is { } t)
@@ -257,8 +273,37 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             deaths[nextDeath] = (seq, totals);
             nextDeath = (nextDeath + 1) % deaths.Length;
             damage.Drop(entity);
+            return HitRule.At(totals, reflected, named, partyRead, true);
         }
-        catch (Exception) { Fault(); }
+        catch (Exception)
+        {
+            Fault();
+            return HitRule.At(null, false, named, partyRead, false);
+        }
+    }
+
+    // The game's own lists at this moment: a member who joined a moment ago counts.
+    private DamageSide Named(uint killer, out bool partyRead)
+    {
+        partyRead = false;
+        try
+        {
+            if (!framework.IsInFrameworkUpdateThread || objects.LocalPlayer?.EntityId is not (> 0 and { } local)) return DamageSide.Unknown;
+            Span<uint> members = stackalloc uint[8];
+            var count = Math.Min(party.Length, members.Length);
+            partyRead = true;
+            for (var i = 0; i < count; i++)
+            {
+                members[i] = party[i]?.EntityId ?? 0;
+                if (members[i] is 0 or 0xE0000000) partyRead = false;
+            }
+            return HitRule.KillerSide(killer, local, members[..count], new NativeOwners());
+        }
+        catch (Exception)
+        {
+            partyRead = false;
+            return DamageSide.Unknown;
+        }
     }
 
     internal DamageTotals? AtDeath(long seq)

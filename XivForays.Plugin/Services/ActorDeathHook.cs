@@ -104,6 +104,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     {
         long seq = 0, tick = 0;
         Observation? deathPacket = null;
+        var proof = HitProof.NoCapture;
         try
         {
             seq = CaptureKey.Next();
@@ -118,6 +119,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 Warn("ActorControl capture key unavailable.");
             }
         }
+        // Who hit it, before the death enters any evidence.
+        if (ActorDeath.Parse(category, entity, a1) != null)
+            proof = damage.Death(seq, entity, a1, a2);
         // Feed packets before the handler, which can raise a notice synchronously.
         try
         {
@@ -126,6 +130,12 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             {
                 ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                 ledger.NoteOpening(seq, tick, entity);
+            }
+            if (PacketLedger.IsUse(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
+                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
+            {
+                ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
+                ledger.NoteUse(tick, target.ObjectId, Plugin.ObjectTable.LocalPlayer?.EntityId == entity);
             }
             if (PacketLedger.IsJobExp(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
                 ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
@@ -141,7 +151,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 else if (sharing() && forays.IsInRecordableTerritory())
                 {
                     ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
-                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6);
+                    ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6, proof);
                     if (category == 6 && seq > 0)
                     {
                         try { deathPacket = recordDeath(seq, tick, entity, a1, a2); }
@@ -178,7 +188,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                     bozja.Gap();
                 else
                     bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3,
-                        deathPacket);
+                        deathPacket, proof);
             }
         }
         catch (Exception) { Bozja?.Gap(); }
@@ -187,7 +197,6 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             try
             {
-                damage.Death(seq, entity, a1);
                 if (!framework.IsInFrameworkUpdateThread)
                 {
 #if XIVFORAYS_DEV

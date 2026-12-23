@@ -85,6 +85,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         public (uint GameId, Guid Track)? Enemy;
         public byte? SecondBy;
         public long? FragmentUs;
+        public HitProof Proof { get; init; }
     }
     private sealed record Award(Stretch In, long Seq, long TickUs, uint Row, uint Item, uint Quantity, uint Recipient);
     private sealed record SkirmishEnd(Stretch In, long Seq, long TickUs, uint Id, uint State);
@@ -157,7 +158,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     public void Gap() => System.Threading.Interlocked.Increment(ref gaps);
 
     public void Packet(Guid visit, uint territory, int version, long seq, long tickUs, uint entity, uint category, uint a1,
-        uint a2, uint a3, Observation? deathPacket = null)
+        uint a2, uint a3, Observation? deathPacket = null, HitProof proof = HitProof.NotAsked)
     {
         if (!Reads(territory, category))
             return;
@@ -170,7 +171,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
                 var party = fieldParty?.Invoke();
                 // A summoned creature's kill is its owner's. Read it now: the creature can be gone before the reward.
                 var killer = a1 is 0 or 0xE0000000 ? a1 : ownerOf?.Invoke(a1) ?? a1;
-                var death = new Death(now, seq, tickUs, killer, party?.Local, party?.ContainsKiller(killer));
+                var death = new Death(now, seq, tickUs, killer, party?.Local, party?.ContainsKiller(killer)) { Proof = proof };
                 // Keep even an unresolved death as a barrier. A later roster or reused entity cannot supply evidence.
                 Add(deaths, death);
                 if (seenActor?.Invoke(visit, entity) is { GameId: > 0 } seen && seen.Track != Guid.Empty &&
@@ -605,8 +606,29 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         return pickup.Row switch
         {
             { Id: 2071 or 2072 } row => FromSkirmish(record, row, nowUs),
-            { Id: 1232 or 1233 or ClusterRow } row => FromAward(record, row, pickup),
+            { Id: 1232 or 1233 or ClusterRow } row => Proven(FromAward(record, row, pickup), row),
             _ => record
+        };
+    }
+
+    // An enemy that neither the player nor the party hit or killed paid them nothing. The kill stays on the record as its
+    // candidate, and it stays spent, so no other pickup changes.
+    private Observation Proven(Observation result, Row row)
+    {
+        if (result.LootSource != (byte)LootSource.Enemy || result.PktOwnerSeq is not { } owner ||
+            deaths.FindLast(d => d.In == row.In && d.Seq == owner) is not { Proof: not HitProof.NotAsked } death)
+            return result;
+        // The roster and the summon's owner read for this route name the killer as well as the hook does.
+        var proof = HitRule.Links(death.Proof) || !(death.Killer == death.Local && !death.Quiet || death.Membership == 1)
+            ? death.Proof : HitProof.Killer;
+        if (HitRule.Links(proof))
+            return result with { HitProof = (byte)proof };
+        return Open(result) with
+        {
+            DefeatTrackId = null, DefeatAgeMs = null, PktVerdict = (byte)LinkVerdict.Open, PktOwnerSeq = null,
+            PktOrderDeathSeq = owner, LinkRule = null, LinkTable = null, LinkKind = null, FieldLootDeath = null,
+            KillerFromNotice = null, LootOwnerTrackId = null, HitProof = (byte)proof,
+            DropAnswer = result.DropAnswer == null ? null : (byte)DropRule.Answer.Open
         };
     }
 

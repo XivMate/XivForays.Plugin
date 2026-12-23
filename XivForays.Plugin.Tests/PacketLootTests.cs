@@ -1308,5 +1308,5 @@ public class PacketLootTests
     // ---- capture revision ----
 
     [Fact]
-    public void CaptureRevisionIsFortySeven() => Assert.Equal(47, ContextRules.CaptureRevision);
+    public void CaptureRevisionIsFortyEight() => Assert.Equal(48, ContextRules.CaptureRevision);
 }

@@ -288,10 +288,20 @@ internal sealed class DropLinker
             return;
         }
         var defeat = candidates[0];
+        // No packets here: only a defeat notice that names the player or the party proves a kill of theirs.
+        if (!LogNotices.IsOwnOrParty(defeat.Record.DefeatBy))
+        {
+            emit(Unlinked(record) with
+            {
+                HitProof = (byte)HitProof.NoCapture, ExpLinkCandidates = 1,
+                ExpLinkCandidateOrdinals = defeat.Record.NoticeOrdinal is { } stranger ? [stranger] : null
+            });
+            return;
+        }
         Linked(new DefeatLink<Entry>(defeat, 0, ExpLinkMethod.SoleCandidate, 1)
         {
             CandidateOrdinals = defeat.Record.NoticeOrdinal is { } ordinal ? [ordinal] : null
-        }.Annotate(record), defeat, emit);
+        }.Annotate(record with { HitProof = record.HitProof ?? (byte)HitProof.Killer }), defeat, emit);
     }
 
     /// <summary>An event's phantom job EXP waits for the engagement's end like the silver paid with it.</summary>
@@ -431,7 +441,8 @@ internal sealed class DropLinker
                 continue;
             occultLoot.RemoveAt(i--);
             var decided = settled && !OccultRewards.WaitsForEvent(open) ? open
-                : occult.Decide(open, defeat?.Record.PktSeq, killsKnown: !settled);
+                : occult.Decide(open, defeat?.Record.PktSeq, killsKnown: !settled,
+                    ownKill: defeat == null || LogNotices.IsOwnOrParty(defeat.Record.DefeatBy));
             if (decided.LootSource == (byte)LootSource.Enemy)
                 Linked(decided, defeat, emit);
             else

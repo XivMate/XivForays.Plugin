@@ -21,7 +21,7 @@ public class DamageTests
         party[0] = 3;
         Hit(2, 0, true); Hit(3, 0, true);
         Assert.Equal(new DamageTotals(20, 30, 30, 20, 100, true, OutsiderActions: 3, FirstTouch: 1, Touches: 10,
-            UnresolvedTouch: true), damage.Find(100));
+            UnresolvedTouch: true, OurTouch: true), damage.Find(100));
         Assert.Equal(1, damage.Find(100)!.Value.Coverage);
     }
 
@@ -189,7 +189,7 @@ public class DamageTests
         damage.Hit(101, DamageSide.Party, 20, 100, true, 7);
         damage.Hit(100, DamageSide.Other, 30, 100, false, 8);
         damage.Hit(100, DamageSide.Own, 10, 100, true, 7);
-        Assert.Equal(new DamageTotals(10, 0, 30, 0, 100, true, OutsiderActions: 1, FirstTouch: 1, Touches: 2), damage.Find(100));
+        Assert.Equal(new DamageTotals(10, 0, 30, 0, 100, true, OutsiderActions: 1, FirstTouch: 1, Touches: 2, OurTouch: true), damage.Find(100));
         Assert.Equal(20, damage.Find(101)!.Value.Party);
         damage.Drop(100);
         damage.Hit(100, DamageSide.Own, 10, 100, true, 7);

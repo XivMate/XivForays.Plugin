@@ -9,6 +9,25 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// from packets (the award packet 517, the death packets, the FATE end packet 2357), never from text or from time alone.
 /// Dependency-free: the plugin module supplies only the enemy lookup.
 /// </summary>
+/// <summary>Why a pickup with an opening packet behind it names that pot or carrot coffer, or does not.</summary>
+internal enum CofferProof : byte
+{
+    /// <summary>The game says that the player used this coffer.</summary>
+    Used = 1,
+    /// <summary>No such message, but the coffer is the player's target in reach.</summary>
+    Target = 2,
+    /// <summary>Open: somebody else used it.</summary>
+    Stranger = 3,
+    /// <summary>Open: neither the message nor the target shows the player at it, or it can't be read as such a coffer.</summary>
+    NotSeen = 4,
+    /// <summary>Open: another opening or payout in the same moment.</summary>
+    Mixed = 5,
+    /// <summary>Open: the line fits several awards, or its amount is another.</summary>
+    Unpaired = 6,
+    /// <summary>Open: a kill or a FATE can have paid it.</summary>
+    OtherPayer = 7
+}
+
 internal static class PacketLootRecords
 {
     /// <summary>A FATE end packet (2357) this close to the row, before or after it, names the FATE of a reward line.</summary>
@@ -86,22 +105,30 @@ internal static class PacketLootRecords
 
     /// <summary>
     /// Occult Crescent pot and carrot coffers: their items, silver and gold do have award packets, and the coffer's own opening
-    /// packet follows them. The pickup is tied to the coffer only when that packet names it, it is the player's target in
-    /// reach, and the award names no kill and no paying FATE. Any doubt leaves the source open, so that no kill, FATE or
-    /// engagement takes it either.
+    /// packet follows them. The pickup is tied to the coffer only when that packet names it, the game says that the player used it
+    /// (or, without that message, it is their target in reach), and the award names no kill and no paying FATE. Any doubt leaves
+    /// the source open, so that no kill, FATE or engagement takes it either. The target alone is not enough to ask for: the
+    /// game can drop it before the pickup lines come.
     /// </summary>
-    public static Observation StampPotCoffer(Observation record, ulong? cofferId, uint cofferBase, float distance, PacketLedger ledger)
+    /// <param name="baseOf">The base id of a loaded object by its entity id, null when it can't be read.</param>
+    public static Observation StampPotCoffer(Observation record, ulong? cofferId, uint cofferBase, float distance, PacketLedger ledger,
+        Func<uint, uint?> baseOf)
     {
         if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.PacketPath != (byte)PacketPath.On || record.PktSeq is not { } seq ||
             ledger.CofferBlockOf(seq) is not { } block)
             return record;
-        var mine = cofferId == block.Entity && FieldworkRows.EventCofferGrade(cofferBase) != null && distance <= CofferReach;
+        var used = block.Own == true && baseOf(block.Entity) is { } usedBase && FieldworkRows.EventCofferGrade(usedBase) != null;
+        var targeted = block.Own != false && cofferId == block.Entity && FieldworkRows.EventCofferGrade(cofferBase) != null &&
+                       distance <= CofferReach;
         // Another payout of the same item can already be waiting for its row. The amount tells the two apart, items have none.
         var paired = record.Quantity == block.Amount &&
                      (record.PktAmbiguous != true || record.NoticeRow is { } row && LogNotices.IsOccultPayRow(row));
-        return mine && block.Only && paired && OccultRewards.IsLoneAward(record)
-            ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = block.Entity }
-            : record with { CofferUnclear = true };
+        var proof = block.Own == false ? CofferProof.Stranger : !used && !targeted ? CofferProof.NotSeen :
+            !block.Only ? CofferProof.Mixed : !paired ? CofferProof.Unpaired :
+            !OccultRewards.IsLoneAward(record) ? CofferProof.OtherPayer : used ? CofferProof.Used : CofferProof.Target;
+        return proof <= CofferProof.Target
+            ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = block.Entity, CofferProof = (byte)proof }
+            : record with { CofferUnclear = true, CofferProof = (byte)proof };
     }
 
     /// <summary>
@@ -222,6 +249,9 @@ internal static class PacketLootRecords
             return ids.Length == 1 ? record with { FateRewardId = ids[0] } : record;
         if (ids.Length == 0)
             return record;
+        // Several that ended with the line stay on the record as its candidates.
+        if (ids.Length > 1)
+            record = record with { PktFateIds = ids };
         // Only a FATE sends these lines, so a kill beside one says nothing. Two FATEs, or a table that names another: open.
         return ids.Length == 1 && (record.FateRewardId ?? ids[0]) == ids[0] && (record.FateRewardCandidateId ?? ids[0]) == ids[0]
             ? record with { LootSource = (byte)LootSource.Skirmish, FateRewardId = ids[0], FateRewardCandidateId = null }

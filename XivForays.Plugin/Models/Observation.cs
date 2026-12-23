@@ -291,6 +291,14 @@ internal sealed record Observation
     public byte? DeathPacketSecondBy { get; init; }
 
     /// <summary>
+    /// Whether the one dead enemy in question can have paid this reward: 1 the player, the party or a pet of theirs hit it,
+    /// 2 its own attack on one of them came back to it, 3 its death packet (or the defeat line, without packets) names one of them
+    /// as the killer. The rest leave the reward open, with the death as a candidate: 4 only others hit it, 5 its fight had begun before it was seen, 6 the party
+    /// or a hit could not be read, 7 hits were not being read. Absent when no single death was in question.
+    /// </summary>
+    public byte? HitProof { get; init; }
+
+    /// <summary>
     /// Kind 9, Bozja field: 1 when the death packet named no killer and the only defeat notice for it says whose kill
     /// it was. Absent on a link whose packet names the killer.
     /// </summary>
@@ -451,6 +459,13 @@ internal sealed record Observation
     [JsonIgnore] internal Guid? LootOwnerTrackId { get; init; }
 
     /// <summary>Runtime only: a coffer's opening follows this award, but nothing proves the pickup is the coffer's. Its source stays open. Never serialized.</summary>
+    /// <summary>
+    /// Kind 9, Occult Crescent, a pickup in front of a pot or carrot coffer's opening. Named after the coffer: 1 the game says
+    /// that the player used it, 2 it was their target in reach. Left open: 3 somebody else used it, 4 nothing shows the player
+    /// at it, 5 another opening or payout in the same moment, 6 the line fits several awards, 7 a kill or FATE can have paid it.
+    /// </summary>
+    public byte? CofferProof { get; init; }
+
     [JsonIgnore] internal bool CofferUnclear { get; init; }
 
     /// <summary>Kind 9 in the Occult Crescent, not sent: the field coffer that paid this, if no FATE or engagement ends near it.</summary>

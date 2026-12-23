@@ -17,7 +17,7 @@ internal interface IDamageOwners
 /// </summary>
 internal readonly record struct DamageTotals(long Own, long Party, long Other, long Unknown, uint MaxHp, bool FirstHit,
     DamageSide? Killer = null, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0,
-    bool UnresolvedTouch = false, bool UnresolvedClaim = false)
+    bool UnresolvedTouch = false, bool UnresolvedClaim = false, bool OurTouch = false)
 {
     public bool OutsiderPlayerTouched => Killer == DamageSide.Other || OutsiderActions > 0 || ClaimOutsider;
     public bool OutsiderTouched => Other > 0 || Killer == DamageSide.Npc || OutsiderPlayerTouched;
@@ -120,6 +120,7 @@ internal sealed class DamageAccumulator(int capacity = 256)
                 DamageSide.Other => (byte)3, _ => (byte)0 } };
         touched.Totals = totals with { Touches = totals.Touches == int.MaxValue ? int.MaxValue : totals.Touches + 1,
             UnresolvedTouch = totals.UnresolvedTouch || counted == DamageSide.Unknown,
+            OurTouch = totals.OurTouch || counted is DamageSide.Own or DamageSide.Party,
             OutsiderActions = counted == DamageSide.Other && totals.OutsiderActions < int.MaxValue
                 ? totals.OutsiderActions + 1 : totals.OutsiderActions };
     }
@@ -161,6 +162,24 @@ internal sealed class DamageAccumulator(int capacity = 256)
         return index;
     }
 
+    // Enemies whose own attack on the player or the party came back to them. Kept beside the totals, which stay hits only.
+    private readonly Dictionary<uint, (ulong Address, uint BaseId)> reflected = new(capacity);
+
+    public void Reflect(uint entity, ulong address, uint baseId)
+    {
+        if (entity is 0 or 0xE0000000) return;
+        if (reflected.Count >= entries.Length && !reflected.ContainsKey(entity)) reflected.Clear();
+        reflected[entity] = (address, baseId);
+    }
+
+    /// <summary>Whether damage came back to this very enemy. A reused id with another object is another enemy.</summary>
+    public bool Reflected(uint entity, ulong address, uint baseId) =>
+        reflected.TryGetValue(entity, out var seen) && seen == (address, baseId);
+
+    /// <summary>The part of an enemy's action that hurts the enemy itself: damage effects marked as applied to the source.</summary>
+    public static bool Returns(byte type, ushort value, byte param3, byte param4) =>
+        (param4 & 0x80) != 0 && Decode(type, value, param3, param4) > 0;
+
     public DamageTotals? Find(uint entity) => indices.TryGetValue(entity, out var index) ? entries[index].Totals : null;
 
     public bool Matches(uint entity, ulong address, uint baseId) => indices.TryGetValue(entity, out var index) &&
@@ -178,10 +197,12 @@ internal sealed class DamageAccumulator(int capacity = 256)
     public int Capacity => entries.Length;
     public void Drop(uint entity)
     {
+        reflected.Remove(entity);
         if (indices.Remove(entity, out var index)) entries[index] = default;
     }
     public void Reset()
     {
+        reflected.Clear();
         Array.Clear(entries); indices.Clear(); sequences.Clear(); Array.Clear(recent);
         touchSequences.Clear(); Array.Clear(recentTouch);
         order = 0; nextSequence = 0; nextTouch = 0;

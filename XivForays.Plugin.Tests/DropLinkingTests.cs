@@ -84,7 +84,7 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void LootAfterANonPartyKillLinksToItWhenNoOwnOrPartyKillIsInTheWindow()
+    public void LootAfterANonPartyKillStaysOpenWithThatKillAsItsCandidate()
     {
         var linker = new DropLinker();
         var sent = new List<Observation>();
@@ -95,9 +95,9 @@ public class DropLinkingTests
         Assert.Equal((byte)3, sent[1].DefeatBy);
         Assert.Equal(Track, sent[1].EnemyTrackId); // the enemy is looked up exactly as for party kills
         var loot = sent[2];
-        Assert.Equal(Track, loot.DefeatTrackId);
-        Assert.Equal(200u, loot.DefeatAgeMs);
-        Assert.Equal((byte)3, loot.DefeatBy);
+        Assert.Null(loot.DefeatTrackId);
+        Assert.Null(loot.DefeatBy);
+        Assert.Equal((1, (byte?)HitProof.NoCapture), (loot.ExpLinkCandidates!.Value, loot.HitProof));
     }
 
     [Theory]
@@ -722,5 +722,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(47, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(48, ContextRules.CaptureRevision);
 }

@@ -603,7 +603,8 @@ internal sealed partial class ForaySignalModule(
     {
         var target = ForayZones.IsOccultCrescent(loot.TerritoryId) ? targets.Target : null;
         var distance = target == null ? float.MaxValue : Vector3.Distance(target.Position, playerPosition);
-        loot = PacketLootRecords.StampPotCoffer(loot, target?.GameObjectId, target?.BaseId ?? 0, distance, ledger);
+        loot = PacketLootRecords.StampPotCoffer(loot, target?.GameObjectId, target?.BaseId ?? 0, distance, ledger,
+            entity => objects.SearchByEntityId(entity)?.BaseId);
         return target is { BaseId: not 0 } && ClassifyTreasure(target).Kind == 1
             ? PacketLootRecords.StampFieldCoffer(loot, target.GameObjectId, distance, ledger)
             : loot;

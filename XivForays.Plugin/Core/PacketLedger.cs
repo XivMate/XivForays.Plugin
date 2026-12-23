@@ -19,6 +19,8 @@ internal sealed record PacketLink(long PacketSeq, long PacketTickUs, LinkVerdict
     [JsonIgnore] internal LedgerFate[] Fates { get; init; } = [];
     /// <summary>Kind 4 only: the death packet directly before the award in capture order, within the ownership span.</summary>
     internal long? OrderDeathSeq { get; init; }
+    /// <summary>The evidence of the only death in the span, whether or not it could own the award.</summary>
+    internal HitProof Proof { get; init; }
 }
 
 internal sealed record KettleAmount(AmountKind Kind, int? Amount, KettleWhy Why, int Yield, int Bar, uint A5,
@@ -44,6 +46,8 @@ internal sealed record LedgerEntry(long SessionId, long Seq, long TickUs, uint C
     internal bool Gap { get; init; }
     /// <summary>An Occult Crescent payout packet (517), which gives the amount before the item.</summary>
     internal bool OccultPay { get; init; }
+    /// <summary>A death packet: whether this enemy can have paid the player.</summary>
+    internal HitProof Proof { get; init; }
     /// <summary>The item of an award packet 517.</summary>
     internal uint AwardItem => OccultPay ? A3 : A2;
 }
@@ -74,6 +78,7 @@ internal sealed partial class PacketLedger
     private PacketPathWhy why;
     private readonly List<(Guid Visit, long TickUs, uint Id)> fateEnds = [];
     private readonly List<(long Seq, long TickUs, uint Entity)> openings = [];
+    private readonly List<(long TickUs, uint Object, bool Own)> openers = [];
     private readonly List<JobExp> jobExp = [];
 
     /// <summary>Recent FATE end packets (2357) kept for loot rows, at most this many (job 1508P).</summary>
@@ -143,6 +148,7 @@ internal sealed partial class PacketLedger
         if (entries.Count > 0) SettleCore(newestTick, true, reason);
         entries.Clear();
         openings.Clear();
+        openers.Clear();
         jobExp.Clear();
         pairedPackets.Clear();
         pairedNotices.Clear();
@@ -184,6 +190,20 @@ internal sealed partial class PacketLedger
         openings.Add((seq, tickUs, entity));
     });
 
+    /// <summary>
+    /// The server's message that a player has used an object: the entity is the player, the target the object. Recorded beside
+    /// 168 of 168 own coffer openings with loot, and with another player for every stranger's opening that had one.
+    /// </summary>
+    public static bool IsUse(uint category, uint a1, uint a2) => category == 3 && a1 == 0 && a2 == 21;
+
+    public void NoteUse(long tickUs, uint used, bool own) => Guard(() =>
+    {
+        if (path != PacketPath.On || used is 0 or 0xE0000000) return;
+        openers.RemoveAll(o => OlderThan(tickUs, o.TickUs, KeepUs));
+        if (openers.Count == 64) openers.RemoveAt(0);
+        openers.Add((tickUs, used, own));
+    });
+
     /// <summary>The server's phantom job EXP message: job, amount, bonus percent. Row 10953 repeats the three numbers.</summary>
     public static bool IsJobExp(uint category, uint a1, uint a2) => category == 109 && (a1 & 0xFFFF0000) == 0x80040000 && a2 == 3;
 
@@ -200,12 +220,13 @@ internal sealed partial class PacketLedger
     private bool AcceptsRow(uint row) =>
         AcceptsNotice(row) || LogNotices.IsOccultPayRow(row) && ForayZones.IsOccultCrescent(territory);
 
-    public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6) => Guard(() =>
+    public void Add(long seq, long tickUs, uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
+        HitProof proof = HitProof.NotAsked) => Guard(() =>
     {
         if (path != PacketPath.On || !AcceptsPacket(category, a1, a2)) return;
         var entry = new LedgerEntry(CaptureKey.SessionId, seq, tickUs, category, a1, a2, a3, a4, a5, a6)
         {
-            Entity = entity,
+            Entity = entity, Proof = proof,
             OccultPay = category == 517 && LogNotices.IsOccultPayRow(a1) && ForayZones.IsOccultCrescent(territory)
         };
         if (category == 2357) NoteFateEnd(tickUs, a1);

@@ -27,6 +27,8 @@ public sealed partial class OccultPayTests
         public float CofferDistance { get; init; } = 2f;
         public uint CofferBase { get; init; }
         public uint? FateCandidate { get; init; }
+        /// <summary>The base id of the objects around, by entity id. The target needs none.</summary>
+        public Dictionary<uint, uint> Objects { get; } = [];
 
         public Rig(uint zone = ForayZones.SouthHorn)
         {
@@ -34,9 +36,10 @@ public sealed partial class OccultPayTests
             Ledger.EnsureScope(Visit, zone, 1);
         }
 
-        public long Packet(long us, uint category, uint a1, uint a2 = 0, uint a3 = 0, uint entity = Me)
+        public long Packet(long us, uint category, uint a1, uint a2 = 0, uint a3 = 0, uint entity = Me,
+            HitProof proof = HitProof.NotAsked)
         {
-            Ledger.Add(++seq, us, entity, category, a1, a2, a3, 0, 0, 0);
+            Ledger.Add(++seq, us, entity, category, a1, a2, a3, 0, 0, 0, proof);
             return seq;
         }
 
@@ -52,6 +55,12 @@ public sealed partial class OccultPayTests
         {
             Assert.True(PacketLedger.IsOpening(413, 16, 32));
             Ledger.NoteOpening(++seq, us, entity);
+        }
+
+        public void Use(long us, uint entity, bool own = true)
+        {
+            Assert.True(PacketLedger.IsUse(3, 0, 21));
+            Ledger.NoteUse(us, entity, own);
         }
 
         public void Defeat(long us, Guid? track = null, ObjectCategory by = ObjectCategory.Self)
@@ -74,7 +83,8 @@ public sealed partial class OccultPayTests
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
                 record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasOwnDefeatCandidate(record));
-                record = PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger);
+                record = PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger,
+                    entity => Objects.TryGetValue(entity, out var id) ? id : null);
                 if (CofferBase == 0)
                     record = PacketLootRecords.StampFieldCoffer(record, Coffer, CofferDistance, Ledger);
                 Linker.Loot(record, FateCandidate, Send);

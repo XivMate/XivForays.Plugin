@@ -58,7 +58,8 @@ public sealed partial class OccultPayTests
         AllFromCoffer(loot, PotEntity);
     }
 
-    // The gold pot coffer of the same day, opening packet and ticks as captured.
+    // The gold pot coffer of the same day, opening, use message and ticks as captured. No target is given: the captures only
+    // sample it once a frame, which does not show it at the lines.
     [Theory]
     [InlineData(ForayZones.SouthHorn, 45043u, 45044u, 2014741u)]
     [InlineData(ForayZones.NorthHorn, 51975u, 51976u, 2014741u)] // the North's silver ID is a fixture
@@ -67,7 +68,8 @@ public sealed partial class OccultPayTests
     [InlineData(ForayZones.NorthHorn, 51975u, 51976u, 2012936u)]
     public void TheCapturedGoldPotCofferIsNamedInBothHorns(uint zone, uint silver, uint gold, uint coffer)
     {
-        var rig = new Rig(zone) { Coffer = 1073751406, CofferBase = coffer };
+        var rig = new Rig(zone);
+        rig.Objects[1073751406] = coffer;
         rig.Packet(1031622646, 517, 1232, 41771);
         rig.Packet(1031628100, 517, 1233, 41772, 4);
         rig.Packet(1031628667, 517, 1233, 41761, 4);
@@ -76,6 +78,7 @@ public sealed partial class OccultPayTests
         rig.Packet(1031628890, 517, 11395, gold, 1600);
         rig.Packet(1031628925, 517, 4592, 1600, gold);
         rig.Opening(1031629270, 1073751406);
+        rig.Use(1031629789, 1073751406);
         rig.Row(1031637638, 1232, 41771, 0);
         rig.Row(1031655776, 1233, 41772, 4);
         rig.Row(1031656018, 1233, 41761, 4);
@@ -84,6 +87,69 @@ public sealed partial class OccultPayTests
         var loot = rig.Finish(1031656070);
         Assert.Equal(5, loot.Length);
         AllFromCoffer(loot, 1073751406);
+    }
+
+    // North Horn, 23 Dec 2026 at 16:53:30, on the build before this rule: every pickup was recorded and none named the coffer.
+    // Zone, coffer, items, amounts, award and line ticks are the stored records'. Neither the target nor the packets behind the
+    // awards were stored: the opening is in the combat log, its tick and the use message are placed as captured at 14:42:23.
+    private static Observation[] NorthPot(Action<Rig> use, ulong? target = null, uint? coffer = 2014743)
+    {
+        const uint entity = 1073756708;
+        var rig = new Rig(ForayZones.NorthHorn) { Coffer = target, CofferBase = target == null ? 0 : 2014743u, CofferDistance = 0.9f };
+        if (coffer is { } id)
+            rig.Objects[entity] = id;
+        rig.Packet(2773939062, 517, 1232, 41771);
+        rig.Packet(2773939642, 517, 1232, 41772);
+        rig.Packet(2773939681, 517, 1232, 41760);
+        rig.Packet(2773939712, 517, 4592, 100, 51975);
+        rig.Packet(2773939748, 517, 4592, 160, 51976);
+        rig.Opening(2773940093, entity);
+        use(rig);
+        rig.Row(2773947589, 1232, 41771, 0);
+        rig.Row(2773950464, 1232, 41772, 0);
+        rig.Row(2773950579, 1232, 41760, 0);
+        rig.Row(2773950640, 4592, 100, 51975, 0, 0, 0);
+        rig.Row(2773950662, 4592, 160, 51976, 0, 0, 0);
+        var loot = rig.Finish(2773950679);
+        Assert.Equal(new (uint?, uint?)[] { (41771, 1), (41772, 1), (41760, 1), (51975, 100), (51976, 160) },
+            loot.Select(o => (o.GameId, o.Quantity)));
+        return loot;
+    }
+
+    [Fact]
+    public void ThePotCofferOf165330IsNamedWithoutATarget()
+    {
+        var loot = NorthPot(rig => rig.Use(2773940612, 1073756708));
+        AllFromCoffer(loot, 1073756708);
+        Assert.All(loot, o => Assert.Equal((byte)CofferProof.Used, o.CofferProof));
+    }
+
+    [Fact]
+    public void WithoutTheUseMessageTheTargetStillNamesIt()
+    {
+        var loot = NorthPot(_ => { }, 1073756708);
+        AllFromCoffer(loot, 1073756708);
+        Assert.All(loot, o => Assert.Equal((byte)CofferProof.Target, o.CofferProof));
+    }
+
+    [Theory]
+    [InlineData("nothing", CofferProof.NotSeen)] // as the game of 16:53:30 looked to the build before
+    [InlineData("stranger", CofferProof.Stranger)]
+    [InlineData("stranger, targeted", CofferProof.Stranger)]
+    [InlineData("another object", CofferProof.NotSeen)]
+    [InlineData("long before", CofferProof.NotSeen)]
+    [InlineData("gone", CofferProof.NotSeen)]
+    [InlineData("ordinary coffer", CofferProof.NotSeen)]
+    public void ADoubtAboutWhoOpenedThePotLeavesItOpenAndSaysWhy(string doubt, object why)
+    {
+        var loot = NorthPot(rig =>
+        {
+            if (doubt == "nothing") return;
+            rig.Use(doubt == "long before" ? 2773740000 : 2773940612, doubt == "another object" ? 1073756709u : 1073756708u,
+                !doubt.StartsWith("stranger"));
+        }, doubt == "stranger, targeted" ? 1073756708ul : null, doubt == "gone" ? null : doubt == "ordinary coffer" ? 1830u : 2014743u);
+        NoneFromCoffer(loot);
+        Assert.All(loot, o => Assert.Equal((byte)(CofferProof)why, o.CofferProof));
     }
 
     [Theory]

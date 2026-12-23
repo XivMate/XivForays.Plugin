@@ -369,11 +369,19 @@ earlier builds. No North Horn recording was available.
   leaves them out. The server then sends the coffer's opening (ActorControl 413, 16, 32), which names the coffer object:
   items, silver, gold, opening, all within 6.6 ms in the captured one. The combat logs show that opening in the same
   message as the coffer's gil for 62 of 62 coffers in both Horns. Such a pickup takes `lootSource=4` and `objectId` when the opening
-  follows within 20 ms, the opened object is the current target within 10 yalms and is a pot or carrot coffer, no other
+  follows within 20 ms, the player opened it (next entry) and it is a pot or carrot coffer, no other
   object opens and no other payout lies in those 20 ms, and the award's 150 ms span holds no death and no paying FATE.
   Its packet fields stay. A pickup of such a block that misses one of these keeps `lootSource=0` and goes to no kill, FATE
   or engagement. A kill's gold awarded before or after the block is not part of it. Kind 29 lists the pickups that name
   its coffer, and the gil, which still gets no source.
+- **Who opened the coffer (capture revision 48).** ActorControl 3 with values 0 and 21 has the player as its entity and the used
+  object as its target. In the captures since 1 Dec 2026 it came with 168 of 168 own openings that gave loot, at most 58 ms
+  after the opening and 167 times before the first item line, and it named another player for all 40 strangers' openings
+  that carried it. A message that names only somebody else refuses the coffer. Without any message the current target within
+  10 yalms still counts, as before. A pickup on 23 Dec 2026 showed that the target alone is not enough: nothing else was
+  missing, and no pickup named the coffer. `cofferProof` keeps the reason: 1 used by the player, 2 target, and left open:
+  3 used by somebody else, 4 neither seen (or the object is no such coffer or cannot be read), 5 another opening or payout in
+  the same moment, 6 the line fits several awards, 7 a kill or FATE can have paid.
 - **Field coffers with award packets (capture revision 46).** Recorded on 23 Dec 2026 in the North Horn: a silver field coffer
   paid 160, 160 and 100 obols with award packets. No packet names a field coffer. A pickup takes `lootSource=4` and
   `objectId` when a field coffer is the current target within 10 yalms at the row and nothing else can have paid: silver or
@@ -402,7 +410,29 @@ earlier builds. No North Horn recording was available.
 - **Item lines of a FATE (capture revision 47).** Rows 2071 and 2072 come from FATEs only and have no award packet. They take
   `lootSource=2` and `fateRewardId` by the FATE id rule for these rows below, whatever died before them. They stay open
   when two FATEs have an end packet in the span, or when `fateRewardCandidateId` or the FATE table names another FATE. Recorded:
-  North Horn FATE 2073, end packet 129 ms before the line, another player's kill 1.3 s before it.
+  North Horn FATE 2073, end packet 129 ms before the line, another player's kill 1.3 s before it. From capture revision 48 the
+  FATEs of an open line with several end packets are in `pktFateIds`.
+
+### Only an enemy that was hit can pay (capture revision 48)
+
+In every zone a pickup (kind 9) names a dead enemy only with proof that the player or the party had a part in that very enemy's
+death. `hitProof` holds it:
+
+| Value | Meaning |
+|---|---|
+| 1 | The player, a party member or a pet of theirs damaged it |
+| 2 | Its own attack on one of them came back to it as damage (`Param4 & 0x80`). Such damage stays out of `dmgOwn` and `dmgParty` |
+| 3 | Its death packet names one of them as the killer, or their pet, or, without packets, the defeat line does |
+| 4 | Open: the whole fight was seen and only others hit it |
+| 5 | Open: it was first seen hit after its fight had begun, or no hit on it was seen |
+| 6 | Open: the party list or the maker of a hit was not readable, or one of them acted on it without visible damage |
+| 7 | Open: hits or packets were not being read |
+
+The first that fits is written. With 4 to 7 the pickup keeps `pktCandidates` and `pktOrderDeathSeq`, has verdict 5 and no owner.
+The value is absent when no single death was in question. EXP, chain and light records keep their own rules. Replayed over
+758 recorded links since 1 Dec 2026 with the party list rebuilt from the logs: 475 hit, 268 reflected, 14 killer, 1 refused
+(a stranger's kill 94 ms before the player's own coffer). The reflected marker is blanked in the captures, so there it was read
+from the attack's own reflect effect.
 
 ### Occult Crescent collector capture (capture revision 39)
 
@@ -1117,6 +1147,8 @@ New nullable fields, omitted when absent:
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
 | `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
 | `dropAnswer` | Kind 9, Southern Front fragments, memories and clusters from revision 41: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. |
+| `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
+| `cofferProof` | Kind 9, Occult Crescent, from revision 48: why a pot or carrot coffer was named (1, 2) or not (3 to 7). |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
 | `pktFateTicksUs`, `pktFateCategories`, `pktFateIds`, `pktFateStates` | Parallel numeric arrays in exactly the order of `pktFateSeqs`: hook-entry ticks in microseconds (`long`), packet categories 2353 or 2357 (`ushort`), game-defined FATE IDs from a1 (`uint`) and raw, undecoded states from a2 (`uint`). Absent when there is no FATE evidence; never runtime entities or FATE names |
 | `activeRelicQuests` | [Open relic quest IDs](#quest-context) on own and party defeat notices and local pickups. The only quest field on these records from revision 27. Older rows can also contain `journalQuests` with steps. |

@@ -20,7 +20,7 @@ public partial class PayloadPrivacyTests
     private const string FateFields = "gameId x y z radius startedAt state progress ";
     private const string Packet = "pktSeq pktTickUs pktVerdict pktOwnerSeq pktOrderDeathSeq pktCandidates[] pktCandidateTicksUs[] " +
         "pktFateSeqs[] pktFateTicksUs[] pktFateCategories[] pktFateIds[] pktFateStates[] pktBalance pktAmbiguous pktChainNumber pktChainSecondsX100 " +
-        "dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy ";
+        "hitProof dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy ";
     private const string Notice = "noticeRow noticeOrdinal chainNumber chainAgeMs ";
     private const string Recorder = "playerX playerY playerZ partyWithin30 partyTotal ";
     private const string Burst = "burstLevelChanged burstUnsynced burstOwnKo burstIncompleteRoster burstIncompleteWindow ";
@@ -54,7 +54,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.FateStarted or ObservationKind.FateUpdated or ObservationKind.FateDisappeared => FateFields,
             ObservationKind.FateEnded => FateFields + "outcome outcomeInferred durationSeconds",
             ObservationKind.Loot => Recorder + Notice + Link + Packet + "gameId objectId quantity activeRelicQuests[] lootKillChainNumber lootChainTierCrossed " +
-                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice dropAnswer",
+                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof dropAnswer",
             ObservationKind.Chain => Notice + Link + Packet + "chainEvent chainEndCause chainSecondsLeft gameId",
             ObservationKind.Treasure => "gameId objectId treasureKind treasureGrade x y z",
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",

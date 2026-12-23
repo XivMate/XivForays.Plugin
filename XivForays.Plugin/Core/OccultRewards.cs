@@ -163,7 +163,8 @@ internal sealed class OccultRewards
 
     // The caller pins defeats at receipt and waits for the forward half of the end window.
     // killsKnown: false when several or missing defeats rule out any answer that rests on the kill notices.
-    public Observation Decide(Observation open, long? defeatPacketSeq = null, bool killsKnown = true)
+    // ownKill: the sole defeat notice names the player or the party. Without an award packet only that can prove a kill.
+    public Observation Decide(Observation open, long? defeatPacketSeq = null, bool killsKnown = true, bool ownKill = true)
     {
         if (open.LootSource == (byte)LootSource.Coffer || open.CofferUnclear)
             return open;
@@ -237,7 +238,10 @@ internal sealed class OccultRewards
         var ownerless = open.PktSeq != null && open.PktOwnerSeq == null;
         if (killsKnown && open.ExpLinkCandidates == 1 && ce.Count == 0 && !pay && !eventAward && !ownerless &&
             !(open.PktOwnerSeq is { } death && defeatPacketSeq is { } known && death != known))
-            return open with { LootSource = (byte)LootSource.Enemy, ExpLinkMethod = (byte)ExpLinkMethod.SoleCandidate };
+            return open.PktOwnerSeq == null && !ownKill ? open with { HitProof = (byte)HitProof.NoCapture } : open with
+            {
+                HitProof = open.HitProof ?? (open.PktOwnerSeq == null ? (byte)HitProof.Killer : null),
+                LootSource = (byte)LootSource.Enemy, ExpLinkMethod = (byte)ExpLinkMethod.SoleCandidate };
         return open;
     }
 }

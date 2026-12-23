@@ -65,6 +65,10 @@ internal sealed partial class PacketLedger
         var verdict = deaths.Length > 1 ? LinkVerdict.GroupedSeveralDeaths : deaths.Length == 1 ?
             (fates.Length == 0 || kind == 4 && !(packet.OccultPay && fates.Any(f => PaysOut(f.Category, f.State))) ? LinkVerdict.Linked : LinkVerdict.GroupedDeathAndFate) :
             fates.Length > 0 ? LinkVerdict.FateAssociated : LinkVerdict.Open;
+        // An enemy that neither the player nor the party hit or killed gave them no item, silver or gold. The award stays open
+        // and the death stays listed as its candidate. Chain, EXP and light keep their own rules.
+        var proof = kind == 4 && deaths.Length == 1 ? deaths[0].Proof : HitProof.NotAsked;
+        if (verdict == LinkVerdict.Linked && !HitRule.Links(proof)) verdict = LinkVerdict.Open;
         completeCandidates[packet.Seq] = deaths.Select(e => e.Seq).ToArray();
         // Kind 4 (item award 517 of a kill drop): exactly one death in the span owns it even when a FATE broadcast (2353, 2357)
         // is also in the span (the FATE packets stay listed); chain, EXP and kettle awards keep GroupedDeathAndFate.
@@ -79,7 +83,7 @@ internal sealed partial class PacketLedger
         links[packet.Seq] = new PacketLink(packet.Seq, packet.TickUs, verdict,
             verdict == LinkVerdict.Linked ? deaths[0].Seq : null, deaths.Take(8).Select(e => e.Seq).ToArray(),
             fates.Select(f => f.Seq).ToArray(), false)
-        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates, OrderDeathSeq = orderDeath };
+        { OwnerDeathEntity = verdict == LinkVerdict.Linked ? deaths[0].Entity : null, Fates = fates, OrderDeathSeq = orderDeath, Proof = proof };
         // Kind 4 never consumes a death: several award lines of one kill (crystal, logogram) all link to it.
         if (verdict == LinkVerdict.Linked && kind != 4) consumed.Add((deaths[0].Seq, kind));
     }
@@ -391,12 +395,22 @@ internal sealed partial class PacketLedger
     /// <summary>The awards of a pot coffer and its opening lie this close together (recorded: up to 6.6 ms).</summary>
     internal const long CofferBlockUs = 20_000;
 
+    /// <summary>The use message comes this close to the opening (recorded: at most 58 ms).</summary>
+    private const long UseUs = 100_000;
+
+    // True: the player opened it. False: only somebody else did. Null: no message names anybody.
+    private bool? OwnUse(uint coffer, long openingUs)
+    {
+        var uses = openers.FindAll(o => o.Object == coffer && Math.Abs((decimal)o.TickUs - openingUs) <= UseUs);
+        return uses.Count == 0 ? null : uses.Exists(o => o.Own);
+    }
+
     /// <summary>
     /// The object whose opening closes the award block this packet is in: items, silver, gold, then the opening. Null when it
     /// is in no such block, so a kill's gold in front of it is not. <c>Only</c> is false when another payout or another
     /// opened object lies in the same span.
     /// </summary>
-    internal (uint Entity, bool Only, uint Amount)? CofferBlockOf(long packetSeq)
+    internal (uint Entity, bool Only, uint Amount, bool? Own)? CofferBlockOf(long packetSeq)
     {
         lock (gate)
         {
@@ -413,7 +427,8 @@ internal sealed partial class PacketLedger
                     continue;
                 return (opening.Entity, pays.Length == 2 && openings.All(o =>
                     o.Entity == opening.Entity || Math.Abs((decimal)o.TickUs - opening.TickUs) > CofferBlockUs),
-                    award.OccultPay ? award.A2 : award.A1 == 1233 ? award.A3 : 1);
+                    award.OccultPay ? award.A2 : award.A1 == 1233 ? award.A3 : 1,
+                    OwnUse(opening.Entity, opening.TickUs));
             }
             return null;
         }

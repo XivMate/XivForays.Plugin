@@ -23,6 +23,7 @@ internal static class PacketStamp
             PktVerdict = link == null ? null : (byte)link.Verdict, PktOwnerSeq = link?.OwnerDeathSeq,
             PktCandidates = link is { CandidateDeathSeqs.Length: > 0 } ? (long[])link.CandidateDeathSeqs.Clone() : null,
             PktOrderDeathSeq = link?.OrderDeathSeq,
+            HitProof = link is { Proof: not HitProof.NotAsked } ? (byte)link.Proof : null,
             PktCandidateTicksUs = link is { CandidateDeathSeqs.Length: > 0 }
                 ? link.CandidateDeathSeqs.Select(seq => ledger.DeathOf(seq)!.TickUs).ToArray() : null,
             PktFateSeqs = fates?.Select(f => f.Seq).ToArray(),
@@ -54,7 +55,8 @@ internal static class PacketStamp
             record = record with { LootSource = null, EncounterId = null };
         record = path == PacketPath.On
             ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null }
-            : Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why };
+            : Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why,
+                HitProof = record.HitProof };
         if (!ForayZones.IsBozjaField(record.TerritoryId)) return record;
         if (record.Kind == ObservationKind.Loot) return BozjaPickups.AtEnqueue(record);
         if (path != PacketPath.On && record.Kind == ObservationKind.SelfDefeat &&
@@ -82,7 +84,7 @@ internal static class PacketStamp
     public static Observation Clear(Observation record) => record with
     {
         KillerInParty = null, KillerFromNotice = null, DropAnswer = null, LinkKind = null, LinkRule = null, LinkTable = null, FieldLootDeath = null,
-        PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
+        HitProof = null, PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,
         PktBalance = null, PktChainNumber = null, PktChainSecondsX100 = null,
