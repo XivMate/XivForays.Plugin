@@ -657,8 +657,8 @@ come from the coffers that a won fight leaves, never from the kill that happens 
 - **6, a raid coffer:** `lootSource=6` with `fightPlaceId` (PlaceName row of the arena), `fightEndAgeMs`, and the coffer: `objectId`
   when one is in reach, `cofferCandidates` when several are. The coffer's kind 11 record has the same `objectId`. All of this must hold:
   1. The item row is 1232 or 1233, the packets are read, and no award packet (ActorControl 517) of the item came in the 5 s before it.
-     A kill's item has one. In the recorder files of 23 December all 66 items outside the raids had one, and the 8 from raid
-     coffers had none: the server sends message 773 with the item instead, straight behind the opening of the coffer (message 256).
+     A kill's item has one. The recorder files of 23 December hold 66 such awards outside the raids and no message 773 there. The 8
+     items from raid coffers had no award: the server sends message 773 with the item instead, straight behind the opening of the coffer (message 256).
      The plugin does not read those two messages, so the missing 517 stands in for them.
   2. At least one coffer stands within 10 yalms, and every coffer in reach belongs to the same fight.
   3. A coffer belongs to the fight won last when it was first seen: before the next arena was sealed, and within 30 s of the end or
