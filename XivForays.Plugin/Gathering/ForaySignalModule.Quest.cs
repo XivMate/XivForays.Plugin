@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Chat;
@@ -17,6 +19,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
@@ -41,10 +44,17 @@ internal sealed partial class ForaySignalModule
     private Guid questVisit;
     private int questRecordingVersion;
     private long lastQuestPoll;
-    private HashSet<string>? npcSpeakerNames;
+    private Task<GameLines>? gameLines;
+    private CancellationTokenSource gameLinesStop = new();
 
     private void StartQuestCapture()
     {
+        if (gameLinesStop.IsCancellationRequested)
+        {
+            gameLinesStop = new CancellationTokenSource();
+            if (gameLines is not { IsCompletedSuccessfully: true })
+                gameLines = null;
+        }
         chatGui.ChatMessage += OnQuestChat;
         addonLifecycle.RegisterListener(AddonEvent.PostSetup, InteractionAddons, OnQuestInteractionAddon);
         addonLifecycle.RegisterListener(AddonEvent.PostDraw, DialogueAddons, OnQuestDialogueAddon);
@@ -53,10 +63,13 @@ internal sealed partial class ForaySignalModule
         addonLifecycle.RegisterListener(AddonEvent.PostHide, DialogueAddons, ResetQuestDialogueLine);
         addonLifecycle.RegisterListener(AddonEvent.PreFinalize, DialogueAddons, ResetQuestDialogueLine);
         framework.Update += QuestTick;
+        // The whole quest sheet: read before the first drop asks for it on the game thread.
+        _ = Task.Run(() => relicQuests.Value);
     }
 
     private void StopQuestCapture()
     {
+        StopStep(gameLinesStop.Cancel);
         StopStep(() => framework.Update -= QuestTick);
         StopStep(() => chatGui.ChatMessage -= OnQuestChat);
         StopStep(() => addonLifecycle.UnregisterListener(OnQuestInteractionAddon, OnQuestDialogueAddon, ResetQuestDialogueLine));
@@ -96,6 +109,12 @@ internal sealed partial class ForaySignalModule
             ClearQuestScope();
             questVisit = forayService.VisitId;
             questRecordingVersion = forayService.RecordingVersion;
+            // Once per load, off the game thread. Until it is done, no line is stored.
+            if (gameLines == null)
+            {
+                var stop = gameLinesStop.Token;
+                gameLines = Task.Run(() => GameLines.Load(data.GameData, stop));
+            }
         }
         return player;
     }
@@ -223,7 +242,7 @@ internal sealed partial class ForaySignalModule
         {
             if (!data.GetExcelSheet<JournalGenre>().TryGetRow(BozjaJournal.ResistanceWeaponsGenre, out _))
                 return null;
-            return BozjaJournal.RelicQuests(data.GetExcelSheet<Quest>()
+            return BozjaJournal.RelicQuests(new ExcelModule(data.GameData).GetSheet<Quest>()
                 .Select(row => (row.RowId, row.JournalGenre.RowId, row.SortKey)));
         }
         catch (Exception)
@@ -455,25 +474,22 @@ internal sealed partial class ForaySignalModule
             .Select(actor => actor.Name.TextValue).ToArray();
         if (string.Equals(speaker, localName, StringComparison.OrdinalIgnoreCase) ||
             otherNames.Contains(speaker, StringComparer.OrdinalIgnoreCase) ||
-            speaker.Length != 0 && !QuestCapture.KnownSpeaker(speaker, NpcSpeakerNames()))
+            gameLines is not { IsCompletedSuccessfully: true, Result: var known } ||
+            speaker.Length != 0 && !QuestCapture.KnownSpeaker(speaker, known.Speakers))
             return;
 
-        var redacted = QuestCapture.Redact(text, localName, otherNames);
-        if (!questDialogue.Accept((speaker, redacted, channel), Environment.TickCount64))
+        // The whole line is compared in memory only.
+        if (!questDialogue.Accept((speaker, text, channel), Environment.TickCount64))
             return;
         var target = targets.Target;
         observations.Record(QuestContext(player) with
         {
             Kind = ObservationKind.Dialogue, DialogueChannel = (byte)channel,
             DialogueSpeaker = speaker.Length == 0 ? null : QuestCapture.CapDialogue(speaker),
-            DialogueText = QuestCapture.CapDialogue(redacted),
+            DialogueText = known.Storable(text, localName),
             ObjectId = target != null && !IsPlayerTarget(target) && IsInteractionObject(target) ? target.GameObjectId : null
         });
     }
-
-    private HashSet<string> NpcSpeakerNames() => npcSpeakerNames ??= QuestCapture.SpeakerNames(
-        data.GetExcelSheet<ENpcResident>().Select(row => row.Singular.ExtractText())
-            .Concat(data.GetExcelSheet<BNpcName>().Select(row => row.Singular.ExtractText())));
 
     private static bool HasPlayerLink(ReadOnlySpan<byte> text) =>
         !text.IsEmpty && SeString.Parse(text).Payloads.Any(payload => payload is PlayerPayload);
