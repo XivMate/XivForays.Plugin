@@ -57,14 +57,10 @@ internal static class ForayZones
     public static bool IsBozjaField(uint territory) => territory is BozjanSouthernFront or Zadnor;
 
     /// <summary>
-    /// Fields that combine a spawn catalogue with live observations: the two Bozja fields and
-    /// Occult Crescent South Horn (development builds only).
+    /// Fields that combine a spawn catalogue with live observations: the two Bozja fields and the two
+    /// Occult Crescent fields. Overlay only.
     /// </summary>
-    public static bool IsLiveCatalogueField(uint territory) => IsBozjaField(territory)
-#if XIVFORAYS_DEV
-        || territory == SouthHorn
-#endif
-        ;
+    public static bool IsLiveCatalogueField(uint territory) => IsBozjaField(territory) || IsOccultCrescent(territory);
 
     public static bool IsOccultCrescent(uint territory) => territory is SouthHorn or NorthHorn;
 

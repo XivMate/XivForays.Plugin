@@ -238,13 +238,11 @@ internal static class CoverageParser
             if (!root.TryGetProperty("territoryId", out var territory) || territory.ValueKind != JsonValueKind.Number ||
                 !territory.TryGetUInt32(out var territoryId) || territoryId != expectedTerritory)
                 return Fail("wrong zone", out error);
-            // South Horn can supply area rows separately. Both arrays share the row limit and key set.
+            // The Occult Crescent can supply area rows separately. Both arrays share the row limit and key set.
             var hasRows = root.TryGetProperty("rows", out var rows);
             JsonElement areas = default;
-#if XIVFORAYS_DEV
-            if (territoryId == ForayZones.SouthHorn)
+            if (ForayZones.IsOccultCrescent(territoryId))
                 root.TryGetProperty("areas", out areas);
-#endif
             var hasAreas = areas.ValueKind == JsonValueKind.Array;
             if ((!hasRows && !hasAreas) || (hasRows && rows.ValueKind != JsonValueKind.Array))
                 return Fail("no rows", out error);
@@ -272,10 +270,8 @@ internal static class CoverageParser
                 var areaSize = Num(row, "areaSize");
                 var rank = Str(row, "rank");
                 var area = fromAreas || row.TryGetProperty("area", out var flag) && flag.ValueKind == JsonValueKind.True;
-#if XIVFORAYS_DEV
-                if (territoryId == ForayZones.SouthHorn && areaSize == 64 && rank == "Seen in ACT")
+                if (ForayZones.IsOccultCrescent(territoryId) && areaSize == 64 && rank == "Seen in ACT")
                     area = true;
-#endif
                 var unplaced = ForayZones.IsLiveCatalogueField(territoryId) && !area && Str(row, "spawn") == "unseen" &&
                                Missing(row, "x") && Missing(row, "y") && Missing(row, "z");
                 if (!unplaced && (x == null || y == null || z == null))

@@ -160,11 +160,12 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   (520 to 527) clears field markers. No catalogue download runs there. Check that returning to the field
   starts with a clean visit.
 
-## South Horn coverage (development builds only)
+## Occult Crescent
 
-1. Enable the collector on South Horn (territory 1252, map 967). Check that it requests
-   `coverage-southhorn.json` or uses a valid local development file as in the Southern Front checks.
-   A friends build must make no South Horn request. Other map layers and North Horn remain unsupported.
+1. Enable the collector on South Horn (territory 1252, map 967) and North Horn (territory 1346, map 1135).
+   Check that it requests `coverage-southhorn.json` or `coverage-northhorn.json`. A development build can use a
+   valid local file as in the Southern Front checks. Other map layers remain unsupported.
+   While the server has no file, expect live markers only, no error text and one request about every three minutes.
 2. Check that **Seen in ACT** areas appear as 64 y areas in camp tooltips and hollow circles when
    zoomed in. Their centres must never get a pointer or world marker. Live enemies remain visible.
 3. Check a missing or empty catalogue, a failed refresh and a cached file awaiting validation.

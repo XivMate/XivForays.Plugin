@@ -539,13 +539,15 @@ internal static class OverlayZones
     /// <summary>The South Horn field map (territory 1252).</summary>
     public const uint SouthHornMap = 967;
 
+    /// <summary>The North Horn field map (territory 1346).</summary>
+    public const uint NorthHornMap = 1135;
+
     public static bool IsSupportedFieldMap(uint territory, uint mapId) => territory switch
     {
         ForayZones.BozjanSouthernFront => mapId == 606,
         ForayZones.Zadnor => mapId == 665,
-#if XIVFORAYS_DEV
         ForayZones.SouthHorn => mapId == SouthHornMap,
-#endif
+        ForayZones.NorthHorn => mapId == NorthHornMap,
         _ => ForayZones.IsEureka(territory) && mapId != 0 && !IsBaldesionArsenal(territory, mapId)
     };
 }

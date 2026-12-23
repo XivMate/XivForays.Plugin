@@ -12,7 +12,7 @@ What changes for you:
 - **Eureka.** Quest activity lists only the four Eureka quests.
 - **Enemy deaths near you** are recorded with the enemy type and whether you, your party or someone else made the kill, never who.
 - **Switching an area off** now also forgets what was seen there and was not sent yet. Switching it on again starts fresh.
-- **Collector overlay.** The game markers, map markers and window each have their own switch under General. If you had hidden the overlay, it may show again once.
+- **Collector overlay.** The game markers, map markers and window each have their own switch under General. If you had hidden the overlay, it may show again once. It now also works in South Horn and North Horn, showing what your own plugin sees.
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 

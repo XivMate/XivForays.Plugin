@@ -49,12 +49,9 @@ public class BozjaCampTests
     [InlineData(975u, 0.2501f, false)]
     [InlineData(920u, 1f, false)]
     [InlineData(763u, 0.25f, false)]
-#if XIVFORAYS_DEV
     [InlineData(ForayZones.SouthHorn, 0.25f, true)]
     [InlineData(ForayZones.SouthHorn, 0.2501f, false)]
-#else
-    [InlineData(ForayZones.SouthHorn, 0.25f, false)]
-#endif
+    [InlineData(ForayZones.NorthHorn, 0.25f, true)]
     public void OnlyCatalogueFieldsThroughDefaultZoomGroup(uint zone, float zoom, bool grouped) =>
         Assert.Equal(grouped, BozjaCamps.Grouped(zone, zoom));
 

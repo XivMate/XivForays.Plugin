@@ -578,6 +578,12 @@ public class CollectorOverlayTests
     [InlineData(ForayZones.DelubrumReginae, 606u, false)]
     [InlineData(ForayZones.DelubrumReginaeSavage, 665u, false)]
     [InlineData(ForayZones.SouthHorn, 1u, false)]
+    [InlineData(ForayZones.SouthHorn, 967u, true)]
+    [InlineData(ForayZones.SouthHorn, 1135u, false)]
+    [InlineData(ForayZones.NorthHorn, 1135u, true)]
+    [InlineData(ForayZones.NorthHorn, 967u, false)]
+    [InlineData(ForayZones.NorthHorn, 1136u, false)]
+    [InlineData(ForayZones.NorthHorn, 0u, false)]
     public void OnlySupportedFieldMapsRunTheOverlay(uint territory, uint map, bool expected) =>
         Assert.Equal(expected, OverlayZones.IsSupportedFieldMap(territory, map));
 
@@ -883,24 +889,24 @@ public class CoverageFeedTests
         }
     }
 
-#if XIVFORAYS_DEV
-    [Fact]
-    public void SouthHornUsesActAreasOnTheMapWithoutGuidingToTheirCentres()
+    [Theory]
+    [InlineData(ForayZones.SouthHorn, "southhorn")]
+    [InlineData(ForayZones.NorthHorn, "northhorn")]
+    public void OccultCrescentUsesActAreasOnTheMapWithoutGuidingToTheirCentres(uint zone, string slug)
     {
-        const uint zone = ForayZones.SouthHorn;
-        var body = """
-            {"schemaVersion":"1.0","territoryId":1252,"rows":[
+        var body = System.Text.Encoding.UTF8.GetBytes("""
+            {"schemaVersion":"1.0","territoryId":ZONE,"rows":[
               {"key":"1","bnpcId":1,"x":1,"y":2,"z":3,"spawn":"approximate","rank":"Seen in ACT","area":true,"areaSize":64},
               {"key":"2","bnpcId":2,"x":4,"y":5,"z":6,"rank":"Seen in ACT","areaSize":64}],
              "areas":[{"key":"3","bnpcId":3,"x":7,"y":8,"z":9,"rank":"Seen in ACT","areaSize":64}]}
-            """u8.ToArray();
+            """.Replace("ZONE", zone.ToString()));
         var fetcher = new FakeFetcher();
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, body, "1", null)));
         var store = new MemoryStore();
         var feed = new CoverageFeed(fetcher, store);
         Run(feed, 0, zone);
-        Assert.Equal("https://beta.xivforays.com/live/coverage-southhorn.json", Assert.Single(fetcher.Requests).Url);
-        Assert.Equal(body, store.Files["southhorn"].Body);
+        Assert.Equal("https://beta.xivforays.com/live/coverage-" + slug + ".json", Assert.Single(fetcher.Requests).Url);
+        Assert.Equal(body, store.Files[slug].Body);
         var session = new CollectorSession();
         session.SetSnapshot(feed.SnapshotForOverlay(2));
         Assert.False(LiveFieldMarkers.Applies(zone, session.Snapshot));
@@ -917,13 +923,14 @@ public class CoverageFeedTests
         });
     }
 
-    [Fact]
-    public void SouthHornUsesLiveTracksUntilTheCacheIsRevalidated()
+    [Theory]
+    [InlineData(ForayZones.SouthHorn, "southhorn")]
+    [InlineData(ForayZones.NorthHorn, "northhorn")]
+    public void OccultCrescentUsesLiveTracksUntilTheCacheIsRevalidated(uint zone, string slug)
     {
-        const uint zone = ForayZones.SouthHorn;
         var fetcher = new FakeFetcher();
         var store = new MemoryStore();
-        store.Files["southhorn"] = (Body(zone, "1"), "1", null);
+        store.Files[slug] = (Body(zone, "1"), "1", null);
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(503, null, null, null)));
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(304, null, null, null)));
         var feed = new CoverageFeed(fetcher, store);
@@ -948,6 +955,7 @@ public class CoverageFeedTests
         Assert.Same(cached, feed.SnapshotForOverlay(due));
         Assert.Null(feed.SnapshotForOverlay(due + 1));
     }
+#if XIVFORAYS_DEV
 
     [Fact]
     public void LocalFileTakesPrecedenceUntilRemovedWithoutChangingTheCache()
@@ -1249,9 +1257,8 @@ public class CoverageFeedTests
     [Theory]
     [InlineData(ForayZones.BozjanSouthernFront, "bozja")]
     [InlineData(ForayZones.Zadnor, "zadnor")]
-#if XIVFORAYS_DEV
     [InlineData(ForayZones.SouthHorn, "southhorn")]
-#endif
+    [InlineData(ForayZones.NorthHorn, "northhorn")]
     public void MissingCataloguePollsSlowlyAndRecovers(uint zone, string slug)
     {
         var fetcher = new FakeFetcher();
@@ -1278,7 +1285,7 @@ public class CoverageFeedTests
         Run(feed, 400_000, zone);
         Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
         Assert.Single(feed.Snapshot.Points);
-        Assert.Equal(zone == ForayZones.SouthHorn, LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(400_001)));
+        Assert.Equal(ForayZones.IsOccultCrescent(zone), LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(400_001)));
         Assert.Empty(feed.LastError);
     }
 
@@ -1286,10 +1293,6 @@ public class CoverageFeedTests
     [InlineData(0u)]
     [InlineData(ForayZones.DelubrumReginae)]
     [InlineData(ForayZones.DelubrumReginaeSavage)]
-    [InlineData(ForayZones.NorthHorn)]
-#if !XIVFORAYS_DEV
-    [InlineData(ForayZones.SouthHorn)]
-#endif
     public void UnsupportedZonesStartNoRequest(uint territory)
     {
         var fetcher = new FakeFetcher();

@@ -75,15 +75,17 @@ so its confirmations stay local for the visit.
 
 The four Eureka fields have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
-In the two Bozja fields and in Eureka without coverage, **Spawn point needed** means kill once and watch
+In the two Bozja fields, in the Occult Crescent and in Eureka without coverage, **Spawn point needed** means kill once and watch
 the respawn. A lavender question mark or amber diamond marks the spot. Once confirmed, a teal check and
 **Drop data needed** ask for many kills for the drop rate. Hover on the map or read the window for the
 full instructions. Without a catalogue, window rows show observations only and cannot be picked.
-In the Bozjan Southern Front and Zadnor, clocks without a spawn map show how long ago an enemy died,
-for example **died 2:15 ago**. In all six fields without a catalogue, the area map shows nearby enemies and the places
+In the Bozjan Southern Front, Zadnor and the Occult Crescent, clocks without a spawn map show how long ago an enemy died,
+for example **died 2:15 ago**. In every supported field without a catalogue, the area map shows nearby enemies and the places
 where you saw enemies die. **Pending respawn only** hides live enemies. The status boxes apply to catalogue rows.
 There are no empty points to show until a spawn map is available. The helper skips Castrum Lacus Litore,
-the Dalriada, Delubrum Reginae, the Baldesion Arsenal and the Occult Crescent.
+the Dalriada, Delubrum Reginae, the Baldesion Arsenal and the Forked Tower.
+
+South Horn and North Horn have no spawn map yet, so they show only what your own plugin sees.
 
 Live markers, timers and local confirmations use the existing recording scan. They need **Crowdsource data**
 and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your

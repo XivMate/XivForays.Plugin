@@ -82,12 +82,15 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     /// <summary>Keep the last good file for conditional requests even when the overlay needs live markers.</summary>
     public CoverageSnapshot? SnapshotForOverlay(long nowMs)
     {
+        var current = State == CoverageFeedState.Fresh;
 #if XIVFORAYS_DEV
-        if (territory == ForayZones.SouthHorn &&
-            (State is not (CoverageFeedState.Fresh or CoverageFeedState.LocalDev) ||
+        current |= State == CoverageFeedState.LocalDev;
+#endif
+        // The Occult Crescent shows live records rather than a catalogue that was not checked lately.
+        if (ForayZones.IsOccultCrescent(territory) &&
+            (!current ||
              LastCheckedMs is not { } at || nowMs - at > PollMs + PollJitterMs))
             return null;
-#endif
         return Snapshot;
     }
 
@@ -142,9 +145,8 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         ForayZones.EurekaHydatos => "hydatos",
         ForayZones.BozjanSouthernFront => "bozja",
         ForayZones.Zadnor => "zadnor",
-#if XIVFORAYS_DEV
         ForayZones.SouthHorn => "southhorn",
-#endif
+        ForayZones.NorthHorn => "northhorn",
         _ => null
     };
 

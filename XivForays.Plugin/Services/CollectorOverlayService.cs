@@ -274,19 +274,14 @@ internal sealed class CollectorOverlayService : IDisposable
             ZoneSupport.Supported when enemies.OverlayFaulted =>
                 "Live feedback stopped after an error. Turn all three displays off, then turn one back on.",
             ZoneSupport.Supported when features.NeedsScan && !session.ScanActive(now) =>
-                territory == ForayZones.SouthHorn
-                    ? "Live feedback needs Crowdsource data and recording in Occult Crescent."
-                    : ForayZones.IsLiveCatalogueField(territory)
-                    ? "Live feedback needs Crowdsource data and recording in Bozja."
-                    : "Live feedback needs Crowdsource data and recording in Eureka.",
+                LiveFieldMarkers.ScanNeeded(territory),
             _ => ""
         };
         feedLine = support != ZoneSupport.Supported ? "" :
 #if XIVFORAYS_DEV
-            LiveOnly && territory == ForayZones.SouthHorn ? "South Horn (dev): showing live records from this session" :
             feed.State == CoverageFeedState.LocalDev ? "Coverage: local dev file" :
 #endif
-            LiveOnly && ForayZones.IsLiveCatalogueField(territory) ? "Bozja: live markers only (no spawn catalogue yet)" :
+            LiveOnly && ForayZones.IsLiveCatalogueField(territory) ? LiveFieldMarkers.LiveOnlyText(territory) :
             session.Snapshot is { Points.Count: 0 } ? "Global coverage unavailable (empty catalogue): local feedback only." :
             FeedText(feed, now);
         if (support != ZoneSupport.Supported || objectTable.LocalPlayer is not { } local)

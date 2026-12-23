@@ -99,7 +99,7 @@ internal class GeneralTab(
         {
             ImGui.Indent();
             changed |= Box("Show respawn countdown##OverlayRespawn", configuration.OverlayRespawn,
-                v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja and Zadnor it shows the time since death.");
+                v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja, Zadnor and the Occult Crescent it shows the time since death.");
             changed |= Box("Show what each enemy still needs (spawn point or drop data)##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
                 v => configuration.OverlayEnemyMarkers = v, "Watch a respawn to confirm a spawn point. Drop rates need many kills.");
             changed |= Box("Spawns now only##OverlayWorldSpawnsNow", configuration.OverlayWorldSpawnsNow,

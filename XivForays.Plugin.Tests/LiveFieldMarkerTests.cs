@@ -254,11 +254,8 @@ public class LiveFieldMarkerTests
     {
         session.BeginScan(1000, Vector3.Zero);
         session.Seen(Guid.NewGuid(), 1, 2, null, Vector3.Zero, Vector3.One, false, 0);
-#if XIVFORAYS_DEV
         Assert.True(LiveFieldMarkers.Applies(ForayZones.SouthHorn, null));
-#else
-        Assert.False(LiveFieldMarkers.Applies(ForayZones.SouthHorn, null));
-#endif
+        Assert.True(LiveFieldMarkers.Applies(ForayZones.NorthHorn, null));
         Assert.Equal(1, Prepare(ForayZones.EurekaPagos));
         var point = new CoveragePoint { Key = "1", X = 10, Z = 20, Status = CoverageStatus.ToConfirm };
         foreach (var zone in new[] { ForayZones.EurekaPagos, ForayZones.BozjanSouthernFront })

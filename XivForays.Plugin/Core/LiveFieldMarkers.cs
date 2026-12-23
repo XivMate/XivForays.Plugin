@@ -13,6 +13,13 @@ internal sealed class LiveFieldMarkers
         ? detail ? "Drop data needed: many kills for the drop rate" : "Drop data needed"
         : detail ? "Spawn point needed: kill once, watch it respawn" : "Spawn point needed";
 
+    internal static string ScanNeeded(uint territory) =>
+        "Live feedback needs Crowdsource data and recording in " +
+        (ForayZones.IsOccultCrescent(territory) ? "the Occult Crescent." : ForayZones.IsBozja(territory) ? "Bozja." : "Eureka.");
+
+    internal static string LiveOnlyText(uint territory) =>
+        (ForayZones.IsOccultCrescent(territory) ? "Occult Crescent" : "Bozja") + ": live markers only (no spawn catalogue yet)";
+
     // A catalogue can arrive after a spawn was watched. Keep the local result for that live track
     // without changing the downloaded row or the Pack watch rules.
     private readonly Dictionary<string, CoverageStatus> bozjaRows = new(StringComparer.Ordinal);

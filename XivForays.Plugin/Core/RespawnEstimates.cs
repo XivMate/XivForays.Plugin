@@ -148,7 +148,7 @@ internal static class RespawnTable
     internal static RespawnEstimate For(uint bnpcId, string condition, uint territory, IReadOnlyDictionary<uint, RespawnSample> table)
     {
         // The compiled estimates and ordinary fallback come from Eureka fields only.
-        if (ForayZones.IsBozjaField(territory))
+        if (ForayZones.IsLiveCatalogueField(territory))
             return default;
         if (table.TryGetValue(bnpcId, out var sample) && sample.Count >= MinSamples)
             return new RespawnEstimate(sample.MedianSeconds, sample.Count, true);
@@ -174,7 +174,7 @@ internal static class RespawnTimer
 {
     public static string ForDeath(uint territory, OverlayDeath death, CoveragePoint? point, long diedMs, long nowMs)
     {
-        if (death.FateBound && !ForayZones.IsBozjaField(territory))
+        if (death.FateBound && !ForayZones.IsLiveCatalogueField(territory))
             return "FATE enemy: no timer";
         var condition = point?.Condition ?? "";
         var estimate = RespawnTable.For(point?.BnpcId ?? death.BnpcId, condition, territory);
@@ -189,7 +189,7 @@ internal static class RespawnTimer
         out int remainingSeconds)
     {
         remainingSeconds = -1;
-        if (!estimate.HasTimer && ForayZones.IsBozjaField(territory))
+        if (!estimate.HasTimer && ForayZones.IsLiveCatalogueField(territory))
         {
             var elapsed = Math.Max(0L, nowUnixMs - diedUnixMs) / 1000;
             return string.Create(CultureInfo.InvariantCulture, $"died {elapsed / 60}:{elapsed % 60:00} ago");

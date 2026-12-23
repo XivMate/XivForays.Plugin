@@ -326,8 +326,8 @@ wait are only in the game's memory.
 The collector overlay in General downloads public coverage. It sends no recording data of its own.
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
-  Front or Zadnor, it downloads the field's public coverage file from beta.xivforays.com every three minutes.
-  Development builds also check South Horn on map 967. A valid local development file skips the download.
+  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com every three minutes.
+  A field without a coverage file yet shows only what your own plugin sees. In development builds a valid local file skips the download.
   The request includes the plugin version and can include the previous file's tag or date to check for updates.
   The site sees the zone requested and your network address. The request contains no key, cookies,
   name, world, position or visit.
