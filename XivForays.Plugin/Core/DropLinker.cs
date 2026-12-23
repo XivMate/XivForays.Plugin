@@ -243,6 +243,9 @@ internal sealed class DropLinker
         var incomplete = lootEvicted is { } lost && lost.Visit == record.VisitId &&
             record.ObservedAtMs - lost.At is >= 0 and <= MaxDefeatAgeMs;
         var isOccult = ForayZones.IsOccultCrescent(record.TerritoryId);
+        // Several kills in the window: the award packet that has exactly one death before it names the kill.
+        if (isOccult && candidates.Length > 1 && !incomplete && PacketOwner(record, candidates) is { } owner)
+            candidates = [owner];
         // Proven at the row: a coffer pickup needs no nearby end or kill.
         if (isOccult && record.LootSource == (byte)LootSource.Coffer)
         {
@@ -289,6 +292,15 @@ internal sealed class DropLinker
         {
             CandidateOrdinals = defeat.Record.NoticeOrdinal is { } ordinal ? [ordinal] : null
         }.Annotate(record), defeat, emit);
+    }
+
+    private static Entry? PacketOwner(Observation record, Entry[] candidates)
+    {
+        if (record.PacketPath != (byte)PacketPath.On || record.PktVerdict != (byte)LinkVerdict.Linked ||
+            record.PktAmbiguous == true || record.PktOwnerSeq is not { } death)
+            return null;
+        var owners = candidates.Where(d => d.Record.PktSeq == death && d.Record.PktAmbiguous != true).ToArray();
+        return owners.Length == 1 ? owners[0] : null;
     }
 
     // A numeric row can follow a chat copy during the event window or while a kill is resolving.

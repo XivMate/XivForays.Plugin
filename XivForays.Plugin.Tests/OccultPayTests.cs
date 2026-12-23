@@ -51,12 +51,12 @@ public sealed partial class OccultPayTests
             Ledger.NoteOpening(++seq, us, entity);
         }
 
-        public void Defeat(long us)
+        public void Defeat(long us, Guid? track = null, ObjectCategory by = ObjectCategory.Self)
         {
             Ledger.AddNotice(++seq, 557, us, []);
-            var record = Basis(us, 557) with { Kind = ObservationKind.SelfDefeat, DefeatBy = 1 };
+            var record = Basis(us, 557) with { Kind = ObservationKind.SelfDefeat, DefeatBy = (byte)by };
             Linker.Defeat(PacketStamp.ForNotice(record, Ledger.PairDefeat(us), Ledger.PathState, Ledger.Why, Ledger), 21,
-                (d, _, _, _) => d with { EnemyTrackId = Track, EnemyMatch = (byte)EnemyMatch.ActorDeath }, Send);
+                (d, _, _, _) => d with { EnemyTrackId = track ?? Track, EnemyMatch = (byte)EnemyMatch.ActorDeath }, Send);
         }
 
         public LootIntake.RowResult? Row(long us, uint row, params int[] p)
@@ -521,6 +521,45 @@ public sealed partial class OccultPayTests
         var item = Assert.Single(rig.Finish(3_010_000));
         Assert.Equal((byte)LootSource.NotKnown, item.LootSource);
         Assert.Null(item.DefeatTrackId);
+    }
+
+    [Fact]
+    public void GoldOfTheSecondOfTwoQuickKillsGoesToThatKill()
+    {
+        // Recorded 19 Dec 2026: two own kills 2.4 s apart, 8 and 7 gold.
+        var first = new Guid(3, 0, 0, new byte[8]);
+        var second = new Guid(4, 0, 0, new byte[8]);
+        var rig = new Rig();
+        rig.Packet(138180581646, 6, Me, Me, entity: Enemy);
+        rig.Packet(138180582361, 517, 4592, 8, Gold); // fixture tick, the row's is recorded
+        rig.Defeat(138180585381, first);
+        rig.Row(138180585543, 4592, 8, (int)Gold, 0, 0, 0);
+        var death = rig.Packet(138183025555, 6, Me, Me, entity: Enemy + 1);
+        rig.Packet(138183026270, 517, 4592, 7, Gold);
+        rig.Defeat(138183029758, second);
+        rig.Row(138183029935, 4592, 7, (int)Gold, 0, 0, 0);
+        var gold = rig.Finish(138183029935);
+        Assert.Equal(2, gold.Length);
+        Assert.All(gold, o => Assert.Equal((byte)LootSource.Enemy, o.LootSource));
+        Assert.Equal(first, gold.Single(o => o.Quantity == 8).DefeatTrackId);
+        var last = gold.Single(o => o.Quantity == 7);
+        Assert.Equal((second, death), (last.DefeatTrackId!.Value, last.PktOwnerSeq!.Value));
+    }
+
+    [Fact]
+    public void GoldAfterTwoDeathsAtOnceStaysOpen()
+    {
+        var rig = new Rig();
+        rig.Packet(1_000_000, 6, Me, Me, entity: Enemy);
+        rig.Packet(1_000_200, 6, Me, Me, entity: Enemy + 1);
+        rig.Defeat(1_004_000);
+        rig.Defeat(1_004_100, new Guid(4, 0, 0, new byte[8]));
+        rig.Packet(1_005_000, 517, 4592, 7, Gold);
+        rig.Row(1_009_000, 4592, 7, (int)Gold, 0, 0, 0);
+        var gold = Assert.Single(rig.Finish(1_009_000));
+        Assert.Equal((byte)LootSource.NotKnown, gold.LootSource);
+        Assert.Null(gold.DefeatTrackId);
+        Assert.Equal(2, gold.ExpLinkCandidates);
     }
 
     [Fact]
