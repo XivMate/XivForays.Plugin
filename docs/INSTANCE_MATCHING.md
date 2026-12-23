@@ -77,4 +77,5 @@ both visits, or two or more respawn appearances (kind 1 with `respawn`) of the s
 Once visits are matched, records are deduplicated per instance by (`layoutId`, kind, time within 2 s) for enemies and
 by (`gameId`, `startedAt`) for FATEs and CEs. Before comparing times, line up the clocks with
 `serverOffsetMs` (kinds 9, 13 and 36, from revision 51) or, for older records, kind 19 `eorzeaTime` against `observedAtMs`.
+Both lag the server by about half a second; take middle values and allow 1 s either way (see `serverOffsetMs` in CAPTURE_SPEC.md).
 `frameworkUtc` cannot do it: it is the PC's own clock.

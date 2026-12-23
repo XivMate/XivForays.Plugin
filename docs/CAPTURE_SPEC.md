@@ -106,8 +106,14 @@ kill by the time since it.
 
 Capture revision 51 adds numbers for lining up the records of two players in one instance. No rule changes.
 
-- `serverOffsetMs` (kinds 9, 13 and 36): milliseconds to add to `observedAtMs` to get the server's time. It comes from the
-  game's Eorzea time, which follows the server, in steps of about 50 ms. `frameworkUtc` on kind 19 is no substitute: it is the
+- `serverOffsetMs` (kinds 9, 13 and 36): milliseconds to add to `observedAtMs` to get close to the server's time. It comes from the
+  game's Eorzea time, which follows the server in steps of about 50 ms. **It lags the server's packet time by about 470 ms, don't
+  read it as exact.** Measured on one PC on 22 and 23 December 2026: the middle value of ten minutes was 434 to 519 ms behind in 21
+  of 21 windows, while that PC's own clock error went from 1.4 to 0.3 s; 159 single values were 292 to 579 ms behind (middle 460).
+  Not known: whether ping or frame rate changes the lag, because both evenings had the same connection and no other PC has packet
+  times. To compare two PCs, use the middle value of about ten minutes for each. The common lag then cancels, so add nothing;
+  allow 1 s either way, and never decide the order of two events from it. Tested on one pair of PCs only: 13 FATE ends seen by
+  both, 1.9 to 2.8 s apart raw, were 0.62 s or less apart after lining up. `frameworkUtc` on kind 19 is no substitute: it is the
   PC's own clock. Checked on 26,458 packets of 21 to 23 December: the second worked out this way was the one in the packet's
   header or the one before it, while the PC's clock was one or two seconds behind. When the game stalls, a single value can be
   off by the length of the stall, so use the middle value of several records.
