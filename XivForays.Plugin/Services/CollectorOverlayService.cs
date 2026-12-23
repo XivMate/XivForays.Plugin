@@ -604,7 +604,7 @@ internal sealed class CollectorOverlayService : IDisposable
     private void BuildConfirmations(long now)
     {
         var count = session.Confirmations.Count;
-        confirmLine = ConfirmationUploads.Line(territory, count, uploads.Pending);
+        confirmLine = ConfirmationUploads.Line(territory, count, uploads.Pending, feed?.Snapshot is { Points.Count: > 0 });
         if (session.LastConfirmation is { } last && now - last.AtMs <= OverlayRates.ConfirmFlashMs)
         {
             flashAnchor = last.Anchor;

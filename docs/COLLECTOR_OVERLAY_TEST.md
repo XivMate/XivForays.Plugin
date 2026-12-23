@@ -295,7 +295,8 @@ What you should see:
   Confirmed after the next coverage update** in Eureka. Coverage updates run once a day. The point leaves
   the Eureka list and the count falls when the public catalogue confirms it.
   In either Bozja field check **1 confirmed locally, uploaded; no Bozja site
-  map yet, so they stay Confirmed locally**. Check that a new confirmation returns the line to **uploading**.
+  map yet, so they stay Confirmed locally**. In South Horn and North Horn, while the server has no file, check
+  **1 confirmed locally, uploaded; no spawn map for this field yet, so they stay Confirmed locally**. Check that a new confirmation returns the line to **uploading**.
   When confirmations span batches, wait for all of them. Leaving the visit clears the count.
 - Without a layout id the label reads "Spawn watched locally; server match uncertain"; far from any known row it reads
   "Confirmed locally (new point)".

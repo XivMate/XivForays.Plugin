@@ -26,7 +26,7 @@ internal sealed class ConfirmationUploads
                 Forget(new(track, record.Kind, record.ObservedAtMs));
     }
 
-    public static string Line(uint territory, int count, bool pending)
+    public static string Line(uint territory, int count, bool pending, bool hasCoverage)
     {
         if (count == 0)
             return "";
@@ -35,6 +35,8 @@ internal sealed class ConfirmationUploads
             return prefix + "uploading";
         return prefix + (ForayZones.IsBozjaField(territory)
             ? "uploaded; no Bozja site map yet, so they stay Confirmed locally"
+            : ForayZones.IsOccultCrescent(territory) && !hasCoverage
+            ? "uploaded; no spawn map for this field yet, so they stay Confirmed locally"
             : "uploaded. Shows as Confirmed after the next coverage update");
     }
 }

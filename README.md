@@ -70,8 +70,8 @@ collector window is off and sharing is off. Choose any combination of the three 
 Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
 watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
 until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn
-shows as **Confirmed** after the next coverage update, which runs once a day. Bozja has no site map yet,
-so its confirmations stay local for the visit.
+shows as **Confirmed** after the next coverage update, which runs once a day. Bozja has no site map yet
+and the Occult Crescent has no spawn map yet, so confirmations there stay local for the visit.
 
 The four Eureka fields have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.

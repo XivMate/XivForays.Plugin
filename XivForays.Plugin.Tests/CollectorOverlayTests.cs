@@ -336,14 +336,19 @@ public class CollectorOverlayTests
     }
 
     [Theory]
-    [InlineData(732u, "uploaded. Shows as Confirmed after the next coverage update")]
-    [InlineData(920u, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
-    [InlineData(975u, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
-    public void SyncCueWaitsForEveryConfirmationInAcceptedBatches(uint zone, string suffix)
+    [InlineData(732u, false, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(732u, true, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(ForayZones.SouthHorn, false, "uploaded; no spawn map for this field yet, so they stay Confirmed locally")]
+    [InlineData(ForayZones.NorthHorn, false, "uploaded; no spawn map for this field yet, so they stay Confirmed locally")]
+    [InlineData(ForayZones.SouthHorn, true, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(ForayZones.NorthHorn, true, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(920u, true, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
+    [InlineData(975u, false, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
+    public void SyncCueWaitsForEveryConfirmationInAcceptedBatches(uint zone, bool hasCoverage, string suffix)
     {
         var uploads = new ConfirmationUploads();
         var session = new CollectorSession(uploads);
-        string Line() => ConfirmationUploads.Line(zone, session.Confirmations.Count, uploads.Pending);
+        string Line() => ConfirmationUploads.Line(zone, session.Confirmations.Count, uploads.Pending, hasCoverage);
         void Accept(params Observation[] records) => uploads.Accepted(new(1, Guid.NewGuid(), records));
         Assert.Empty(Line());
         var first = Appeared(Guid.NewGuid(), seenSpawning: true) with { ObservedAtMs = 100 };
