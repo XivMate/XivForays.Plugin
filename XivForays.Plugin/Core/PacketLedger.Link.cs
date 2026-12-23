@@ -22,6 +22,9 @@ internal sealed record JobExp(long Seq, long TickUs, uint Job, uint Amount, uint
     internal bool Taken { get; set; }
 }
 
+/// <summary>What the packets around an award say about a field coffer (PacketLedger.FieldAwardOf).</summary>
+internal enum FieldAward : byte { Event, Kill, Coffer, Unclear }
+
 internal sealed partial class PacketLedger
 {
     internal const long OwnershipUs = 150_000, DefeatPairUs = 60_000;
@@ -310,6 +313,69 @@ internal sealed partial class PacketLedger
             var other = entries.Any(e => (e.Category == 6 || PaysOut((ushort)e.Category, e.A2)) &&
                 (Within(e.TickUs, exp.TickUs, OwnershipUs) || Within(exp.TickUs, e.TickUs, OccultRewards.AwardBlockUs) && e.Category != 6));
             return same.Length == 1 && paid && !other ? exp : null;
+        }
+    }
+
+    /// <summary>A kill's award follows its death packet this closely (recorded: 0.3 to 0.8 ms).</summary>
+    private const long KillAwardUs = 5_000;
+
+    /// <summary>
+    /// Whether a FATE's or an engagement's payout holds this award. Each has a phantom job EXP message or tomestones in front of
+    /// its one silver, also at the tomestone cap (row 2175), or for a FATE at least its own broadcast. A coffer's awards have
+    /// none of it. True when the award is not in the journal any more.
+    /// </summary>
+    internal bool IsEventAward(long packetSeq)
+    {
+        lock (gate)
+            return entries.FirstOrDefault(e => e.Seq == packetSeq) is not { } award || IsEventAward(award);
+    }
+
+    private static bool IsTomestones(LedgerEntry e) => e.Category == 517 && e.A1 is (2164 or 2165 or 2175);
+
+    private bool IsEventAward(LedgerEntry award)
+    {
+        if (IsTomestones(award)) return true;
+        bool Near(long tickUs) => Math.Abs((decimal)tickUs - award.TickUs) <= OccultRewards.AwardBlockUs;
+        var marks = jobExp.Where(e => Near(e.TickUs)).Select(e => e.Seq).Concat(entries.Where(e => Near(e.TickUs) &&
+            (IsTomestones(e) || PaysOut((ushort)e.Category, e.A2) && e.Seq < award.Seq && Within(e.TickUs, award.TickUs, KillAwardUs)))
+            .Select(e => e.Seq)).ToArray();
+        if (marks.Length == 0) return false;
+        // Silver or gold that is not a kill's and not the event's one silver: a coffer paid in the same moment.
+        var pays = entries.Where(e => e.OccultPay && !IsTomestones(e) && Near(e.TickUs) &&
+            !(OccultRewards.IsGold(e.A3) && entries.Any(d => d.Category == 6 && d.Seq < e.Seq && Within(d.TickUs, e.TickUs, KillAwardUs))))
+            .OrderBy(e => e.Seq).ToArray();
+        if (pays.Length <= 1 && !pays.Any(e => OccultRewards.IsGold(e.A3))) return true;
+        return award.OccultPay && !OccultRewards.IsGold(award.A3) &&
+               marks.Any(m => m < award.Seq && !pays.Any(e => e.Seq > m && e.Seq < award.Seq));
+    }
+
+    /// <summary>
+    /// Who can have paid an award while a field coffer is the player's target in reach. The server names no object for a
+    /// field coffer, so everything else that pays must be ruled out. The amount is the award's own.
+    /// </summary>
+    internal (FieldAward Payer, uint Amount)? FieldAwardOf(long packetSeq)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On || entries.FirstOrDefault(e => e.Seq == packetSeq && e.Category == 517) is not { } award)
+                return null;
+            var amount = award.OccultPay ? award.A2 : award.A1 == 1233 ? award.A3 : 1;
+            var gold = award.OccultPay && OccultRewards.IsGold(award.A3);
+            var death = entries.Where(e => e.Category == 6 && e.Seq < award.Seq && Within(e.TickUs, award.TickUs, OwnershipUs)).MaxBy(e => e.Seq);
+            // A kill gives its gold once, right behind its death. A coffer opened just after it also gives gold.
+            if (death != null)
+                return (Within(death.TickUs, award.TickUs, KillAwardUs) && !(award.OccultPay && !gold) &&
+                        !entries.Any(e => e.OccultPay && e.Seq > death.Seq && e.Seq < award.Seq) ? FieldAward.Kill : FieldAward.Unclear, amount);
+            if (IsEventAward(award))
+                return (FieldAward.Event, amount);
+            var other = jobExp.Any(e => Math.Abs((decimal)e.TickUs - award.TickUs) <= CofferBlockUs) ||
+                        entries.Any(e => IsTomestones(e) && Math.Abs((decimal)e.TickUs - award.TickUs) <= CofferBlockUs) ||
+                        openings.Any(o => Math.Abs((decimal)o.TickUs - award.TickUs) <= CofferBlockUs) ||
+                        entries.Any(e => PaysOut((ushort)e.Category, e.A2) &&
+                            (Within(e.TickUs, award.TickUs, OwnershipUs) || Within(award.TickUs, e.TickUs, OccultRewards.AwardBlockUs)));
+            // Every recorded one held silver or gold. An awarded item alone is not known from a field coffer.
+            var pays = entries.Any(e => e.OccultPay && Math.Abs((decimal)e.TickUs - award.TickUs) <= CofferBlockUs);
+            return (other || !pays ? FieldAward.Unclear : FieldAward.Coffer, amount);
         }
     }
 

@@ -453,6 +453,12 @@ internal sealed record Observation
     /// <summary>Runtime only: a coffer's opening follows this award, but nothing proves the pickup is the coffer's. Its source stays open. Never serialized.</summary>
     [JsonIgnore] internal bool CofferUnclear { get; init; }
 
+    /// <summary>Kind 9 in the Occult Crescent, not sent: the field coffer that paid this, if no FATE or engagement ends near it.</summary>
+    [JsonIgnore] internal ulong? FieldCoffer { get; init; }
+
+    /// <summary>Kind 9 in the Occult Crescent, not sent: false when the award lacks what comes with every FATE or engagement payout.</summary>
+    [JsonIgnore] internal bool? EventMarked { get; init; }
+
     /// <summary>Candidate death capture sequences, oldest first, at most 8; never runtime entities.</summary>
     public long[]? PktCandidates { get; init; }
 

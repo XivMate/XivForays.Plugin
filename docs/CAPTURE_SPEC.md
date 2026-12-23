@@ -374,6 +374,16 @@ earlier builds. No North Horn recording was available.
   Its packet fields stay. A pickup of such a block that misses one of these keeps `lootSource=0` and goes to no kill, FATE
   or engagement. A kill's gold awarded before or after the block is not part of it. Kind 29 lists the pickups that name
   its coffer, and the gil, which still gets no source.
+- **Field coffers with award packets (capture revision 46).** Recorded on 23 Dec 2026 in the North Horn: a silver field coffer
+  paid 160, 160 and 100 obols with award packets. No packet names a field coffer. A pickup takes `lootSource=4` and
+  `objectId` when a field coffer is the current target within 10 yalms at the row and nothing else can have paid: silver or
+  gold is awarded within 20 ms, no death and no paying FATE in the 150 ms before, no phantom job EXP, tomestones or object
+  opening within 20 ms, and no FATE or engagement end within 1.5 s either side. If one of these fails, the source stays
+  open for everybody. An awarded item without silver or gold beside it stays open too. A kill's own gold (at most 5 ms after its
+  death, the first gold after it) and an event's own silver keep their source.
+- **Marks of an event payout (capture revision 46).** Every captured FATE and engagement payout has a phantom job EXP message
+  or tomestones within 20 ms, in front of its one silver. An award with neither is no longer given to a FATE or an engagement
+  by its end, and not to a paying FATE unless that FATE's packet lies at most 5 ms before it.
 - **EXP in the FATE window (capture revision 42).** Items 45041 (knowledge) and 45042 (phantom job EXP) stay in
   `rewardItems` but are left out of `notReceived` and `currencyPaid`: their flag byte changes from window to window. Rows 10952 and
   10953 (kind 23) prove the gain.

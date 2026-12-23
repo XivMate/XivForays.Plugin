@@ -58,6 +58,8 @@ internal static class PacketLootRecords
         {
             var pair = ledger.PairLoot(row, item, tickUs);
             result = PacketStamp.ForNotice(record, pair, ledger.PathState, ledger.Why, ledger);
+            if (result.PktSeq is { } seq)
+                result = result with { EventMarked = ledger.IsEventAward(seq) };
         }) ? result : PacketStamp.ForNotice(record, null, ledger.PathState, ledger.Why, ledger);
     }
 
@@ -96,6 +98,27 @@ internal static class PacketLootRecords
                      (record.PktAmbiguous != true || record.NoticeRow is { } row && LogNotices.IsOccultPayRow(row));
         return mine && block.Only && paired && OccultRewards.IsLoneAward(record)
             ? record with { LootSource = (byte)LootSource.Coffer, ObjectId = block.Entity }
+            : record with { CofferUnclear = true };
+    }
+
+    /// <summary>
+    /// Occult Crescent field coffers whose reward comes with an award packet (recorded: obols in the North Horn). No packet
+    /// names the coffer. It must be the player's target in reach, and the packets must show nothing else that pays: no death,
+    /// no paying FATE, no sign of an event payout, no other coffer's opening. The ends near it are checked after the hold.
+    /// A doubt leaves the source open for everybody.
+    /// </summary>
+    public static Observation StampFieldCoffer(Observation record, ulong? cofferId, float distance, PacketLedger ledger)
+    {
+        if (!ForayZones.IsOccultCrescent(record.TerritoryId) || record.PacketPath != (byte)PacketPath.On || record.PktSeq is not { } seq ||
+            record.LootSource == (byte)LootSource.Coffer || record.CofferUnclear || record.NoticeRow is not { } row ||
+            ledger.FieldAwardOf(seq) is not { } award)
+            return record;
+        if (cofferId is null or 0 || !(distance <= CofferReach) || award.Payer == FieldAward.Event || row is 2164 or 2165 ||
+            award.Payer == FieldAward.Kill && record.Quantity == award.Amount)
+            return record;
+        var paired = record.Quantity == award.Amount && (record.PktAmbiguous != true || LogNotices.IsOccultPayRow(row));
+        return award.Payer == FieldAward.Coffer && paired && OccultRewards.IsLoneAward(record)
+            ? record with { FieldCoffer = cofferId }
             : record with { CofferUnclear = true };
     }
 

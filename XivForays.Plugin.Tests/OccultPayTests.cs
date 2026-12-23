@@ -73,7 +73,10 @@ public sealed partial class OccultPayTests
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
                 record = PacketLootRecords.StampOccultCoffer(record, Coffer, CofferDistance, Linker.HasOwnDefeatCandidate(record));
-                Linker.Loot(PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger), null, Send);
+                record = PacketLootRecords.StampPotCoffer(record, Coffer, CofferBase, CofferDistance, Ledger);
+                if (CofferBase == 0)
+                    record = PacketLootRecords.StampFieldCoffer(record, Coffer, CofferDistance, Ledger);
+                Linker.Loot(record, null, Send);
             }
             else if (read is { ChatOrdinal: { } chat } late)
                 Assert.True(Linker.RevisePickup(Visit, chat, row, late.ItemId, late.Quantity,
@@ -230,6 +233,7 @@ public sealed partial class OccultPayTests
         var rig = new Rig();
         rig.Packet(us - 2_000_000, 6, Me, Me, entity: Enemy);
         rig.Defeat(us - 1_996_000);
+        Exp(rig, us - 3_745, 480); // recorded with every event payout
         rig.Packet(us, 517, 4592, 200, Silver);
         rig.Packet(us + 67, 517, 1233, Paste, 5);
         rig.Row(us + 12_719, 4592, 200, 45043, 0, 0, 0);
@@ -256,6 +260,7 @@ public sealed partial class OccultPayTests
             rig.Packet(1267000000 + i * 200_000, 6, Me, Me, entity: Enemy + (uint)i);
             rig.Defeat(1267004000 + i * 200_000);
         }
+        Exp(rig, 1269942293, 480); // recorded with every event payout
         rig.Packet(1269946038, 517, 4592, 200, Silver);
         rig.Row(1269958757, 4592, 200, 45043, 0, 0, 0);
         rig.Linker.NoteEncounterEnd(Visit, 33, 1270932, true);
@@ -317,6 +322,7 @@ public sealed partial class OccultPayTests
             ObservedAtMs = 778983, GameId = 1964, Outcome = FateOutcome.Success
         }, null, true, null, null, 3);
         rig.Packet(779640442, 2353, 1964, 7);
+        Exp(rig, 779718112, 160); // recorded with every event payout
         rig.Packet(779718250, 517, 1232, 47738);
         rig.Row(779726830, 1232, 47738, 0);
         var item = Assert.Single(rig.Finish(779726830));
@@ -505,6 +511,7 @@ public sealed partial class OccultPayTests
             rig.Defeat(at + 4_000);
         }
         rig.Packet(779640442, 2353, 1964, 7);
+        Exp(rig, 779718112, 160); // recorded with every event payout
         rig.Packet(779718207, 517, 4592, 70, Silver);
         rig.Row(779726827, 4592, 70, 45043, 0, 0, 0);
         var silver = Assert.Single(rig.Finish(779726827));

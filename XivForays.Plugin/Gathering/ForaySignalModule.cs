@@ -581,7 +581,7 @@ internal sealed partial class ForaySignalModule(
         var hasDefeat = linker.HasDefeatCandidate(loot);
         loot = StampOccultCoffer(loot, playerPosition, linker.HasOwnDefeatCandidate(loot));
         if (payout || noticeRow is { } itemRow && LogNotices.IsKillDropRow(itemRow))
-            loot = StampPotCoffer(loot, playerPosition);
+            loot = StampAwardedCoffer(loot, playerPosition);
         linker.Loot(loot, fate, Emit);
         FollowBunnyScope(context, mono);
         if (PacketLootRecords.CanBeCofferContents(loot, payout))
@@ -596,11 +596,14 @@ internal sealed partial class ForaySignalModule(
             ? PacketLootRecords.StampOccultCoffer(loot, target.GameObjectId, Vector3.Distance(target.Position, playerPosition), recentKill)
             : loot;
 
-    private Observation StampPotCoffer(Observation loot, Vector3 playerPosition)
+    private Observation StampAwardedCoffer(Observation loot, Vector3 playerPosition)
     {
         var target = ForayZones.IsOccultCrescent(loot.TerritoryId) ? targets.Target : null;
-        return PacketLootRecords.StampPotCoffer(loot, target?.GameObjectId, target?.BaseId ?? 0,
-            target == null ? float.MaxValue : Vector3.Distance(target.Position, playerPosition), ledger);
+        var distance = target == null ? float.MaxValue : Vector3.Distance(target.Position, playerPosition);
+        loot = PacketLootRecords.StampPotCoffer(loot, target?.GameObjectId, target?.BaseId ?? 0, distance, ledger);
+        return target is { BaseId: not 0 } && ClassifyTreasure(target).Kind == 1
+            ? PacketLootRecords.StampFieldCoffer(loot, target.GameObjectId, distance, ledger)
+            : loot;
     }
 
     private List<FateSnapshot> CurrentFates(uint territory)

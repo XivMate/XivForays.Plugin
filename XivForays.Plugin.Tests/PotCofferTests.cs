@@ -277,6 +277,7 @@ public sealed partial class OccultPayTests
     public void AnEngagementsPayInsideTheCoffersMomentGivesTheCofferNothingAndTheEngagementNothingOfIts()
     {
         var rig = new Rig { Coffer = PotEntity, CofferBase = SilverPot };
+        Exp(rig, 810024255, 480);
         rig.Packet(810028000, 517, 4592, 200, Silver);
         SilverPotPackets(rig);
         rig.Row(810037000, 4592, 200, 45043, 0, 0, 0);

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.27 (capture revision 45; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
+## 0.0.0.27 (capture revision 46; includes the changes made as 0.0.0.25 and 0.0.0.26, which had no release of their own)
 
 What changes for you:
 
@@ -16,8 +16,9 @@ What changes for you:
 
 Most of the Occult Crescent changes were checked against recordings before release, with little play time in game.
 
-### Details: added last (capture revision 41 to 45)
+### Details: added last (capture revision 41 to 46)
 
+- In the Occult Crescent, silver, gold and items from a field coffer name that coffer also when the game sends them as an award, as in the North Horn. Keep the coffer targeted until everything has come. When a kill, a FATE or an encounter pays or ends in the same moment, they stay without a source (capture revision 46).
 - The phantom job EXP of an Occult Crescent critical encounter now names that encounter (capture revision 45).
 - A Bozja or Zadnor critical engagement that pays mettle and no item is recorded with its mettle. Not seen in a recording yet (capture revision 45).
 - In the Occult Crescent, the items, silver and gold of a pot or carrot coffer now name that coffer. Before, only its gil was kept with it. When a kill, a FATE or another coffer pays in the same moment, they stay without a source. Checked against recordings only (capture revision 44).

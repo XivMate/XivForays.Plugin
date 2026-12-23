@@ -95,7 +95,7 @@ internal sealed class OccultRewards
     public static long HoldMs(Observation open) => IsDeathless(open) ? EncounterSpanMs : SpanMs;
 
     // Kills give gold but never silver or tomestones, so a lone award of those is an event payout.
-    private static bool IsEventPay(Observation open) => IsLoneAward(open) &&
+    private static bool IsEventPay(Observation open) => IsLoneAward(open) && open.EventMarked != false && open.FieldCoffer == null &&
         open.NoticeRow is { } row && LogNotices.IsOccultPayRow(row) && !IsGold(open.GameId);
 
     /// <summary>Remembers an event payout, so that the items awarded with it are not taken for a kill's.</summary>
@@ -143,6 +143,20 @@ internal sealed class OccultRewards
             : open;
     }
 
+    // An end within the hold can mean that the event paid: then nobody gets it.
+    private Observation DecideFieldCoffer(Observation open, ulong coffer)
+    {
+        var at = open.ObservedAtMs;
+        bool Near(End end) => Math.Abs(at - end.AtMs) <= EncounterSpanMs;
+        return visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.FateRewardCandidateId != null ||
+               fates.Exists(Near) || encounters.Exists(Near)
+            ? open : open with
+            {
+                LootSource = (byte)LootSource.Coffer, ObjectId = coffer, ExpLinkMethod = null, ExpLinkCandidates = null,
+                ExpLinkCandidateOrdinals = null
+            };
+    }
+
     // The caller pins defeats at receipt and waits for the forward half of the end window.
     // killsKnown: false when several or missing defeats rule out any answer that rests on the kill notices.
     public Observation Decide(Observation open, long? defeatPacketSeq = null, bool killsKnown = true)
@@ -151,6 +165,8 @@ internal sealed class OccultRewards
             return open;
         if (open.Kind == ObservationKind.Notice)
             return DecideNotice(open);
+        if (open.FieldCoffer is { } coffer)
+            return DecideFieldCoffer(open, coffer);
         var at = open.ObservedAtMs;
         if (visit != open.VisitId || at - HoldMs(open) <= lostThroughMs ||
             open.GameId is null or 0 or FieldworkRows.GilItemId or Poetics)
@@ -183,6 +199,9 @@ internal sealed class OccultRewards
             // Two FATEs, or a FATE and an engagement, ending together: nothing says which of them paid.
             if (several || paid != null && (ce.Exists(end => end.WasBattle) || fate.Exists(end => end.Id != paid)))
                 return open;
+            // A coffer opened right behind the FATE's payout is not the FATE's.
+            if (paid != null && open.EventMarked == false)
+                return open;
             if (paid != null)
                 return open with
                 {
@@ -193,7 +212,9 @@ internal sealed class OccultRewards
         var fateInSpan = fates.Exists(end => Math.Abs(at - end.AtMs) <= ceSpan);
         // A death packet without its notice (a party kill) is still a kill that can have paid.
         var noKill = killsKnown && open.ExpLinkCandidates == 0 && open.PktCandidates is not { Length: > 0 };
-        if (noKill && fate is [{ Id: > 0 } only] && ce.Count == 0 &&
+        // An award without the marks of an event payout is no event's, however close the end: a coffer can have paid it.
+        var marked = open.PktSeq == null || open.EventMarked != false;
+        if (noKill && marked && fate is [{ Id: > 0 } only] && ce.Count == 0 &&
             !(open.NoticeRow is { } drop && LogNotices.IsKillDropRow(drop)))
             return open with
             {
@@ -206,7 +227,7 @@ internal sealed class OccultRewards
             return open;
         var eventAward = IsLoneAward(open) && open.PktTickUs is { } tick &&
                          (IsEventPay(open) || eventAwards.Exists(a => Math.Abs(a.TickUs - tick) <= AwardBlockUs));
-        if ((noKill || eventAward) && !fateInSpan && !(pay && IsGold(open.GameId)) && ce is [{ Id: > 0, WasBattle: true } battle])
+        if (marked && (noKill || eventAward) && !fateInSpan && !(pay && IsGold(open.GameId)) && ce is [{ Id: > 0, WasBattle: true } battle])
             return open with { LootSource = (byte)LootSource.CriticalEngagement, EncounterId = battle.Id };
         // A kill's award always has that kill's death directly in front. Without one, or with several, no kill is proven.
         var ownerless = open.PktSeq != null && open.PktOwnerSeq == null;
