@@ -129,7 +129,8 @@ A request already on its way cannot be recalled.
   on your PC. Neither player names nor player IDs are recorded in these fields.
 - **The server's clock and your party's spread (every area):** defeats, pickups and enemy deaths carry the difference between your PC's
   clock and the game server's, so that records of two players can be lined up. Defeats and pickups also carry one distance: how far
-  away your farthest party member was. It does not say who that was or where they stood.
+  away your farthest party member was. It does not say who that was or where they stood. The regular "recording is on" record carries
+  how many enemy deaths your game was told about, so that a lost record is noticed.
 - **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
   and defeat notices for you or your party include only the IDs of your open Resistance weapon quests.
   These notices omit quest steps. The plugin uses the game's Quest sheet,

@@ -107,6 +107,9 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   off by the length of the stall, so use the middle value of several records.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
+- `deathPackets` (kind 14): enemy death packets that reached the plugin so far in this visit, whoever made the kill, counted
+  before any is recorded. Absent when deaths are not being read. If as many kind 36 records of the visit arrived up to that
+  heartbeat, none is missing, and only then does the absence of a death prove anything.
 
 Capture revision 35 adds `mettleBuffs` to Bozjan Southern Front and Zadnor rewards: kind 9 with
 `lootSource` 2 (skirmish) or 3 (critical engagement) and kind 24. It holds the recorder's own

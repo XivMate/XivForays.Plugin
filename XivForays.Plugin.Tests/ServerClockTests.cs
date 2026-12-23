@@ -28,6 +28,23 @@ public class ServerClockTests
         Assert.Null(ServerClock.OffsetMs((pc + 90_000_000) * 18 / 875, pc));
     }
 
+    [Fact]
+    public void DeathsAreCountedPerVisitAndSentWithTheHeartbeat()
+    {
+        var count = new DeathCount();
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        Assert.Equal(0, count.For(first));
+        count.Seen(first);
+        count.Seen(first);
+        Assert.Equal(2, count.For(first));
+        count.Seen(second);
+        Assert.Equal(1, count.For(second));
+        Assert.Equal(0, count.For(first));
+
+        Assert.Equal(0, Heartbeat.Create(new Observation(), default, deathPackets: 0).DeathPackets);
+        Assert.Null(Heartbeat.Create(new Observation(), default).DeathPackets);
+    }
+
     private static int? Farthest(bool known, params Vector3?[] others) => NoticeSnapshot.Apply(
         new Observation { Kind = ObservationKind.Loot }, Vector3.Zero, others, known).PartyFarthest;
 

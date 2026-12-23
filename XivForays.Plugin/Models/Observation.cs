@@ -404,6 +404,9 @@ internal sealed record Observation
     /// <summary>Kind 14: 1 for silence after a local kill, 0 for a received defeat notice, absent if unknown.</summary>
     public int? DefeatSilent { get; init; }
 
+    /// <summary>Kind 14: enemy death packets seen so far in this visit (Core.DeathCount). Absent when deaths are not being read.</summary>
+    public int? DeathPackets { get; init; }
+
     /// <summary>Kind 14: server number from the last permitted zone-in for this territory.</summary>
     public ushort? ZoneServerId { get; init; }
 

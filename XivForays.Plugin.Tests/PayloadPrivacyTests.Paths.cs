@@ -60,7 +60,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
             ObservationKind.SelfDefeat => Recorder + Enemy + Notice + Burst + Packet + "stateConfidence stateAgeMs form enemyMatch enemyCandidates defeatBy " +
                 "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty",
-            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId",
+            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets",
             ObservationKind.EnemySpawnPose => Model + "fateId " + Under("pose", Pose),
             ObservationKind.EnemyFormChange => Model + "beforeTrackId " +
                 Under("formChange", "poseVersion captureRevision changed beforeAgeMs changeMs drawHeightDelta drawOffsetDelta afterSettled") +

@@ -32,6 +32,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal BozjaPickups? Bozja { get; set; }
     internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
+    private readonly DeathCount deaths = new();
+    /// <summary>Enemy death packets seen in this visit. Null while the hook is not installed.</summary>
+    public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
     private long offThreadDrops;
     private int observerWarning;
@@ -119,6 +122,12 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 Warn("ActorControl capture key unavailable.");
             }
         }
+        try
+        {
+            if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsInRecordableTerritory())
+                deaths.Seen(forays.VisitId);
+        }
+        catch (Exception) { /* The count alone is wrong then, and it is only ever compared. */ }
         // Who hit it, before the death enters any evidence.
         if (ActorDeath.Parse(category, entity, a1) != null)
             proof = damage.Death(seq, entity, a1, a2);

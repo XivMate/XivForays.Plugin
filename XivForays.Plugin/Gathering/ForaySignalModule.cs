@@ -1184,7 +1184,7 @@ internal sealed partial class ForaySignalModule(
             {
                 lastHeartbeat = now;
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
-                    forayService.ChatFilters.Read(now)));
+                    forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId)));
             }
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
