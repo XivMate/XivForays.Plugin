@@ -342,8 +342,8 @@ public class CollectorOverlayTests
     [InlineData(ForayZones.NorthHorn, false, "uploaded; no spawn map for this field yet, so they stay Confirmed locally")]
     [InlineData(ForayZones.SouthHorn, true, "uploaded. Shows as Confirmed after the next coverage update")]
     [InlineData(ForayZones.NorthHorn, true, "uploaded. Shows as Confirmed after the next coverage update")]
-    [InlineData(920u, true, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
-    [InlineData(975u, false, "uploaded; no Bozja site map yet, so they stay Confirmed locally")]
+    [InlineData(920u, true, "uploaded. Shows as Confirmed after the next coverage update")]
+    [InlineData(975u, false, "uploaded; no spawn map for this field yet, so they stay Confirmed locally")]
     public void SyncCueWaitsForEveryConfirmationInAcceptedBatches(uint zone, bool hasCoverage, string suffix)
     {
         var uploads = new ConfirmationUploads();

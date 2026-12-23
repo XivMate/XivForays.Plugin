@@ -1,12 +1,12 @@
-# Friends release checklist (0.0.0.27)
+# Friends release checklist (0.0.0.28)
 
 Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 ## 1. Before tagging
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
-2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.27</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 55` (0.0.0.27). Bump both whenever capture logic changes.
+2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.28</Version>`; `Core/ContextRules.cs` has
+   `CaptureRevision = 56` (0.0.0.28). Bump both whenever capture logic changes.
    The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
    is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
    build unless `-p:XivForaysDev=false` is given.
@@ -19,7 +19,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    - in a party in Eureka, the Debug tab "Group" line shows each member's effective/current elemental level as the
      party list does (and "synced" while a member is synced to a FATE or NM); in Bozja the resistance rank; in the
      Occult Crescent the effective/current knowledge level. All zeros there means the game did not load the values;
-   - the raw store shows kinds 1-36 for that visit, kind 14 with `gameVersion`, and no `enemyposition` uploads.
+   - the raw store shows kinds 1-37 for that visit, kind 14 with `gameVersion`, and no `enemyposition` uploads.
 5. Re-read `docs/WHAT_WE_COLLECT.md`; send it to friends with the install steps.
 
 ## 2. Publish: option A, public GitHub repo (chosen)
@@ -28,21 +28,21 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    Check first that no file or commit holds a key or private data.
 2. Tag and push:
    ```
-   git tag friends-v0.0.0.27
-   git push origin master friends-v0.0.0.27
+   git tag friends-v0.0.0.28
+   git push origin master friends-v0.0.0.28
    ```
 3. The "Publish Friends Release" workflow (`.github/workflows/release.yml`) builds, tests, writes `repo.json` with
-   `releases/download/friends-v0.0.0.27/XivForays.Plugin.zip` and publishes the release as Latest.
+   `releases/download/friends-v0.0.0.28/XivForays.Plugin.zip` and publishes the release as Latest.
 4. Check without signing in (private browser window or curl):
    `curl -sL https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json`
-   must return the JSON with `"AssemblyVersion": "0.0.0.27"`.
+   must return the JSON with `"AssemblyVersion": "0.0.0.28"`.
 
 ## 3. Publish: option B, host on web.xivforays.com (repo stays private)
 
 1. Build the package locally with `-p:XivForaysDev=false` (step 1.4, never a dev build); it is `XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip`.
 2. Make the listing:
    ```
-   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.27 -Repository XivMate/XivForays.Plugin `
+   pwsh ./.github/scripts/New-FriendsRelease.ps1 -Tag friends-v0.0.0.28 -Repository XivMate/XivForays.Plugin `
      -Package XivForays.Plugin/bin/x64/Release/XivForays.Plugin/latest.zip -OutputDirectory out/friends
    ```
    Then edit `out/friends/repo.json`: set `DownloadLinkInstall` and `DownloadLinkUpdate` to

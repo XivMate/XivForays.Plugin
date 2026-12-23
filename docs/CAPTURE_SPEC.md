@@ -98,6 +98,10 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 56 adds [kind 37](#what-the-game-said-kind-37), gives kind 36 `hitProof` and `enemyTrackId`, keeps the counter
+channel (LogMessage `LogKind` 64) raw in kind 23 where no other route reads a row, and stores the text of kind 33 only when the
+game's own files hold the line. No link rule changes and no field is removed or renamed.
+
 Capture revision 55 gives the items of Castrum Lacus Litore and the Dalriada [the fight whose coffer paid them](#raid-rewards-capture-revisions-52-to-55),
 and Delubrum Reginae follows the same rule. The two field zones outside those raids, Eureka and the Occult Crescent are unchanged.
 
@@ -245,7 +249,8 @@ parameters, using the item expressions in the listed exchange templates.
 | 33 dialogue (capture revision 12) | A new NPC dialogue line in Talk, a battle talk banner or an NPC chat channel. Includes the NPC name or question marks when present, redacted line, channel code and optional NPC or event object target ID. |
 | 34 quest state (capture revision 12; changed in 19) | Normal quest accepted, sequence changed, or removed with newly confirmed completion. Includes `questId`, `questSequence` and `questChange`. From capture revision 20 it also records a change of the quest's six variable bytes inside one sequence (`questChange` 4, with `questVariables`, six numbers 0 to 255, on every quest change), and a progress system line by LogMessage row (`questChange` 5, `noticeRow`, integer `noticeParams`, no `questId`). |
 | 35 cutscene (capture revision 12) | Cutscene flags start or finish. Includes `cutsceneState`, `eventId` when identifiable, and `cutsceneDurationMs` on an observed end. |
-| 36 battle NPC death packet (capture revision 32) | ActorControl category 6 before the original handler. UTC `observedAtMs`, visit, territory, map, `captureSession`, `captureSeq` = `pktSeq`, `captureTickUs` = `pktTickUs`, `deathPacketDefeatBy`, optional `gameId` and `deathDistance`. From revision 40 `deathPacketSecondBy` gives the category of the second killer field (1 own, 2 party, 3 another player, 0 not resolved), only when the first is empty and the second names a player. It never makes a link. In the Bozja fields it can veto one, when it names another side than the notice. Uses the hook's sequence and tick, independent of visible death (3) and defeat notice (13). |
+| 36 battle NPC death packet (capture revision 32) | ActorControl category 6 before the original handler. UTC `observedAtMs`, visit, territory, map, `captureSession`, `captureSeq` = `pktSeq`, `captureTickUs` = `pktTickUs`, `deathPacketDefeatBy`, optional `gameId` and `deathDistance`. From revision 40 `deathPacketSecondBy` gives the category of the second killer field (1 own, 2 party, 3 another player, 0 not resolved), only when the first is empty and the second names a player. It never makes a link. In the Bozja fields it can veto one, when it names another side than the notice. Uses the hook's sequence and tick, independent of visible death (3) and defeat notice (13). From revision 56 `hitProof` says whether this enemy can have paid the player (codes 1 to 7 as on pickups) and `enemyTrackId` is the track of the enemy as last seen with the same `gameId`. |
+| 37 what the game said (capture revision 56) | See [kind 37](#what-the-game-said-kind-37). |
 
 The observations worker runs every two seconds and sends at most two batches, up to 256 records or a 400 KiB
 target each. A single larger record can be attempted alone. Legacy FATE reports (32 entries) and optional enemy
@@ -603,10 +608,14 @@ Changing a recording toggle, changing visits or leaving the recording scope clea
   is omitted and a speaker made entirely of ASCII or full-width question marks is allowed. Other speakers
   must match a localized ENpcResident or BNpcName singular using `StringComparer.OrdinalIgnoreCase` and
   fit in 300 UTF-16 units. Unknown names, player speakers and lines containing a player link are dropped.
-  Plain-text matches for the local name and its parts become `<player>`, and detected
-  names and name parts of other visible players become `<other player>`. A match may touch letters that are not Latin
+  From revision 56 `dialogueText` is stored only when the line is found in the game's own sheets of the client language: `NpcYell`,
+  `InstanceContentTextData`, `PublicContentTextData`, `DefaultTalk`, every `custom/` sheet and the sheets of the four Eureka quests.
+  Spaces, line breaks and soft hyphens are ignored. They are read once per load off the game thread; only 64-bit hashes stay in
+  memory. A line that is found is stored as it is. Otherwise plain-text matches for the local name and its parts become `<player>`, and the
+  rest of the line must be found. Any other line has no `dialogueText`. Until the sheets are read (under a second), no line is
+  recorded. A match may touch letters that are not Latin
   (Japanese, Chinese, Korean), and the local name also matches with a following `s`. Neither player channels nor their
-  message fields are used. Redaction of dialogue and intentional command notes can miss unseen or abbreviated
+  message fields are used. Redaction of intentional command notes (developer builds) can miss unseen or abbreviated
   names and unrelated private text. The note also checks a player target and is capped at 200 UTF-16 units.
   `dialogueSpeaker` and `dialogueText` are capped at 300 UTF-16 units after redaction.
   `dialogueChannel` identifies the route, and `objectId` is included only for a current NPC or event object
@@ -865,8 +874,30 @@ the handler correction and required two-client check. Instance uniqueness remain
 `PayloadPrivacyTests` lists reviewed JSON paths by kind, including nested arrays, the batch envelope and
 both legacy models. A fully populated model checks the union even for normally absent fields. Fixtures
 check selected producers and player-target omissions. These tests cannot establish the provenance of
-numeric values, verify native tagging or guarantee that free text contains no names. The reviewed text
-exceptions are command notes and NPC dialogue, plus game names and element strings on legacy routes.
+numeric values, verify native tagging or guarantee that a command note contains no names. The reviewed text
+exceptions are command notes and NPC dialogue that the game's files hold, plus game names and element strings on legacy routes.
+
+### What the game said (kind 37)
+
+From capture revision 56, in every recorded zone. One record per message, written before the original handler runs and never held
+for a link. `fact` says what it is, `factValues` are its numbers with zeros at the end left out. A value of 0x10000000 or more could be
+an actor's number and becomes -1, except a director's step code (0x80000000 or 0x40000000 plus at most 255). `captureSeq` and
+`captureTickUs` are the packet's own, so the order against kind 36 holds. `serverOffsetMs` as on kinds 9, 13 and 36.
+
+| `fact` | Source | `factValues` |
+|---|---|---|
+| 1 own award | ActorControl 517 on the local player, for a reward line, an exchange, or a line that something did not fit | LogMessage row, then its numbers |
+| 2 FATE message | ActorControl 2353 or 2357 | category, FATE, state, number |
+| 3 director step | ActorControl 109 with a director id 0x8004xxxx. In Eureka step 4, about seven a minute, is only counted | content id, step code, numbers |
+| 4 coffer opened | ActorControl 413 (16, 32) | none; `objectId` is the coffer. Who opened it is not in it |
+| 5 object used | ActorControl 3 (0, 21) of the local player | none; `objectId` when it is an object of the zone |
+| 6 path changed | a change of the packet path within a visit, or a visit that begins with it off | `packetPath`, `packetPathWhy` |
+| 7 counts | every other ActorControl category and every LogMessage row that no record holds, once a minute | none; `unreadControls` and `unreadLines` as [number, count], `unreadForMs`. At most 64 different numbers each, the rest under 0 |
+
+An ActorControl 517 for another player is only counted under 517, without its row. Rows that can print a quest are left out.
+Not included, because nobody has decided on them: awards to other players, bag changes without a line, and a mark that joins the
+records of one party. Measured on 103 hours of recordings: 139 to 547 records and 36 to 140 KB an hour, depending on the zone. The
+counts were made from recordings that hold only part of the unknown categories, so a live visit can have up to 60 count records an hour.
 
 ### Dev-only observer (local file, never uploaded, absent from release builds)
 

@@ -72,7 +72,7 @@ public class QuestCaptureTests
         foreach (var file in new[] { "XivForays.Plugin/XivForays.Plugin.json", "README.md", "docs/WHAT_WE_COLLECT.md", "CHANGELOG.md" })
         {
             var text = File.ReadAllText(Path.Combine(folder.FullName, file));
-            Assert.Contains("No player chat is sent; NPC speech can contain a name.", text);
+            Assert.Contains("No player chat is sent; NPC speech is sent only when the game's own files hold the line.", text);
             Assert.DoesNotContain("No player names or chat", text);
         }
     }

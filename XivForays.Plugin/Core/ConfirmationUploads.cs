@@ -33,9 +33,7 @@ internal sealed class ConfirmationUploads
         var prefix = $"{count} confirmed locally, ";
         if (pending)
             return prefix + "uploading";
-        return prefix + (ForayZones.IsBozjaField(territory)
-            ? "uploaded; no Bozja site map yet, so they stay Confirmed locally"
-            : ForayZones.IsOccultCrescent(territory) && !hasCoverage
+        return prefix + ((ForayZones.IsBozjaField(territory) || ForayZones.IsOccultCrescent(territory)) && !hasCoverage
             ? "uploaded; no spawn map for this field yet, so they stay Confirmed locally"
             : "uploaded. Shows as Confirmed after the next coverage update");
     }

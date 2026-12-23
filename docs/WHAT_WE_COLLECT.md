@@ -18,7 +18,15 @@ A request already on its way cannot be recalled.
   type and distance from you when available, and a number for who made the kill (you, your party,
   someone else or unknown). From capture revision 40, when the game leaves the killer empty and names a player in a
   second field, a number for that player's category is added in the same way. It carries no player identity or position. A defeat notice can refer to
-  the same packet. The plugin sends at most 5,000 of these packet records per visit.
+  the same packet. The plugin sends at most 5,000 of these packet records per visit. From capture revision 56 the record
+  also says as a number whether that enemy can have paid you (you, your party or a pet of yours hit it, only others did,
+  or it could not be seen), and carries the plugin's own number for that enemy, the same as in its other records.
+- **What the game says, as it comes (from capture revision 56):** each message is one record of numbers with the time and its order.
+  These are your own reward messages, the messages a FATE sends, the steps of the zone or duty (such as a boss arena opening),
+  a coffer near you being opened (which coffer, **never by whom**), and objects you use. A number that could belong to a player
+  is replaced by -1. A reward message for someone else is not kept.
+- **Messages the plugin does not know (from capture revision 56), in every recorded zone:** once a minute, how often each one came:
+  its number and a count, nothing of what it said. A further record says when the plugin could not read the game's messages.
 - **Your position at defeat and pickup notices** is recorded with your party size including you
   and how many other members the game shows within 30 yalms of you. People outside view count only
   toward the total. The plugin sends no party member positions.
@@ -53,7 +61,8 @@ A request already on its way cannot be recalled.
   the Hydatos field map: its colour, where it stands, the time and the weather. Eorzea time is not recorded; it can be worked out from the time. It is a map object, not
   a player, and nothing about you is attached. It is collected so the website can show where the portals open.
 - **Your own drops, EXP chains and kills** come from the game's numbered notices.
-  A reward notice of yours that the plugin does not know yet is kept as its number and its values, without text.
+  A reward notice of yours that the plugin does not know yet is kept as its number and its values, without text. From
+  capture revision 56 this includes lines about mettle you lose, ranks, levels and experience.
   From capture revision 31, the plugin reads pickup numbers in Occult Crescent and Delubrum
   Reginae as well as Eureka and the Bozja fields. These numbers work in every client language.
   A local loot line can fill in a missing pickup. The plugin uses the item link and reads the
@@ -191,11 +200,11 @@ A request already on its way cannot be recalled.
   For the "challenge log category unlocked" notice, the plugin records the game message number and its integer
   parameters, using zero for any non-numeric slot. It skips the notice text. These records include your location and your
   step in those four quests. NPC speech comes from the game's dialogue window, battle talk banners and NPC chat channels.
-  The plugin substitutes `<player>` for your name and `<other player>` for detected names of other visible players.
+  From capture revision 56 a line keeps its text only when the game's own files on your PC hold it word for word. Your own name
+  may be the only difference, and `<player>` takes its place. Any other line is recorded without its text.
   It drops lines containing player links or known player speakers. From capture revision 26, the speaker must
   match a game NPC name on every dialogue channel. Capitalization does not matter. Blank speakers and speakers
-  shown only as question marks (including full-width ones) are allowed. The plugin can miss names in the
-  speech itself if they are abbreviated or the player is out of view. If the interaction target is a player,
+  shown only as question marks (including full-width ones) are allowed. If the interaction target is a player,
   the interaction carries only the target category.
 - **Quest activity in Kugane and Rhalgr's Reach, only if you tick it:** **Record quest activity outside Eureka** in the General tab
   starts off and covers Kugane and Rhalgr's Reach. It sends the same quest activity and your position there, with
@@ -277,16 +286,16 @@ Loading the plugin after entry can leave the number missing until the next zone 
 
 ## What stays private
 
-- **No player chat is sent; NPC speech can contain a name.** NPC speech is recorded only with quest activity: in Eureka, and in Kugane
+- **No player chat is sent; NPC speech is sent only when the game's own files hold the line.** NPC speech is recorded only with quest activity: in Eureka, and in Kugane
   and Rhalgr's Reach if you tick that setting. Your own name is replaced in it: whole, first or last name, in every
-  client language. So are the names of other players you can see. What can remain is the name of a player out of view
-  (party members too) if an NPC says it. You cannot type any text into a record.
+  client language. A line that the game's files do not hold, for example because an NPC says another player's name, goes out
+  without its text. You cannot type any text into a record.
 - The plugin checks the channel first. It never reads senders or text from tells, party, alliance, free company,
   linkshells, cross-world linkshells, say, shout, yell, novice network, emotes or echo.
 - It never reads your friend list, free company roster or retainer contents. It compares names on your PC to
   recognise your own loot, work out who defeated an enemy and remove known names from quest text.
 - Uploads have no fields for player names, player object or account numbers, or other players' home worlds.
-  NPC speech does contain text. Names the plugin cannot recognise can remain in that text.
+  The only text of NPC speech that is sent is text the game's own files hold.
 - Other players' positions and statuses stay out of uploads. Party details are limited to the group information above.
   A combination of jobs, levels, locations and times may still make a small group recognisable.
 - The older FATE report includes the event name. Optional older enemy reports include monster names and elements.
