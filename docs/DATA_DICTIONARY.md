@@ -33,7 +33,7 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 
 ## Payout order and full purse (kinds 9 and 23, from revision 75)
 
-A kill's payout messages follow each other with nothing in between, and the message directly in front of them is what paid.
+A kill's payout messages follow each other with nothing in between, and the message directly in front of them is, as far as recorded, what paid. A death in front can still be wrong: in the recordings 4 of 48 payouts without a seen source had one, and `frontAgeUs` tells only 2 of them.
 
 - **`bundleStartSeq`:** number (as `captureSeq`) of the first payout message of the run that holds the record's `pktSeq`. Payout messages here: actor controls 12, 109, 378, 517, 523, 2101, 2650 to the player.
 - **`frontSeq`, `frontCategory`:** number and actor control category of the message directly in front of that run. Category 6 is a death: `frontSeq` is then the `captureSeq` of that enemy's kind 36 record and the `pktSeq` of its kind 13 record.
