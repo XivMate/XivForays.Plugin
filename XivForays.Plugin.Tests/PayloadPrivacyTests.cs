@@ -259,6 +259,7 @@ public partial class PayloadPrivacyTests
     [InlineData(typeof(AggroPlayer))]
     [InlineData(typeof(AggroLink))]
     [InlineData(typeof(EnemyRespawn))]
+    [InlineData(typeof(EnemyArrival))]
     [InlineData(typeof(PlayerContext))]
     [InlineData(typeof(EurekaContext))]
     [InlineData(typeof(OccultContext))]

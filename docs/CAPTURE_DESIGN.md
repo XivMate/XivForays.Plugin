@@ -169,7 +169,7 @@ Server side the batch `_id` already makes retries idempotent.
 
 **Seen spawning / present at start.** `presentAtStart` = first seen in the visit's first 5 s of scanning (zone-in or
 enable). `seenSpawning` = not present at start, first-seen distance ≤ 80 y and the player stood within 80 y for the
-previous 5 s (heartbeat positions). It's a heuristic; the trial checks it against kills seen respawning.
+previous 5 s (heartbeat positions), and from capture revision 59 no redraw in that scan (see CAPTURE_SPEC.md). It's a heuristic; the trial checks it against kills seen respawning.
 
 **Form change.** A cheap form key on every 500 ms scan for every enemy: (ModelCharaId, GameObject scale, draw scale,
 NameId, BaseId, mutated, adapted, skeleton id). On a change: before = the cached last full read of that object (a

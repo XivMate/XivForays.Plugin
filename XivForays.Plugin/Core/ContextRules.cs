@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 58;
+    public const int CaptureRevision = 59;
+    // 59: when the game replaces what it shows, enemies that come into view are not taken for newborn (seenSpawning false, no
+    //     respawn). Kind 1 says how many came and went in that scan and how long ago the enemy was seen dying there (arrival).
     // 58: two different items right behind one Bozja or Zadnor kill are both linked to it when the drop table lists both.
     // 57: numbers of kind 23 that could be an actor's become -1, as in kind 37. No kind 37 path record during a loading screen, and
     //     counts never join two visits.

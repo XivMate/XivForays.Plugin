@@ -90,6 +90,7 @@ public sealed class EnemyTrackingService(
         }
 
         poseCapture.BeginScan(context);
+        CountArrivals();
         var overlay = Overlay;
         if (overlay != null)
         {
@@ -192,10 +193,12 @@ public sealed class EnemyTrackingService(
             if (previous == null)
             {
                 var flags = poseCapture.SpawnFlags(id, current.Id);
+                var (respawn, arrival) = poseCapture.Appeared(current.Position.MobIngameId, current.LayoutId,
+                    current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted));
                 var appeared = ToObservation(current, context, ObservationKind.EnemyAppeared) with
                 {
-                    Respawn = poseCapture.Appeared(current.Position.MobIngameId, current.LayoutId,
-                        current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted)),
+                    Respawn = respawn,
+                    Arrival = arrival,
                     SeenSpawning = flags?.SeenSpawning,
                     PresentAtStart = flags?.PresentAtStart,
                     FirstSeenDistance = flags?.FirstSeenDistance
@@ -240,6 +243,28 @@ public sealed class EnemyTrackingService(
         tracked = next;
         lastRecorded = nextRecorded;
         return snapshot;
+    }
+
+    // The same tests as the scan itself: another enemy type on the same object is one gone and one new.
+    private void CountArrivals()
+    {
+        var before = 0;
+        foreach (var enemy in tracked.Values)
+            if (!enemy.IsDead)
+                before++;
+        int kept = 0, appeared = 0;
+        foreach (var candidate in objectTable)
+        {
+            if (candidate is not IBattleNpc enemy || !IsEnemy(enemy))
+                continue;
+            if (tracked.TryGetValue(enemy.GameObjectId, out var previous) && !previous.IsDead &&
+                previous.Position.MobIngameId == enemy.BaseId)
+                kept++;
+            else if (enemy.CurrentHp > 0)
+                appeared++;
+        }
+
+        poseCapture.Arrivals(appeared, before, before - kept);
     }
 
     internal DefeatScan<IBattleNpc> NewDefeatScan() => new(VisibleDeaths, defeatLinked.ContainsKey);

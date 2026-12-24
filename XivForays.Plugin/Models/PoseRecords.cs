@@ -246,6 +246,20 @@ internal sealed record AggroLink
     public byte TargetCategory { get; init; }
 }
 
+/// <summary>Kind 1: what else happened in the scan in which this enemy came into view. Numbers only.</summary>
+internal sealed record EnemyArrival
+{
+    /// <summary>Enemies that came into view in this scan, this one included.</summary>
+    public int Appeared { get; init; }
+
+    /// <summary>Living enemies in view in the scan before, and how many of them were no longer there in this one.</summary>
+    public int InViewBefore { get; init; }
+    public int Gone { get; init; }
+
+    /// <summary>Since the last seen death of this enemy at this place (the match of <see cref="EnemyRespawn"/>).</summary>
+    public long? SinceDeathMs { get; init; }
+}
+
 /// <summary>
 /// Kind 1 (task 2026-11-08 death -> respawn): this appearance matched an earlier death of the same bnpcId in the same
 /// visit, by the same non-zero layoutId or a spawn anchor within 1.5 y.

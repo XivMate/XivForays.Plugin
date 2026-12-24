@@ -102,6 +102,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
         }
 
         nowMs = context.ObservedAtMs;
+        arrival = new();
         seenThisScan.Clear();
         categories.Clear();
         var local = objectTable.LocalPlayer;
@@ -116,6 +117,13 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
 
     internal int SpawnPointCount { get; private set; }
 
+    private EnemyArrival arrival = new();
+    private bool Redrawn => PlayerHistory.Redrawn(arrival.InViewBefore, arrival.Gone);
+
+    /// <summary>Who came and went in this scan. Set before the first <see cref="Observe"/>.</summary>
+    internal void Arrivals(int appeared, int inViewBefore, int gone) =>
+        arrival = new() { Appeared = appeared, InViewBefore = inViewBefore, Gone = gone };
+
     /// <summary>Kind 1: the spawn flags of the track <see cref="Observe"/> created for this object this scan.</summary>
     internal (bool PresentAtStart, bool SeenSpawning, float FirstSeenDistance)? SpawnFlags(ulong gameObjectId, Guid trackId) =>
         tracks.TryGetValue(gameObjectId, out var track) && track.TrackId == trackId
@@ -129,13 +137,18 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
         Note(appeared);
     }
 
-    /// <summary>Kind 1: the respawn match for a new appearance, if any (consumes the matched death).</summary>
-    internal EnemyRespawn? Appeared(uint bnpcId, uint layoutId, Vector3 anchor, byte form)
+    /// <summary>
+    /// Kind 1: the respawn match for a new appearance, if any (consumes the matched death), and the scan it came in. When the
+    /// game redrew everything the enemy did not respawn now, so only the time since its death is kept.
+    /// </summary>
+    internal (EnemyRespawn? Respawn, EnemyArrival Arrival) Appeared(uint bnpcId, uint layoutId, Vector3 anchor, byte form)
     {
         var match = respawns.Appeared(bnpcId, layoutId, anchor, form, nowMs);
-        if (match != null)
-            RespawnCount++;
-        return match;
+        var came = match == null ? arrival : arrival with { SinceDeathMs = match.IntervalMs };
+        if (match == null || Redrawn)
+            return (null, came);
+        RespawnCount++;
+        return (match, came);
     }
 
     /// <summary>Kind 3: the claimer category and type, and the last target category; registers the death for respawn.</summary>
@@ -167,7 +180,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
             track = new PoseTrack(trackId, nowMs, Vector3.Distance(position, player)) { FirstSeenPosition = position };
             track.PresentAtStart = PlayerHistory.PresentAtStart(nowMs, visitScanStartMs);
             track.SeenSpawning = PlayerHistory.SeenSpawning(track.PresentAtStart, track.FirstSeenDistance,
-                playerHistory.StoodWithin(position, PoseRates.SpawningYalms, nowMs));
+                playerHistory.StoodWithin(position, PoseRates.SpawningYalms, nowMs), Redrawn);
             if (old != null)
             {
                 if (old.Idle != null)

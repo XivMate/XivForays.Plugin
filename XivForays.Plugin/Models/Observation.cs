@@ -239,6 +239,9 @@ internal sealed record Observation
     /// <summary>Kind 1: this appearance matched an earlier death of the same enemy at the same spawn point (this visit).</summary>
     public EnemyRespawn? Respawn { get; init; }
 
+    /// <summary>Kind 1, from capture revision 59.</summary>
+    public EnemyArrival? Arrival { get; init; }
+
     /// <summary>
     /// Kind 1 (task 2026-11-08-1212): the same heuristic as pose.seenSpawning. HomePosition (DefaultPosition) is the
     /// position at which the client created the object (it equals ACT's AddCombatant position), so it is the spawn

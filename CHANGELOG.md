@@ -1,12 +1,13 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 58)
+## 0.0.0.28 (capture revision 59)
 
 What changes for you:
 
 - **NPC speech can no longer carry another player's name.** What an NPC says is sent only when the game's own files on your PC hold that line word for word, with your own name replaced. Any other line is recorded without its text. No player chat is sent; NPC speech is sent only when the game's own files hold the line.
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
 - **An enemy that drops two different fragments at once now gets both.** Until now both pickups were sent without their enemy. This happens in Zadnor.
+- **Fewer wrong spawn places.** When the game redraws everything around you at once, those enemies are no longer taken for newly spawned, on the overlay or in what is sent.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):
@@ -15,7 +16,8 @@ What changes for you:
 - how often messages came that the plugin does not know, as their numbers and counts, without what they said;
 - when the plugin could not read the game's messages for a while;
 - with each enemy death: whether you, your party or a pet of yours hit that enemy, and the plugin's own number for it;
-- lines about mettle you lose, ranks, levels and experience, as numbers.
+- lines about mettle you lose, ranks, levels and experience, as numbers;
+- with each enemy that comes into view: how many came and went at that moment, and how long ago you saw it die there.
 
 Apart from two fragments at once, which drop goes to which enemy has not changed. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).
 

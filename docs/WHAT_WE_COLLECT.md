@@ -9,7 +9,8 @@ A request already on its way cannot be recalled.
 ## What it sends
 
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
-  mutation/adaptation, when it appears, dies and respawns, and when it starts fighting.
+  mutation/adaptation, when it appears, dies and respawns, how many enemies came and went at that moment, and when it
+  starts fighting.
   Defeat records use levels, form and position captured in the death callback when available, with numeric
   state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.

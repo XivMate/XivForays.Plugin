@@ -48,6 +48,7 @@ public partial class PayloadPrivacyTests
         Basis + (QuestCapture.IsQuestKind(kind) ? Quest : Zone) + (kind switch
         {
             ObservationKind.EnemyAppeared => Enemy + "seenSpawning presentAtStart firstSeenDistance " +
+                Under("arrival", "appeared inViewBefore gone sinceDeathMs") + " " +
                 Under("respawn", "poseVersion captureRevision previousTrackId diedAtMs intervalMs matchedBy anchorDistance sameForm maxPlayerDistance"),
             ObservationKind.EnemySample or ObservationKind.EnemyDisappeared => Enemy,
             ObservationKind.EnemyDied => Enemy + "claim claimType lastTargetCategory chainNumber chainAgeMs",

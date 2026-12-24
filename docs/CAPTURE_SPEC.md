@@ -98,6 +98,14 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 59 stops taking a redraw for births. When at least two enemies, and at least half of the living ones in view,
+are gone in the scan in which new ones come, the game replaced what it shows. Kinds 1, 15 and 16 then have `seenSpawning` false
+and kind 1 has no `respawn`. The sighting itself is sent as before. Every kind 1 carries `arrival`: `appeared` (enemies that came
+in this scan, this one included), `inViewBefore` (living ones in the scan before), `gone` (how many of those were missing) and
+`sinceDeathMs` (since the last seen death of this enemy at this place, absent without one). `isInCombat` was there already. In 55,480 stored births
+the rule takes 701 at 59 moments, none of them 20 to 60 s after a death there. Neither the number at once nor combat is used: of the
+births without such a death, those in combat and those that came nine or ten at once lie on a spawn known from another visit as often as others.
+
 Capture revision 58 changes one link rule: one death in the Southern Front or Zadnor can own two different items
 ([drop rule, step 3](#bozja-field-attribution)). No field changes. Both items name the same death in `pktOwnerSeq`.
 

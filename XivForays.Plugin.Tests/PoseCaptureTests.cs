@@ -302,6 +302,19 @@ public class PoseCaptureTests
 
     // ---- present at start / seen spawning ----
 
+    // Recorded: living enemies in view in the scan before, and how many of them went in the scan in which the new ones came.
+    [Theory]
+    [InlineData(31, 31, true)] // 14 Dec 2026, Zadnor: 14 enemies taken for newborn
+    [InlineData(26, 26, true)] // 16 Dec 2026, Zadnor: 11
+    [InlineData(3, 3, true)] // 24 Dec 2026, an event arena: 15
+    [InlineData(20, 10, true)]
+    [InlineData(20, 9, false)]
+    [InlineData(1, 1, false)] // one enemy walks out of view while another is born
+    [InlineData(0, 0, false)] // nothing in view before: a camp that comes back, or a wave
+    [InlineData(13, 0, false)] // a wave of any size beside enemies that stay
+    public void EverythingReplacedAtOnceIsNoBirth(int inView, int gone, bool redrawn) =>
+        Assert.Equal(redrawn, PlayerHistory.Redrawn(inView, gone));
+
     [Fact]
     public void PresentAtStartAndSeenSpawningHeuristics()
     {
@@ -313,9 +326,10 @@ public class PoseCaptureTests
             history.Add(t, new Vector3(0, 0, 0));
         Assert.True(history.StoodWithin(new Vector3(60, 0, 0), 80, 6000));
         Assert.False(history.StoodWithin(new Vector3(90, 0, 0), 80, 6000));
-        Assert.True(PlayerHistory.SeenSpawning(false, 60, true));
-        Assert.False(PlayerHistory.SeenSpawning(true, 60, true));
-        Assert.False(PlayerHistory.SeenSpawning(false, 85, true));
+        Assert.True(PlayerHistory.SeenSpawning(false, 60, true, false));
+        Assert.False(PlayerHistory.SeenSpawning(true, 60, true, false));
+        Assert.False(PlayerHistory.SeenSpawning(false, 85, true, false));
+        Assert.False(PlayerHistory.SeenSpawning(false, 60, true, true));
 
         var fresh = new PlayerHistory();
         fresh.Add(0, Vector3.Zero);

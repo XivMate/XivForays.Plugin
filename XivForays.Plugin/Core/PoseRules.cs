@@ -477,8 +477,13 @@ internal sealed class PlayerHistory
     public static bool PresentAtStart(long firstSeenMs, long visitScanStartMs) =>
         firstSeenMs - visitScanStartMs <= PoseRates.StartWindowMs;
 
-    public static bool SeenSpawning(bool presentAtStart, float firstSeenDistance, bool stoodWithin) =>
-        !presentAtStart && firstSeenDistance <= PoseRates.SpawningYalms && stoodWithin;
+    public static bool SeenSpawning(bool presentAtStart, float firstSeenDistance, bool stoodWithin, bool redrawn) =>
+        !presentAtStart && !redrawn && firstSeenDistance <= PoseRates.SpawningYalms && stoodWithin;
+
+    /// <summary>The game replaced what it shows: at least two enemies, and at least half of the living ones in view, went in the
+    /// scan in which the new ones came. No birth is seen in such a scan. How many come at once says nothing: camps and event
+    /// waves do that too.</summary>
+    public static bool Redrawn(int inView, int gone) => gone >= 2 && gone * 2 >= inView;
 }
 
 /// <summary>Builds the 60 s idle track after a spawn pose (capture-pass mode).</summary>
