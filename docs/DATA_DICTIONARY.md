@@ -1,0 +1,445 @@
+# Data dictionary
+
+Every kind of record the plugin sends: what is in it, since when, what was wrong with it, and what it may be used for.
+Kept with every capture revision. `DataDictionaryTests` fails when a kind, a field or the current revision is missing here.
+
+The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
+"Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
+
+**Up to date with capture revision 68.**
+
+## Rules for every kind
+
+- The facts count. A link made by the plugin is a hint: linking is done again later from the facts.
+- A drop goes into a rate only when its link is certain. A late reward stays open.
+- An absent field means "not known", never "no" or 0.
+- Not collected, by decision: rewards to other players, and bag changes other than an opened lockbox and an appraised fragment.
+- Party size, jobs, levels and sync are facts about the party. No record says who somebody is.
+
+## Known faults by revision
+
+| Up to | Fault | Affects |
+|---|---|---|
+| 53 | Delubrum Reginae: no mettle recorded | 23 |
+| 55 | The text of an NPC line could hold a player's name | 33 |
+| 57 | Two different fragments of one kill both without their enemy | 9 |
+| 58 | A redraw of the area counted as births | 1, 15, 16 |
+| 60 | Rewards and deaths during a loading screen inside the zone missing, neighbours without packet fields | 9, 36, 37 |
+| 61 (61 only) | `lootSilent` and `defeatSilent` can be 1 without cause | 14 |
+| 62 | Chain, defeat, EXP, full bag and Delubrum mettle lines during a loading screen missing | 10, 13, 23, 25 |
+| 63 (63 only) | The extra record at the end of a visit looks like 30 seconds of watching | 14 |
+| 66 | Only thrown away appraisals recorded, so no rates | 23 |
+| 67 (67 only) | Appraisal numbers start again when a tick changes | 38 |
+| 67 | Hooks and listeners on in every zone. No record is wrong because of it | none |
+
+0.0.0.27, the version friends have, is revision 55.
+
+## Fields that several kinds share
+
+**Basis.** On every record: time, visit, zone and order: `kind` `observedAtMs` `visitId` `territoryId` `mapId` `captureSession` `captureSeq` `captureTickUs` `packetPath` `packetPathWhy` `playerElementalLevel` `playerEffectiveElementalLevel` `playerElementalSynced`
+
+**Zone.** On every record but the quest kinds: weather and Occult levels: `weatherId` `shownWeatherId` `playerKnowledgeLevel` `playerEffectiveKnowledgeLevel`
+
+**Quest.** On the quest kinds: `playerX` `playerY` `playerZ` `activeQuests`
+
+**Target.** What was talked to: `targetKind` `objectId` `gameId` `x` `y` `z`
+
+**Model.** Enemy type and place: `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `isMutated` `isAdapted` `modelCharaId` `modelScale`
+
+**Enemy.** Enemy levels and state: `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `isMutated` `isAdapted` `modelCharaId` `modelScale` `enemyCombatLevel` `enemyElementalLevel` `enemyKnowledgeLevel` `elementId` `isInCombat` `fateId` `homePosition`
+
+**FateFields.** FATE or engagement: `gameId` `x` `y` `z` `radius` `startedAt` `state` `progress`
+
+**Notice.** The line and the chain: `noticeRow` `noticeOrdinal` `chainNumber` `chainAgeMs`
+
+**Packet.** The game's own message and who hit the enemy: `pktSeq` `pktTickUs` `pktVerdict` `pktOwnerSeq` `pktOrderDeathSeq` `pktCandidates` `pktCandidateTicksUs` `pktFateSeqs` `pktFateTicksUs` `pktFateCategories` `pktFateIds` `pktFateStates` `pktBalance` `pktAmbiguous` `pktChainNumber` `pktChainSecondsX100` `hitProof` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy`
+
+**Recorder.** Your place and your party as counts: `playerX` `playerY` `playerZ` `partyWithin30` `partyTotal` `partyFarthest` `serverOffsetMs`
+
+**Burst.** Doubts about a moment: `burstLevelChanged` `burstUnsynced` `burstOwnKo` `burstIncompleteRoster` `burstIncompleteWindow`
+
+**Link.** The plugin's own link, a hint: `defeatBy` `defeatTrackId` `defeatAgeMs` `expLinkMethod` `expLinkCandidates` `expLinkCandidateOrdinals` `expLinkProposedOrdinal` `burstLevelChanged` `burstUnsynced` `burstOwnKo` `burstIncompleteRoster` `burstIncompleteWindow`
+
+**Kettle.** Kettle amounts: `pktKettleYield` `pktKettleBar` `pktKettleA5` `pktKettleBaseYield` `pktKettleBaseBar` `pktAmountKind` `pktAmountWhy` `gameId` `isMutated` `isAdapted` `form` `defeatBy` `defeatTrackId` `fateRewardId` `enemyCombatLevel` `enemyElementalLevel` `enemyKnowledgeLevel`
+
+## The kinds
+
+### 1 EnemyAppeared: Enemy came into view
+
+An enemy the plugin sees for the first time, with place, type and level.
+
+- **Since:** before the revision numbers; `respawn` and `seenSpawning` for births; `arrival` from 59
+- **Shared fields:** Basis, Zone, Enemy
+- **Own fields:** `seenSpawning` `presentAtStart` `firstSeenDistance` `arrival` `respawn`
+- **Known faults:** Before 59 a redraw of the whole area counts as births.
+- **Use:** Spawn places. A birth only with `seenSpawning`, and before 59 not when many came at one moment.
+
+### 2 EnemySample: Enemy seen again
+
+The same enemy after a change, after 15 yalms, or every 30 seconds.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Enemy
+- **Own fields:** none
+- **Known faults:** None known.
+- **Use:** Where enemies walk, levels, changes of form. Not a count of enemies.
+
+### 3 EnemyDied: Enemy seen dying
+
+An enemy in view whose health reached zero.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Enemy
+- **Own fields:** `claim` `claimType` `lastTargetCategory` `chainNumber` `chainAgeMs`
+- **Known faults:** Misses deaths out of view.
+- **Use:** Places of deaths. For drops use kind 36.
+
+### 4 EnemyDisappeared: Enemy left the view
+
+It is no longer drawn.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Enemy
+- **Own fields:** none
+- **Known faults:** Not a death.
+- **Use:** Only to end a sighting.
+
+### 5 FateStarted: FATE first seen
+
+The FATE, its place and its start on the server's clock.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** none
+- **Known faults:** Can come long after the real start: use `startedAt`.
+- **Use:** Start times, and telling whether two players share an instance.
+
+### 6 FateUpdated: FATE changed
+
+Progress or place changed.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** none
+- **Known faults:** None known.
+- **Use:** How a FATE went.
+
+### 7 FateEnded: FATE ended
+
+Won or lost.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** `outcome` `outcomeInferred` `durationSeconds`
+- **Known faults:** `outcomeInferred` true means worked out from the progress.
+- **Use:** Ends of FATEs.
+
+### 8 FateDisappeared: FATE gone
+
+Its entry went away or the player left.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** none
+- **Known faults:** Not an end.
+- **Use:** Only to end a sighting.
+
+### 9 Loot: Item, currency or mettle received
+
+One of your own rewards, and what the plugin thinks it came from.
+
+- **Since:** before the revision numbers; packet fields from the revisions in the capture specification
+- **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
+- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs`
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy.
+- **Use:** Amounts always. The enemy only when the link is certain (`dropAnswer` 1 where that rule runs). The plugin's own link is a hint. Rates: only what the ledger allows.
+
+### 10 Chain: Kill chain
+
+A chain line or the end of a chain.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Notice, Link, Packet
+- **Own fields:** `chainEvent` `chainEndCause` `chainSecondsLeft` `gameId`
+- **Known faults:** Up to 62 missing during a loading screen.
+- **Use:** Chain numbers and times.
+
+### 11 Treasure: Coffer, bunny, pot or carrot in view
+
+What it is and where.
+
+- **Since:** before the revision numbers; `objectId` from 11
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `objectId` `treasureKind` `treasureGrade` `x` `y` `z`
+- **Known faults:** None known.
+- **Use:** Places. Opening is kind 26, 29 or 37.
+
+### 12 CriticalEncounter: Critical engagement or encounter
+
+State, place and time of an engagement.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** `secondsLeft` `joinedEncounter` `activeRelicQuests`
+- **Known faults:** None known.
+- **Use:** Start, end, and whether you took part.
+
+### 13 SelfDefeat: A kill the game told you about
+
+Your kill, a party member's or another player's, as a category only.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Recorder, Enemy, Notice, Burst, Packet
+- **Own fields:** `stateConfidence` `stateAgeMs` `form` `enemyMatch` `enemyCandidates` `defeatBy` `noticeDefeatBy` `deathPacketDefeatBy` `activeRelicQuests` `encounterId` `syncWindow` `killerInParty`
+- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields.
+- **Use:** Who made the kill. Count deaths with kind 36, not with this.
+
+### 14 RecordingActive: Recording is on
+
+Every 30 seconds: your place and the counts that prove nothing is missing.
+
+- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
+- **Shared fields:** Basis, Zone
+- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
+- **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. Revisions 32 to 67 can hold `zoneServerId`.
+- **Use:** Time watched: 30 seconds each, without those that have `sinceHeartbeatMs`.
+
+### 15 EnemySpawnPose: How an enemy stands
+
+Place, direction, model and pose for photos.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Model
+- **Own fields:** `fateId` `pose`
+- **Known faults:** Before 59 a redraw can be marked as a birth.
+- **Use:** Pictures and spawn places.
+
+### 16 EnemyFormChange: Enemy changed form
+
+Before and after a mutation or adaptation.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Model
+- **Own fields:** `beforeTrackId` `formChange`
+- **Known faults:** Before 59 as kind 15.
+- **Use:** Mutation and adaptation.
+
+### 17 EnemyIdleTrack: Enemy standing for a minute
+
+Movement and animation.
+
+- **Since:** before the revision numbers; only with the capture pass on
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `idle`
+- **Known faults:** None known.
+- **Use:** Pictures.
+
+### 18 EnemyAggro: Enemy started to fight
+
+Distance and state when it turned on somebody, as a category.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Model
+- **Own fields:** `fateId` `isInCombat` `aggro`
+- **Known faults:** None known.
+- **Use:** How far away an enemy notices you.
+
+### 19 PlayerContext: Your state
+
+Job, levels, statuses, and party members as job, level and role.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone
+- **Own fields:** `situation`
+- **Known faults:** Revisions 32 to 67 can hold `zoneServerId`.
+- **Use:** Party size, levels and sync at a moment. Never a person.
+
+### 20 KettleLight: Kettle light
+
+The light in your kettle changed.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Notice, Packet, Kettle
+- **Own fields:** `fateId` `groupSize` `lightYieldBefore` `lightBarBefore` `lightYieldAfter` `lightBarAfter` `lightDelta` `lightCap` `lightTier` `lightFull` `forgeEmptied` `lightSource` `lightLink` `lightCandidates` `lightCandidateTracks` `lightLinkAgeMs` `lightFateCredit`
+- **Known faults:** Read with the known game versions only.
+- **Use:** Light amounts.
+
+### 21 Portal: Baldesion Arsenal portal
+
+A portal appeared or went.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `objectTrackId` `portalColour` `state` `x` `y` `z` `visibleMs`
+- **Known faults:** Up to 5 seconds late.
+- **Use:** Portal times and places.
+
+### 22 LightGain: Light gained
+
+One light line with the kettle before and after.
+
+- **Since:** before the revision numbers
+- **Shared fields:** Basis, Zone, Notice, Packet, Kettle
+- **Own fields:** `situation` `noticeParams` `gainType` `gainSource` `gainFateRank` `gainFateGapMs` `gainAmount` `gainAtLeast` `gainKillGapMs` `gainYieldBefore` `gainBarBefore` `gainYieldAfter` `gainBarAfter` `gainElementalLevelBefore` `gainEffectiveLevelBefore` `gainSyncedBefore` `gainExperienceBefore` `gainExperienceNeededBefore` `gainElementalLevelAfter` `gainEffectiveLevelAfter` `gainSyncedAfter` `gainExperienceAfter` `gainExperienceNeededAfter`
+- **Known faults:** As kind 20.
+- **Use:** Light per kill or FATE.
+
+### 23 Notice: Other game line
+
+A line number with its numbers, where no other kind holds it.
+
+- **Since:** before the revision numbers; counter lines raw from 56
+- **Shared fields:** Basis, Zone
+- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs`
+- **Known faults:** Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
+- **Use:** To learn lines. Not for rates.
+
+### 24 FateReward: Reward of a FATE
+
+Rank and rewards from the reward window, and the items that came.
+
+- **Since:** 6
+- **Shared fields:** Basis, Zone, FateFields
+- **Own fields:** `activeRelicQuests` `outcome` `outcomeInferred` `durationSeconds` `fateLevel` `playerClassJobId` `playerJobLevel` `groupSize` `rewardRank` `rewardMedalRaw` `rewardWindowSeen` `rewardEndSeen` `insideFateRadius` `windowAfterEndMs` `rewardExperience` `rewardElementalExperience` `mettleBuffs` `rewardExperienceFlags` `rewardCurrency` `rewardItems` `rewardExtraItems` `receivedItems` `notReceived` `currencyPaid` `receivedNotInWindow` `rewardZone` `inventoryFullNotices` `overlapCount`
+- **Known faults:** Without the window the rank is missing.
+- **Use:** Rewards per FATE.
+
+### 25 ElementalExp: Elemental EXP
+
+One EXP line with the state before and after.
+
+- **Since:** before revision 11 (field work)
+- **Shared fields:** Basis, Zone, Notice, Packet, Link
+- **Own fields:** `situation` `gameId` `form` `enemyElementalLevel` `noticeParams` `groupSize` `syncWindow` `fateRewardId` `pktExpTotalAfter` `pktExpToNext` `pktExpAmount` `pktExpBonus` `expAmount` `expBonusPercent` `expLevelFrom` `expLevelTo` `expBefore` `pktExpBeforeWhy` `expNeededBefore` `expAfter` `expNeededAfter` `expLevelBefore` `expLevelAfter` `expFlags` `expSource` `expSourceReason` `expFateGapMs` `expFateWindowGapMs` `expKillCandidateTrackId` `expKillCandidateAgeMs` `expKillCandidateBy` `expFateCandidateCount` `expFateCandidateIds` `expFateCandidatesTruncated`
+- **Known faults:** Up to 62 missing during a loading screen. The source is a timing guess: `expSource` 0 is unknown.
+- **Use:** Amounts always, the cause only when `expSource` is set.
+
+### 26 ContainerOpened: Lockbox opened
+
+The box and what came out.
+
+- **Since:** before revision 11 (field work)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `containerKind` `containerItemId` `place` `containerNoticeMs` `containerFlags` `receivedItems`
+- **Known faults:** Boxes that give the same box back are left out, so rates are not exact.
+- **Use:** What a box can hold.
+
+### 27 FieldMark: Test mark
+
+Two numbers typed by the player.
+
+- **Since:** before revision 11 (field work)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `markExperiment` `markStep`
+- **Known faults:** None known.
+- **Use:** To find a test again.
+
+### 28 Death: Your own death
+
+From the knock-out to the revive, with EXP before and after.
+
+- **Since:** before revision 11 (field work)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `koAtMs` `reviveAtMs` `raiseSeen` `expLost` `deathLevelBefore` `deathLevelAfter` `deathExpBefore` `deathExpAfter` `groupSize`
+- **Known faults:** Read every 2 seconds: a very short one is not seen.
+- **Use:** EXP lost.
+
+### 29 BunnyCoffer: Bunny coffer
+
+The line, the coffer and what it gave.
+
+- **Since:** 11
+- **Shared fields:** Basis, Zone
+- **Own fields:** `potFateId` `potContinuation` `objectId` `gameId` `treasureGrade` `x` `y` `z` `playerX` `playerY` `playerZ` `pairDistance` `noticeAtMs` `pairedAtMs` `pairedFromNoticeMs` `openedAtMs` `goneAtMs` `receivedItems` `lootFromPairedMs` `flags` `outcome`
+- **Known faults:** None known.
+- **Use:** Places and contents of bunny coffers.
+
+### 30 CarrotHint: Carrot hint
+
+Direction and distance step of the hint.
+
+- **Since:** 11
+- **Shared fields:** Basis, Zone
+- **Own fields:** `noticeRow` `noticeParams` `hintLevel` `direction` `x` `y` `z` `potFateId` `potContinuation`
+- **Known faults:** The direction needs English text.
+- **Use:** Places of bunny coffers.
+
+### 31 QuestNote: Typed note
+
+A typed text.
+
+- **Since:** 12; developer builds only
+- **Shared fields:** Basis, Quest, Target
+- **Own fields:** `noteText` `noteHadTargetToken`
+- **Known faults:** Can hold a name. No release from 0.0.0.27 sends it.
+- **Use:** Never outside the maintainer's own data.
+
+### 32 NpcInteraction: Talked to an NPC or object
+
+Which one and how.
+
+- **Since:** 12
+- **Shared fields:** Basis, Quest, Target
+- **Own fields:** `eventId` `eventScene` `interactionTrigger`
+- **Known faults:** None known.
+- **Use:** Quest steps.
+
+### 33 Dialogue: NPC line
+
+What an NPC said.
+
+- **Since:** 12
+- **Shared fields:** Basis, Quest
+- **Own fields:** `objectId` `dialogueSpeaker` `dialogueText` `dialogueChannel`
+- **Known faults:** Before 56 the text could hold a player's name.
+- **Use:** Text from 56 only. Older text never goes public unchecked.
+
+### 34 QuestState: Quest step
+
+A quest was accepted, moved on or finished.
+
+- **Since:** 12, changed in 19 and 20
+- **Shared fields:** Basis, Quest
+- **Own fields:** `questId` `questSequence` `questChange` `questVariables` `noticeRow` `noticeParams`
+- **Known faults:** Before 36 other quests than the four Eureka ones can be in it.
+- **Use:** Quest steps.
+
+### 35 Cutscene: Cutscene
+
+Began or ended.
+
+- **Since:** 12
+- **Shared fields:** Basis, Quest
+- **Own fields:** `eventId` `cutsceneState` `cutsceneDurationMs`
+- **Known faults:** None known.
+- **Use:** Quest steps.
+
+### 36 DeathPacket: An enemy died, from the game's message
+
+Every enemy death near you, whoever made it, as a category.
+
+- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `hitProof` `enemyTrackId`
+- **Known faults:** Up to 60 missing during a loading screen.
+- **Use:** The count of deaths. Complete when kind 14 `deathPackets` says the same number.
+
+### 37 GameFact: What the game said
+
+A message as numbers, and counts of what the plugin does not know.
+
+- **Since:** 56
+- **Shared fields:** Basis, Zone
+- **Own fields:** `fact` `factValues` `objectId` `unreadControls` `unreadLines` `unreadForMs` `serverOffsetMs`
+- **Known faults:** In 56 a loading screen could write a path record. Rewards to others are only a number in a count, never what or whose.
+- **Use:** To link again later. Not a second reward next to kind 9 or 38.
+
+### 38 Appraisal: Appraisal of a forgotten fragment
+
+The fragment, the result, kept or thrown away, and how many are left.
+
+- **Since:** 67
+- **Shared fields:** Basis, Zone
+- **Own fields:** `fragmentId` `appraisalResultId` `quantity` `appraisalDiscarded` `fragmentsLeft` `appraisalNumber`
+- **Known faults:** In 67 the numbers start again when a tick changes. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost.
+- **Use:** Rates from records with `quantity` only. Never together with kind 23 or 37.
