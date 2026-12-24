@@ -58,6 +58,7 @@ public sealed class ForayService : IDisposable
         this.dataManager = dataManager;
         OnTerritoryChanged(clientState.TerritoryType);
         clientState.TerritoryChanged += OnTerritoryChanged;
+        clientState.Logout += ForgetOwn;
         if (plugin.RecorderLease is { } lease)
         {
             lease.TookOver += StartVisit;
@@ -128,8 +129,10 @@ public sealed class ForayService : IDisposable
 
     internal bool IsLoading => condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
 
-    // Kept in memory for the visit only: the own character can be missing for a moment while the screen loads.
+    // Kept in memory for the visit only, and forgotten at logout: the own character can be missing for a moment while the screen loads.
     private (Guid Visit, OwnCharacter Who) own;
+
+    private void ForgetOwn(int type, int code) => own = default;
 
     /// <summary>The own character, also while it can't be read for a moment. Null when it was not seen in this visit yet.</summary>
     internal OwnCharacter? Own()
@@ -198,6 +201,8 @@ public sealed class ForayService : IDisposable
     public void Dispose()
     {
         clientState.TerritoryChanged -= OnTerritoryChanged;
+        clientState.Logout -= ForgetOwn;
+        own = default;
         if (plugin.RecorderLease is { } lease)
         {
             lease.TookOver -= StartVisit;

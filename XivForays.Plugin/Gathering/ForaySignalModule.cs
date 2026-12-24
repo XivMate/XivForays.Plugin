@@ -100,7 +100,7 @@ internal sealed partial class ForaySignalModule(
     private readonly PortalTracker portals = new();
     private Guid visitId;
     private long lastHeartbeat;
-    private (Observation Context, Vector3 Position, ushort? Server)? lastSeen;
+    private (Observation Context, Vector3 Position, ushort? Server, long SinceHeartbeatMs)? lastSeen;
     private long lastPortalScan;
     private long lastContextRead;
     private readonly TreasureClassCache treasureClasses = new();
@@ -150,10 +150,7 @@ internal sealed partial class ForaySignalModule(
             forayService.ClearChatFilters();
             StopStep(FlushBozja);
             if (disposing) // Closing the plugin takes nothing back. Sharing off does, and drops these.
-            {
                 StopStep(() => linker.FlushLoot(Emit));
-                StopStep(SendLastHeartbeat);
-            }
             lastSeen = null;
             rewardTracker.Clear();
             lastRewardSignature = null;
@@ -1248,7 +1245,8 @@ internal sealed partial class ForaySignalModule(
             PrepareExpScope();
     }
 
-    /// <summary>The visit was left and everything held is out: its last counts, at the last moment and place it was read.</summary>
+    /// <summary>The visit was left and everything held is out: its last counts, at the last moment and place it was read.
+    /// Not when the plugin closes: nothing is recorded or sent any more then.</summary>
     private void SendLastHeartbeat()
     {
         if (lastSeen is not { } seen)
@@ -1257,11 +1255,7 @@ internal sealed partial class ForaySignalModule(
         var visit = seen.Context.VisitId;
         observations.Record(Heartbeat.Create(seen.Context, seen.Position, gameVersion.Value, lootListening,
             deathPackets: actorDeath.DeathsSeen(visit) is > 0 and var deaths ? deaths : null,
-            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit)) with
-        {
-            ZoneServerId = seen.Server,
-            ObservedAtMs = seen.Context.ObservedAtMs + 1 // The regular one can be of the same moment.
-        });
+            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit)).AsLast(seen.Server, seen.SinceHeartbeatMs));
     }
 
     private void SignalTick()
@@ -1376,7 +1370,7 @@ internal sealed partial class ForaySignalModule(
                     actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now)));
             }
-            lastSeen = (context, player.Position, ZoneServer.For(context.TerritoryId));
+            lastSeen = (context, player.Position, ZoneServer.For(context.TerritoryId), now - lastHeartbeat);
             forayService.Own();
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))

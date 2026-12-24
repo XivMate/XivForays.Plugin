@@ -423,6 +423,9 @@ internal sealed record Observation
     /// <summary>Kind 14: the same for the own mettle gains of Bozja and the own elemental EXP gains of Eureka.</summary>
     public int[]? Gains { get; init; }
 
+    /// <summary>Kind 14, only the extra one when a visit ends: milliseconds since the regular one before it.</summary>
+    public long? SinceHeartbeatMs { get; init; }
+
     /// <summary>Kind 14: server number from the last permitted zone-in for this territory.</summary>
     public ushort? ZoneServerId { get; init; }
 

@@ -100,6 +100,21 @@ public sealed class AwardCheckTests
         Assert.Null(check.Last(Guid.NewGuid()));
     }
 
+    // Every regular heartbeat counts as 30 s of watching. The extra one at the end must not.
+    [Fact]
+    public void OnlyTheLastHeartbeatOfAVisitSaysHowLongAfterTheRegularOneItIs()
+    {
+        var beat = Heartbeat.Create(new Observation { TerritoryId = ForayZones.Zadnor, ObservedAtMs = 1_000 }, default);
+        Assert.False(JsonSerializer.SerializeToElement(beat, ObservationJson.Options).TryGetProperty("sinceHeartbeatMs", out _));
+        foreach (var since in new long[] { 0, 12_000 })
+        {
+            var last = JsonSerializer.SerializeToElement(beat.AsLast(7, since), ObservationJson.Options);
+            Assert.Equal(since, last.GetProperty("sinceHeartbeatMs").GetInt64());
+            Assert.Equal(7, last.GetProperty("zoneServerId").GetInt32());
+            Assert.Equal(1_001, last.GetProperty("observedAtMs").GetInt64());
+        }
+    }
+
     [Theory]
     [InlineData(ForayZones.Zadnor, 0x80040021u, 0x80000010u, 1200u, true)]
     [InlineData(ForayZones.EurekaPagos, 0x80040010u, 0x80000010u, 1200u, true)]
