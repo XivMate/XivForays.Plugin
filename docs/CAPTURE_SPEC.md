@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 62 expects no chat line for an award or own kill that comes while the screen loads. In 61 such a moment could set
+`lootSilent` or `defeatSilent` to 1 although the messages were on. No other field changes.
+
 Capture revision 61 keeps rewards that come while the screen loads inside a zone, for example during a teleport. Kinds 9, 36 and 37 are
 then written as usual. Up to revision 60 such a reward left no record at all, and the pickup held at that moment and the first one after it
 had no packet fields (`packetPath`, `pktSeq`, `dropAnswer`). A kind 9 of such a moment has no `playerX`/`Y`/`Z` and no party distances, and outside

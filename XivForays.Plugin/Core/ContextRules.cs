@@ -19,7 +19,8 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 61;
+    public const int CaptureRevision = 62;
+    // 62: an award or own kill during a loading screen no longer counts as a missing chat line (lootSilent, defeatSilent).
     // 61: rewards and packets count while the screen loads inside the zone (a teleport). Such a record has no position. Until now
     //     they were lost, and the pickups beside them lost their packet. Kind 14 counts own awards and what became of them.
     // 60: while a member is away, an own Bozja or Zadnor item of another kill between a death and its award makes that award

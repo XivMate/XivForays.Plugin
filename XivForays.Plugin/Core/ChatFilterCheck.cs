@@ -43,9 +43,10 @@ internal sealed class ChatFilterCheck
     private readonly Channel loot = new();
     private readonly Channel defeat = new();
 
-    internal void Packet(uint category, uint entity, uint firstArgument, uint local, long nowMs)
+    internal void Packet(uint category, uint entity, uint firstArgument, uint local, long nowMs, bool loading = false)
     {
-        if (local is 0 or 0xE0000000)
+        // Chat lines are not read while the screen loads, so none is expected.
+        if (loading || local is 0 or 0xE0000000)
             return;
         if (category == 517 && entity == local &&
             (LogNotices.IsKillDropRow(firstArgument) || firstArgument == BozjaPickups.ClusterRow))

@@ -37,6 +37,17 @@ public class ChatFilterCheckTests
     }
 
     [Fact]
+    public void AnAwardOrKillWhileTheScreenLoadsExpectsNoChatLine()
+    {
+        var check = new ChatFilterCheck();
+        check.Packet(517, Local, 1232, Local, 0, loading: true);
+        check.Packet(6, Enemy, Local, Local, 0, loading: true);
+        Assert.Equal(default, check.Read(ChatFilterCheck.WindowMs));
+        check.Packet(517, Local, 1232, Local, 10_000);
+        Assert.True(check.Read(10_000 + ChatFilterCheck.WindowMs).LootHidden);
+    }
+
+    [Fact]
     public void OnlyOwnNumericDefeatClearsSilence()
     {
         var check = new ChatFilterCheck();

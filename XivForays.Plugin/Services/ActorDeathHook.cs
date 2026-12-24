@@ -199,7 +199,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                         try
                         {
                             if (Plugin.ObjectTable.LocalPlayer is { } player)
-                                forays.ChatFilters.Packet(category, entity, a1, player.EntityId, Environment.TickCount64);
+                                forays.ChatFilters.Packet(category, entity, a1, player.EntityId, Environment.TickCount64,
+                                    forays.IsLoading);
                         }
                         catch (Exception)
                         {
