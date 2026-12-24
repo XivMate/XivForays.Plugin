@@ -208,6 +208,19 @@ public class RouteOnMapTests
     }
 
     [Fact]
+    public void AStopWithoutACornerOfTheLineGetsOne()
+    {
+        // Straight past 2 to 3, then back beside 2: the way back must stay bright, and 3 must not be skipped to.
+        var walk = Walk([(0, 0), (150, 0), (300, 0)], [(0, 0), (300, 0), (300, 60), (150, 60), (150, 300)]);
+        Assert.Equal([0, 1, 2], walk.Plan.Points.Select(p => p.LineIndex));
+        Assert.Equal(new System.Numerics.Vector2(150, 0), walk.Plan.Line[1]);
+        Assert.Equal(6, walk.Plan.Line.Length);
+        // A stop 20 yalms beside the way belongs to the first pass too, not to a nearer one much later.
+        walk = Walk([(0, 0), (150, 20), (300, 0)], [(0, 0), (300, 0), (300, 45), (150, 45), (150, 300)]);
+        Assert.Equal([0, 1, 2], walk.Plan.Points.Select(p => p.LineIndex));
+    }
+
+    [Fact]
     public void ByHandForwardAndBackStaysInsideTheWalk()
     {
         var walk = Walk(Straight);

@@ -1,5 +1,6 @@
 #if XIVFORAYS_ROUTE
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
@@ -29,7 +30,7 @@ internal sealed class RouteOnMap
     private sealed record Loaded(int Request, RoutePlan[] Plans, string Message, string? Folder = null);
 
     private readonly string? settingFile; // Holds the folder: it is never in the code.
-    private volatile Loaded? handover;
+    private readonly ConcurrentQueue<Loaded> handover = new();
     private int request;
     private RouteWalk[] walks = [];
     private string[] names = [];
@@ -37,6 +38,7 @@ internal sealed class RouteOnMap
     private string label = "";
     private string status = "";
     private uint seenTerritory;
+    private long lastTick = -10_000;
 
     public RouteOnMap(IDalamudPluginInterface pluginInterface)
     {
@@ -55,6 +57,9 @@ internal sealed class RouteOnMap
 
     /// <summary>The player stands on the walk's ground (as of the last tick).</summary>
     public bool Here { get; private set; }
+
+    /// <summary>The overlay's timer runs only in ticked zones with a display on.</summary>
+    public bool Followed => Environment.TickCount64 - lastTick < 2000;
 
     private RouteWalk? Walk => chosen < walks.Length ? walks[chosen] : null;
 
@@ -141,8 +146,8 @@ internal sealed class RouteOnMap
         var id = request;
         Task.Run(() =>
         {
-            try { handover = read(); }
-            catch (Exception ex) { handover = new Loaded(id, [], $"That did not work ({ex.GetType().Name})."); }
+            try { handover.Enqueue(read()); }
+            catch (Exception ex) { handover.Enqueue(new Loaded(id, [], $"That did not work ({ex.GetType().Name}).")); }
         });
     }
 
@@ -159,9 +164,12 @@ internal sealed class RouteOnMap
     /// <summary>Takes over what a worker finished. Called by the tick and by the Debug tab, both on the main thread.</summary>
     public void TakeLoaded()
     {
-        if (handover is not { } done)
-            return;
-        handover = null;
+        while (handover.TryDequeue(out var done))
+            Take(done);
+    }
+
+    private void Take(Loaded done)
+    {
         if (done.Folder != null && Folder.Length == 0)
             Folder = done.Folder;
         if (done.Request != request || done.Message.Length == 0)
@@ -182,6 +190,7 @@ internal sealed class RouteOnMap
     public void Tick(uint territory, uint clientMap, Vector3? position)
     {
         seenTerritory = territory;
+        lastTick = Environment.TickCount64;
         TakeLoaded();
         Here = Walk is { } walk && position != null && RouteMaps.Here(walk.Plan, territory, clientMap);
         if (!Here || Walk is not { } mine)

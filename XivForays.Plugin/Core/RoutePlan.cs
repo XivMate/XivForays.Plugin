@@ -126,13 +126,14 @@ internal static class RouteReader
             line = stops.ConvertAll(s => s.At).ToArray();
         var points = new RoutePoint[stops.Count];
         var from = 0;
+        var corners = new List<Vector2>(line);
         for (var i = 0; i < points.Length; i++)
         {
-            from = Vertex(line, from, stops[i].At);
+            from = Corner(corners, from, stops[i].At);
             points[i] = new RoutePoint(stops[i].At.X, stops[i].At.Y, stops[i].Number, stops[i].Text, from);
         }
 
-        return new RoutePlan(name.Length > 0 ? name : which, territory, map, points, line);
+        return new RoutePlan(name.Length > 0 ? name : which, territory, map, points, corners.ToArray());
     }
 
     private static Vector2[] Line(JsonElement e, string which)
@@ -158,22 +159,42 @@ internal static class RouteReader
     }
 
     /// <summary>
-    /// The vertex of the line that belongs to a stop, never before the stop in front of it: a walk that comes past the same
-    /// place twice must not fade its second half early. The first pass within reach wins, at its nearest vertex.
+    /// The corner of the line that belongs to a stop, never before the stop in front of it; made where the line has none at
+    /// that place. A walk that comes past the same place twice must not fade its second half early, so the first pass close
+    /// to the stop wins, at its nearest place; else the first pass within the passing distance; else the nearest place.
     /// </summary>
-    private static int Vertex(Vector2[] line, int from, Vector2 at)
+    private static int Corner(List<Vector2> line, int from, Vector2 at)
     {
-        const float reach = 8f * 8f;
-        var best = from;
-        var bestDistance = float.MaxValue;
-        for (var i = from; i < line.Length; i++)
+        if (from >= line.Count - 1)
+            return from;
+        var best = Nearest(line, from, at, 8f) ?? Nearest(line, from, at, RouteWalk.Near) ?? Nearest(line, from, at, float.MaxValue)!.Value;
+        const float same = 0.01f;
+        if (Vector2.DistanceSquared(best.At, line[best.Piece]) <= same)
+            return best.Piece;
+        if (Vector2.DistanceSquared(best.At, line[best.Piece + 1]) > same)
+            line.Insert(best.Piece + 1, best.At);
+        return best.Piece + 1;
+    }
+
+    private static (int Piece, Vector2 At)? Nearest(List<Vector2> line, int from, Vector2 stop, float reach)
+    {
+        (int, Vector2)? best = null;
+        var limit = reach * reach; // Infinity for "anywhere".
+        var bestDistance = float.PositiveInfinity;
+        for (var i = from; i < line.Count - 1; i++)
         {
-            var distance = Vector2.DistanceSquared(line[i], at);
-            if (bestDistance <= reach && distance > reach)
-                break;
+            var at = RouteWalk.Closest(stop, line[i], line[i + 1]);
+            var distance = Vector2.DistanceSquared(at, stop);
+            if (distance > limit)
+            {
+                if (best != null)
+                    break;
+                continue;
+            }
+
             if (distance >= bestDistance)
                 continue;
-            best = i;
+            best = (i, at);
             bestDistance = distance;
         }
 
@@ -287,17 +308,18 @@ internal sealed class RouteWalk(RoutePlan plan)
         var from = LinePassed;
         var to = plan.Points[Next].LineIndex;
         for (var i = from; i < to; i++)
-            if (DistanceSquared(target, plan.Line[i], plan.Line[i + 1]) <= Near * Near)
+            if (Vector2.DistanceSquared(target, Closest(target, plan.Line[i], plan.Line[i + 1])) <= Near * Near)
                 return true;
         return IsNear(target, Next);
     }
 
-    private static float DistanceSquared(Vector2 p, Vector2 a, Vector2 b)
+    /// <summary>The place on the piece from a to b that is nearest to p.</summary>
+    internal static Vector2 Closest(Vector2 p, Vector2 a, Vector2 b)
     {
         var way = b - a;
         var length = way.LengthSquared();
         var t = length > 0f ? Math.Clamp(Vector2.Dot(p - a, way) / length, 0f, 1f) : 0f;
-        return Vector2.DistanceSquared(p, a + way * t);
+        return a + way * t;
     }
 }
 #endif

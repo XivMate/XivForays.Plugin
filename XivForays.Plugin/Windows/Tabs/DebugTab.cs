@@ -126,7 +126,7 @@ internal class DebugTab(
         if (ImGui.Button("Keep##RouteFolderKeep"))
             route.SaveFolder();
 
-        ImGui.PushTextWrapPos(0);
+        using var wrap = ImRaii.TextWrapPos(0f);
         if (route.Message.Length > 0)
             ImGui.TextUnformatted(route.Message);
         if (route.HasRoute)
@@ -144,11 +144,12 @@ internal class DebugTab(
             ImGui.TextUnformatted(route.Status);
             if (!overlay.MapDisplayOn)
                 ImGui.TextUnformatted("Not drawn: turn on Enable Collector Map Overlay under General.");
+            else if (!route.Followed)
+                ImGui.TextUnformatted("Not drawn here: this zone is not ticked under Record in.");
             else if (!route.Here)
                 ImGui.TextUnformatted("Not drawn here: this walk belongs to another map.");
         }
 
-        ImGui.PopTextWrapPos();
         ImGui.Spacing();
     }
 #endif

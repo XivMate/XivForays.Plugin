@@ -1332,6 +1332,8 @@ internal sealed class CollectorOverlayService : IDisposable
         diagnostics.OwnMap = agent != null && OverlayDiagnostics.IsOwnMap(territory, mapId, agent->CurrentMapId, clientState.MapId);
 #if XIVFORAYS_ROUTE
         var routeShown = agent != null && Route.Shows(territory, mapId, agent->CurrentMapId, clientState.MapId);
+        if (routeShown && !diagnostics.OwnMap)
+            mapPointCount = 0; // Just gone below the lake: the marks of the map above end now, not with the next tick.
         diagnostics.OwnMap |= routeShown;
 #endif
         var image = component == null || component->BaseMapImage == null ? null : &component->BaseMapImage->AtkResNode;
