@@ -224,6 +224,9 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         {
             if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
             {
+                if (ServerNumber.Wanted(visit)) // The message starts 16 bytes before what the game hands on.
+                    ServerNumber.Note(visit, new ReadOnlySpan<byte>((byte*)header - ServerNumber.HeaderBytes, ServerNumber.HeaderBytes),
+                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
                 var touchSide = TouchSide(source, side);
                 // Only a player's side takes the damage back to an enemy: the enemy is the caster, the player or party member its target.

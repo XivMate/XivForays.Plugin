@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 68.**
+**Up to date with capture revision 69.**
 
 ## Rules for every kind
 
@@ -31,6 +31,8 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 | 66 | Only thrown away appraisals recorded, so no rates | 23 |
 | 67 (67 only) | Appraisal numbers start again when a tick changes | 38 |
 | 67 | Hooks and listeners on in every zone. No record is wrong because of it | none |
+| 68 (68 only) | No `zoneServerId` | 14, 19 |
+| 69 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
 
 0.0.0.27, the version friends have, is revision 55.
 
@@ -126,13 +128,13 @@ Progress or place changed.
 
 ### 7 FateEnded: FATE ended
 
-Won or lost.
+That it ended, and won or lost where that is known.
 
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** `outcome` `outcomeInferred` `durationSeconds`
-- **Known faults:** `outcomeInferred` true means worked out from the progress.
-- **Use:** Ends of FATEs.
+- **Known faults:** All revisions: the result is often not known (`outcome` 0) though the FATE was won. `outcomeInferred` true means worked out from the progress.
+- **Use:** Ends of FATEs. Never a success rate from `outcome`: use kind 24 or the FATE messages in kind 37.
 
 ### 8 FateDisappeared: FATE gone
 
@@ -141,7 +143,7 @@ Its entry went away or the player left.
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** none
-- **Known faults:** Not an end.
+- **Known faults:** All revisions: a FATE that ends during a teleport comes as this kind and not as 7.
 - **Use:** Only to end a sighting.
 
 ### 9 Loot: Item, currency or mettle received
@@ -200,8 +202,8 @@ Every 30 seconds: your place and the counts that prove nothing is missing.
 
 - **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
 - **Shared fields:** Basis, Zone
-- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
-- **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. Revisions 32 to 67 can hold `zoneServerId`.
+- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
+- **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you.
 - **Use:** Time watched: 30 seconds each, without those that have `sinceHeartbeatMs`.
 
 ### 15 EnemySpawnPose: How an enemy stands
@@ -251,7 +253,7 @@ Job, levels, statuses, and party members as job, level and role.
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone
 - **Own fields:** `situation`
-- **Known faults:** Revisions 32 to 67 can hold `zoneServerId`.
+- **Known faults:** No `zoneServerId` in 68, and from 69 only after the first actions near you.
 - **Use:** Party size, levels and sync at a moment. Never a person.
 
 ### 20 KettleLight: Kettle light

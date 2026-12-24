@@ -289,10 +289,9 @@ A request already on its way cannot be recalled.
   level they are synced to.
 - **Context:** zone, map, weather, game version, plugin version and times. Weather is sent as two numbers: the weather worked out from the time and the zone's weather table (`weatherId`), and the weather your game is showing (`shownWeatherId`). They normally match; they differ when the game overrides the sky, for example while a Hydatos notorious monster is up. The one exception is the record that describes your own situation (kind 19, on a change at most every 5 seconds, otherwise once a minute), which also carries the number of the world your character is on right now (`currentWorldId`; this is your home world unless you have travelled to another world) and the number of the zone's content (`directorRowId`, the same for everyone in that zone). The world number is used only as a hint when telling whether two people's records could come from the same instance: an instance holds players from many worlds (a whole data centre, and since same-region matching in patch 7.58 possibly a whole region), so it does not identify an instance. Two more instance numbers the game has (`instanceStartTs`, `publicInstanceId`) are sent only when the game fills them in, which it has not done in foray zones (none of the stored kind 19 records has them). Light and elemental EXP records can include the same details without the world number. The older FATE upload has a field called `instanceId`: it is a random number made by the plugin for each zone entry (the same as `visitId`), not a game instance. Other players' worlds are never sent.
 
-Both builds can include the server number from the game's zone entry packet with position,
-situation, light and EXP records while sharing in enabled forays. This number describes the zone
-server. It does not identify a player. We still need to check whether separate instances can share it.
-Loading the plugin after entry can leave the number missing until the next zone entry.
+Position, situation, light and EXP records can include the number of the game server your zone runs on. It is read
+only inside the zones you ticked, while sharing is on, from the action messages the plugin looks at there anyway. It tells
+whether two people's records are from different instances. It does not identify a player.
 
 ## What stays private
 

@@ -10,7 +10,7 @@ A teleport inside the zone is not leaving: the zone stays the same, and rewards 
 | What | Runs in |
 |---|---|
 | Hook on actor messages (deaths, rewards, FATE steps) | ticked zones; Gangos for a thrown away appraisal |
-| Hook on action hits | ticked zones |
+| Hook on action hits (who hit an enemy, and the number of the game server) | ticked zones |
 | Two hooks for appraisals (bag slot, result) | ticked Bozja zones, and Gangos with Bozja ticked |
 | Game lines | ticked zones, Gangos with Bozja ticked, Kugane with its lockbox tick |
 | Chat lines (rewards and system) | ticked zones, Kugane with its lockbox tick |

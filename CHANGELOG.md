@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 68)
+## 0.0.0.28 (capture revision 69)
 
 What changes for you:
 
@@ -29,7 +29,7 @@ What changes for you:
 - how many forgotten fragments left your bags in this visit, and how many appraisals were recorded;
 - with each enemy that comes into view: how many came and went at that moment, and how long ago you saw it die there.
 
-**What it no longer sends:** the number of the game server your zone runs on. Reading it needed a hook that is on everywhere.
+**Read in another way:** the number of the game server your zone runs on. It used to come from the message that brings you into a zone, which needed a hook that is on everywhere. Now it is read inside a ticked zone, from the action messages the plugin looks at there anyway. It comes with the first actions near you.
 
 Apart from two fragments at once, which drop goes to which enemy has not changed. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).
 

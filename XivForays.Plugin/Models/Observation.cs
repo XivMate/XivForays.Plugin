@@ -450,6 +450,9 @@ internal sealed record Observation
     /// <summary>Kind 14, only the extra one when a visit ends: milliseconds since the regular one before it.</summary>
     public long? SinceHeartbeatMs { get; init; }
 
+    /// <summary>Kind 14: number of the game server of this visit (<see cref="Core.ServerNumber"/>).</summary>
+    public ushort? ZoneServerId { get; init; }
+
     // Kettle light (kind 20). Row ids and numbers only: the notice text is never read. Also uses gameId (bnpc id),
     // enemyCombatLevel, enemyElementalLevel, form, isMutated, isAdapted, defeatBy, defeatTrackId, chainNumber and
     // chainAgeMs (all of the linked kill), fateRewardId (the linked FATE), and noticeRow.

@@ -36,7 +36,7 @@ public partial class PayloadPrivacyTests
         "homePosition[] homeRotation fateId eventId gimmickId battalion relationFlags flags statusFlags actorControlFlags eventState " +
         "targetable namePlateIconId icon renderFlags visibility movementState transformationId hp maxHp claim claimType statuses[][]";
     private const string Situation = "situationVersion captureRevision reason changed eorzeaTime frameworkUtc instanceStartTs directorRowId " +
-        "publicInstanceId classJobId level syncedLevel levelSynced hpPct mpPct dead mounted inCombat bozja[] chain[] " +
+        "publicInstanceId zoneServerId classJobId level syncedLevel levelSynced hpPct mpPct dead mounted inCombat bozja[] chain[] " +
         "lastChainNumber lastChainAtMs groupSize alliance group[][] statuses[][] eureka.maxElementalLevel eureka.experience " +
         "eureka.experienceNeeded eureka.board[] eureka.magicite eureka.magiaAether eureka.magiaAetherCharge occult.knowledge " +
         "occult.knowledgeNeeded occult.knowledgeLevelSync occult.supportJob occult.supportJobLevels[] occult.silver occult.gold";
@@ -61,7 +61,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
             ObservationKind.SelfDefeat => Recorder + Enemy + Notice + Burst + Packet + "stateConfidence stateAgeMs form enemyMatch enemyCandidates defeatBy " +
                 "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty",
-            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs",
+            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs",
             ObservationKind.EnemySpawnPose => Model + "fateId " + Under("pose", Pose),
             ObservationKind.EnemyFormChange => Model + "beforeTrackId " +
                 Under("formChange", "poseVersion captureRevision changed beforeAgeMs changeMs drawHeightDelta drawOffsetDelta afterSettled") +

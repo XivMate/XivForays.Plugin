@@ -98,6 +98,13 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 69 reads `zoneServerId` (kinds 14 and 19) inside the ticked zone, from the 16 bytes in front of an action message, and needs no hook
+of its own for it. Two messages have to agree. It is absent until the first actions near the player, so take it from any record of the visit.
+Revision 68 never has it.
+
+Capture revision 68 turns every hook, listener and timer on and off with the ticked zones: see [where the plugin runs](WHERE_IT_RUNS.md). No other
+field changes.
+
 Capture revision 67 adds [kind 38](#appraisal-of-a-forgotten-fragment-kind-38), one record for every appraisal of a forgotten fragment, also in Gangos
 (territory 915), and `appraisals` on kind 14. A LogMessage 3980 about a fragment is no longer sent as kind 23, because it is part of kind 38.
 
@@ -919,8 +926,8 @@ job, level and sync, HP and MP percentages, death, mount and combat flags, chain
 with parameters and durations, alliance and sorted party rows. Area fields include elemental EXP, magia
 board, magicite and charge, Bozja progress, knowledge and support job levels, silver and gold.
 Kinds 22 and 25 can copy that snapshot without `currentWorldId`. This local player's current world in
-kind 19 is weak matching evidence. Revisions 32 to 67 can hold `zoneServerId` on 14 and `situation.zoneServerId` on 19.
-From revision 68 it is gone: see [instance matching](INSTANCE_MATCHING.md).
+kind 19 is weak matching evidence. Kind 14 can hold `zoneServerId` and kind 19
+`situation.zoneServerId`, except in revision 68: see [instance matching](INSTANCE_MATCHING.md).
 
 `PayloadPrivacyTests` lists reviewed JSON paths by kind, including nested arrays, the batch envelope and
 both legacy models. A fully populated model checks the union even for normally absent fields. Fixtures

@@ -108,7 +108,7 @@ public sealed class AwardCheckTests
         Assert.False(JsonSerializer.SerializeToElement(beat, ObservationJson.Options).TryGetProperty("sinceHeartbeatMs", out _));
         foreach (var since in new long[] { 0, 12_000 })
         {
-            var last = JsonSerializer.SerializeToElement(beat.AsLast(since), ObservationJson.Options);
+            var last = JsonSerializer.SerializeToElement(beat.AsLast(7, since), ObservationJson.Options);
             Assert.Equal(since, last.GetProperty("sinceHeartbeatMs").GetInt64());
             Assert.Equal(1_001, last.GetProperty("observedAtMs").GetInt64());
         }

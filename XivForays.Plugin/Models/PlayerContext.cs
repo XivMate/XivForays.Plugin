@@ -32,6 +32,9 @@ internal sealed record PlayerContext
     /// <summary>UIState.PublicInstance.InstanceId (numbered instances; 0 is sent as null).</summary>
     public uint? PublicInstanceId { get; init; }
 
+    /// <summary>Number of the game server of this visit (<see cref="Core.ServerNumber"/>).</summary>
+    public ushort? ZoneServerId { get; init; }
+
     /// <summary>The local player's own current world (World row id), for instance matching. Never another player's.</summary>
     public uint? CurrentWorldId { get; init; }
 
