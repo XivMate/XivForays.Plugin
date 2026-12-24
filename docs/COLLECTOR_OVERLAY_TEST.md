@@ -31,13 +31,15 @@ Repeat while leaving the tab or closing settings during a drag. Checkboxes shoul
    The two needs-data choices combine into one if either was on. The old **Hide overlay** is cleared once.
    With all old boxes ticked expect all three displays outside combat. Combat hiding, sliders and filters
    survive. This includes **Pending respawn only**, so turn it off to see points before a death.
-   Only version 0 gets the earlier one-time map **Spawns now only** repair. Change a switch and
+   Only version 0 gets the earlier one-time repair that hides what is not up on the map. Change a switch and
    reload to check that version 3 keeps the choice.
 6. Upgrade from version 2 with the single-point rings enabled. Verify that the three display choices,
    filters, Pack watch and its ring setting survive. In versions 0 to 2 the upgrade turns off the
    single-point rings once. Check that Advanced has no checkbox for them on upgrade or fresh install.
 
-Each **Spawns now only** filter starts on. A known unmet time, weather or FATE excludes a point.
+**Only show what's up now** is one switch at the top of **Collector overlay** for the map, the game and the window. It starts
+on. A known unmet time, weather or FATE excludes a point. Off, such a point shows fainter. A profile where the three were set
+apart shows the mixed mark and a line saying which is on; nothing changes until the switch is pressed, which turns on all three.
 Unknown conditions and the picked point pass the filter. For checks 1 to 9 enable Game and Window together.
 
 ## Debug summary
@@ -78,7 +80,7 @@ displays off. Both places share the same readings, refreshed at most twice a sec
    recording key. Live feedback needs an active recording scan in this area. If feedback stopped after an
    error, turn all three off, then re-enable the displays you want.
 4. Check the display distance and the enemy marker box. Try a camp with unconfirmed points, turn off
-   **Spawns now only** and **Pending respawn only**, and check the map types. Open the current area map,
+   **Only show what's up now** and **Pending respawn only**, and check the map types. Open the current area map,
    centre on yourself and look for the magenta cross. An unreadable map should retry without a zone change.
 5. Repeated draw errors should log the failing stage and exception type once, then at most one summary
    per 10 seconds with the suppressed count. Check that no exception message appears.
@@ -123,7 +125,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 4. Toggle each type and check that the centre, count and task reflect only the remaining points.
    **Confirmed** starts off. Turn it on and look for faint teal checks with
    **Nothing to do here, we know this place.** on hover.
-   **Spawns now only** keeps rows without conditions. Zoom above 0.25 and check that camps split into
+   **Only show what's up now** keeps rows without conditions. Zoom above 0.25 and check that camps split into
    single markers, including hollow area circles. Zoom out to restore camps. Repeat in Eureka and check
    that its individual markers stay at every zoom.
 5. Check that nearby live enemies, pending rings, the picked point and Pack watch stay separate from
@@ -177,10 +179,10 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 
 ## 1. Nearby needed list and the pointer
 
-What to do: enable **Collector Window** (its sub-options **Point to the picked row** and **Spawns now only** are on
+What to do: enable **Collector Window** (its sub-option **Point to the picked row** is on
 by default). Stand in a camp, then walk 100 y or so in one direction. Click a row, turn the camera away from that
 point, then walk to it. By day near night-only enemies (or a sprite spot outside its weather), untick and tick
-**Spawns now only**.
+**Only show what's up now**.
 
 What you should see:
 
@@ -196,7 +198,7 @@ What you should see:
   compass direction ("42 y NE", north is up on the map). Confirmed points are not in the list.
 - Clicking a row picks it: the row is highlighted and starts with ">", and the line under the list says "Picked: the
   game points to it". Clicking it again lets go (Unpin in section 3 does the same).
-- **Spawns now only** on: no rows for points whose condition is unmet now (night-only by day, sprites outside their
+- **Only show what's up now** on: no rows for points whose condition is unmet now (night-only by day, sprites outside their
   weather, FATE-only points while the FATE is not up); "any time" and unknown conditions stay. Off: those rows come
   back greyed. A picked row stays in the list even when its condition goes unmet.
 - For the picked point, in the game view: a cyan beacon (vertical line) over the spot with a small ring at its foot
@@ -210,7 +212,7 @@ What you should see:
 Fail if:
 
 - The list shows Confirmed points, or points from another zone.
-- With Spawns now only on, a row whose condition is unmet now is listed (other than the picked one), or an "any time"
+- With Only show what's up now on, a row whose condition is unmet now is listed (other than the picked one), or an "any time"
   row is missing.
 - Directions are mirrored (a point to the north of you on the map shows S), or the edge arrow points away from the
   spot.
@@ -327,7 +329,7 @@ What you should see:
   "Ambiguous" when two rows tie. The respawn panel of an unmatched kill shows the same reason.
 - A pulled enemy keeps its marker and status while it walks away.
 - Markers only within the display distance (default 100 y) and at most 64 in total.
-- Game **Spawns now only** on: no marker over an enemy tied to a point whose condition is known to be unmet now
+- **Only show what's up now** on: no marker over an enemy tied to a point whose condition is known to be unmet now
   (the picked point and the 3 s Confirmed locally flash still show). Unmatched enemies keep their marker.
 
 Fail if:
@@ -348,14 +350,14 @@ What you should see:
 - Points with an uncertain height get no marker (they stay in the list with ", height uncertain"). Nothing is drawn
   far under the ground.
 - When the enemy respawns, the empty marker goes and the enemy marker takes its place.
-- Game **Spawns now only** on: no empty marker on points whose condition is unmet now (night-only by day, sprites
+- **Only show what's up now** on: no empty marker on points whose condition is unmet now (night-only by day, sprites
   outside their weather, FATE-only outside their FATE); the picked point keeps its marker. Off: they come back faded.
 
 Fail if:
 
 - A marker sits deep underground or high in the air.
 - An occupied point also shows an empty marker at the same time.
-- With Spawns now only on, an empty marker shows on a point whose condition is unmet now (other than the picked one).
+- With Only show what's up now on, an empty marker shows on a point whose condition is unmet now (other than the picked one).
 
 ## 7. Pack watch
 
@@ -461,15 +463,15 @@ the nearest to you are drawn first, at most **Max map markers** (400 by default,
 covered yet: it draws from a rotating render texture whose scale needs its own check in game, so it comes later.
 
 What to do: enable **Collector Map Overlay**. Its status boxes start as To confirm, Walk-past only and Never seen
-on, Confirmed off, and **Spawns now only** on. Open the area map (default M) in Anemos or Pagos. Zoom in and out, drag the map, move and resize
-the map window. Hover a few markers. Then try each status box, **Spawns now only** off and on again (at night or in a weather some
+on, Confirmed off, and **Only show what's up now** on. Open the area map (default M) in Anemos or Pagos. Zoom in and out, drag the map, move and resize
+the map window. Hover a few markers. Then try each status box, **Only show what's up now** off and on again (at night or in a weather some
 enemies need, use the window to compare) and **Pending respawn only** (kill two or three enemies at needed points
 first). Click a row in the list and look for it on the map. With Pack watch on, kill a pack.
 
 What you should see:
 
 - Small map markers by status, diamond To confirm, hollow circle Walk-past, circle with "?" Never
-  seen, check mark Confirmed. With **Spawns now only** off, points whose condition is unmet now are drawn faded; with it
+  seen, check mark Confirmed. With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
   on (the default) they are hidden.
 - A small magenta cross where the overlay's maths puts you. It sits on the game's own player arrow.
 - The markers stay glued to their spots while you: resize the map window (small and large), zoom in and out (buttons,
@@ -490,7 +492,7 @@ What you should see:
   or "Lv 100" must never show, on the map, on a camp's tooltip, in the game or in the window.
 - Persistent Pots, freed Happy Bunnies and Striking Dummies: no mark anywhere, also with **FATE and engagement enemies**
   ticked. Their records go on.
-- **Spawns now only**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
+- **Only show what's up now**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
   the FATE is not up; "any time" and unknown conditions stay.
 - **Pending respawn only**: only the points of enemies that died recently and are waiting to respawn, each with a green
   ring; a point leaves as soon as its enemy is back. FATE enemies are not included.
@@ -507,7 +509,7 @@ Fail if:
   "map check" number and the zoom level), or drift when you resize, zoom, drag or move the window.
 - Markers are drawn outside the map image, over the map's buttons, or stay after the map closes.
 - Anything is drawn on a sub-map or another zone's map.
-- A filter hides a point it should keep (for example an "any time" point with Spawns now only).
+- A filter hides a point it should keep (for example an "any time" point with Only show what's up now).
 - The framerate drops noticeably with the map open.
 
 Each time the map opens, `dalamud.log` gets one line starting "Collector overlay map view" with the map numbers, the

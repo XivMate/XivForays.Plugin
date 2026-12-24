@@ -90,7 +90,8 @@ internal class GeneralTab(
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Collector overlay");
-        var changed = Box("Enable Collector Game Overlay##OverlayGameEnabled", configuration.OverlayGameEnabled,
+        var changed = DrawOnlyUpNow(configuration);
+        changed |= Box("Enable Collector Game Overlay##OverlayGameEnabled", configuration.OverlayGameEnabled,
             v => configuration.OverlayGameEnabled = v, "Show markers in the game. Live enemy updates need Crowdsource data and recording for this area.");
         if (configuration.OverlayGameEnabled)
         {
@@ -99,8 +100,6 @@ internal class GeneralTab(
                 v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja, Zadnor and the Occult Crescent it shows the time since death.");
             changed |= Box("Show what to do at each enemy##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
                 v => configuration.OverlayEnemyMarkers = v, "One thing to do at each: nothing, or kill it once and stay until it comes back.");
-            changed |= Box("Spawns now only##OverlayWorldSpawnsNow", configuration.OverlayWorldSpawnsNow,
-                v => configuration.OverlayWorldSpawnsNow = v, "Hide markers when the time, weather or FATE rules prevent a spawn.");
             changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
                 v => configuration.OverlayPackWatch = v, "Shows where to stand to watch as many of the pack's respawns as possible.");
             ImGui.Unindent();
@@ -123,9 +122,6 @@ internal class GeneralTab(
             ImGui.SameLine();
             changed |= Box("Never seen##OverlayMapNeverSeen", configuration.OverlayMapNeverSeen, v => configuration.OverlayMapNeverSeen = v,
                 PlaceWords.WalkPast + " (question marks)");
-            changed |= Box("Spawns now only##OverlayMapSpawnsNow", configuration.OverlayMapSpawnsNow, v => configuration.OverlayMapSpawnsNow = v,
-                "Hides points whose condition is known to be unmet right now (night, weather or FATE). Unknown conditions stay shown.");
-            ImGui.SameLine();
             changed |= Box("Pending respawn only##OverlayMapPendingOnly", configuration.OverlayMapPendingOnly, v => configuration.OverlayMapPendingOnly = v,
                 "Only the points of enemies killed recently that are waiting to respawn (green ring; hover for the ~timer). The status boxes above still apply.");
             ImGui.Unindent();
@@ -143,8 +139,6 @@ internal class GeneralTab(
             ImGui.Indent();
             changed |= Box("Point to the picked row##OverlayPointer", configuration.OverlayPointer,
                 v => configuration.OverlayPointer = v, "With the Game Overlay on, show a guide to the point you pick in the list.");
-            changed |= Box("Spawns now only##OverlayListSpawnsNow", configuration.OverlayListSpawnsNow,
-                v => configuration.OverlayListSpawnsNow = v, "Hide rows when the time, weather or FATE rules prevent a spawn. The picked row stays.");
             ImGui.Unindent();
         }
 
@@ -155,10 +149,39 @@ internal class GeneralTab(
         }
     }
 
+    internal const string OnlyUpNowHelp =
+        "On: only what can be there right now, by day or night, the weather and the FATEs that are up. " +
+        "Off: everything, and what isn't up now is fainter. " +
+        "Places where we don't know the time or weather yet always show, and so does one you picked.";
+
+    /// <summary>One switch for the map, the game and the window. It shows the mixed mark while old settings differ.</summary>
+    private static bool DrawOnlyUpNow(Configuration.Configuration configuration)
+    {
+        const int all = 0b111;
+        var flags = (configuration.OverlayMapSpawnsNow ? 1 : 0) | (configuration.OverlayWorldSpawnsNow ? 2 : 0) |
+            (configuration.OverlayListSpawnsNow ? 4 : 0);
+        // The game's UI library draws the mixed mark by itself while some of the bits are set, and a press then sets them all.
+        var pressed = ImGui.CheckboxFlags("Only show what's up now##OverlayOnlyUpNow", ref flags, all);
+        Help(OnlyUpNowHelp);
+        if (pressed)
+            configuration.SetOverlayOnlyUpNow((flags & all) == all);
+        else if (configuration.OverlayOnlyUpNow == null)
+            ImGui.TextWrapped(configuration.OverlayOnlyUpNowMixed());
+        return pressed;
+    }
+
     internal static bool Box(string label, bool value, System.Action<bool> set, string tooltip)
     {
         var current = value;
         var changed = ImGui.Checkbox(label, ref current);
+        Help(tooltip);
+        if (changed)
+            set(current);
+        return changed;
+    }
+
+    private static void Help(string tooltip)
+    {
         if (ImGui.IsItemHovered())
         {
             ImGui.BeginTooltip();
@@ -179,9 +202,5 @@ internal class GeneralTab(
                 ImGui.EndTooltip();
             }
         }
-
-        if (changed)
-            set(current);
-        return changed;
     }
 }

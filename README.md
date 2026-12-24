@@ -76,7 +76,10 @@ collector window is off and sharing is off. Choose any combination of the three 
 a skirmish or a critical engagement are left out, live ones too. A point you picked stays. They are recorded either way.
 In Eureka the spawn map alone decides, so notorious monsters stay.
 
-Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
+**Only show what's up now**, at the top of **Collector overlay**, counts for the map, the game and the window. On: only what
+can be there right now, by day or night, the weather and the FATEs that are up. Off: everything, and what isn't up now is
+fainter. Places where the time or weather isn't known yet always show. If you had set the three displays apart before,
+they stay that way until you press it. **Confirmed locally** appears automatically when you
 watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
 until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn
 shows as **Confirmed** after the next coverage update. In Bozja, Zadnor and the Occult Crescent the spawn map is
@@ -99,7 +102,7 @@ In South Horn and North Horn, a spawn map that could not be checked lately is hi
 your own plugin sees is shown.
 
 **To see all known spawn places on the area map:** tick **Enable Collector Map Overlay** and **Confirmed**, and untick
-**Spawns now only** below it. **Confirmed** starts off and **Spawns now only** starts on, because the overlay is made to show
+**Only show what's up now**. **Confirmed** starts off and **Only show what's up now** starts on, because the overlay is made to show
 what still needs watching.
 
 Live markers, timers and local confirmations use the existing recording scan. They need **Crowdsource data**

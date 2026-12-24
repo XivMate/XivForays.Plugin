@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.Serialization;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -80,6 +81,25 @@ public partial class Configuration
 
     /// <summary>Markers in the world leave out points whose condition is known to be unmet now (the picked point stays).</summary>
     public bool OverlayWorldSpawnsNow { get; set; } = true;
+
+    /// <summary>
+    /// The one switch "Only show what's up now" over the three above, which stay as they are saved. Null: they differ, from
+    /// the time each display had its own box. Nothing changes them until the switch is pressed.
+    /// </summary>
+    internal bool? OverlayOnlyUpNow =>
+        OverlayMapSpawnsNow == OverlayWorldSpawnsNow && OverlayMapSpawnsNow == OverlayListSpawnsNow ? OverlayMapSpawnsNow : null;
+
+    internal void SetOverlayOnlyUpNow(bool on) => OverlayMapSpawnsNow = OverlayWorldSpawnsNow = OverlayListSpawnsNow = on;
+
+    /// <summary>"On for the map. Off for the game and the window. Press it to turn it on for all three." "" when they agree.</summary>
+    internal string OverlayOnlyUpNowMixed()
+    {
+        if (OverlayOnlyUpNow != null)
+            return "";
+        (string Name, bool On)[] all = [("the map", OverlayMapSpawnsNow), ("the game", OverlayWorldSpawnsNow), ("the window", OverlayListSpawnsNow)];
+        string Names(bool on) => string.Join(" and ", all.Where(d => d.On == on).Select(d => d.Name));
+        return $"On for {Names(true)}. Off for {Names(false)}. Press it to turn it on for all three.";
+    }
 
     /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
     public bool OverlayEventEnemies { get; set; } = false;

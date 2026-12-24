@@ -353,7 +353,7 @@ internal readonly record struct MapFilter(
     };
 
     /// <summary>
-    /// One point: its status box is ticked; with "Spawns now only" its condition is not known to be unmet now (an
+    /// One point: its status box is ticked; with "Only show what's up now" its condition is not known to be unmet now (an
     /// unknown condition still shows); with "Pending respawn only" it waits for a respawn after a recent kill. The
     /// picked point is always shown.
     /// </summary>
@@ -370,7 +370,7 @@ internal readonly record struct MapFilter(
 }
 
 /// <summary>
-/// The "Spawns now only" rule shared by the map (9), the nearby list (1) and the world markers (5, 6): a point whose
+/// The "Only show what's up now" rule shared by the map (9), the nearby list (1) and the world markers (5, 6): a point whose
 /// condition (night, weather, FATE) is known to be unmet now is left out; an unknown condition stays; the picked point
 /// always stays.
 /// </summary>
