@@ -109,8 +109,8 @@ Live markers, timers and local confirmations use the existing recording scan. Th
 and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your
 screen. It cannot move you, target enemies or change the game.
 
-With any display on, the plugin checks for a public spawn map for your current supported field every three
-minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
+With any display on, the plugin checks for a public spawn map for your current supported field when you enter it,
+after 45 and 90 seconds, and then every three minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
 character, world or position. Switch off all three displays to stop downloads, drawing and extra scan work.
 Your recording choices stay the same.
 

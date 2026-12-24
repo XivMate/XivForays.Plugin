@@ -1219,8 +1219,8 @@ public class CoverageFeedTests
         Assert.Null(fetcher.Requests[0].ETag);
         Assert.True(store.Files.ContainsKey("anemos"));
 
-        // Not again before the 3 minute poll.
-        feed.Tick(60_000, Anemos);
+        // Not again before the first early check.
+        feed.Tick(44_999, Anemos);
         Assert.Single(fetcher.Requests);
 
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(304, null, "\"v1\"", null)));
@@ -1341,7 +1341,7 @@ public class CoverageFeedTests
         Assert.Null(feed.Snapshot);
         Assert.True(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(2)));
         Assert.Empty(feed.LastError);
-        feed.Tick(CoverageFeed.PollMs - 1, zone);
+        feed.Tick(CoverageFeed.EarlyMs[0] - 1, zone);
         Assert.Equal(1, feed.RequestsStarted);
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(zone), null, null)));
         const long nextPoll = CoverageFeed.PollMs + CoverageFeed.PollJitterMs + 1;
@@ -1379,6 +1379,102 @@ public class CoverageFeedTests
         var fetcher = new FakeFetcher();
         _ = new CoverageFeed(fetcher, null);
         Assert.Empty(fetcher.Requests);
+    }
+
+    /// <summary>The clock at which each request goes out, on the overlay's 500 ms tick. Zones: territory from that time on.</summary>
+    private static List<long> RequestTimes(CoverageFeed feed, long untilMs, params (long From, uint Territory)[] zones)
+    {
+        var times = new List<long>();
+        for (long t = 0; t <= untilMs; t += 500)
+        {
+            var before = feed.RequestsStarted;
+            feed.Tick(t, zones.Last(z => z.From <= t).Territory);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (feed.RequestsStarted > before)
+                times.Add(t);
+        }
+
+        return times;
+    }
+
+    private static void Answer(FakeFetcher fetcher, int count, Func<CoverageResponse> answer)
+    {
+        for (var i = 0; i < count; i++)
+            fetcher.Answers.Enqueue(() => Task.FromResult(answer()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AZoneIsCheckedAtOnceThenAt45And90SecondsThenEveryThreeMinutes(bool withStore)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, withStore ? new MemoryStore() : null);
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos), "\"v1\"", null));
+        Answer(fetcher, 20, () => new CoverageResponse(304, null, "\"v1\"", null));
+        var times = RequestTimes(feed, 700_000, (0, Anemos));
+
+        // With the kept file one tick goes to looking into it.
+        Assert.Equal(withStore ? 500 : 0, times[0]);
+        Assert.Equal([45_000, 90_000], times.Skip(1).Take(2));
+        Assert.True(times.Count >= 5);
+        for (var i = 3; i < times.Count; i++)
+            Assert.InRange(times[i] - times[i - 1], CoverageFeed.PollMs, CoverageFeed.PollMs + CoverageFeed.PollJitterMs + 1000);
+        // Every check after the first can be answered with "not modified".
+        Assert.Null(fetcher.Requests[0].ETag);
+        Assert.All(fetcher.Requests.Skip(1), request => Assert.Equal("\"v1\"", request.ETag));
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+    }
+
+    [Fact]
+    public void EveryZoneChangeStartsTheEarlyChecksAgain()
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos), "\"a\"", null));
+        Answer(fetcher, 2, () => new CoverageResponse(200, Body(Pagos), "\"p\"", null));
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Pagos), "\"p\"", null));
+        Answer(fetcher, 3, () => new CoverageResponse(304, null, "\"a\"", null));
+        // Leaves after 20 seconds, stays 100 seconds in Pagos, comes back.
+        var times = RequestTimes(feed, 215_000, (0, Anemos), (20_000, Pagos), (120_000, Anemos));
+        Assert.Equal([500, 20_500, 65_000, 110_000, 120_500, 165_000, 210_000], times);
+        Assert.Equal("\"a\"", fetcher.Requests[4].ETag); // Back in Anemos: the kept file is asked for by its tag.
+        Assert.Equal(Anemos, feed.Snapshot!.Territory);
+    }
+
+    [Fact]
+    public void ANewFileOfAQuietZoneIsThereAfter45Seconds()
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos, "old"), "\"v1\"", null));
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos, "new"), "\"v2\"", null));
+        RequestTimes(feed, 45_500, (0, Anemos));
+        Assert.True(feed.Snapshot!.ByKey.ContainsKey("new"));
+    }
+
+    [Theory]
+    [InlineData(Anemos)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void FailedEarlyChecksKeepTheDots(uint zone)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(zone, "1"), "\"v1\"", null));
+        for (long t = 0; t <= 180_000; t += 500) // From 45 seconds on every check fails.
+        {
+            feed.Tick(t, zone);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (t >= 1000)
+                Assert.True(feed.SnapshotForOverlay(t)?.ByKey.ContainsKey("1"), $"gone at {t}");
+        }
+
+        Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
+        Assert.InRange(feed.RequestsStarted, 4, 7); // The first, then the early checks and retries that back off.
+        Answer(fetcher, 1, () => new CoverageResponse(304, null, "\"v1\"", null));
+        Run(feed, 500_000, zone);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+        Assert.Equal("\"v1\"", fetcher.Requests[^1].ETag);
     }
 
     [Fact]

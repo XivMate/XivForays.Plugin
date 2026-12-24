@@ -52,9 +52,9 @@ internal enum CoverageFeedState : byte
 }
 
 /// <summary>
-/// The per-zone coverage download: last-good cache, ETag / If-None-Match (If-Modified-Since as fallback), a poll about
-/// every 3 minutes with jitter, one request in flight, increasing retry delays, cancellation on zone change and
-/// disable, and late answers of a previous zone or request dropped. <see cref="Tick"/> and <see cref="Stop"/> run on
+/// The per-zone coverage download: last-good cache, ETag / If-None-Match (If-Modified-Since as fallback), a check at once on
+/// entering a zone, again 45 and 90 seconds later, then a poll about every 3 minutes with jitter, one request in flight,
+/// increasing retry delays, cancellation on zone change and disable, and late answers of a previous zone or request dropped. <see cref="Tick"/> and <see cref="Stop"/> run on
 /// the framework thread; the request and the parse run on the thread pool and hand back a finished snapshot.
 /// </summary>
 internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? store, string baseUrl = CoverageFeed.DefaultBaseUrl)
@@ -62,6 +62,9 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     public const string DefaultBaseUrl = "https://beta.xivforays.com/live/";
     public const long PollMs = 180_000;
     public const long PollJitterMs = 15_000;
+
+    /// <summary>Extra checks this long after entering a zone: a zone nobody played in gets its new file only then.</summary>
+    internal static readonly long[] EarlyMs = [45_000, 90_000];
     private static readonly long[] RetryMs = [15_000, 30_000, 60_000, 120_000, 180_000];
 
     private readonly object gate = new();
@@ -72,6 +75,7 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     private string? zone;
     private string? etag;
     private string? lastModified;
+    private long enteredMs;
     private long nextCheckMs;
     private int failures;
     private Completed? completed;
@@ -82,14 +86,10 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     /// <summary>Keep the last good file for conditional requests even when the overlay needs live markers.</summary>
     public CoverageSnapshot? SnapshotForOverlay(long nowMs)
     {
-        var current = State == CoverageFeedState.Fresh;
-#if XIVFORAYS_DEV
-        current |= State == CoverageFeedState.LocalDev;
-#endif
-        // The Occult Crescent shows live records rather than a catalogue that was not checked lately.
+        // The Occult Crescent shows live records rather than a catalogue that was not checked lately. One failed check
+        // does not hide it, only its age does.
         if (ForayZones.IsOccultCrescent(territory) &&
-            (!current ||
-             LastCheckedMs is not { } at || nowMs - at > PollMs + PollJitterMs))
+            (LastCheckedMs is not { } at || nowMs - at > PollMs + PollJitterMs))
             return null;
         return Snapshot;
     }
@@ -198,6 +198,7 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         Snapshot = null;
         LastCheckedMs = null;
         LastError = "";
+        enteredMs = nowMs;
         nextCheckMs = nowMs;
         State = zone == null ? CoverageFeedState.Idle : CoverageFeedState.Loading;
         if (zone == null || store == null)
@@ -374,14 +375,23 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
 #endif
             }
 
-            nextCheckMs = nowMs + PollMs + (long)(random.NextDouble() * PollJitterMs);
+            nextCheckMs = NextCheck(nowMs, PollMs + (long)(random.NextDouble() * PollJitterMs));
             return;
         }
 
         LastError = done.Error;
         State = Snapshot != null ? CoverageFeedState.OfflineCached : CoverageFeedState.Unavailable;
-        nextCheckMs = nowMs + RetryMs[Math.Min(failures, RetryMs.Length - 1)];
+        nextCheckMs = NextCheck(nowMs, RetryMs[Math.Min(failures, RetryMs.Length - 1)]);
         failures++;
+    }
+
+    /// <summary>After the usual wait, or at the next early check of this visit when that comes first.</summary>
+    private long NextCheck(long nowMs, long wait)
+    {
+        foreach (var early in EarlyMs)
+            if (enteredMs + early > nowMs)
+                return Math.Min(nowMs + wait, enteredMs + early);
+        return nowMs + wait;
     }
 
     private void Cancel()

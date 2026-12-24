@@ -24,6 +24,7 @@ What changes for you:
 - **Pack watch no longer waits for enemies that are already back.** Some, like the sprites of the Southern Front, come back a few yalms beside their last spot. Their circle now goes as soon as they are up.
 - **Pack watch shows what is in range and the fewest stops.** With **Pack watch: ring at each spawn point** on, a circle is green and thick when you are in range and yellow and thin when you are too far. When one spot cannot reach all, it says "Stop 1 of 2: 7 of 10" and shows the second stop fainter. In range now leaves 9 yalms to spare.
 - **Every appraisal of a forgotten fragment is recorded,** kept or thrown away. Until now only the thrown away ones were. This also works in Gangos, where nothing else is recorded. It follows the **Bozja** tick under **Record in**.
+- **New spawn data comes sooner after you enter a zone.** The overlay asks at once, after 45 and 90 seconds, and then every three minutes. When nothing changed, nothing is downloaded. One failed check no longer hides the spawn map in South Horn and North Horn.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):

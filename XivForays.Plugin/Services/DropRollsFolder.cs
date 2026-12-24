@@ -9,11 +9,15 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 /// <summary>
 /// Reads the loot roll counts of the zone from %LOCALAPPDATA%\XivForays\drop-rolls (docs/DROP_ROLLS.md). Only reads. It has
-/// no timer of its own: the overlay's tick asks, a worker looks every 20 seconds and reads the file when it is a new one.
+/// no timer of its own: the overlay's tick asks, a worker looks at once in a new zone and then every 20 seconds, and reads
+/// the file only when it is a new one. A file that is gone or broken leaves the last good count in place, until that is too old.
 /// </summary>
-internal sealed class DropRollsFolder
+internal sealed class DropRollsFolder(string? folder = null)
 {
-    private const long LookMs = 20_000;
+    internal const long LookMs = 20_000;
+
+    private readonly string root = folder ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XivForays", "drop-rolls");
 
     private sealed record Look(uint Territory, DateTime Written, DropRollsFile? File);
 
@@ -53,16 +57,18 @@ internal sealed class DropRollsFolder
         return last?.File;
     }
 
-    private static Look? Read(uint territory, string name, Look? last)
+    /// <summary>Tests: a worker is looking.</summary>
+    internal bool Looking => Volatile.Read(ref looking) != 0;
+
+    private Look? Read(uint territory, string name, Look? last)
     {
         try
         {
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XivForays", "drop-rolls",
-                $"drops-{name}.json");
+            var path = Path.Combine(root, $"drops-{name}.json");
             var file = new FileInfo(path);
             if (!file.Exists)
-                return new Look(territory, default, null);
-            if (last?.File != null && last.Written == file.LastWriteTimeUtc)
+                return last;
+            if (last != null && last.Written == file.LastWriteTimeUtc)
                 return last;
             // Shared with a writer that puts a new file in its place meanwhile.
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

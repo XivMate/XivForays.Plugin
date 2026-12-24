@@ -56,7 +56,7 @@ public class OccultCrescentOverlayTests
         }
 
         Assert.Equal(CoverageFeedState.NoCatalogue, feed.State);
-        Assert.InRange(fetcher.Count, 2, hour / CoverageFeed.PollMs + 1);
+        Assert.InRange(fetcher.Count, 2, hour / CoverageFeed.PollMs + 1 + CoverageFeed.EarlyMs.Length);
     }
 
     [Theory]

@@ -371,7 +371,7 @@ wait are only in the game's memory.
 The collector overlay in General downloads public coverage. It sends no recording data of its own.
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
-  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com every three minutes.
+  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then every three minutes.
   The file also carries each enemy's level as a player knows it, and which actors get no mark. This changes nothing in what is recorded.
   A field without a coverage file yet shows only what your own plugin sees. In development builds a valid local file skips the download.
   The request includes the plugin version and can include the previous file's tag or date to check for updates.
