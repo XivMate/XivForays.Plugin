@@ -88,8 +88,10 @@ internal sealed class CoverageSnapshot
     private static readonly CoveragePoint[] NoPoints = [];
 
     public CoverageSnapshot(uint territory, string dataThrough, IReadOnlyList<CoveragePoint> points,
-        IReadOnlyDictionary<uint, byte>? levels = null, IReadOnlySet<uint>? notShown = null)
+        IReadOnlyDictionary<uint, byte>? levels = null, IReadOnlySet<uint>? notShown = null,
+        IReadOnlyDictionary<uint, RespawnEstimate>? backAfter = null)
     {
+        this.backAfter = backAfter ?? new Dictionary<uint, RespawnEstimate>();
         this.levels = levels ?? new Dictionary<uint, byte>();
         this.notShown = notShown ?? new HashSet<uint>();
         Territory = territory;
@@ -128,6 +130,7 @@ internal sealed class CoverageSnapshot
     private readonly HashSet<uint> eventOnly;
     private readonly Dictionary<uint, string> whens = new();
     private readonly bool knowsWhen;
+    private readonly IReadOnlyDictionary<uint, RespawnEstimate> backAfter;
     private readonly IReadOnlyDictionary<uint, byte> levels;
     private readonly IReadOnlySet<uint> notShown;
 
@@ -152,6 +155,9 @@ internal sealed class CoverageSnapshot
         var when = point?.Condition ?? whens.GetValueOrDefault(bnpcId, "");
         return when == "any time" && !knowsWhen && ForayZones.IsOccultCrescent(Territory) ? "" : when;
     }
+
+    /// <summary>The file's own respawn time of an enemy. It goes before the times built in here. Null when it says nothing.</summary>
+    public RespawnEstimate? BackAfter(uint bnpcId) => backAfter.TryGetValue(bnpcId, out var time) ? time : null;
 
     public uint Territory { get; }
 
@@ -292,6 +298,7 @@ internal static class CoverageParser
 
             var names = new Dictionary<uint, string>();
             var levels = new Dictionary<uint, byte>();
+            var backAfter = new Dictionary<uint, RespawnEstimate>();
             if (root.TryGetProperty("enemies", out var enemies) && enemies.ValueKind == JsonValueKind.Array)
                 foreach (var enemy in enemies.EnumerateArray())
                     if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id)
@@ -300,6 +307,12 @@ internal static class CoverageParser
                             names[id] = name.Length > 64 ? name[..64] : name;
                         if (LevelIn(enemy, territoryId) is { } level)
                             levels[id] = level;
+                        // Seconds from its death. 0: not known, whatever the plugin has built in.
+                        if (UInt(enemy, "backAfterSeconds") is <= 7200 and var seconds)
+                            backAfter[id] = new RespawnEstimate((int)seconds, 1, seconds > 0)
+                            {
+                                About = enemy.TryGetProperty("backAfterAbout", out var about) && about.ValueKind == JsonValueKind.True
+                            };
                     }
 
             var notShown = new HashSet<uint>();
@@ -357,7 +370,7 @@ internal static class CoverageParser
                 });
             }
 
-            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points, levels, notShown);
+            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points, levels, notShown, backAfter);
         }
         catch (JsonException)
         {

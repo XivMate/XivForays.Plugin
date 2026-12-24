@@ -396,7 +396,7 @@ internal sealed class CollectorOverlayService : IDisposable
         {
             if (p.Outcome != PackOutcome.Pending)
                 continue;
-            var estimate = RespawnTable.For(p.BnpcId, p.Condition, territory);
+            var estimate = RespawnTable.For(p.BnpcId, p.Condition, territory, session.Snapshot);
             if (!estimate.HasTimer)
                 continue;
             var left = RespawnText.Remaining(p.DiedAtMs, now, estimate.Seconds);

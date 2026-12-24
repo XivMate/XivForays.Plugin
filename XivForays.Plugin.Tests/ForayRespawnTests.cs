@@ -162,6 +162,28 @@ public class ForayRespawnTests
         Assert.Equal("Only at night.", map[0].LiveText);
     }
 
+    // A later correction comes with the file, without a new version of the plugin.
+    [Fact]
+    public void ATimeInTheFileWins()
+    {
+        const string json = """
+            {"schemaVersion":"1.0.0","territoryId":975,"rows":[],"enemies":[
+             {"bnpcId":12943,"backAfterSeconds":90},{"bnpcId":5,"backAfterSeconds":80,"backAfterAbout":true},
+             {"bnpcId":12942,"backAfterSeconds":0},{"bnpcId":12929,"backAfterSeconds":7201},{"bnpcId":12941,"backAfterSeconds":"30"},
+             {"bnpcId":12932,"respawnSeconds":38.4}]}
+            """;
+        var file = CoverageParser.Parse(System.Text.Encoding.UTF8.GetBytes(json), Zadnor, out var error);
+        Assert.Equal("", error);
+        string At(uint bnpc) => RespawnTimer.ForDeath(Zadnor, new OverlayDeath { BnpcId = bnpc }, null, 0, 20_000, file);
+        Assert.Equal("back in 1:10", At(12943));
+        Assert.Equal("back in about 1:00", At(5));
+        Assert.Equal("died 0:20 ago", At(12942)); // taken back
+        Assert.Equal("back in 29:50", At(12929)); // out of range: the plugin's own
+        Assert.Equal("back in 0:21", At(12941));
+        Assert.Equal("back in 0:21", At(12932)); // the site's field counts from another moment
+        Assert.Equal(0, RespawnTable.For(12943, "during its FATE (1)", Zadnor, file).Seconds);
+    }
+
     [Fact]
     public void EveryTimeInTheTableIsOneOfTheKindsMeasured()
     {

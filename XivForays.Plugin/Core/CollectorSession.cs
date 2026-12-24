@@ -336,7 +336,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             WatchedLocally = PackEnabled && enemy != null && !LiveOnlyNeedsData(enemy, out _),
             MaxPlayerDistance = HasPlayer ? Vector3.Distance(anchor, Player) : 0,
             KeepMs = Math.Max(OverlayRates.DeathKeepMs, fateId != 0 ? 0 :
-                RespawnTable.For(row?.BnpcId ?? bnpcId, WhenOf(bnpcId, row), Territory).Seconds * 1000L + OverlayRates.DueKeepMs),
+                RespawnTable.For(row?.BnpcId ?? bnpcId, WhenOf(bnpcId, row), Territory, snapshot).Seconds * 1000L + OverlayRates.DueKeepMs),
             DefeatBy = pendingDefeats.Remove(trackId, out var by) ? by : (byte)0
         };
         deaths.Add(death);

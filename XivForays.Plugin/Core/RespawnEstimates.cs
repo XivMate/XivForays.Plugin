@@ -146,6 +146,11 @@ internal static class RespawnTable
     /// night-only or weather-only enemy in Anemos, Pagos, Pyros or Hydatos (night and weather together stay unknown); else the ordinary default for an
     /// any-time enemy; else unknown.
     /// </summary>
+    /// <param name="file">Its own time for this enemy wins, so a correction needs no new version.</param>
+    public static RespawnEstimate For(uint bnpcId, string condition, uint territory, CoverageSnapshot? file) =>
+        file?.BackAfter(bnpcId) is { } time && !(SpawnCondition.TryParse(condition, out var parsed) && parsed.Fate)
+            ? time : For(bnpcId, condition, territory);
+
     public static RespawnEstimate For(uint bnpcId, string condition, uint territory) => For(bnpcId, condition, territory, Measured);
 
     internal static RespawnEstimate For(uint bnpcId, string condition, uint territory, IReadOnlyDictionary<uint, RespawnSample> table)
@@ -187,13 +192,13 @@ internal static class RespawnTimer
                 return Text(territory, "", default, diedMs, nowMs, out _);
             var when = file?.WhenOf(bnpcId, point) ?? "";
             return OutOfTime(when, conditions) ? PlaceWords.When(when) :
-                Text(territory, when, RespawnTable.For(bnpcId, when, territory), diedMs, nowMs, out _);
+                Text(territory, when, RespawnTable.For(bnpcId, when, territory, file), diedMs, nowMs, out _);
         }
 
         if (death.FateBound)
             return "FATE enemy: no timer";
         var condition = point?.Condition ?? "";
-        var estimate = RespawnTable.For(bnpcId, condition, territory);
+        var estimate = RespawnTable.For(bnpcId, condition, territory, file);
         return Text(territory, condition, estimate, diedMs, nowMs, out _);
     }
 
