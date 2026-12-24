@@ -50,6 +50,13 @@ public class ServerNumberTests
         Assert.Null(ServerNumber.For(visit));
     }
 
+    [Theory]
+    [InlineData(0x7FF000u, false)]
+    [InlineData(0x7FF00Fu, false)]
+    [InlineData(0x7FF010u, true)]
+    [InlineData(0x7FFFFFu, true)]
+    public void TheReadStaysInThePageTheGameReads(uint place, bool allowed) => Assert.Equal(allowed, ServerNumber.InSamePage(place));
+
     [Fact]
     public void ALateNumberMakesANewContextRecord()
     {

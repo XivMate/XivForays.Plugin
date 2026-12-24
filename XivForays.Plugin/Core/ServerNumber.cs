@@ -16,6 +16,9 @@ internal static class ServerNumber
 
     private static (Guid Visit, ushort Number, bool Twice) read;
 
+    /// <summary>The bytes in front lie in the same memory page as the place itself, so they can be read whatever was handed in.</summary>
+    public static bool InSamePage(nuint place) => (place & 0xFFF) >= HeaderBytes;
+
     public static bool Wanted(Guid visit) => read.Visit != visit || !read.Twice;
 
     /// <summary>

@@ -178,9 +178,9 @@ public partial class PayloadPrivacyTests
         var ledger = new PacketLedger();
         ledger.Add(1, 100, 123456789, 6, 987654321, 0, 0, 0, 0, 0);
         ledger.Add(2, 120, 876543219, 2353, 71, 5, 0, 0, 0, 0);
-        ledger.Add(3, 130, 0, 109, 0x80040001, 0x80000010, 10, 100, 10, 0);
+        ledger.Add(long.MaxValue, 130, 0, 109, 0x80040001, 0x80000010, 10, 100, 10, 0);
         var record = PacketStamp.ForNotice(new Observation(), ledger.PairExp(10, 140), ledger.PathState,
-            ledger.Why, ledger, ledger.Entries.Single(e => e.Seq == 3));
+            ledger.Why, ledger, ledger.Entries.Single(e => e.Seq == long.MaxValue));
         var json = JsonSerializer.Serialize(record, ObservationJson.Options);
         Assert.DoesNotContain("123456789", json);
         Assert.DoesNotContain("987654321", json);

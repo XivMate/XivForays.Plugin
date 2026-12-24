@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 69)
+## 0.0.0.28 (capture revision 70)
 
 What changes for you:
 

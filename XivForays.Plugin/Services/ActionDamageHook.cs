@@ -224,7 +224,8 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         {
             if (!autoOff && framework.IsInFrameworkUpdateThread && Scope() && player != 0 && header != null && effects != null && targets != null)
             {
-                if (ServerNumber.Wanted(visit)) // The message starts 16 bytes before what the game hands on.
+                // The message starts 16 bytes before what the game hands on. Read only in the memory page the game itself just read.
+                if (ServerNumber.InSamePage((nuint)header) && ServerNumber.Wanted(visit))
                     ServerNumber.Note(visit, new ReadOnlySpan<byte>((byte*)header - ServerNumber.HeaderBytes, ServerNumber.HeaderBytes),
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);

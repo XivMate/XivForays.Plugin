@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 69.**
+**Up to date with capture revision 70.**
 
 ## Rules for every kind
 
@@ -32,7 +32,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 | 67 (67 only) | Appraisal numbers start again when a tick changes | 38 |
 | 67 | Hooks and listeners on in every zone. No record is wrong because of it | none |
 | 68 (68 only) | No `zoneServerId` | 14, 19 |
-| 69 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
+| 70 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
 
 0.0.0.27, the version friends have, is revision 55.
 

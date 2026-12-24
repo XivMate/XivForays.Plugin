@@ -98,6 +98,8 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 70 is 69 with one more condition on that read: only inside the memory page the game itself just read. No field changes.
+
 Capture revision 69 reads `zoneServerId` (kinds 14 and 19) inside the ticked zone, from the 16 bytes in front of an action message, and needs no hook
 of its own for it. Two messages have to agree. It is absent until the first actions near the player, so take it from any record of the visit.
 Revision 68 never has it.
