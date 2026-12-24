@@ -135,6 +135,10 @@ public sealed class Plugin : IDalamudPlugin
                 zone => Configuration.CanCrowdsourceData && Configuration.RecordsTerritory(zone));
             lifetime.OnStop(zoneServerHook.Dispose);
             SetupServices();
+            var control = provider.GetRequiredService<ActorDeathHook>();
+            var appraisalHook = new AppraisalHook(GameInterop, Framework, provider.GetRequiredService<ForayService>(),
+                () => Configuration.CanCrowdsourceData, Log, control.Appraisals, control.FactBasis);
+            lifetime.OnStop(appraisalHook.Dispose);
             InitializeModules();
             lastUploadScope = provider.GetRequiredService<ApiService>().Scope;
 

@@ -2,6 +2,7 @@
 
 XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, in Eureka, Bozja,
 Zadnor, Delubrum and Occult Crescent, plus the separate opt-in activities below.
+In Gangos it records your forgotten fragment appraisals and nothing else, while Bozja is ticked.
 Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.
@@ -15,7 +16,7 @@ A request already on its way cannot be recalled.
   state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
 - **Reward counts**: how many item, currency, mettle and experience rewards the game announced to you in this visit and how many were
-  recorded, so that a loss shows. Numbers only.
+  recorded, and the same for forgotten fragments and their appraisals, so that a loss shows. Numbers only.
 - **Enemy deaths** in enabled forays include those the game reports without a defeat notice,
   including kills by other players. The record gives the time, a local packet number, the enemy
   type and distance from you when available, and a number for who made the kill (you, your party,
@@ -192,8 +193,14 @@ A request already on its way cannot be recalled.
   and Bozja. The plugin reads changes to items and amounts in your four main bags only for these areas or opted-in
   Kugane openings. It checks which bags changed first. If storage such as a retainer, saddlebag or armoury chest
   takes part in the same update, the plugin skips that opening. It never reads those storage items or sends bag slots.
-  It skips boxes moved between bags, discarded boxes, logogram and forgotten fragment appraisals, and exchanges
+  It skips boxes moved between bags, discarded boxes, logogram appraisals, and exchanges
   that give a tracked lockbox. This leaves out openings that return the same box and biases reward rates.
+- **Forgotten fragment appraisals (from capture revision 67),** in the Bozja zones, Delubrum Reginae and Gangos while **Bozja** is ticked:
+  one record for each fragment, with the fragment, the result and its amount, whether the game threw the result away, how many of that
+  fragment your four main bags hold afterwards, a running number, the time, the zone and the map. No position and nothing about you. If the
+  plugin saw only a part of it, the record says only that part. One fragment that leaves your bags in another way, for example into a
+  saddlebag or thrown away, can make a record without a result. For the reward counts above it also counts how many fragments
+  left your bags.
 - **Kugane lockboxes, only if you tick it:** **Record lockbox openings in Kugane** in the General tab starts off.
   This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
   numbers for an opening.

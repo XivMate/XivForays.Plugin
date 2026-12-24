@@ -41,6 +41,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal RaidFights Fights { get; } = new();
     internal AwardCheck Awards { get; } = new();
     internal AwardCheck Gains { get; } = new();
+    internal Appraisals Appraisals { get; } = new();
     /// <summary>Enemy death packets seen in this visit. Null while the hook is not installed.</summary>
     public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
@@ -139,6 +140,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 Awards.Came(forays.VisitId, forays.RecordingVersion, a1, Environment.TickCount64);
             if (AwardCheck.IsGain(forays.TerritoryId, category, a1, a2, a5) && sharing() && forays.WantsAwards)
                 Gains.Came(forays.VisitId, forays.RecordingVersion, 0, Environment.TickCount64);
+            if (category == 517 && a1 == LogNotices.ExchangeDiscardedRow && sharing() && forays.RecordsAppraisals && OwnEntity() is > 0 and var self && self == entity)
+                Appraisals.Discarded(FactBasis, a2, a4, true, Environment.TickCount64);
             if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsReceiving())
                 deaths.Seen(forays.VisitId);
             if (RaidFights.IsWin(category, a1, a2, a4) && ForayZones.IsRaid(forays.TerritoryId, forays.CurrentMapId) && sharing() &&

@@ -137,6 +137,8 @@ internal sealed partial class ForaySignalModule
                 return;
             }
 
+            if (ForayZones.IsBozja(forayService.TerritoryId) && !forayService.IsLoading && events.All(InBag))
+                actorDeath.Appraisals.Gone(forayService.VisitId, events.Select(Change));
             LockboxChanges.ReadBatch(forayService.LockboxPlace(), events, InBag, NoteLootGains, ReadBoxChanges);
         }
         catch (Exception ex)
@@ -154,20 +156,37 @@ internal sealed partial class ForaySignalModule
         _ => false
     };
 
+    private static SlotChange Change(InventoryEventArgs change) => change switch
+    {
+        InventoryItemAddedArgs a => new SlotChange(0, 0, a.Item.BaseItemId, (int)a.Item.Quantity),
+        InventoryItemRemovedArgs r => new SlotChange(r.Item.BaseItemId, (int)r.Item.Quantity, 0, 0),
+        InventoryItemChangedArgs c => new SlotChange(c.OldItemState.BaseItemId, (int)c.OldItemState.Quantity,
+            c.Item.BaseItemId, (int)c.Item.Quantity),
+        _ => default
+    };
+
+    /// <summary>Kind 38: the appraisals that are finished, straight to the upload queue, which checks the shape of those in Gangos.</summary>
+    private void EmitAppraisals(bool all)
+    {
+        try
+        {
+            var appraisals = actorDeath.Appraisals;
+            foreach (var record in appraisals.Due(forayService.VisitId, lootListening || actorDeath.Installed, Environment.TickCount64, all))
+                appraisals.Sent(record.VisitId, observations.TryRecord(record));
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray appraisal recording failed ({ex.GetType().Name}).");
+        }
+    }
+
     private void ReadBoxChanges(IReadOnlyCollection<InventoryEventArgs> events, byte place)
     {
         try
         {
             foreach (var e in events)
             {
-                var change = e switch
-                {
-                    InventoryItemAddedArgs a => new SlotChange(0, 0, a.Item.BaseItemId, (int)a.Item.Quantity),
-                    InventoryItemRemovedArgs r => new SlotChange(r.Item.BaseItemId, (int)r.Item.Quantity, 0, 0),
-                    InventoryItemChangedArgs c => new SlotChange(c.OldItemState.BaseItemId, (int)c.OldItemState.Quantity,
-                        c.Item.BaseItemId, (int)c.Item.Quantity),
-                    _ => default
-                };
+                var change = Change(e);
                 if (LockboxChanges.Touches(change))
                     slotChanges.Add(change);
             }

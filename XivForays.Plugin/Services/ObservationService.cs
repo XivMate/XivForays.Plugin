@@ -255,6 +255,8 @@ internal sealed class ObservationService(
         else if (ForayZones.QuestZones.Contains(observation.TerritoryId) && !ForayZones.IsEureka(observation.TerritoryId) &&
                  !KuganeRecords.IsAllowed(observation))
             return false;
+        if (observation.TerritoryId == ForayZones.Gangos && !AppraisalRecords.IsAllowed(observation))
+            return false;
         var queued = observation;
         void Enqueue(PacketPath path)
         {

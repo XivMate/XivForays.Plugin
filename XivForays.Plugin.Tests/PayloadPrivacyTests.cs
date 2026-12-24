@@ -420,6 +420,7 @@ public partial class PayloadPrivacyTests
         Assert.Equal(35, (int)ObservationKind.Cutscene);
         Assert.Equal(36, (int)ObservationKind.DeathPacket);
         Assert.Equal(37, (int)ObservationKind.GameFact);
-        Assert.Equal(Enumerable.Range(1, 37), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(38, (int)ObservationKind.Appraisal);
+        Assert.Equal(Enumerable.Range(1, 38), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

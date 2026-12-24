@@ -150,7 +150,11 @@ internal sealed partial class ForaySignalModule(
             forayService.ClearChatFilters();
             StopStep(FlushBozja);
             if (disposing) // Closing the plugin takes nothing back. Sharing off does, and drops these.
+            {
                 StopStep(() => linker.FlushLoot(Emit));
+                StopStep(() => EmitAppraisals(true));
+            }
+            actorDeath.Appraisals.Clear();
             lastSeen = null;
             rewardTracker.Clear();
             lastRewardSignature = null;
@@ -213,6 +217,10 @@ internal sealed partial class ForaySignalModule(
         if (player == null)
             return;
         var recordable = forayService.IsInRecordableTerritory();
+        // The line and the result it is about are one appraisal (kind 38).
+        var appraised = row == LogNotices.ExchangeDiscardedRow && forayService.RecordsAppraisals &&
+                        message.TryGetIntParameter(0, out var fragment) && message.TryGetIntParameter(2, out var discarded) &&
+                        actorDeath.Appraisals.Discarded(actorDeath.FactBasis, (uint)fragment, (uint)discarded, false, Environment.TickCount64);
         if (!recordable && !forayService.IsInKuganeOptIn())
             return;
 
@@ -256,6 +264,8 @@ internal sealed partial class ForaySignalModule(
                 actorDeath.Fights.Row(forayService.VisitId, row, (uint)Math.Max(0, Int(0) ?? 0), forayService.CurrentMapId, tick);
             var field = ForayZones.IsBozjaField(forayService.TerritoryId);
             NoteLedgerLine(message, row, tick, field);
+            if (appraised)
+                return;
 
             if (!field && (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null))
                 NoteBunnyRow(message, player.Position, now);
@@ -1241,6 +1251,7 @@ internal sealed partial class ForaySignalModule(
         playerContext.Reset();
         FollowLootPairing();
         ClearContainers();
+        actorDeath.Appraisals.Clear();
         if (Enabled)
             PrepareExpScope();
     }
@@ -1255,7 +1266,7 @@ internal sealed partial class ForaySignalModule(
         var visit = seen.Context.VisitId;
         observations.Record(Heartbeat.Create(seen.Context, seen.Position, gameVersion.Value, lootListening,
             deathPackets: actorDeath.DeathsSeen(visit) is > 0 and var deaths ? deaths : null,
-            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit)).AsLast(seen.Server, seen.SinceHeartbeatMs));
+            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit), appraisals: actorDeath.Appraisals.Counts(visit)).AsLast(seen.Server, seen.SinceHeartbeatMs));
     }
 
     private void SignalTick()
@@ -1327,6 +1338,10 @@ internal sealed partial class ForaySignalModule(
             chainEnd.Clear();
         }
 
+        // Kind 38: runs in Gangos too, and before the last counts of a visit leave.
+        if (Enabled)
+            EmitAppraisals(false);
+
         if (Enabled && lastSeen is { } seen && seen.Context.VisitId != forayService.VisitId)
             SendLastHeartbeat();
 
@@ -1368,7 +1383,8 @@ internal sealed partial class ForaySignalModule(
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
                     forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
                     actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
-                    actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now)));
+                    actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now),
+                    actorDeath.Appraisals.Counts(context.VisitId)));
             }
             lastSeen = (context, player.Position, ZoneServer.For(context.TerritoryId), now - lastHeartbeat);
             forayService.Own();

@@ -46,12 +46,8 @@ internal class GeneralTab(
             changed = true;
         }
 
-        var recordBozja = configuration.RecordBozja;
-        if (ImGui.Checkbox("Bozja (incl. Zadnor, Delubrum)##RecordBozja", ref recordBozja))
-        {
-            configuration.RecordBozja = recordBozja;
-            changed = true;
-        }
+        changed |= Box("Bozja (incl. Zadnor, Delubrum)##RecordBozja", configuration.RecordBozja, v => configuration.RecordBozja = v,
+            "In Gangos it records only your forgotten fragment appraisals: fragment, result, kept or not, how many are left, time, zone and map.");
 
         var recordOccultCrescent = configuration.RecordOccultCrescent;
         if (ImGui.Checkbox("Occult Crescent##RecordOccultCrescent", ref recordOccultCrescent))

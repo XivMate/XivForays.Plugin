@@ -26,6 +26,9 @@ internal static class ForayZones
     public const uint DelubrumReginae = 936;
     public const uint DelubrumReginaeSavage = 937;
 
+    /// <summary>The camp of the Bozja content. Not a field zone: only appraisals are recorded there (kind 38).</summary>
+    public const uint Gangos = 915;
+
     // Occult Crescent. The Forked Tower is map layers of each Horn (Tower of Blood in 1252, Tower of Magic in 1346).
     public const uint SouthHorn = 1252;
     public const uint NorthHorn = 1346;

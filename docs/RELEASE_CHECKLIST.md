@@ -6,7 +6,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 
 1. Merge the release branch into `master` (it holds pose capture, player context and the release fixes).
 2. `XivForays.Plugin/XivForays.Plugin.csproj` has `<Version>0.0.0.28</Version>`; `Core/ContextRules.cs` has
-   `CaptureRevision = 66` (0.0.0.28). Bump both whenever capture logic changes.
+   `CaptureRevision = 67` (0.0.0.28). Bump both whenever capture logic changes.
    The release build must not be a dev build: the release workflow passes `-p:XivForaysDev=false` (and GitHub Actions
    is never a dev build), so the local log files and any dev-only capture are not compiled in. A local build is a dev
    build unless `-p:XivForaysDev=false` is given.
@@ -19,7 +19,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
    - in a party in Eureka, the Debug tab "Group" line shows each member's effective/current elemental level as the
      party list does (and "synced" while a member is synced to a FATE or NM); in Bozja the resistance rank; in the
      Occult Crescent the effective/current knowledge level. All zeros there means the game did not load the values;
-   - the raw store shows kinds 1-37 for that visit, kind 14 with `gameVersion`, and no `enemyposition` uploads.
+   - the raw store shows kinds 1-38 for that visit, kind 14 with `gameVersion`, and no `enemyposition` uploads.
 5. Re-read `docs/WHAT_WE_COLLECT.md`; send it to friends with the install steps.
 
 ## 2. Publish: option A, public GitHub repo (chosen)

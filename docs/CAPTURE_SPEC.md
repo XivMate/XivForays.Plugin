@@ -71,7 +71,7 @@ Two copies of the plugin loaded in one game (a development and a release copy, o
 - Release: Dispose marks the copy disposed first (a leaked frame handler can never take the lease again), then sets the token to 0 only if it is its own, so a reload hands over at once. A leaked copy that stops ticking is taken over after the stale limit.
 - Fail open: if the slot cannot be created or has an unexpected shape, the copy records as before and logs one warning.
 - Gated while in standby: IsInRecordableTerritory, IsInQuestRecordingTerritory, IsInKuganeOptIn and LockboxPlace (so the enemy, FATE, signal, quest, lockbox, death and action hooks all stop), plus a backstop in ObservationService.TryRecord. Records already queued stay queued and keep uploading; nothing is cleared.
-- Eligibility: a copy contends for the lease, and keeps it, only where it would record: data sharing on and the current territory is one of its recorded scopes (its content ticked, its quest opt-in, or the Kugane lockbox opt-in). Otherwise it gives the lease up at once, so a copy with Eureka off cannot block a copy with Eureka on. A plugin that is being disposed admits nothing, whatever its lease says. Standby means another live copy owns the slot: a copy that gave the lease up (it left its recorded zones) still admits the flush of the visit it just left, because the slot is free; with two copies this can at worst duplicate, never lose. Taking its own free lease back is not a takeover and starts no extra visit. The gate also checks the slot at the moment of capture, not a cached state, so a copy taken over stops recording immediately.
+- Eligibility: a copy contends for the lease, and keeps it, only where it would record: data sharing on and the current territory is one of its recorded scopes (its content ticked, its quest opt-in, the Kugane lockbox opt-in, or Gangos with Bozja ticked). Otherwise it gives the lease up at once, so a copy with Eureka off cannot block a copy with Eureka on. A plugin that is being disposed admits nothing, whatever its lease says. Standby means another live copy owns the slot: a copy that gave the lease up (it left its recorded zones) still admits the flush of the visit it just left, because the slot is free; with two copies this can at worst duplicate, never lose. Taking its own free lease back is not a takeover and starts no extra visit. The gate also checks the slot at the moment of capture, not a cached state, so a copy taken over stops recording immediately.
 - Handover loss: after a stale takeover (10 s without a renew) state the displaced holder had open (an open death, pending EXP, a burst) is dropped, not handed on; the new holder records from its own view. When a copy gives the lease up itself (it left the zones it records), the visit-end flush of the visits it recorded in is still queued, even if the other copy took the lease within the second before the flush (a bounded list of visit ids; fresh capture is never authorized this way). A copy displaced by a takeover before it could release gets no such authorization. A lone copy never loses that flush (a free slot admits). A plugin reload still clears the records not yet sent and the capture state held in memory, exactly as before this change; the lease only makes the hand-over to the other copy immediate.
 - Free slot (decided limit, 9 Dec): while nobody holds the lease (both copies outside their scopes), both may admit for up to about 2 s until one acquires; the worst result is a short duplicate, never a loss, and a lone copy needs this so it can flush the visit it leaves. A grace hold before a free slot admits was considered and not built: it would trade a rare short duplicate for a possible short loss.
 - Slow frames (decided limit, 9 Dec): a standby copy takes over a dead holder only if its own ticks are under 5 s apart; with frames 5 s or more apart (a frozen game) it never does. This is pathological and accepted.
@@ -97,6 +97,9 @@ already paid blocks older deaths, the memory quest excuses only its own three it
 types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs` is read only when the reward arrives:
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
+
+Capture revision 67 adds [kind 38](#appraisal-of-a-forgotten-fragment-kind-38), one record for every appraisal of a forgotten fragment, also in Gangos
+(territory 915), and `appraisals` on kind 14. A LogMessage 3980 about a fragment is no longer sent as kind 23, because it is part of kind 38.
 
 Capture revisions 65 and 66 change the overlay only (Pack watch). No field changes.
 
@@ -174,6 +177,7 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   solo or when the position of any member is unknown.
 - `sinceHeartbeatMs` (kind 14): only on the extra one of a visit that ended, see capture revision 64.
 - `gains` (kind 14): the same for own mettle and elemental EXP gains, see capture revision 63.
+- `appraisals` (kind 14): forgotten fragments of this visit, `[gone from the bags, results shown, stored, record not taken]`, see [kind 38](#appraisal-of-a-forgotten-fragment-kind-38). Absent before the first one.
 - `awards` (kind 14): own awards of this visit and what became of them, see capture revision 61. Absent before the first one.
 - `deathPackets` (kind 14): enemy death packets that reached the plugin so far in this visit, whoever made the kill, counted
   before any is recorded. Absent when deaths are not being read. If as many kind 36 records of the visit arrived up to that
@@ -300,6 +304,7 @@ parameters, using the item expressions in the listed exchange templates.
 | 35 cutscene (capture revision 12) | Cutscene flags start or finish. Includes `cutsceneState`, `eventId` when identifiable, and `cutsceneDurationMs` on an observed end. |
 | 36 battle NPC death packet (capture revision 32) | ActorControl category 6 before the original handler. UTC `observedAtMs`, visit, territory, map, `captureSession`, `captureSeq` = `pktSeq`, `captureTickUs` = `pktTickUs`, `deathPacketDefeatBy`, optional `gameId` and `deathDistance`. From revision 40 `deathPacketSecondBy` gives the category of the second killer field (1 own, 2 party, 3 another player, 0 not resolved), only when the first is empty and the second names a player. It never makes a link. In the Bozja fields it can veto one, when it names another side than the notice. Uses the hook's sequence and tick, independent of visible death (3) and defeat notice (13). From revision 56 `hitProof` says whether this enemy can have paid the player (codes 1 to 7 as on pickups) and `enemyTrackId` is the track of the enemy as last seen with the same `gameId`. |
 | 37 what the game said (capture revision 56) | See [kind 37](#what-the-game-said-kind-37). |
+| 38 appraisal (capture revision 67) | See [kind 38](#appraisal-of-a-forgotten-fragment-kind-38). |
 
 The observations worker runs every two seconds and sends at most two batches, up to 256 records or a 400 KiB
 target each. A single larger record can be attempted alone. Legacy FATE reports (32 entries) and optional enemy
@@ -949,6 +954,32 @@ records of one party. Measured on 103 hours of recordings: 139 to 547 records an
 kind 23 lines about EXP, mettle and ranks add at most about 5 records an hour in Bozja and 30 in the Horns for a player at the level
 cap (from 85 hours of play). A player who still gains class EXP gets about one more per kill, some 330 bytes each. The
 counts were made from recordings that hold only part of the unknown categories, so a live visit can have up to 60 count records an hour.
+
+### Appraisal of a forgotten fragment (kind 38)
+
+From capture revision 67, in the Bozjan Southern Front, Zadnor, Delubrum Reginae and Gangos (915), with **Bozja** ticked. In Gangos this is the
+only kind: no heartbeat, no position, and the upload queue takes nothing else from there. One record per fragment:
+
+| Field | Meaning |
+|---|---|
+| `fragmentId` | the fragment handed in. Absent when only the result was seen |
+| `appraisalResultId`, `quantity` | what came out. Absent when the fragment went and no result was seen |
+| `appraisalDiscarded` | true: the game threw it away. False: kept. Absent: no result seen, or the discard messages were not being read |
+| `fragmentsLeft` | how many of that fragment the four main bags hold afterwards |
+| `appraisalNumber` | running number within the visit, from 1 |
+
+Per appraisal the game sends, in this order and within 2 ms: ActorControl 517 with row 3980 (only for a discarded result: fragment, 1, result, 1),
+the inventory update of the slot (the last of a stack comes as an empty slot, so the plugin compares the slot before and after), and the
+event scene 2000 of the appraiser (handler type 0x34, 11 numbers, the first two are result and amount). The last of those 11 numbers is the
+position of the result in the fragment's list, not whether it was kept. Checked on 170 appraisals of 24 December 2026, 18 of them discarded.
+
+- **Counting:** count kind 38 only. Kind 37 (fact 1, row 3980) is the same discard once more, and before revision 67 kind 23 (row 3980) was.
+  Records before 67 hold discarded results only, so they give no rates.
+- **Missing ones:** `appraisalNumber` without gaps means that every record arrived. `fragmentsLeft` of one fragment falls by one from record to
+  record; a bigger step is an appraisal that was not seen, or fragments that left in another way. In the field zones the first number of
+  `appraisals` on kind 14 comes from comparing the bags and not from the messages. It also counts fragments that were thrown away.
+- A record without `appraisalResultId` can be one fragment that was put into a saddlebag or thrown away. It is no result for a rate.
+- Logogram appraisals in Eureka use the same scene and are not recorded.
 
 ### Dev-only observer (local file, never uploaded, absent from release builds)
 

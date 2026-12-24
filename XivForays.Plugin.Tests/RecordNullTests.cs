@@ -37,7 +37,8 @@ public class RecordNullTests
                     callers.Add(TypeName(method.GetDeclaringType()) + "." + metadata.GetString(method.Name));
         }
         // The Kugane allow list compares the whole record on purpose, only when a lockbox was opened there.
-        callers.RemoveAll(name => name == "KuganeRecords.IsAllowed");
+        // The one for appraisals does the same, only for a record of Gangos.
+        callers.RemoveAll(name => name is "KuganeRecords.IsAllowed" or "AppraisalRecords.IsAllowed");
         Assert.True(callers.Count == 0, string.Join(Environment.NewLine, callers));
     }
 }

@@ -81,7 +81,10 @@ internal enum ObservationKind
     DeathPacket = 36,
 
     /// <summary>One thing the game said, as it came, or how often messages came that no record holds (<see cref="Core.GameFacts"/>).</summary>
-    GameFact = 37
+    GameFact = 37,
+
+    /// <summary>One appraisal of a forgotten fragment (<see cref="Core.Appraisals"/>).</summary>
+    Appraisal = 38
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -422,6 +425,27 @@ internal sealed record Observation
 
     /// <summary>Kind 14: the same for the own mettle gains of Bozja and the own elemental EXP gains of Eureka.</summary>
     public int[]? Gains { get; init; }
+
+    /// <summary>
+    /// Kind 14: forgotten fragments of this visit (Core.Appraisals): [gone from the bags, results shown, stored, record not taken].
+    /// Absent before the first one.
+    /// </summary>
+    public int[]? Appraisals { get; init; }
+
+    /// <summary>Kind 38: the fragment handed in. Absent when only the result was seen.</summary>
+    public uint? FragmentId { get; init; }
+
+    /// <summary>Kind 38: what came out, with <see cref="Quantity"/> as its amount. Absent when the fragment went and no result was seen.</summary>
+    public uint? AppraisalResultId { get; init; }
+
+    /// <summary>Kind 38: true when the game threw the result away, false when it was kept, absent when nobody could tell.</summary>
+    public bool? AppraisalDiscarded { get; init; }
+
+    /// <summary>Kind 38: how many of that fragment the bags hold afterwards.</summary>
+    public int? FragmentsLeft { get; init; }
+
+    /// <summary>Kind 38: running number within the visit, from 1. A missing number is a record that did not arrive.</summary>
+    public int? AppraisalNumber { get; init; }
 
     /// <summary>Kind 14, only the extra one when a visit ends: milliseconds since the regular one before it.</summary>
     public long? SinceHeartbeatMs { get; init; }

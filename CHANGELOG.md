@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 66)
+## 0.0.0.28 (capture revision 67)
 
 What changes for you:
 
@@ -12,6 +12,7 @@ What changes for you:
 - **Fewer enemies on the overlay that you cannot just go and find.** Enemies that only come with a FATE, a skirmish or a critical engagement are now left out on the map, in the game and in the window. Tick **FATE and engagement enemies** under **General** to see them. They are recorded either way.
 - **Pack watch no longer waits for enemies that are already back.** Some, like the sprites of the Southern Front, come back a few yalms beside their last spot. Their circle now goes as soon as they are up.
 - **Pack watch shows what is in range and the fewest stops.** With **Pack watch: ring at each spawn point** on, a circle is green and thick when you are in range and yellow and thin when you are too far. When one spot cannot reach all, it says "Stop 1 of 2: 7 of 10" and shows the second stop fainter. In range now leaves 9 yalms to spare.
+- **Every appraisal of a forgotten fragment is recorded,** kept or thrown away. Until now only the thrown away ones were. This also works in Gangos, where nothing else is recorded. It follows the **Bozja** tick under **Record in**.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):
@@ -22,6 +23,8 @@ What changes for you:
 - with each enemy death: whether you, your party or a pet of yours hit that enemy, and the plugin's own number for it;
 - lines about mettle you lose, ranks, levels and experience, as numbers;
 - how many item, currency, mettle and experience rewards the game announced to you in this visit, and how many of them were recorded;
+- with each forgotten fragment you have appraised in the Bozja zones and in Gangos: the fragment, the result and amount, whether the game threw it away, how many of that fragment you have left, the time, zone and map;
+- how many forgotten fragments left your bags in this visit, and how many appraisals were recorded;
 - with each enemy that comes into view: how many came and went at that moment, and how long ago you saw it die there.
 
 Apart from two fragments at once, which drop goes to which enemy has not changed. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).

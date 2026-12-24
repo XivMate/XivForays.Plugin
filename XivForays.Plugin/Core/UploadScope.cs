@@ -24,6 +24,8 @@ internal readonly record struct UploadScope(bool Sharing, bool Eureka, bool Bozj
         // The strict payload check runs before capture and packet stamps are added.
         if (record.TerritoryId == FieldworkRows.Kugane)
             return Sharing && Boxes && record.Kind == ObservationKind.ContainerOpened;
+        if (record.TerritoryId == ForayZones.Gangos)
+            return Sharing && Bozja && record.Kind == ObservationKind.Appraisal;
         return Allows(record.TerritoryId);
     }
 }

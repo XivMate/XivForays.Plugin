@@ -183,6 +183,11 @@ public sealed class ForayService : IDisposable
         return IsInKuganeOptIn() ? FieldworkRows.PlaceKugane : (byte)0;
     }
 
+    /// <summary>Whether an appraisal here is recorded: the Bozja zones, and Gangos, where nothing else is.</summary>
+    public bool RecordsAppraisals =>
+        ForayZones.IsBozja(territoryId) ? IsReceiving()
+            : territoryId == ForayZones.Gangos && !Standby && plugin.Configuration.RecordBozja && IsInTerritory() && MapMatchesTerritory();
+
     /// <summary>In Kugane, logged in, not loading, with the Kugane lockbox opt-in on.</summary>
     public bool IsInKuganeOptIn() =>
         !Standby && territoryId == FieldworkRows.Kugane && plugin.Configuration.RecordLockboxesInKugane && HasLoadedTerritory();
