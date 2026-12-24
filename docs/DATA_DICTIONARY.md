@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 74.**
+**Up to date with capture revision 75.**
 
 ## Rules for every kind
 
@@ -31,6 +31,17 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 - **At a change in the party** two members can have different numbers for a moment (one game client already counts the new size); treat it like midnight.
 - **Not yet checked in game:** that two members read the same party number, and what the game does with it when members change.
 
+## Payout order and full purse (kinds 9 and 23, from revision 75)
+
+A kill's payout messages follow each other with nothing in between, and the message directly in front of them is what paid.
+
+- **`bundleStartSeq`:** number (as `captureSeq`) of the first payout message of the run that holds the record's `pktSeq`. Payout messages here: actor controls 12, 109, 378, 517, 523, 2101, 2650 to the player.
+- **`frontSeq`, `frontCategory`:** number and actor control category of the message directly in front of that run. Category 6 is a death: `frontSeq` is then the `captureSeq` of that enemy's kind 36 record and the `pktSeq` of its kind 13 record.
+- **`frontAgeUs`:** microseconds between that message and the run's first one, as the plugin got them. Of 218 recorded kills 212 had the death under 20,000 in front and 6 above that; one death that did not pay stood 75,000 in front.
+- **Absent:** no `pktSeq` (no award message), or nothing within 0.1 s in front (the source was not seen).
+- **Limits:** the plugin sees actor control messages only, so a message of another type between a death and the payout is not seen; compare the death's tick with `pktTickUs`. A front that is no death is not an enemy kill. Facts for linking, not a link.
+- **`purseFull` (kind 9):** `[stock, limit]` when the purse stood at its limit right after this payment. The amount may be cut off: never use it as an amount. The record still counts as a drop. Silver or gold that did not arrive at all has a kind 23 record (row 4577) instead.
+
 ## Known faults by revision
 
 | Up to | Fault | Affects |
@@ -53,7 +64,8 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 | 71 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
 | 73 | A pot coffer's items without a source when the use message came after them, or when a full silver or gold purse put a message in place of the award | 9, 29 |
 | 73 | `awards`: an item without an award message counted as recorded, so recorded could be higher than came, and could hide one lost award | 14 |
-| all | An amount cut off by a full purse is stored as received and not marked | 9, 29 |
+| 74 | An amount cut off by a full purse is stored as received and not marked | 9, 29 |
+| 74 | A reward that did not fit or was already owned is stored in Eureka only (thinned) or counted for a FATE only | 23 |
 
 0.0.0.27, the version friends have, is revision 55.
 
@@ -173,8 +185,8 @@ One of your own rewards, and what the plugin thinks it came from.
 
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
-- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs`
-- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part and nothing marks it, so it is not what the coffer held.
+- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull`
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. From 75 such a record carries `purseFull`.
 - **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
 
 ### 10 Chain: Kill chain
@@ -313,9 +325,10 @@ A line number with its numbers, where no other kind holds it.
 
 - **Since:** 5; counter lines raw from 56
 - **Shared fields:** Basis, Zone
-- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs`
+- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs`
 - **Known faults:** In Eureka the same line comes once a minute at most, and 12 lines a minute in all. Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
 - **Use:** To learn lines. Not for rates. In the Occult Crescent a job EXP line and a repeated payout line also carry `pktSeq` and `pktTickUs`: the same `pktSeq` as a kind 9 record is the same payout.
+- **Not received (from 75):** a reward the player could not take, in every recorded zone, never thinned out. `noticeRow` says why and `noticeParams[0]` is the item (absent or 0: the line names none, so it is no drop by itself). Bag full: 460 1288 1289 1872 2075 4406 4658 7970 10755 10823 11596 11597. Unique item already owned: 461 1235 1241 1255 1268 1269 7002. At its cap: 1958 2173 2175 3539 4512 4575 4577. It is a drop that happened and counts in a chance, never in what was received. No amount is named. `pktSeq` and the bundle numbers link it like a pickup, when the game sent an award message.
 
 ### 24 FateReward: Reward of a FATE
 

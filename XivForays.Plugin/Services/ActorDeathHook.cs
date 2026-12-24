@@ -47,6 +47,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal RaidFights Fights { get; } = new();
     internal AwardCheck Awards { get; } = new();
     internal AwardCheck Gains { get; } = new();
+    internal RewardBundles Bundles { get; } = new();
     internal Appraisals Appraisals { get; } = new();
     private long discardFaultAtMs = long.MinValue / 2;
     /// <summary>A result thrown away now would be seen. Not with the hook missing or off, or while the own character is not known.</summary>
@@ -163,6 +164,13 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 Warn("ActorControl capture key unavailable.");
             }
         }
+        try
+        {
+            if (seq > 0)
+                Bundles.Note(seq, tick, category, RewardBundles.IsPayout(category) && entity == OwnEntity(), a1, a2, a3, a4);
+        }
+        catch (Exception)
+        { } // Without it the record has no bundle numbers.
         try
         {
             if (AwardCheck.Counts(forays.TerritoryId, category, a1) && sharing() && forays.WantsAwards && OwnEntity() is > 0 and var me && me == entity)

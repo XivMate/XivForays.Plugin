@@ -100,6 +100,13 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 75. Kind 23 is written for every "not received" row (`Core/NotReceivedRows.cs`), in every recorded zone, live
+or while loading, own messages only, never deduped, with the `pktSeq` of its actor control 517 award when one is there (same row
+and item). Kinds 9 and 23 take `bundleStartSeq`, `frontSeq`, `frontCategory`, `frontAgeUs` from `Core/RewardBundles.cs`: a run is
+the own controls 12, 109, 378, 517, 523, 2101, 2650 with no other control between them (and under 0.1 s apart); the front is the
+control before it, under 0.1 s old. Kind 9 takes `purseFull` [stock, limit] when control 378 [255, item, limit, stock] just
+before it left the stock at the limit. No new hook.
+
 Capture revision 74 adds no field. A pot coffer's items wait up to 100 ms for its use message. When the silver or gold purse
 is full the game sends "you cannot carry any more" (message 4577, with the item) in place of that award: it holds the
 award's place when the coffer's block is recognised, and is never an amount received. An amount of which only part fits is

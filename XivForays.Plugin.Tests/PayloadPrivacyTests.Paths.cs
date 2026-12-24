@@ -55,7 +55,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.FateStarted or ObservationKind.FateUpdated or ObservationKind.FateDisappeared => FateFields,
             ObservationKind.FateEnded => FateFields + "outcome outcomeInferred durationSeconds",
             ObservationKind.Loot => Recorder + Notice + Link + Packet + "gameId objectId quantity activeRelicQuests[] lootKillChainNumber lootChainTierCrossed " +
-                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof cofferCandidates[] dropAnswer challengeLogEntry fightPlaceId fightEndAgeMs",
+                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof cofferCandidates[] dropAnswer challengeLogEntry fightPlaceId fightEndAgeMs bundleStartSeq frontSeq frontCategory frontAgeUs purseFull[]",
             ObservationKind.Chain => Notice + Link + Packet + "chainEvent chainEndCause chainSecondsLeft gameId",
             ObservationKind.Treasure => "gameId objectId treasureKind treasureGrade x y z",
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
@@ -82,7 +82,7 @@ public partial class PayloadPrivacyTests
                 "noticeParams[] gainType gainSource gainFateRank gainFateGapMs gainAmount gainAtLeast gainKillGapMs gainYieldBefore gainBarBefore " +
                 "gainYieldAfter gainBarAfter gainElementalLevelBefore gainEffectiveLevelBefore gainSyncedBefore gainExperienceBefore " +
                 "gainExperienceNeededBefore gainElementalLevelAfter gainEffectiveLevelAfter gainSyncedAfter gainExperienceAfter gainExperienceNeededAfter",
-            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs pktSeq pktTickUs",
+            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs pktSeq pktTickUs bundleStartSeq frontSeq frontCategory frontAgeUs",
             ObservationKind.FateReward => FateFields + "activeRelicQuests[] outcome outcomeInferred durationSeconds fateLevel playerClassJobId playerJobLevel groupSize " +
                 "rewardRank rewardMedalRaw rewardWindowSeen rewardEndSeen insideFateRadius windowAfterEndMs rewardExperience rewardElementalExperience mettleBuffs[][] " +
                 "rewardExperienceFlags rewardCurrency rewardItems[][] rewardExtraItems[][] receivedItems[][] notReceived[][] currencyPaid[][] " +

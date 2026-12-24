@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 74)
+## 0.0.0.28 (capture revision 75)
 
 What changes for you:
 
 - **The plugin stays out of everything you did not tick.** Its hooks into the game and everything that listens for messages now start when you enter a ticked zone and stop when you leave it, untick it, turn sharing off or log out. Until now they ran everywhere from the moment the plugin loaded, also in other duties, where they looked at each message and passed it on. Only a few things stay on: see [where it runs](docs/WHERE_IT_RUNS.md).
 - **The collector overlay shows only in the zones you ticked** under **Record in**.
+- **A drop you could not take still counts.** When your bag is full, you already have a unique item or your silver or gold is at its limit, the item is now recorded as not received. A payment cut off by a full purse is marked.
+- **Which kill paid can be told better.** Pickups carry the order of the game's messages around them.
 - **Occult Crescent pot coffers are named more often:** also when the game's message that you opened it comes a moment late, or when your silver or gold is full.
 - **NPC speech can no longer carry another player's name.** What an NPC says is sent only when the game's own files on your PC hold that line word for word, with your own name replaced. Any other line is recorded without its text. No player chat is sent; NPC speech is sent only when the game's own files hold the line.
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
@@ -20,6 +22,8 @@ What changes for you:
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):
 
+- rewards you could not take (bag full, unique already owned, at the limit): the message's number and the item, and on a pickup that filled a purse its stock and limit;
+- with your pickups: numbers for the order of the game's messages around the reward;
 - with your pickups, kills and enemy deaths: In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 - what the game itself says at that moment, as numbers: your own reward messages, FATE messages, steps of the zone or duty, coffers near you being opened (never by whom), and objects you use;
 - how often messages came that the plugin does not know, as their numbers and counts, without what they said;

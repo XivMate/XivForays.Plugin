@@ -19,7 +19,7 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 74;
+    public const int CaptureRevision = 75;
     // 74: a pot coffer's items wait up to 0.1 s for its use message; a full purse's message holds the missing coin's place in
     // its block; awards "stored" counts only pickups that an award message came for.
     // 73: as 72; only the [hooks] log line changed (it counts listeners too, and follows parts added or taken out).

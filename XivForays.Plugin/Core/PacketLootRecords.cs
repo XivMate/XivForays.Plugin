@@ -259,6 +259,11 @@ internal static class PacketLootRecords
         notice.NoticeParams is { } p && ledger.EventJobExp(p, tickUs) is { } exp
             ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = exp.Seq, PktTickUs = exp.TickUs } : notice;
 
+    /// <summary>A line for a reward that did not fit takes the number of its award message, so it links like a pickup.</summary>
+    public static Observation StampNotReceived(Observation notice, long tickUs, PacketLedger ledger) =>
+        notice.NoticeRow is { } row && notice.NoticeParams is { } p && ledger.NotReceivedAward(row, p, tickUs) is { } award
+            ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = award.Seq, PktTickUs = award.TickUs } : notice;
+
     /// <summary>
     /// A raw line that says a payout a second time takes the number of the award packet that the pickup record holds too, so the
     /// two are never added up. Without such a packet it stays the only trace of that payout.

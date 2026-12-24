@@ -278,7 +278,10 @@ internal sealed partial class ForaySignalModule(
             RecordQuestNotice(message);
 
             if (!recordable)
+            {
+                RecordNotReceived(message, row, tick);
                 return;
+            }
 
             if (SyncWindow.IsSyncRow(row))
             {
@@ -298,16 +301,8 @@ internal sealed partial class ForaySignalModule(
             if (!field && (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null))
                 NoteBunnyRow(message, player.Position, now);
 
-            if (InventoryFullRows.IsFull(row))
-            {
-#if XIVFORAYS_DEV
-                ObserverLog.Note(0, "logmessage", row);
-#endif
-                var fullContext = observations.GetContext();
-                rewardTracker.NoteInventoryFull(fullContext.VisitId, fullContext.ObservedAtMs);
-                RecordUnlistedReward(message, row, false, tick);
+            if (RecordNotReceived(message, row, tick))
                 return;
-            }
 
             // Kind 25 (field work P1): the EXP rows are recorded in full, never through the kind 23 net.
             if (row == FieldworkRows.ChallengeCompletedRow && ForayZones.IsEureka(forayService.TerritoryId))
@@ -425,6 +420,34 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
+    /// <summary>
+    /// A reward the player could not take, in every recorded zone, live or while loading: one kind 23 record with the row and
+    /// its numbers, never thinned out, with the number of its award message when there is one. Another player's line is not
+    /// the recorder's. True when the row is one of these, so that nothing else records it a second time.
+    /// </summary>
+    private bool RecordNotReceived(ILogMessage message, uint row, long tick)
+    {
+        if (!NotReceivedRows.Is(row))
+            return false;
+#if XIVFORAYS_DEV
+        ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row);
+#endif
+        var context = observations.GetContext();
+        if (InventoryFullRows.IsFull(row))
+            rewardTracker.NoteInventoryFull(context.VisitId, context.ObservedAtMs);
+        if (message.SourceEntity is { IsPlayer: true } source &&
+            (forayService.Own() is not { } own || source.HomeWorldId != own.World || source.Name.ExtractText() != own.Name))
+            return true;
+        var notice = context with
+        {
+            Kind = ObservationKind.Notice, NoticeRow = row,
+            NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
+        };
+        ledger.Guard(() => notice = PacketLootRecords.StampNotReceived(notice, tick, ledger));
+        Emit(notice);
+        return true;
+    }
+
     /// <summary>False when nobody can be told apart, because the own character was not seen in this visit yet.</summary>
     private bool ReadDefeat(ILogMessage message, uint row, bool field, long now, long tick)
     {
@@ -477,13 +500,9 @@ internal sealed partial class ForaySignalModule(
                 PrepareExpScope();
                 expQueue.NoteChallenge(forayService.VisitId, now);
             }
-            if (InventoryFullRows.IsFull(row))
-            {
-                var context = observations.GetContext();
-                rewardTracker.NoteInventoryFull(context.VisitId, context.ObservedAtMs);
-                RecordUnlistedReward(message, row, false, tick);
-            }
-            else if (ElementalExpRows.IsExpRow(row))
+            if (RecordNotReceived(message, row, tick))
+                return;
+            if (ElementalExpRows.IsExpRow(row))
                 RecordExpNotice(row, NoticeParameters(message), tick, blind: true);
             else if (LogNotices.Chain(row, Int) is { } chain)
                 RecordChain(chain.Number, chain.SecondsLeft, tick);
@@ -907,7 +926,7 @@ internal sealed partial class ForaySignalModule(
                     : syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced, ForayZones.IsEureka(observation.TerritoryId))
             };
         }
-        QueueSignal(observation);
+        QueueSignal(actorDeath.Bundles.Stamp(observation));
     }
 
     private void QueueSignal(Observation observation)

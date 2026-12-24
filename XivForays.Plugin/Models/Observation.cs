@@ -463,6 +463,21 @@ internal sealed record Observation
     /// <summary>Sequence of the packet paired at the notice. Kind 36 uses its own capture sequence.</summary>
     public long? PktSeq { get; init; }
 
+    /// <summary>Kinds 9 and 23 (revision 75): number of the first payout message of the run that holds <see cref="PktSeq"/>.</summary>
+    public long? BundleStartSeq { get; init; }
+
+    /// <summary>Number of the message directly in front of that run (a kill: its death). Absent when nothing came within 0.1 s.</summary>
+    public long? FrontSeq { get; init; }
+
+    /// <summary>The kind of that message (actor control category; 6 is a death).</summary>
+    public uint? FrontCategory { get; init; }
+
+    /// <summary>Microseconds between that message and the first payout message of the run, as the plugin got them.</summary>
+    public long? FrontAgeUs { get; init; }
+
+    /// <summary>Kind 9 (revision 75): [stock, limit] when the purse stood at its limit after this payment: the amount can be cut off.</summary>
+    public int[]? PurseFull { get; init; }
+
     /// <summary>The paired packet's monotonic hook-entry tick in microseconds, not the notice context tick.</summary>
     public long? PktTickUs { get; init; }
 

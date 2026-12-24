@@ -231,6 +231,11 @@ A request already on its way cannot be recalled.
   Release builds read game builds `2026.11.03.0000.0000` and `2026.11.25.0000.0000`; any other build reads nothing.
   Development builds can log memory addresses locally for a game version marked for extra checks.
   Neither listed version triggers this. These addresses are never uploaded.
+- **Rewards you could not take:** when the game says your bag is full, that you already have a unique item, or that you
+  cannot carry any more, the plugin records that message's number and the item. When a payment fills a purse, the pickup
+  says so, with the stock and the limit. Pickups and these lines also carry the plugin's own numbers for the game
+  messages around them (where the run of reward messages starts and which message came just before), so the kill can be
+  told afterwards. Numbers only.
 - **Your FATE rewards (kind 24):** each time a FATE finishes and you were in it, the FATE's game id and
   level, your participation rank (gold, silver or bronze) and the rewards the game's own reward window lists (item ids,
   amounts, experience, and elemental experience from capture revision 10). In the Southern Front

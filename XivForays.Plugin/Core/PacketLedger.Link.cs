@@ -358,6 +358,22 @@ internal sealed partial class PacketLedger
     }
 
     /// <summary>The Occult Crescent award packet with this item and amount just before a notice, or null.</summary>
+    internal LedgerEntry? NotReceivedAward(uint row, int[] parameters, long noticeUs)
+    {
+        lock (gate)
+        {
+            if (path != PacketPath.On) return null;
+            var item = parameters.Length > 0 ? parameters[0] : 0;
+            var award = entries.Where(e => e.Category == 517 && e.A1 == row && (item <= 0 || e.A2 == (uint)item) &&
+                    !notReceived.Contains(e.Seq) && Within(e.TickUs, noticeUs, PairUs))
+                .OrderBy(e => e.Seq).FirstOrDefault();
+            if (award != null) notReceived.Add(award.Seq);
+            return award;
+        }
+    }
+
+    private readonly HashSet<long> notReceived = [];
+
     internal LedgerEntry? RepeatedPay(int[] parameters, long noticeUs)
     {
         lock (gate)
