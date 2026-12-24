@@ -104,7 +104,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
             ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId",
-            ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs serverOffsetMs",
+            ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs payFront[] payouts[][] payBehind[] serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });

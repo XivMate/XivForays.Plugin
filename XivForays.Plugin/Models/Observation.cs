@@ -721,6 +721,18 @@ internal sealed record Observation
     /// <summary>Kind 37, fact 7: the counts are of this long, from observedAtMs on.</summary>
     public long? UnreadForMs { get; init; }
 
+    /// <summary>
+    /// Kind 37, fact 8 (<see cref="Core.PayoutOrder"/>): [number, ActorControl category, arrival in microseconds] of the message in
+    /// front of a payout run. Number and arrival are those of captureSeq and captureTickUs. Absent when none came within 2 s.
+    /// </summary>
+    public long[]? PayFront { get; init; }
+
+    /// <summary>Kind 37, fact 8: the same three numbers of every message in the run, in order.</summary>
+    public long[][]? Payouts { get; init; }
+
+    /// <summary>Kind 37, fact 8: the same of the message right behind the run. Absent when none came within 2 s or the visit ended first.</summary>
+    public long[]? PayBehind { get; init; }
+
     /// <summary>Kind 22: what the light came from: 0 nothing linked, 1 a kill, 2 a FATE completion, 3 both close together (not guessed).</summary>
     public byte? GainSource { get; init; }
 

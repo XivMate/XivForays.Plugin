@@ -173,6 +173,16 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         { } // Without it the record has no bundle numbers.
         try
         {
+            // From another thread a payout counts as any message: it ends the run and can't start one.
+            if (Facts is { } order && seq > 0 && sharing() && forays.IsReceiving())
+                order.Payouts.Note(forays.VisitId, seq, tick, category, a2, a5,
+                    RewardBundles.IsPayout(category) && framework.IsInFrameworkUpdateThread && OwnEntity() is > 0 and var payee && payee == entity
+                        ? factBasis ??= () => FactBasis() : null);
+        }
+        catch (Exception)
+        { } // Without it the run has no record. The payouts have theirs.
+        try
+        {
             if (AwardCheck.Counts(forays.TerritoryId, category, a1) && sharing() && forays.WantsAwards && OwnEntity() is > 0 and var me && me == entity)
                 Awards.Came(forays.VisitId, forays.RecordingVersion, a1, Environment.TickCount64);
             if (AwardCheck.IsGain(forays.TerritoryId, category, a1, a2, a5) && sharing() && forays.WantsAwards)

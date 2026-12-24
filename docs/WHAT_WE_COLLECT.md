@@ -237,6 +237,10 @@ A request already on its way cannot be recalled.
   says so, with the stock and the limit. Pickups and these lines also carry the plugin's own numbers for the game
   messages around them (where the run of reward messages starts and which message came just before), so the kill can be
   told afterwards. Numbers only.
+- **The order of your reward messages:** for each run of reward messages to you (items, currency, experience, chain,
+  mettle), also when a kill pays only experience, the plugin sends for every message its running number, the game's
+  number for that type of message and when it arrived, and the same for the message just before and right after.
+  Nothing about what the messages said or about other players. It lets us check later whether a reward was given to the right kill.
 - **Your FATE rewards (kind 24):** each time a FATE finishes and you were in it, the FATE's game id and
   level, your participation rank (gold, silver or bronze) and the rewards the game's own reward window lists (item ids,
   amounts, experience, and elemental experience from capture revision 10). In the Southern Front

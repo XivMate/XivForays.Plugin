@@ -100,6 +100,10 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 77. Kind 37 has a [fact 8](#what-the-game-said-kind-37): the number, category and arrival of every message of a
+payout run, of the one in front and of the one right behind (`Core/PayoutOrder.cs`). No other record changes and none waits for it. No new hook
+and no new reading.
+
 Capture revision 76. Southern Front and Zadnor pickups, which leave by their own route, now carry `bundleStartSeq`, `frontSeq`,
 `frontCategory`, `frontAgeUs` and `purseFull` of revision 75 too. A record that loses its packet number loses these order fields with it.
 Delubrum Reginae (Savage) (937) is no longer recorded: no hook, listener or timer is on there.
@@ -980,7 +984,18 @@ an actor's number and becomes -1, except a director's step code (0x80000000 or 0
 | 4 coffer opened | ActorControl 413 (16, 32) | none; `objectId` is the coffer. Who opened it is not in it |
 | 5 object used | ActorControl 3 (0, 21) of the local player | none; `objectId` when it is an object of the zone |
 | 6 path changed | a change of the packet path within a visit, or a visit that begins with it off. Nothing during a loading screen, where the path is not known | `packetPath`, `packetPathWhy` |
+| 8 payout run (revision 77) | the ActorControls 12, 109, 378, 517, 523, 2101 and 2650 to the local player that follow each other, the runs of `bundleStartSeq` | none; see below |
 | 7 counts | every other ActorControl category and every LogMessage row that no record holds, once a minute | none; `unreadControls` and `unreadLines` as [number, count], `unreadForMs`. At most 64 different numbers each, the rest under 0 |
+
+**Fact 8.** `payouts` holds each message of the run, `payFront` the one in front of the run, `payBehind` the one right behind it, each as
+[number, ActorControl category, arrival]. Number and arrival are the `captureSeq` and `captureTickUs` the same message has in any other
+record, so they join kinds 9, 23 and 25 by `pktSeq`, facts 1 and 3 and kind 36 by `captureSeq`. The record's own `captureSeq` is a new number;
+its time and place are those of the run's first message. A run ends at any other message or a pause of 0.1 s. In front and behind
+are looked for within 2 s and are absent after that, and `payBehind` also when the visit ends first. A run of director
+steps (109) alone is written only when one of them pays: step 1, 3 or 6, or 0x80000010 with an amount. A run of more than 64 messages is
+cut. It is sent at the next tick after the message behind, at the latest about 2 s after the last payout, also after leaving the
+zone. Not included: the server's own step number or time of a message, which the game does not hand to this
+function, and messages that are not ActorControls. About 100 to 250 records and 50 to 120 KB an hour while killing, from recordings.
 
 An ActorControl 517 for another player is only counted under 517, without its row. Rows that can print a quest are left out.
 Not included, by decision: awards to other players, and bag changes without a line. Open: a mark that joins the records of one

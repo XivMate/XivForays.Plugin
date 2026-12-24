@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 76)
+## 0.0.0.28 (capture revision 77)
 
 What changes for you:
 
@@ -25,6 +25,7 @@ What changes for you:
 
 - rewards you could not take (bag full, unique already owned, at the limit): the message's number and the item, and on a pickup that filled a purse its stock and limit;
 - with your pickups: numbers for the order of the game's messages around the reward;
+- for every run of reward messages to you, also a kill that pays only experience: each message's running number, type number and time of arrival, and the same for the message just before and right after;
 - with your pickups, kills and enemy deaths: In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 - what the game itself says at that moment, as numbers: your own reward messages, FATE messages, steps of the zone or duty, coffers near you being opened (never by whom), and objects you use;
 - how often messages came that the plugin does not know, as their numbers and counts, without what they said;

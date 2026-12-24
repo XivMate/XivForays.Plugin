@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 76.**
+**Up to date with capture revision 77.**
 
 ## Rules for every kind
 
@@ -42,6 +42,18 @@ A kill's payout messages follow each other with nothing in between, and the mess
 - **Limits:** the plugin sees actor control messages only, so a message of another type between a death and the payout is not seen; compare the death's tick with `pktTickUs`. A front that is no death is not an enemy kill. Facts for linking, not a link.
 - **`purseFull` (kind 9):** `[stock, limit]` when the purse stood at its limit right after this payment. The amount may be cut off: never use it as an amount. The record still counts as a drop. Silver or gold that did not arrive at all has a kind 23 record (row 4577) instead.
 
+## The messages of a payout run (kind 37, fact 8, from revision 77)
+
+One record per payout run, also for a kill that pays only experience or chain. It is there to look at a kill afterwards and ask whether the link is right.
+
+- **`payouts`:** every payout message to the player in the run, in order, each as `[number, category, arrival]`. The number is the message's `captureSeq` (in kinds 9, 23 and 25 `pktSeq`), the arrival its `captureTickUs` in microseconds. The runs are those of `bundleStartSeq`.
+- **`payFront`, `payBehind`:** the same three numbers of the message directly in front of the run and right behind it. Category 6 is a death: its number is the `captureSeq` of the kind 36 record.
+- **Categories:** 12 experience and chain, 109 a director step (experience, mettle, kettle light; which step is in fact 3 with the same `captureSeq`), 378 a purse, 517 a line about an item or currency (which one is in fact 1), 523 the Challenge Log, 2101 and 2650 further payout messages. A run is no proof that an item came.
+- **Absent:** no such message within 2 s, or for `payBehind` the visit ended first. Never guessed.
+- **Two kills in one run:** a kill out of sight that pays right behind an own one stands in the same run, with nothing in front of its part. A second category 12, or a pause between two arrivals, is the hint.
+- **Deaths:** every death near you has its number and arrival in kind 36 (`captureSeq`, `captureTickUs`); its category is always 6.
+- **Limits:** the arrival is when the plugin got the message, not when the server sent it. The server's step number is not known. Messages of another type than actor control are not seen, so a coffer's own message behind its payout is missing.
+
 ## Known faults by revision
 
 | Up to | Fault | Affects |
@@ -66,6 +78,7 @@ A kill's payout messages follow each other with nothing in between, and the mess
 | 73 | `awards`: an item without an award message counted as recorded, so recorded could be higher than came, and could hide one lost award | 14 |
 | 74 | An amount cut off by a full purse is stored as received and not marked | 9, 29 |
 | 74 | A reward that did not fit or was already owned is stored in Eureka only (thinned) or counted for a FATE only | 23 |
+| 76 | No numbers for a kill that pays only experience or chain, nor for the message behind a payout | 9, 25, 37 |
 | 75 (75 only) | Bozjan Southern Front and Zadnor pickups lack the message order (`bundleStartSeq`, `frontSeq`, `frontCategory`, `frontAgeUs`) and the full purse mark (`purseFull`). Absent there says nothing about the purse. Nothing false is stored | 9 |
 
 From 76 nothing is recorded in Delubrum Reginae (Savage) (937). No records from there is by decision, not a fault.
@@ -467,9 +480,9 @@ Every enemy death near you, whoever made it, as a category.
 
 A message as numbers, and counts of what the plugin does not know.
 
-- **Since:** 56
+- **Since:** 56; `payouts`, `payFront` and `payBehind` (fact 8) from 77
 - **Shared fields:** Basis, Zone
-- **Own fields:** `fact` `factValues` `objectId` `unreadControls` `unreadLines` `unreadForMs` `serverOffsetMs`
+- **Own fields:** `fact` `factValues` `objectId` `unreadControls` `unreadLines` `unreadForMs` `payFront` `payouts` `payBehind` `serverOffsetMs`
 - **Known faults:** In 56 a loading screen could write a path record. Rewards to others are only a number in a count, never what or whose.
 - **Use:** To link again later. Not a second reward next to kind 9 or 38.
 

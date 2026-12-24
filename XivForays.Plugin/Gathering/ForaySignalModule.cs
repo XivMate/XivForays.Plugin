@@ -143,6 +143,9 @@ internal sealed partial class ForaySignalModule(
                 StopStep(takeOut);
             listeners.Clear();
             StopStep(checklist.Flush);
+            // Closing the plugin takes nothing back. Sharing off does.
+            if (disposing && actorDeath.Facts is { } facts)
+                StopStep(() => facts.Payouts.Flush().ForEach(observations.Record));
             actorDeath.Facts = null;
             rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
@@ -1495,13 +1498,16 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
-    /// <summary>Kind 37: the counts and the state of the packet path. Also where nothing is recorded, so a visit's last counts leave.</summary>
+    /// <summary>Kind 37: the payout runs, the counts and the state of the packet path. Also where nothing is recorded, so a visit's last counts leave.</summary>
     private void TickFacts()
     {
         if (!Enabled || actorDeath.Facts is not { } facts)
             return;
         try
         {
+            // First: what a ticked zone paid just before its visit ended still belongs to it.
+            foreach (var run in facts.Payouts.Due(forayService.VisitId, CaptureKey.TickUs()))
+                observations.Record(run);
             if (ForayZones.IsUnticked(forayService.TerritoryId, forayService.IsContentEnabled))
                 facts.Clear();
             var recorded = forayService.IsInRecordableTerritory();

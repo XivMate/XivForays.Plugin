@@ -20,7 +20,9 @@ internal enum GameFact : byte
     /// <summary>The packet path changed: [packetPath, packetPathWhy]. While it is off, "nothing seen" proves nothing.</summary>
     PathChanged = 6,
     /// <summary>How often messages came that no record holds: their numbers and counts, none of their values.</summary>
-    Unread = 7
+    Unread = 7,
+    /// <summary>The numbers, kinds and arrival of one payout run's messages and of the two around it (<see cref="PayoutOrder"/>).</summary>
+    PayoutRun = 8
 }
 
 /// <summary>
@@ -39,6 +41,7 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
     /// <summary>The message kinds that are kept only for the player.</summary>
     public static bool NeedsOwn(uint category) => category is 517 or 3;
 
+    internal PayoutOrder Payouts { get; } = new();
     private readonly Dictionary<uint, int> controls = [];
     private readonly Dictionary<uint, int> lines = [];
     private readonly List<Observation> finished = [];
@@ -100,6 +103,7 @@ internal sealed class GameFacts(Func<uint, bool> isAward)
 
     public void Clear()
     {
+        Payouts.Clear();
         finished.Clear();
         Restart();
     }
