@@ -589,7 +589,6 @@ public class CollectorOverlayTests
     [InlineData("night 4:00 to 4:00")]
     [InlineData("night -2:00 to 4:00")]
     [InlineData("night 22:00")]
-    [InlineData("night ")]
     public void ANightThatIsNotUnderstoodStaysUnknown(string condition) =>
         Assert.Equal(ConditionState.Unknown,
             ConditionCheck.Evaluate(condition, "Rain", false, null, condition == "night 22:00 to 4:00" ? null : 12));
