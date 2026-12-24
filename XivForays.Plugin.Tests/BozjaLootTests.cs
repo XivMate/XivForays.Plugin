@@ -1061,4 +1061,44 @@ public sealed class BozjaLootTests
         Assert.False(row.TryGetProperty("bozjaLootRows", out _));
         Assert.True(row.GetProperty("lootListening").GetBoolean());
     }
+
+    // 24 Dec 2026, 00:53:34 to 00:53:47: the same item five times by a party member's kills far away. The third came while a
+    // teleport inside the zone showed its loading screen.
+    private static readonly long[] TeleportAwards = [0, 3_630 * Ms, 4_052 * Ms, 8_921 * Ms, 12_881 * Ms];
+
+    private static List<Observation> Teleport(bool heardWhileLoading)
+    {
+        var rig = new Rig();
+        for (var i = 0; i < TeleportAwards.Length; i++)
+        {
+            var us = 20 * Second + TeleportAwards[i];
+            rig.Run(us);
+            if (i == 2 && !heardWhileLoading)
+            {
+                rig.Gap();
+                continue;
+            }
+            rig.Award(us, 1232, 30890, 1);
+            rig.Row(us + 5 * Ms, 1232, 30890);
+        }
+        return rig.Finish();
+    }
+
+    [Fact]
+    public void ARewardWhileTheScreenLoadsIsKeptAndTakesNothingFromItsNeighbours()
+    {
+        var kept = Teleport(heardWhileLoading: true);
+        Assert.Equal(5, kept.Count);
+        Assert.All(kept, o =>
+        {
+            Assert.NotNull(o.PktSeq);
+            NotKnown(o);
+        });
+        Assert.Equal(5, kept.Select(o => o.PktSeq).Distinct().Count());
+    }
+
+    // What was stored that night, up to capture revision 60: one missing, the one before and the one after without their packet.
+    [Fact]
+    public void ARewardThatIsNotHeardCostsBothNeighboursTheirPacket() =>
+        Assert.Equal([true, false, false, true], Teleport(heardWhileLoading: false).Select(o => o.PktSeq != null));
 }

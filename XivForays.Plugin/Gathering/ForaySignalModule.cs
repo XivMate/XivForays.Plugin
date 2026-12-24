@@ -202,6 +202,11 @@ internal sealed partial class ForaySignalModule(
         if (!Enabled || !framework.IsInFrameworkUpdateThread)
             return;
         var player = objects.LocalPlayer;
+        if ((player == null || forayService.IsLoading) && forayService.IsReceiving())
+        {
+            ReadWhileLoading(message, row, tick);
+            return;
+        }
         if (player == null)
             return;
         var recordable = forayService.IsInRecordableTerritory();
@@ -247,10 +252,7 @@ internal sealed partial class ForaySignalModule(
             if (raid && row is RaidFights.SealedRow or RaidFights.UnsealedRow)
                 actorDeath.Fights.Row(forayService.VisitId, row, (uint)Math.Max(0, Int(0) ?? 0), forayService.CurrentMapId, tick);
             var field = ForayZones.IsBozjaField(forayService.TerritoryId);
-            if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
-                PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
-                    ForayZones.IsOccultCrescent(forayService.TerritoryId)))
-                ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
+            NoteLedgerLine(message, row, tick, field);
 
             if (!field && (LogNotices.IsCofferFound(row) || LogNotices.CarrotHintLevel(row) != null))
                 NoteBunnyRow(message, player.Position, now);
@@ -392,6 +394,52 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
+    private void NoteLedgerLine(ILogMessage message, uint row, long tick, bool field)
+    {
+        if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
+            PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
+                ForayZones.IsOccultCrescent(forayService.TerritoryId)))
+            ledger.Guard(() => ledger.AddNotice(row, tick, NoticeParameters(message)));
+    }
+
+    /// <summary>
+    /// A loading screen inside the zone, or no own character for a moment: rewards are kept, without a position. Outside the
+    /// Bozja fields they get no source either, because what was in reach can't be read.
+    /// </summary>
+    private void ReadWhileLoading(ILogMessage message, uint row, long tick)
+    {
+        try
+        {
+            int? Int(int index) => message.TryGetIntParameter(index, out var value) ? value : null;
+            var now = Environment.TickCount64;
+            PrepareLedgerScope();
+            var field = ForayZones.IsBozjaField(forayService.TerritoryId);
+            NoteLedgerLine(message, row, tick, field);
+            if (field && LogNotices.Mettle(row, Int) is { } mettle)
+            {
+                PrepareExpScope();
+                bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
+            }
+            else if (field && BozjaPickups.Loot(row, Int) is { } pickup)
+                RecordBozjaRow(row, pickup.ItemId, pickup.Quantity, now, tick);
+            else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { Record: true } loot)
+            {
+                LootCounters.RowTaken();
+                PrepareExpScope();
+                Emit(BeginNotice(observations.GetContext(), now) with
+                {
+                    Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity, NoticeRow = row,
+                    LootSource = (byte)LootSource.NotKnown, ExpLinkMethod = (byte)ExpLinkMethod.Open
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warning($"Foray notice reading failed ({ex.GetType().Name}).");
+        }
+    }
+
     private void RecordChain(uint number, uint? secondsLeft, long packetTick)
     {
         const uint row = LogNotices.ChainRow;
@@ -457,7 +505,7 @@ internal sealed partial class ForaySignalModule(
         uint self;
         try
         {
-            if (objects.LocalPlayer is not { } player)
+            if (forayService.IsLoading || objects.LocalPlayer is not { } player)
                 return notice;
             origin = player.Position;
             self = player.EntityId;

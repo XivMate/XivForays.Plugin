@@ -133,10 +133,10 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         }
         try
         {
-            if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsInRecordableTerritory())
+            if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsReceiving())
                 deaths.Seen(forays.VisitId);
             if (RaidFights.IsWin(category, a1, a2, a4) && ForayZones.IsRaid(forays.TerritoryId, forays.CurrentMapId) && sharing() &&
-                forays.IsInRecordableTerritory())
+                forays.IsReceiving())
                 Fights.Won(forays.VisitId, tick);
         }
         catch (Exception) { /* The count is only ever compared, and an unseen win leaves its items open. */ }
@@ -147,25 +147,25 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         try
         {
             if (PacketLedger.IsOpening(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
-                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
+                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsReceiving())
             {
                 ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                 ledger.NoteOpening(seq, tick, entity);
             }
             if (PacketLedger.IsUse(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
-                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
+                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsReceiving())
             {
                 ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                 ledger.NoteUse(tick, target.ObjectId, Plugin.ObjectTable.LocalPlayer?.EntityId == entity);
             }
             if (PacketLedger.IsJobExp(category, a1, a2) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
-                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsInRecordableTerritory())
+                ForayZones.IsOccultCrescent(forays.TerritoryId) && forays.IsReceiving())
             {
                 ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                 ledger.NoteJobExp(seq, tick, a3, a4, a5);
             }
             if (PacketLedger.IsChallenge(category, forays.TerritoryId) && framework.IsInFrameworkUpdateThread && seq > 0 && sharing() &&
-                forays.IsInRecordableTerritory())
+                forays.IsReceiving())
             {
                 ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                 ledger.NoteChallenge(seq, tick, a1, a3);
@@ -175,7 +175,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             {
                 if (!framework.IsInFrameworkUpdateThread)
                     ledger.MarkGap("thread");
-                else if (sharing() && forays.IsInRecordableTerritory())
+                else if (sharing() && forays.IsReceiving())
                 {
                     ledger.EnsureScope(forays.VisitId, forays.TerritoryId, forays.RecordingVersion);
                     ledger.Add(seq, tick, entity, category, a1, a2, a3, a4, a5, a6, proof);
@@ -211,7 +211,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             if (Bozja is { } bozja && sharing() && BozjaPickups.Reads(forays.TerritoryId, category))
             {
-                if (!framework.IsInFrameworkUpdateThread || seq == 0 || !forays.IsInRecordableTerritory())
+                if (!framework.IsInFrameworkUpdateThread || seq == 0 || !forays.IsReceiving())
                     bozja.Gap();
                 else
                     bozja.Packet(forays.VisitId, forays.TerritoryId, forays.RecordingVersion, seq, tick, entity, category, a1, a2, a3,
@@ -221,10 +221,10 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         catch (Exception) { Bozja?.Gap(); }
         try
         {
-            if (Facts is { } facts && seq > 0 && framework.IsInFrameworkUpdateThread && sharing() && forays.IsInRecordableTerritory())
+            if (Facts is { } facts && seq > 0 && framework.IsInFrameworkUpdateThread && sharing() && forays.IsReceiving())
             {
                 ReadOnlySpan<uint> values = [a1, a2, a3, a4, a5, a6];
-                if (facts.Control(factBasis ??= () => FactBasis(), forays.VisitId, forays.TerritoryId, entity, GameFacts.NeedsOwn(category) ? Plugin.ObjectTable.LocalPlayer?.EntityId ?? 0 : 0,
+                if (facts.Control(factBasis ??= () => FactBasis(), forays.VisitId, forays.TerritoryId, entity, GameFacts.NeedsOwn(category) ? OwnEntity() : 0,
                         category, values,
                         target.ObjectId, Environment.TickCount64) is { } fact)
                     RecordFact?.Invoke(fact with { CaptureSeq = seq, CaptureTickUs = tick });
@@ -282,6 +282,15 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 }
             }
 #endif
+    }
+
+    // The own character can be missing for a moment while the screen loads. Its number stays the same within a visit.
+    private (Guid Visit, uint Entity) own;
+    private uint OwnEntity()
+    {
+        if (Plugin.ObjectTable.LocalPlayer is { } player)
+            own = (forays.VisitId, player.EntityId);
+        return own.Visit == forays.VisitId ? own.Entity : 0;
     }
 
     internal Observation FactBasis() => new()

@@ -171,7 +171,7 @@ internal sealed partial class ForaySignalModule
         bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tickUs);
         LootCounters.RowTaken();
         var record = PacketLootRecords.StampChallenge(BozjaRecord(itemId, quantity, row, mono), tickUs, ledger);
-        if (ForayZones.IsRaid(record.TerritoryId, record.MapId) && objects.LocalPlayer is { } player)
+        if (ForayZones.IsRaid(record.TerritoryId, record.MapId) && !forayService.IsLoading && objects.LocalPlayer is { } player)
             record = record with
             {
                 RaidPay = RaidLoot.Pay(record.VisitId, itemId, row, tickUs, ledger, actorDeath.Fights, RaidCoffersNear(player.Position))

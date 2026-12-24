@@ -112,10 +112,15 @@ public sealed class ForayService : IDisposable
 
     internal bool IsLoggedIn => clientState.IsLoggedIn;
 
-    public bool IsInRecordableTerritory()
-    {
-        return !Standby && forayTerritory && IsContentEnabled(territoryId) && HasLoadedTerritory() && MapMatchesTerritory();
-    }
+    public bool IsInRecordableTerritory() => IsReceiving() && !IsLoading;
+
+    /// <summary>
+    /// The same without the loading screen: what the game says to the player counts there too. A teleport inside the zone shows
+    /// one, and a party member's kill can pay in those seconds. Positions and everything in view mean nothing then.
+    /// </summary>
+    internal bool IsReceiving() => !Standby && forayTerritory && IsContentEnabled(territoryId) && IsInTerritory() && MapMatchesTerritory();
+
+    internal bool IsLoading => condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
 
     public bool IsInQuestRecordingTerritory()
     {
@@ -124,9 +129,9 @@ public sealed class ForayService : IDisposable
                HasLoadedTerritory() && MapMatchesTerritory();
     }
 
-    private bool HasLoadedTerritory() =>
-        clientState.IsLoggedIn && territoryId == clientState.TerritoryType && !condition[ConditionFlag.BetweenAreas] &&
-        !condition[ConditionFlag.BetweenAreas51];
+    private bool HasLoadedTerritory() => IsInTerritory() && !IsLoading;
+
+    private bool IsInTerritory() => clientState.IsLoggedIn && territoryId == clientState.TerritoryType;
 
     private bool MapMatchesTerritory()
     {
