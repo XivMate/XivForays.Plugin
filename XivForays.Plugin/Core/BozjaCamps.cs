@@ -67,10 +67,10 @@ internal sealed class BozjaCamps
                 var point = lines[i];
                 if (i > 0)
                     text.AppendLine();
-                var level = point.Level > 0 ? point.Level : session.LevelOf(point.BnpcId);
+                var level = session.LevelText(point);
                 text.Append(point.Name.Length == 0 ? "Enemy" : point.Name);
-                if (level > 0)
-                    text.Append("  Lv ").Append(level);
+                if (level.Length > 0)
+                    text.Append("  ").Append(level);
                 if (point.Area)
                     text.Append(point.AreaSize is > 0 ? $"  ({point.AreaSize:0.#} y area)" : "  (area)");
                 text.Append("  ").Append(LiveFieldMarkers.Label(point.Status, false));

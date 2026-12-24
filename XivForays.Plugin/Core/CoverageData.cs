@@ -53,7 +53,12 @@ internal sealed class CoveragePoint
     public bool Area { get; init; }
     public float? AreaSize { get; init; }
     public bool CanGuide => HasPosition && !Area;
-    public uint Level { get; init; }
+
+    /// <summary>
+    /// The level a player knows (see <see cref="PlayerLevel"/>), from the file. 0: the enemy has none. Null: nobody has
+    /// recorded it, or the file is an older one that does not say.
+    /// </summary>
+    public byte? Level { get; init; }
 
     /// <summary>False when the row's height comes from a home position (unreliable): list only, no marker or ring.</summary>
     public bool HeightKnown { get; init; }
@@ -82,8 +87,11 @@ internal sealed class CoverageSnapshot
 {
     private static readonly CoveragePoint[] NoPoints = [];
 
-    public CoverageSnapshot(uint territory, string dataThrough, IReadOnlyList<CoveragePoint> points)
+    public CoverageSnapshot(uint territory, string dataThrough, IReadOnlyList<CoveragePoint> points,
+        IReadOnlyDictionary<uint, byte>? levels = null, IReadOnlySet<uint>? notShown = null)
     {
+        this.levels = levels ?? new Dictionary<uint, byte>();
+        this.notShown = notShown ?? new HashSet<uint>();
         Territory = territory;
         DataThrough = dataThrough;
         Points = points;
@@ -115,6 +123,17 @@ internal sealed class CoverageSnapshot
     }
 
     private readonly HashSet<uint> eventOnly;
+    private readonly IReadOnlyDictionary<uint, byte> levels;
+    private readonly IReadOnlySet<uint> notShown;
+
+    /// <summary>The file carries the levels a player knows. An older file does not: then nothing may be called missing.</summary>
+    public bool HasLevels => levels.Count > 0;
+
+    /// <summary>The level of an enemy by the file: 0 when it has none, null when nobody has recorded it.</summary>
+    public byte? LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var level) ? level : null;
+
+    /// <summary>No enemy of a place: it walks with a player, or it is a training dummy. It gets no mark anywhere.</summary>
+    public bool NotShown(uint bnpcId) => notShown.Contains(bnpcId);
 
     /// <summary>The file lists this enemy in events and nowhere else.</summary>
     public bool OnlyInEvents(uint bnpcId) => bnpcId != 0 && eventOnly.Contains(bnpcId);
@@ -266,11 +285,23 @@ internal static class CoverageParser
             if (count > MaxRows)
                 return Fail("too many rows", out error);
 
-            var names = new Dictionary<uint, (string Name, uint Level)>();
+            var names = new Dictionary<uint, string>();
+            var levels = new Dictionary<uint, byte>();
             if (root.TryGetProperty("enemies", out var enemies) && enemies.ValueKind == JsonValueKind.Array)
                 foreach (var enemy in enemies.EnumerateArray())
-                    if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id && Str(enemy, "name") is { } name)
-                        names[id] = (name.Length > 64 ? name[..64] : name, UInt(enemy, "level") ?? 0);
+                    if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id)
+                    {
+                        if (Str(enemy, "name") is { } name)
+                            names[id] = name.Length > 64 ? name[..64] : name;
+                        if (LevelIn(enemy, territoryId) is { } level)
+                            levels[id] = level;
+                    }
+
+            var notShown = new HashSet<uint>();
+            if (root.TryGetProperty("notShown", out var hidden) && hidden.ValueKind == JsonValueKind.Array)
+                foreach (var value in hidden.EnumerateArray())
+                    if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var id))
+                        notShown.Add(id);
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
             var points = new List<CoveragePoint>(count);
@@ -296,7 +327,8 @@ internal static class CoverageParser
                         out var qualifier))
                     continue; // Duplicate
                 var bnpc = UInt(row, "bnpcId") ?? 0;
-                names.TryGetValue(bnpc, out var info);
+                if (notShown.Contains(bnpc))
+                    continue;
                 var rowStatus = Str(row, "status");
                 points.Add(new CoveragePoint
                 {
@@ -315,17 +347,26 @@ internal static class CoverageParser
                     Event = fromEvents,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",
                     Condition = Str(row, "condition") is { } condition ? (condition.Length > 80 ? condition[..80] : condition) : "",
-                    Name = info.Name ?? "",
-                    Level = UInt(row, "level") ?? info.Level
+                    Name = names.GetValueOrDefault(bnpc, ""),
+                    Level = levels.TryGetValue(bnpc, out var known) ? known : null
                 });
             }
 
-            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points);
+            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points, levels, notShown);
         }
         catch (JsonException)
         {
             return Fail("not JSON", out error);
         }
+    }
+
+    // The file's own "level" is for older versions of the plugin and was the engine's combat level before: not read.
+    private static byte? LevelIn(JsonElement enemy, uint territory)
+    {
+        if (ForayZones.IsBozja(territory))
+            return Str(enemy, "rank") == "star" ? PlayerLevel.Star : UInt(enemy, "rank") is >= 1 and <= 5 and var rank ? (byte)rank : null;
+        return UInt(enemy, ForayZones.IsOccultCrescent(territory) ? "knowledgeLevel" : "elementalLevel") is <= 99 and var level
+            ? (byte)level : null;
     }
 
     private static IEnumerable<(JsonElement Row, bool Area, bool Event)> EnumerateRows(JsonElement rows, JsonElement areas,

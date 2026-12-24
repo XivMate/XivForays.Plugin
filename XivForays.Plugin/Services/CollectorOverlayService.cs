@@ -1669,8 +1669,8 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         if (marker.Point is not { } point)
             return marker.LiveText ?? "";
-        var level = ForayZones.IsLiveCatalogueField(territory) && point.Level > 0 ? point.Level : session.LevelOf(point.BnpcId);
-        var text = NameOf(point.Name, point.BnpcId) + (level > 0 ? "  Lv " + level.ToString(CultureInfo.InvariantCulture) : "") + "\n" +
+        var level = session.LevelText(point);
+        var text = NameOf(point.Name, point.BnpcId) + "\n" + (level.Length > 0 ? level + "\n" : "") +
                    (liveMarkers.TryGetNeed(point, out var need) ? LiveFieldMarkers.Label(need, true) :
                        session.Confirmations.ContainsKey(point.Key) && marker.Status == CoverageStatus.Confirmed ? "Confirmed locally" : CoverageStatusMap.Label(marker.Status)) +
                    (point.Qualifier != CoverageQualifier.None ? " (" + CoverageStatusMap.QualifierText(point.Qualifier) + ")" : "") +

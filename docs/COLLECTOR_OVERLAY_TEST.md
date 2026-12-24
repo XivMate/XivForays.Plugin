@@ -478,9 +478,15 @@ What you should see:
 - "Map: showing another map ..." when you look at a different zone, a world or region map, or another map layer.
   Nothing is drawn there. The Barren Arena belongs to the Pagos field map. "Map: the map image is hidden." when the map is collapsed
   or faded out.
-- Hover: a tooltip with the enemy name, "Lv N" once an enemy of that kind was seen this session, the status, "When:"
+- Hover: a tooltip with the enemy name, its level on a line of its own (below), the status, "When:"
   and the condition (with the reason when unmet now), and for a pending respawn "Respawn ~32 s" (or "Back at night
   ...").
+- Level: Occult Crescent "Knowledge level 45", Eureka "Elemental level 29", Bozja and Zadnor "Rank III" or "Star rank".
+  It comes from the zone file, else from an enemy of that kind seen this session. "Knowledge level: missing, walk past it"
+  only when the file carries levels and nobody has recorded this one. Event enemies without a level say nothing. "Lv 80"
+  or "Lv 100" must never show, on the map, on a camp's tooltip, in the game or in the window.
+- Persistent Pots, freed Happy Bunnies and Striking Dummies: no mark anywhere, also with **FATE and engagement enemies**
+  ticked. Their records go on.
 - **Spawns now only**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
   the FATE is not up; "any time" and unknown conditions stay.
 - **Pending respawn only**: only the points of enemies that died recently and are waiting to respawn, each with a green

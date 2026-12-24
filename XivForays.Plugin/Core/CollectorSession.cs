@@ -143,7 +143,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// all the same.</summary>
     public bool ShowEventEnemies { get; set; }
 
-    public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies;
+    public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies || snapshot?.NotShown(point.BnpcId) == true;
     public bool Hides(OverlayEnemy enemy) => HidesEnemy(enemy.Match.Point, enemy.BnpcId, enemy.FateId != 0);
     public bool Hides(OverlayDeath death) =>
         HidesEnemy(death.PointKey != null && snapshot?.ByKey.TryGetValue(death.PointKey, out var point) == true ? point : null,
@@ -152,7 +152,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     // Its place decides first. Without one: an enemy the file has in events only, or one of a FATE. In Eureka notorious
     // monsters belong to a FATE too, so there only the file decides. Anything else stays.
     private bool HidesEnemy(CoveragePoint? point, uint bnpcId, bool fate) =>
-        !ShowEventEnemies && (point?.Event ?? (snapshot?.OnlyInEvents(bnpcId) == true ||
+        snapshot?.NotShown(bnpcId) == true || !ShowEventEnemies && (point?.Event ?? (snapshot?.OnlyInEvents(bnpcId) == true ||
             fate && ForayZones.IsLiveCatalogueField(Territory)));
 
     /// <summary>The territory the player is in.</summary>
@@ -237,7 +237,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     /// <summary>A live enemy this scan. The match is made once per track (and again only when the file changes).</summary>
     public void Seen(Guid trackId, uint bnpcId, uint layoutId, Vector3? home, Vector3 firstPosition, Vector3 position,
-        bool inCombat, ushort fateId, string name = "", byte level = 0)
+        bool inCombat, ushort fateId, string name = "", byte? forayLevel = null)
     {
         if (!live.TryGetValue(trackId, out var enemy))
         {
@@ -257,11 +257,18 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         }
 
         enemy.Position = position;
+        var file = snapshot?.LevelOf(bnpcId);
+        var level = PlayerLevel.Live(Territory, forayLevel, file);
+        if (level != 0 && bnpcId != 0 && (levels.Count < 1024 || levels.ContainsKey(bnpcId)))
+            levels[bnpcId] = level;
+        else if (level == 0)
+            level = file ?? 0;
         if (enemy.Name != name || enemy.Level != level)
         {
             enemy.Name = name;
             enemy.Level = level;
-            enemy.Caption = level == 0 ? name : (name.Length == 0 ? "" : name + "  ") + "Lv " + level;
+            var text = PlayerLevel.Text(Territory, level);
+            enemy.Caption = text.Length == 0 ? name : (name.Length == 0 ? "" : name + "  ") + text;
         }
         enemy.InCombat = inCombat;
         enemy.SeenScan = scan;
@@ -543,16 +550,18 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     private static string LocalKey(Guid trackId) => "local:" + trackId.ToString("N");
 
-    /// <summary>The level of an enemy as last seen (Eureka: its elemental level), for the map tooltip.</summary>
-    public void NoteLevel(uint bnpcId, byte level)
+    /// <summary>
+    /// The level of a spawn point's enemy for a tooltip: from the file, else as seen this session. "" when it has none;
+    /// "missing" only when the file carries levels and nobody has recorded this one.
+    /// </summary>
+    public string LevelText(CoveragePoint point)
     {
-        if (level == 0 || bnpcId == 0 || levels.Count >= 1024 && !levels.ContainsKey(bnpcId))
-            return;
-        levels[bnpcId] = level;
+        if (point.Level is { } known)
+            return PlayerLevel.Text(Territory, known);
+        if (levels.TryGetValue(point.BnpcId, out var seen))
+            return PlayerLevel.Text(Territory, seen);
+        return !point.Event && snapshot?.HasLevels == true ? PlayerLevel.Missing(Territory) : "";
     }
-
-    /// <summary>0 when the enemy was not seen yet.</summary>
-    public byte LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var level) ? level : (byte)0;
 
     private void Bind(OverlayEnemy enemy)
     {

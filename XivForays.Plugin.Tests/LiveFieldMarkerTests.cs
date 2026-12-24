@@ -26,9 +26,10 @@ public class LiveFieldMarkerTests
         Assert.True(OverlayZones.IsSupportedFieldMap(zone, field));
         if (emptyFile)
             session.SetSnapshot(new CoverageSnapshot(zone, "", []));
+        session.Territory = zone;
         session.BeginScan(1000, Vector3.Zero);
         for (var i = 1; i <= 40; i++)
-            session.Seen(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.One, Vector3.UnitX * i, false, 0, "123", 7);
+            session.Seen(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.One, Vector3.UnitX * i, false, 0, "123", 4);
         session.Seen(Guid.NewGuid(), 2, 0, null, Vector3.Zero, Vector3.UnitZ * 101, false, 0);
         session.EndScan();
 
@@ -37,7 +38,7 @@ public class LiveFieldMarkerTests
         Assert.All(markers.World, m =>
         {
             Assert.Equal(LiveFieldMarkers.Kind.Spawn, m.Type);
-            Assert.Equal("123  Lv 7\nSpawn point needed", m.Text);
+            Assert.Equal("123  Rank IV\nSpawn point needed", m.Text);
         });
         Assert.Equal(40f, map[39].X);
         Assert.Null(map[0].Point);

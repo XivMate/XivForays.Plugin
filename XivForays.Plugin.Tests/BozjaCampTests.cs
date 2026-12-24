@@ -107,7 +107,7 @@ public class BozjaCampTests
     public void AreasAndUnplacedRowsNeverMatchOrGuideEvenWhenPicked()
     {
         var snapshot = CoverageParser.Parse("""
-            {"schemaVersion":"1.0","territoryId":975,"enemies":[{"bnpcId":1,"name":"111","level":8}],"rows":[
+            {"schemaVersion":"1.0","territoryId":975,"enemies":[{"bnpcId":1,"name":"111","level":80,"rank":3}],"rows":[
             {"key":"1","bnpcId":1,"layoutId":2,"area":true,"areaSize":64,"spawn":"exact","rank":"Confirmed",
              "x":1,"y":2,"z":3,"ySource":"act","extra":true},
             {"key":"2","bnpcId":2,"spawn":"unseen","x":null,"y":null,"z":null},
@@ -127,12 +127,13 @@ public class BozjaCampTests
         Assert.False(Assert.Single(snapshot.Unplaced).CanGuide);
         Assert.True(snapshot.ByKey["3"].CanGuide);
         Assert.Null(snapshot.ByKey["3"].AreaSize);
+        session.Territory = 975;
         session.SetSnapshot(snapshot);
         var points = new MapPoint[3];
         Assert.Equal(2, MapPoint.Prepare(true, session, filter, "1", Vector3.Zero, new(), new(), points, camps: camps));
         Assert.All(points[..2], p => Assert.True(p.CampMember && !p.Picked));
         Assert.Equal(1, camps.Visible(View, 0, visible));
-        Assert.Contains("111  Lv 8  (64 y area)  Spawn point needed", visible[0].Tooltip(session));
+        Assert.Contains("111  Rank III  (64 y area)  Spawn point needed", visible[0].Tooltip(session));
         Assert.Equal(1, MapPoint.Prepare(true, session, filter with { WalkPast = false }, "1", Vector3.Zero,
             new(), new(), points, camps: camps));
         Assert.Equal(CoverageStatus.NeverSeen, points[0].Status);
@@ -141,12 +142,13 @@ public class BozjaCampTests
     [Fact]
     public void TooltipUsesKnownLevelsAndAtMostEightEntries()
     {
-        session.NoteLevel(1, 9);
+        session.Territory = 920;
+        session.Seen(Guid.NewGuid(), 1, 0, null, Vector3.Zero, Vector3.Zero, false, 0, "1", 2);
         Prepare(Enumerable.Range(1, 10).Select(i => Row(i, i)).ToArray());
         Assert.Equal(1, camps.Visible(View, 0, visible));
         var lines = visible[0].Tooltip(session).Split(Environment.NewLine);
         Assert.Equal(9, lines.Length);
-        Assert.Equal("1  Lv 9  Spawn point needed", lines[0]);
+        Assert.Equal("1  Rank II  Spawn point needed", lines[0]);
         Assert.Equal("and 2 more", lines[^1]);
     }
 
