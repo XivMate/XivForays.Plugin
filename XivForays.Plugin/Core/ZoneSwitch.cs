@@ -79,9 +79,10 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<s
     /// <summary>Longer than anything is held (a FATE waits 10.5 s for its rewards).</summary>
     public const long ClosingMs = 15_000;
 
-    private sealed class Entry(ZonePart part, Action on, Action off)
+    private sealed class Entry(ZonePart part, Action on, Action off, int jobs, int listeners)
     {
         public readonly ZonePart Part = part;
+        public readonly int Jobs = jobs, Listeners = listeners;
         public readonly Action On = on, Off = off;
         public bool IsOn;
         public long? OffAtMs;
@@ -91,7 +92,8 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<s
     private readonly List<Entry> entries = [];
     private bool stopped;
     private readonly List<Func<(int Hooks, int Jobs)>> counts = [];
-    private (int Hooks, int Jobs) logged;
+    private (int Hooks, int Jobs, int Listeners) logged;
+    private volatile bool changed; // Parts or their state may differ from the last log line.
     private long? leftAtMs;
 
     public Place Here { get; private set; }
@@ -102,38 +104,53 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<s
         get { lock (gate) return entries.FindAll(e => e.IsOn).ConvertAll(e => e.Part); }
     }
 
-    /// <summary>An owner of hooks or frame jobs says how many of its own are on, for the log line.</summary>
+    /// <summary>A hook's owner says how many of its own are enabled, and of frame jobs it switches itself. Once per owner.</summary>
     public void Count(Func<(int Hooks, int Jobs)> read)
     {
         lock (gate) counts.Add(read);
     }
 
-    /// <summary>Adds a part, on at once where it belongs. The answer takes it out again.</summary>
-    public Action Add(ZonePart part, Action on, Action off)
+    /// <summary>
+    /// Adds a part, on at once where it belongs. The answer takes it out again. Jobs and listeners are what this part has on
+    /// while it is on, for the log line.
+    /// </summary>
+    public Action Add(ZonePart part, Action on, Action off, int jobs = 0, int listeners = 0)
     {
-        var entry = new Entry(part, on, off);
+        var entry = new Entry(part, on, off, jobs, listeners);
         lock (gate)
         {
             entries.Add(entry);
             Set(entry, Here);
+            changed = true;
         }
         return () =>
         {
             lock (gate)
                 if (entries.Remove(entry))
+                {
                     TurnOff(entry);
+                    changed = true;
+                }
         };
     }
 
-    /// <summary>Called when the zone, a tick, sharing or the login changes. Costs one comparison when nothing did.</summary>
+    /// <summary>
+    /// Called every frame the plugin draws or records, and when the zone, a tick, sharing or the login changes. Costs two
+    /// comparisons when nothing did.
+    /// </summary>
     public void Follow(Place place)
     {
-        if (place == Here)
+        if (place == Here && !changed)
             return;
         lock (gate)
         {
-            if (stopped || place == Here)
+            if (stopped)
                 return;
+            if (place == Here)
+            {
+                Report(); // Parts were added or taken out since the last line.
+                return;
+            }
             Here = place;
             leftAtMs = place == Place.None ? clock() : null;
             foreach (var entry in entries.ToArray())
@@ -175,21 +192,27 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<s
     // One line in dalamud.log when the numbers change, once nothing is still closing.
     private void Report()
     {
-        if (info == null || entries.Exists(e => e.OffAtMs != null))
+        if (entries.Exists(e => e.OffAtMs != null))
+            return; // Still to be said, once the last one is off.
+        changed = false;
+        if (info == null)
             return;
         try
         {
-            (int Hooks, int Jobs) now = default;
+            (int Hooks, int Jobs, int Listeners) now = default;
             foreach (var read in counts)
             {
                 var one = read();
-                now = (now.Hooks + one.Hooks, now.Jobs + one.Jobs);
+                now = (now.Hooks + one.Hooks, now.Jobs + one.Jobs, now.Listeners);
             }
+            foreach (var entry in entries)
+                if (entry.IsOn)
+                    now = (now.Hooks, now.Jobs + entry.Jobs, now.Listeners + entry.Listeners);
             if (now == logged)
                 return;
             logged = now;
             var after = leftAtMs is { } left ? $", {(clock() - left) / 1000} s after leaving" : "";
-            info($"[hooks] on {now.Hooks}, frame jobs {now.Jobs}{after}");
+            info($"[hooks] on {now.Hooks}, frame jobs {now.Jobs}, listeners {now.Listeners}{after}");
         }
         catch (Exception ex) { Warn($"XivForays: hooks could not be counted ({ex.GetType().Name})."); }
     }

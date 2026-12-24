@@ -98,6 +98,8 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
+
 Capture revision 71 leaves `appraisalDiscarded` (kind 38) out when the discard message was not being read at the moment of the result. In 67 to 70
 it could say false (kept) then. No other field changes.
 

@@ -148,7 +148,7 @@ A request already on its way cannot be recalled.
   clock and the game server's, so that records of two players can be lined up. Defeats and pickups also carry one distance: how far
   away your farthest party member was. It does not say who that was or where they stood. The regular "recording is on" record carries
   how many enemy deaths your game was told about, so that a lost record is noticed.
-- **Your party as one number:** With your pickups, kills and enemy deaths in a party, the plugin also sends one number for your party, the same for everyone in it and new each day; party members without the plugin are part of it, and it holds no names or character ids.
+- **Your party as one number** (with your pickups, kills and enemy deaths): In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 - **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
   and defeat notices for you or your party include only the IDs of your open Resistance weapon quests.
   These notices omit quest steps. The plugin uses the game's Quest sheet,

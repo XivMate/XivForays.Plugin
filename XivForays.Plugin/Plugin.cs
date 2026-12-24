@@ -129,8 +129,7 @@ public sealed class Plugin : IDalamudPlugin
             if (Configuration.MigrateOverlay())
                 PluginInterface.SavePluginConfig(Configuration);
 
-            Zones.Count(() => (0, leaseJob ? 1 : 0));
-            lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, TurnOffLease));
+            lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, () => Framework.Update -= TickRecorderLease, jobs: 1));
             SetupServices();
             var control = provider.GetRequiredService<ActorDeathHook>();
             var appraisalHook = new AppraisalHook(GameInterop, Framework, provider.GetRequiredService<ForayService>(),
@@ -157,15 +156,13 @@ public sealed class Plugin : IDalamudPlugin
                 DataManager.GameData.Repositories.TryGetValue("ffxiv", out var game) ? game.Version : null);
             lifetime.OnStop(observerMessages.Dispose);
             observerHooks.Messages = observerMessages;
-            Zones.Count(() => (0, scopeJob ? 1 : 0));
             lifetime.OnStop(Zones.Add(Core.ZonePart.Diagnostics, TurnOnObserverScope, () =>
             {
                 Framework.Update -= UpdateObserverScope;
-                scopeJob = false;
                 Condition.ConditionChange -= ClearObserverScopeOnTransition;
                 ClearObserverScope();
                 observerSampler.Update(null);
-            }));
+            }, jobs: 1, listeners: 1));
     #endif
     #if DEV_SCANNER
             // Developer-only read-only value scanner; not part of the published build.
@@ -214,13 +211,10 @@ public sealed class Plugin : IDalamudPlugin
     }
 
 #if XIVFORAYS_DEV
-    private bool scopeJob;
-
     private void TurnOnObserverScope()
     {
         Condition.ConditionChange += ClearObserverScopeOnTransition;
         Framework.Update += UpdateObserverScope;
-        scopeJob = true;
     }
 
     private void ClearObserverScope()
@@ -273,19 +267,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>Everything is in place, so the switch may turn parts on.</summary>
     internal bool Loaded { get; private set; }
 
-    private bool leaseJob;
-
-    private void TurnOnLease()
-    {
-        Framework.Update += TickRecorderLease;
-        leaseJob = true;
-    }
-
-    private void TurnOffLease()
-    {
-        Framework.Update -= TickRecorderLease;
-        leaseJob = false;
-    }
+    private void TurnOnLease() => Framework.Update += TickRecorderLease;
 
     // Another copy may take over or give way at any moment inside the zone, so the switch follows each frame there.
     private void TickRecorderLease(IFramework framework)

@@ -19,7 +19,8 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 72;
+    public const int CaptureRevision = 73;
+    // 73: as 72; only the [hooks] log line changed (it counts listeners too, and follows parts added or taken out).
     // 72: partyKey on pickups, defeats and death packets.
     // 71: appraisalDiscarded is false only when a discard would have been seen; the checklist saving goes off at once on leaving.
     // 70: as 69, the read of zoneServerId stays inside one memory page.

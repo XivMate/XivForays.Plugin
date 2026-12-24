@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 72.**
+**Up to date with capture revision 73.**
 
 ## Rules for every kind
 
@@ -20,11 +20,14 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 
 ## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72)
 
-One number for the recorder's own party of 2 to 8, made from the party number the game gives, the party size and the server's day (UTC). No member's id or name goes into it. Members without the plugin are part of it through the size.
+In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
+
+One number for the recorder's own party of 2 to 8, made from the party number the game gives, the party size and the server's day (UTC). The recorder's own character, home world, language, the moment they joined and their place in the party list do not enter it. Members without the plugin are part of it through the size.
 
 - **Absent:** solo, no party number from the game, server time unknown, and records that never carried `serverOffsetMs`. Absent is "not known", not "solo".
 - **Use:** beside shared kills, never instead of them. Records of two players with the same `partyKey` at about the same time say they were in one party. A shared kill marked "mine" in one record and "my party's" in the other says the same. Processing uses both and **shows every case where they disagree** (same number but no matching side, or matching sides with different numbers). It does not silently pick one.
 - **Limits:** join by number and time, not by number alone: the number can stay or come back after members change (one leaves and another joins: the same size again), and it changes at midnight UTC and when the size changes. In an alliance it covers the own party only.
+- **Around midnight UTC (processing must accept two numbers there):** the day is the server's day at the moment the record is made. That can be some seconds after the event (records are held before they are written), and the server time is right to about a second (more after a game stall). So within a minute of 00:00 UTC (`observedAtMs` + `serverOffsetMs`) one party can show the old and the new number, between two members and between two records of one member. There a different number is not a disagreement and does not split the party; join on shared kills.
 - **Not yet checked in game:** that two members read the same party number, and what the game does with it when members change.
 
 ## Known faults by revision

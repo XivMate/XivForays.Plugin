@@ -123,13 +123,12 @@ internal sealed partial class ForaySignalModule(
         {
             ledger.Settled += LedgerSettled;
             ClearExp();
-            Listen(ZonePart.GameChat, TurnOnChat, () => chatGui.ChatMessage -= OnGameNotice);
-            Listen(ZonePart.GameLines, TurnOnLines, () => chatGui.LogMessage -= OnLogMessage);
-            Listen(ZonePart.RewardWindow, TurnOnRewardWindow, () => addonLifecycle.UnregisterListener(OnRewardAddon));
-            Listen(ZonePart.BagComparison, TurnOnBags, () => gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw);
-            zones.Count(() => (0, (checklistJob ? 1 : 0) + (questJob ? 1 : 0)));
-            Listen(ZonePart.QuestWindows, TurnOnQuests, StopQuestCapture);
-            Listen(ZonePart.ChecklistSave, TurnOnChecklist, TurnOffChecklist);
+            Listen(ZonePart.GameChat, TurnOnChat, () => chatGui.ChatMessage -= OnGameNotice, listeners: 1);
+            Listen(ZonePart.GameLines, TurnOnLines, () => chatGui.LogMessage -= OnLogMessage, listeners: 1);
+            Listen(ZonePart.RewardWindow, TurnOnRewardWindow, () => addonLifecycle.UnregisterListener(OnRewardAddon), listeners: 1);
+            Listen(ZonePart.BagComparison, TurnOnBags, () => gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw, listeners: 1);
+            Listen(ZonePart.QuestWindows, TurnOnQuests, StopQuestCapture, jobs: 1, listeners: 1);
+            Listen(ZonePart.ChecklistSave, TurnOnChecklist, TurnOffChecklist, jobs: 1);
             rewardTracker.ExpCompletion += NoteExpCompletion;
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(ZonePart.SignalTimer, SignalTick, StreamRates.SignalScanMs);
@@ -185,22 +184,16 @@ internal sealed partial class ForaySignalModule(
     }
 
     private readonly List<System.Action> listeners = [];
-    private void Listen(ZonePart part, System.Action on, System.Action off) => listeners.Add(zones.Add(part, on, off));
+    private void Listen(ZonePart part, System.Action on, System.Action off, int jobs = 0, int listeners = 0) =>
+        this.listeners.Add(zones.Add(part, on, off, jobs, listeners));
 
     private void TurnOnChat() => chatGui.ChatMessage += OnGameNotice;
     private void TurnOnBags() => gameInventory.InventoryChangedRaw += OnInventoryChangedRaw;
-    private bool checklistJob, questJob;
-
-    private void TurnOnChecklist()
-    {
-        framework.Update += checklist.EndFrame;
-        checklistJob = true;
-    }
+    private void TurnOnChecklist() => framework.Update += checklist.EndFrame;
 
     private void TurnOffChecklist()
     {
         framework.Update -= checklist.EndFrame;
-        checklistJob = false;
         checklist.Flush();
     }
 

@@ -216,13 +216,34 @@ public class ZoneSwitchTests
         on.Follow(Place.Zone);
         on.CloseDue();
         on.Follow(Place.None);
-        Assert.Equal("[hooks] on 1, frame jobs 1", Assert.Single(lines));
+        Assert.Equal("[hooks] on 1, frame jobs 1, listeners 0", Assert.Single(lines));
         at += ZoneSwitch.ClosingMs;
         on.CloseDue();
         on.CloseDue();
 
-        Assert.Equal("[hooks] on 0, frame jobs 0, 15 s after leaving", lines[1]);
+        Assert.Equal("[hooks] on 0, frame jobs 0, listeners 0, 15 s after leaving", lines[1]);
         Assert.Equal(2, lines.Count);
+    }
+
+    [Fact]
+    public void TheLogCountsListenersAndNeverCountsAPartAddedAgainTwice()
+    {
+        var lines = new List<string>();
+        var on = new ZoneSwitch(() => 0, warnings.Add, lines.Add);
+        on.Follow(Place.Zone);
+        for (var round = 0; round < 3; round++) // Sharing off and on again.
+        {
+            var chat = on.Add(ZonePart.GameChat, () => { }, () => { }, listeners: 1);
+            var job = on.Add(ZonePart.ActorMessages, () => { }, () => { }, jobs: 1);
+            on.Follow(Place.Zone); // The next frame, same place.
+            on.Follow(Place.Zone);
+            Assert.Equal("[hooks] on 0, frame jobs 1, listeners 1", lines[^1]);
+            chat();
+            job();
+            on.Follow(Place.Zone);
+            Assert.Equal("[hooks] on 0, frame jobs 0, listeners 0", lines[^1]);
+        }
+        Assert.Equal(6, lines.Count);
     }
 
     // ---- the built file ----

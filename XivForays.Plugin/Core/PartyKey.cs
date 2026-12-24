@@ -6,9 +6,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
 /// One number for the own party, the same on every member's PC, so that the records of two players in one party can be
-/// matched. It is made from the number the game gives the party, the number of members and the day (UTC). No character,
-/// content, account or object id of any member goes into it, so there is nothing to guess a character back from. The raw
-/// party number is not sent.
+/// matched. It is made from the number the game gives the party, the number of members and the server's day (UTC), and from
+/// nothing about the player: no member, name, world or join moment is read for it. The raw party number is not sent. Around
+/// midnight UTC one party can have two numbers (docs/DATA_DICTIONARY.md).
 /// </summary>
 internal static class PartyKey
 {

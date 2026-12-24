@@ -65,7 +65,7 @@ internal sealed unsafe partial class ObserverMessageHook : IDisposable
             (currency is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
             (symbolic is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
             (special is { IsDisposed: false, IsEnabled: true } ? 1 : 0), 0));
-        takeOut = zones.Add(ZonePart.Diagnostics, TurnOn, TurnOff);
+        takeOut = zones.Add(ZonePart.Diagnostics, TurnOn, TurnOff, listeners: 1);
     }
 
     // The first thing these hooks look at. False outside the ticked zones: straight on to the game.
