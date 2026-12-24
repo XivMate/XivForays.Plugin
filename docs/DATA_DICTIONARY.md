@@ -134,7 +134,7 @@ That it ended, and won or lost where that is known.
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** `outcome` `outcomeInferred` `durationSeconds`
 - **Known faults:** All revisions: the result is often not known (`outcome` 0) though the FATE was won. `outcomeInferred` true means worked out from the progress.
-- **Use:** Ends of FATEs. Never a success rate from `outcome`: use kind 24 or the FATE messages in kind 37.
+- **Use:** Ends of FATEs. Never a success rate from `outcome`: from revision 56 the FATE messages in kind 37 (fact 2) say it: state 7 won, state 8 failed.
 
 ### 8 FateDisappeared: FATE gone
 
