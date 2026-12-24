@@ -558,9 +558,6 @@ public class CollectorOverlayTests
         Assert.True(ConditionCheck.IsNight(0)); // ET 00:00
         Assert.False(ConditionCheck.IsNight(6 * 175_000L));
         Assert.True(ConditionCheck.IsNight(18 * 175_000L));
-        Assert.Equal("Needs Gales", ConditionCheck.Reason("weather Gales"));
-        Assert.Equal("Night only", ConditionCheck.Reason("weather Gales + night"));
-        Assert.Equal("FATE inactive", ConditionCheck.Reason("during its FATE (1329) + weather Gales"));
     }
 
     // ---- supported zones ----

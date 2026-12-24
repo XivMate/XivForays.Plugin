@@ -528,7 +528,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// </summary>
     public bool WatchedNewPoint(Guid trackId) => watchedNew.ContainsKey(trackId);
 
-    /// <summary>Without a catalogue only a clean local confirmation changes the marker to drop data.</summary>
+    /// <summary>Without a catalogue only a clean local confirmation changes the marker to a known place.</summary>
     public bool LiveOnlyNeedsData(OverlayEnemy enemy, out OverlayConfirmation? local)
     {
         if (watchedNew.TryGetValue(enemy.TrackId, out local))

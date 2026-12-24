@@ -90,8 +90,9 @@ displays off. Both places share the same readings, refreshed at most twice a sec
    Repeat in Pyros and Anemos. Browsing another field must hide the layer. In Hydatos, check that entering
    the Arsenal clears it. A closed map must never stop game labels.
 2. On a test profile without cached coverage, check a failed download and an empty catalogue. With an
-   active Eureka recording scan, **Show what each enemy still needs (spawn point or drop data)** on and **Pending respawn only** off,
-   expect **Spawn point needed** or **Drop data needed** as in the Bozja checks below. Check that the
+   active Eureka recording scan, **Show what to do at each enemy** on and **Pending respawn only** off,
+   expect **Kill it once and stay until it comes back.** or
+   **Nothing to do here, we know this place.** as in the Bozja checks below. Check that the
    window reports the coverage problem and lists only observed nearby enemies, nearest first.
    There should be no invented empty points or global status. Pause recording and expect the live dots,
    rows and labels to clear. Repeat with only Game, only Map and only Window enabled.
@@ -115,12 +116,13 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
    60 y of a camp's first point share a marker at their average position. Check the count and the
    least complete status, in order of priority from Never seen (lavender question mark) to Walk-past
    only (hollow blue circle) to To confirm (filled amber diamond).
-3. Look for **Spawn point needed** beside the count where space allows. Hover even a crowded camp
+3. Look for the one thing to do beside the count where space allows. Hover even a crowded camp
    and check enemy names, levels when known and tasks, up to eight entries followed by **and N more**.
    Check a 64 y area is identified as an area. Its centre must never get a world marker or pointer.
    A Never seen enemy without a position belongs only in the window under **Never seen without a location**.
 4. Toggle each type and check that the centre, count and task reflect only the remaining points.
-   **Confirmed** starts off. Turn it on and look for faint teal checks with **Drop data needed** on hover.
+   **Confirmed** starts off. Turn it on and look for faint teal checks with
+   **Nothing to do here, we know this place.** on hover.
    **Spawns now only** keeps rows without conditions. Zoom above 0.25 and check that camps split into
    single markers, including hollow area circles. Zoom out to restore camps. Repeat in Eureka and check
    that its individual markers stay at every zoom.
@@ -137,8 +139,8 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 - With no copy, Window shows **Bozja: live markers only (no spawn catalogue yet)**. Close Window and check
   that the message disappears while game markers continue. The window lists observed enemies only.
   Check the nearest rows respect the list limit and cannot be picked as catalogue points.
-- With Bozja recording active, look for lavender **Spawn point needed** question marks with names and levels where known.
-  Expect **Spawn point needed: kill once, watch it respawn** in map tooltips and window rows.
+- With Bozja recording active, look for lavender question marks with names and levels where known and
+  **Kill it once and stay until it comes back.** Expect the same words in map tooltips and window rows.
   Check a tight group and a moving enemy. Separate enemies keep separate markers up to the chosen cap.
   Check the display distance. Turn the camera away and check that off-screen enemies leave room for visible ones.
 - Open the field map with **Pending respawn only** off. Check the magenta cross and the nearby markers.
@@ -148,11 +150,12 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   world clock uses the known home, falling back to the death spot. Both clock and hover text count up,
   for example **died 2:15 ago**. With **Pending respawn only** on, expect death spots alone.
   Watch a qualifying respawn. Check the clock and ring clear, one **Confirmed locally** flash appears
-  and a teal check with **Drop data needed** follows. The tooltip and row now say
-  **Drop data needed: many kills for the drop rate**. Repeat with enemy markers off. Only the flash
+  and a teal check with **Nothing to do here, we know this place.** follows, also in the
+  tooltip and row. Repeat with enemy markers off. Only the flash
   should appear in the world. Check that unrelated enemies keep their own labels.
 - With a populated Bozja catalogue, check an occupied To confirm point uses an amber diamond and
-  **Spawn point needed**. A live Confirmed point should show **Drop data needed** without requiring
+  **Kill it once and stay until it comes back.** A live Confirmed point should show
+  **Nothing to do here, we know this place.** without requiring
   **Show confirmed enemies too**. Enable the Confirmed map filter to check its tooltip.
 - With live recording paused and no catalogue, check that the counts clear and **scan paused** appears.
   Check an empty catalogue behaves like a missing one. Repeat the Eureka checks with catalogue rows.
@@ -189,8 +192,8 @@ What you should see:
 - The list has fixed columns (name, status, distance, condition) and always the same number of rows (List rows
   option, 5 to 10; blank rows when fewer points are needed). Nothing in the window jumps or changes width as rows
   update or a timer comes and goes.
-- Each row: enemy name, status word in its colour (To confirm amber, Walk-past sky blue, Never seen lavender), a
-  qualifier such as (FATE), ", height uncertain" on points whose height is not trusted, and the distance with a world
+- Each row: enemy name, the one thing to do in its colour (To confirm amber, Walk-past sky blue, Never seen lavender), a
+  qualifier such as (FATE), "(height uncertain)" on points whose height is not trusted, and the distance with a world
   compass direction ("42 y NE", north is up on the map). Confirmed points are not in the list.
 - Clicking a row picks it: the row is highlighted and starts with ">", and the line under the list says "Picked: the
   game points to it". Clicking it again lets go (Unpin in section 3 does the same).
@@ -311,12 +314,12 @@ Fail if:
 
 ## 5. Status markers over visible enemies
 
-What to do: tick **Show what each enemy still needs (spawn point or drop data)** under Game. Look at a camp with mixed statuses.
+What to do: tick **Show what to do at each enemy** under Game. Look at a camp with mixed statuses.
 Then tick **Show confirmed enemies too** in Advanced. Pull an enemy away from its spawn.
 
 What you should see:
 
-- In Eureka with a catalogue, green circles with a short status over enemies needing confirmation. Confirmed enemies get a teal check
+- In Eureka with a catalogue, green circles with the one thing to do over enemies needing confirmation. Confirmed enemies get a teal check
   when enabled in Advanced.
   Enemies the overlay cannot tie to a row say why: "FATE enemy: no fixed point" (FATE enemies without a layout id),
   "Not on our map yet: watch a respawn" (a spawn point the map does not have yet), "Not on our map yet" (a new spot
@@ -341,7 +344,7 @@ What to do: leave the same enemy marker box ticked. Clear a camp and look at the
 
 What you should see:
 
-- A marker with the status word on needed points that have no live enemy bound to them. Walk-past (approximate)
+- A marker with the one thing to do on needed points that have no live enemy bound to them. Walk-past (approximate)
   points are hollow circles.
 - Points with an uncertain height get no marker (they stay in the list with ", height uncertain"). Nothing is drawn
   far under the ground.
@@ -364,7 +367,7 @@ Fail if:
 3. Choose **Everyone nearby** and reopen settings to check the choice sticks. Other players' linked kills now
    count. Deaths with no known killer count only at matched points that still need a spawn check. Switch back
    during a pack and check that only your own and party kills remain.
-4. In both modes, kill at a Confirmed point and at a point already marked **Drop data needed** locally.
+4. In both modes, kill at a Confirmed point and at a point your own plugin just confirmed.
    Neither moves the best spot. Only own and party kills can count as already done.
 5. In the Southern Front without a spawn map, kill Earth Sprites and watch them return. Repeat in Zadnor or
    Eureka without coverage. Each new sighting of the same enemy type within 1.5 y horizontally of a waiting
@@ -478,8 +481,8 @@ What you should see:
 - "Map: showing another map ..." when you look at a different zone, a world or region map, or another map layer.
   Nothing is drawn there. The Barren Arena belongs to the Pagos field map. "Map: the map image is hidden." when the map is collapsed
   or faded out.
-- Hover: a tooltip with the enemy name, its level on a line of its own (below), the status, "When:"
-  and the condition (with the reason when unmet now), and for a pending respawn "Respawn ~32 s" (or "Back at night
+- Hover: a tooltip with the enemy name, its level on a line of its own (below), the one thing to do
+  and behind it when ("Only at night.", "Only in rain."; nothing for any time or unknown), and for a pending respawn "Respawn ~32 s" (or "Back at night
   ...").
 - Level: Occult Crescent "Knowledge level 45", Eureka "Elemental level 29", Bozja and Zadnor "Rank III" or "Star rank".
   It comes from the zone file, else from an enemy of that kind seen this session. "Knowledge level: missing, walk past it"

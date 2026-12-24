@@ -35,7 +35,7 @@ public class BozjaCampTests
         Assert.Equal(3, first.Count);
         Assert.Equal(new Vector2(11, 14), first.Centre);
         Assert.Equal(CoverageStatus.NeverSeen, first.Status);
-        Assert.Equal("Spawn point needed", first.Action);
+        Assert.Equal(PlaceWords.WalkPast, first.Action);
         Assert.Equal(1, visible[1].Count);
         Assert.Equal(CoverageStatus.ToConfirm, visible[1].Status);
         Prepare(Row(5, 0), Row(6, 1, CoverageStatus.WalkPast));
@@ -99,7 +99,7 @@ public class BozjaCampTests
             new(), new(), markers, camps: camps));
         Assert.True(markers[0].Greyed);
         Assert.False(markers[0].CampMember);
-        Assert.Equal("Drop data needed", LiveFieldMarkers.Label(markers[0].Status, false));
+        Assert.Equal(PlaceWords.Known, PlaceWords.Do(markers[0].Status));
         Assert.Equal(0, camps.Visible(View, 0, visible));
     }
 
@@ -133,7 +133,7 @@ public class BozjaCampTests
         Assert.Equal(2, MapPoint.Prepare(true, session, filter, "1", Vector3.Zero, new(), new(), points, camps: camps));
         Assert.All(points[..2], p => Assert.True(p.CampMember && !p.Picked));
         Assert.Equal(1, camps.Visible(View, 0, visible));
-        Assert.Contains("111  Rank III  (64 y area)  Spawn point needed", visible[0].Tooltip(session));
+        Assert.Contains("111  Rank III  (64 y area)  Walk by and look if it stands here.", visible[0].Tooltip(session));
         Assert.Equal(1, MapPoint.Prepare(true, session, filter with { WalkPast = false }, "1", Vector3.Zero,
             new(), new(), points, camps: camps));
         Assert.Equal(CoverageStatus.NeverSeen, points[0].Status);
@@ -148,7 +148,7 @@ public class BozjaCampTests
         Assert.Equal(1, camps.Visible(View, 0, visible));
         var lines = visible[0].Tooltip(session).Split(Environment.NewLine);
         Assert.Equal(9, lines.Length);
-        Assert.Equal("1  Rank II  Spawn point needed", lines[0]);
+        Assert.Equal("1  Rank II  Kill it once and stay until it comes back.", lines[0]);
         Assert.Equal("and 2 more", lines[^1]);
     }
 

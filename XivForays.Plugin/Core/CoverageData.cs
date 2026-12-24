@@ -208,16 +208,6 @@ internal static class CoverageStatusMap
         return true;
     }
 
-    /// <summary>The short word shown with the colour and shape.</summary>
-    public static string Label(CoverageStatus status) => status switch
-    {
-        CoverageStatus.Confirmed => "Confirmed",
-        CoverageStatus.ToConfirm => "To confirm",
-        CoverageStatus.WalkPast => "Walk-past",
-        CoverageStatus.NeverSeen => "Never seen",
-        _ => "Unknown"
-    };
-
     /// <summary>Default colours (ABGR for ImGui): teal, amber, sky blue, lavender, grey.</summary>
     public static uint Colour(CoverageStatus status) => status switch
     {

@@ -38,7 +38,7 @@ public class LiveFieldMarkerTests
         Assert.All(markers.World, m =>
         {
             Assert.Equal(LiveFieldMarkers.Kind.Spawn, m.Type);
-            Assert.Equal("123  Rank IV\nSpawn point needed", m.Text);
+            Assert.Equal("123  Rank IV\nKill it once and stay until it comes back.", m.Text);
         });
         Assert.Equal(40f, map[39].X);
         Assert.Null(map[0].Point);
@@ -83,7 +83,7 @@ public class LiveFieldMarkerTests
         Assert.Equal("pending only", markers.MapReason);
         config.OverlayMapPendingOnly = false;
         Assert.Equal(1, Prepare(zone, 136000));
-        Assert.Equal("Spawn point needed: kill once, watch it respawn", map[0].LiveText);
+        Assert.Equal(PlaceWords.Confirm, map[0].LiveText);
     }
 
     [Theory]
@@ -106,12 +106,12 @@ public class LiveFieldMarkerTests
         session.BeginScan(5000, Vector3.Zero);
         session.Seen(track, 1, 2, Vector3.One, Vector3.One, Vector3.One, false, 0);
         Assert.Equal(1, Prepare(975, 5000));
-        Assert.Equal("Drop data needed: many kills for the drop rate", map[0].LiveText);
+        Assert.Equal(PlaceWords.Known, map[0].LiveText);
         if (show)
         {
             var marker = Assert.Single(markers.World);
-            Assert.Equal(LiveFieldMarkers.Kind.Drop, marker.Type);
-            Assert.Equal("Drop data needed", marker.Text);
+            Assert.Equal(LiveFieldMarkers.Kind.Known, marker.Type);
+            Assert.Equal(PlaceWords.Known, marker.Text);
         }
         else
         {
@@ -146,9 +146,9 @@ public class LiveFieldMarkerTests
         Assert.Empty(markers.World);
         Assert.Equal(5, markers.Nearby.Count);
         Assert.Equal(CoverageStatus.Confirmed, markers.Nearby[0].Status);
-        Assert.EndsWith("Drop data needed: many kills for the drop rate", markers.Nearby[0].Text);
+        Assert.EndsWith(PlaceWords.Known, markers.Nearby[0].Text);
         Assert.Equal(CoverageStatus.NeverSeen, markers.Nearby[4].Status);
-        Assert.EndsWith("Spawn point needed: kill once, watch it respawn", markers.Nearby[4].Text);
+        Assert.EndsWith(PlaceWords.Confirm, markers.Nearby[4].Text);
         Prepare(zone, 3000);
         Assert.Empty(markers.Nearby);
     }
@@ -185,7 +185,7 @@ public class LiveFieldMarkerTests
         session.BeginScan(1000, Vector3.Zero);
         session.Seen(Guid.NewGuid(), 1, 2, null, Vector3.One, Vector3.One, false, 0);
         Assert.Equal(1, Prepare(zone));
-        Assert.Equal("Spawn point needed", Assert.Single(markers.World).Text);
+        Assert.Equal(PlaceWords.Confirm, Assert.Single(markers.World).Text);
         Assert.Null(map[0].Point);
         Assert.Equal(CoverageStatus.NeverSeen, map[0].Status);
         session.SetSnapshot(new CoverageSnapshot(zone, "", []));

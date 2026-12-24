@@ -1,5 +1,6 @@
 using System.Linq;
 using Dalamud.Bindings.ImGui;
+using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Gathering.Fate;
 using XivMate.DataGathering.Forays.Dalamud.Services;
 
@@ -96,8 +97,8 @@ internal class GeneralTab(
             ImGui.Indent();
             changed |= Box("Show respawn countdown##OverlayRespawn", configuration.OverlayRespawn,
                 v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja, Zadnor and the Occult Crescent it shows the time since death.");
-            changed |= Box("Show what each enemy still needs (spawn point or drop data)##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
-                v => configuration.OverlayEnemyMarkers = v, "Watch a respawn to confirm a spawn point. Drop rates need many kills.");
+            changed |= Box("Show what to do at each enemy##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
+                v => configuration.OverlayEnemyMarkers = v, "One thing to do at each: nothing, or kill it once and stay until it comes back.");
             changed |= Box("Spawns now only##OverlayWorldSpawnsNow", configuration.OverlayWorldSpawnsNow,
                 v => configuration.OverlayWorldSpawnsNow = v, "Hide markers when the time, weather or FATE rules prevent a spawn.");
             changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
@@ -112,16 +113,16 @@ internal class GeneralTab(
             ImGui.Indent();
             ImGui.TextUnformatted("Types to show");
             changed |= Box("Confirmed##OverlayMapConfirmed", configuration.OverlayMapConfirmed, v => configuration.OverlayMapConfirmed = v,
-                "Points a plugin player already saw spawn (nothing more to do there).");
+                PlaceWords.Known);
             ImGui.SameLine();
             changed |= Box("To confirm##OverlayMapToConfirm", configuration.OverlayMapToConfirm, v => configuration.OverlayMapToConfirm = v,
-                "Exact points only seen nearby: watch one respawn to confirm.");
+                PlaceWords.Confirm);
             ImGui.SameLine();
             changed |= Box("Walk-past only##OverlayMapWalkPast", configuration.OverlayMapWalkPast, v => configuration.OverlayMapWalkPast = v,
-                "Approximate points only seen walking past (hollow circles).");
+                PlaceWords.WalkPast + " (hollow circles)");
             ImGui.SameLine();
             changed |= Box("Never seen##OverlayMapNeverSeen", configuration.OverlayMapNeverSeen, v => configuration.OverlayMapNeverSeen = v,
-                "Exact points the plugin never saw.");
+                PlaceWords.WalkPast + " (question marks)");
             changed |= Box("Spawns now only##OverlayMapSpawnsNow", configuration.OverlayMapSpawnsNow, v => configuration.OverlayMapSpawnsNow = v,
                 "Hides points whose condition is known to be unmet right now (night, weather or FATE). Unknown conditions stay shown.");
             ImGui.SameLine();

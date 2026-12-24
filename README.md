@@ -84,10 +84,10 @@ updated separately, so a confirmation there can stay local for the visit.
 
 The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
-In any field without a loaded spawn map, **Spawn point needed** means kill once and watch
-the respawn. A lavender question mark or amber diamond marks the spot. Once confirmed, a teal check and
-**Drop data needed** ask for many kills for the drop rate. Hover on the map or read the window for the
-full instructions. Without a catalogue, window rows show observations only and cannot be picked.
+Every place says one thing to do, on the map, in the game and in the window, in the same words as the site:
+**Nothing to do here, we know this place.** (teal check), **Kill it once and stay until it comes back.** (amber diamond, or a
+lavender question mark over a live enemy we have no place for yet) or **Walk by and look if it stands here.** (circle or question
+mark). Behind it stands when the enemy is up, where we know it: **Only at night.** or **Only in rain.** Without a catalogue, window rows show observations only and cannot be picked.
 In the Bozjan Southern Front, Zadnor and the Occult Crescent, clocks without a spawn map show how long ago an enemy died,
 for example **died 2:15 ago**. In every supported field without a catalogue, the area map shows nearby enemies and the places
 where you saw enemies die. **Pending respawn only** hides live enemies. The status boxes apply to catalogue rows.

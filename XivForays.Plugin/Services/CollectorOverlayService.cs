@@ -485,6 +485,7 @@ internal sealed class CollectorOverlayService : IDisposable
                 }
                 var greyed = conditions.Evaluate(point) == ConditionState.Unavailable;
                 empty[emptyCount++] = new EmptyMarker(point.Key, new Vector3(point.X, point.Y, point.Z), status,
+                    PlaceWords.Line(status, point.Condition),
                     point.Status == CoverageStatus.WalkPast, greyed, point.Key == pinnedKey);
             }
         }
@@ -518,19 +519,17 @@ internal sealed class CollectorOverlayService : IDisposable
 
     private void Fill(ListRow row, CoveragePoint point, float distance)
     {
-        var status = session.StatusOf(point, out var local);
+        var status = session.StatusOf(point, out _);
         var condition = conditions.Evaluate(point);
         row.Key = point.Key;
         row.Name = NameOf(point.Name, point.BnpcId);
         row.PinnedName = "> " + row.Name;
         var live = liveMarkers.TryGetNeed(point, out var need);
-        row.Status = (live ? LiveFieldMarkers.Label(need, true) :
-                     local != null ? "Confirmed locally" : CoverageStatusMap.Label(status)) +
-                     (point.Qualifier != CoverageQualifier.None ? " (" + CoverageStatusMap.QualifierText(point.Qualifier) + ")" : "") +
-                     (point.HeightKnown ? "" : ", height uncertain");
+        var extra = PlaceWords.Extra(point);
+        row.Status = PlaceWords.Do(live ? need : status, live || session.IsOccupied(point)) + (extra.Length > 0 ? " (" + extra + ")" : "");
         row.Colour = CoverageStatusMap.Colour(live ? need : status);
         row.Distance = distance.ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(point.X - player.X, point.Z - player.Z);
-        row.Condition = point.Condition + (condition == ConditionState.Unavailable ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "");
+        row.Condition = PlaceWords.When(point.Condition);
         row.Greyed = condition == ConditionState.Unavailable;
     }
 
@@ -605,12 +604,12 @@ internal sealed class CollectorOverlayService : IDisposable
         var stood = heightKnown && session.Meter.StoodWithin(anchor, OverlayRates.WatchYalms, now);
         var advice = WatchRules.Advice(distance, stood);
         var status = point != null ? session.StatusOf(point, out _) : CoverageStatus.Unknown;
-        var label = point != null ? CoverageStatusMap.Label(status) :
+        var label = point != null ? PlaceWords.Line(status, point.Condition, session.IsOccupied(point)) :
             death is { Unmatched.Length: > 0 } ? death.Unmatched : "Unmatched point";
         if (point != null && liveMarkers.TryGetNeed(point, out var need))
         {
             status = need;
-            label = LiveFieldMarkers.Label(need, false);
+            label = PlaceWords.Line(need, point.Condition, true);
         }
         selected = new Target(true, point?.Key, anchor, heightKnown,
             NameOf(point?.Name ?? death?.Name ?? "", point?.BnpcId ?? 0) + (pinnedKey != null && point?.Key == pinnedKey ? " (pinned)" : ""),
@@ -975,7 +974,7 @@ internal sealed class CollectorOverlayService : IDisposable
         try
         {
             ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthFixed, 150);
-            ImGui.TableSetupColumn("status", ImGuiTableColumnFlags.WidthFixed, 130);
+            ImGui.TableSetupColumn("status", ImGuiTableColumnFlags.WidthFixed, 210);
             ImGui.TableSetupColumn("where", ImGuiTableColumnFlags.WidthFixed, 70);
             ImGui.TableSetupColumn("condition", ImGuiTableColumnFlags.WidthFixed, 200);
             // Always the configured number of rows (blank when fewer points): no layout jump as points come and go.
@@ -1109,8 +1108,8 @@ internal sealed class CollectorOverlayService : IDisposable
                     diagnostics.Filtered("spawn filter");
                     continue;
                 }
-                var text = local != null ? "Confirmed locally" :
-                    point != null ? CoverageStatusMap.Label(status) :
+                var text = flash ? "Confirmed locally" :
+                    point != null ? PlaceWords.Line(status, point.Condition, true) :
                     UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId));
                 if (bozja && !flash)
                 {
@@ -1118,7 +1117,7 @@ internal sealed class CollectorOverlayService : IDisposable
                         status = liveMarkers.TryGetNeed(point, out var need) ? need : LiveFieldMarkers.Need(status);
                     else
                         status = session.LiveOnlyNeedsData(enemy, out _) ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
-                    text = LiveFieldMarkers.Label(status, false);
+                    text = PlaceWords.Line(status, point?.Condition ?? "", true);
                 }
                 var colour = bozja || confirmed ? CoverageStatusMap.Colour(status) : NeedsDataColour;
                 if (Label(list, enemy.Position + new Vector3(0, 2.5f, 0), text, Colour(colour, alpha), scale,
@@ -1154,7 +1153,7 @@ internal sealed class CollectorOverlayService : IDisposable
             {
                 var marker = empty[i];
                 var colour = Colour(NeedsDataColour, marker.Greyed ? alpha * 0.4f : alpha);
-                if (Label(list, marker.Position + new Vector3(0, 0.5f, 0), CoverageStatusMap.Label(marker.Status), colour,
+                if (Label(list, marker.Position + new Vector3(0, 0.5f, 0), marker.Text, colour,
                         marker.Pinned ? scale * 1.2f : scale, Shape.Circle, marker.Hollow, marker.Key, marker.Position))
                     budget--;
             }
@@ -1595,7 +1594,7 @@ internal sealed class CollectorOverlayService : IDisposable
             }
 
             var label = number + Vector2.UnitX * height * (0.6f * camp.Number.Length + 0.35f);
-            var width = height * 9f;
+            var width = height * 0.5f * camp.Action.Length;
             var fits = label.X + width <= view.ClipMax.X;
             for (var j = 0; fits && j < count; j++)
                 if (j != i && MathF.Abs(centres[j].Y - at.Y) < height &&
@@ -1706,18 +1705,9 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         if (marker.Point is not { } point)
             return marker.LiveText ?? "";
-        var level = session.LevelText(point);
-        var text = NameOf(point.Name, point.BnpcId) + "\n" + (level.Length > 0 ? level + "\n" : "") +
-                   (liveMarkers.TryGetNeed(point, out var need) ? LiveFieldMarkers.Label(need, true) :
-                       session.Confirmations.ContainsKey(point.Key) && marker.Status == CoverageStatus.Confirmed ? "Confirmed locally" : CoverageStatusMap.Label(marker.Status)) +
-                   (point.Qualifier != CoverageQualifier.None ? " (" + CoverageStatusMap.QualifierText(point.Qualifier) + ")" : "") +
-                   (point.Area ? point.AreaSize is > 0 ? $" ({point.AreaSize:0.#} y area)" : " (area)" :
-                       point.HeightKnown ? "" : ", height uncertain") + "\n" +
-                   "When: " + (point.Condition.Length > 0 ? point.Condition : "unknown") +
-                   (marker.Greyed && (!ForayZones.IsLiveCatalogueField(territory) || marker.Status != CoverageStatus.Confirmed)
-                       ? " (" + ConditionCheck.Reason(point.Condition) + ")" : "");
-        if (ForayZones.IsLiveCatalogueField(territory) && !liveMarkers.TryGetNeed(point, out _))
-            text += "\n" + LiveFieldMarkers.Label(marker.Status, true);
+        var live = liveMarkers.TryGetNeed(point, out var need);
+        var text = PlaceWords.Tooltip(NameOf(point.Name, point.BnpcId), session.LevelText(point), point,
+            live ? need : marker.Status, live || session.IsOccupied(point));
         if (marker.Pending && pendingTimers.TryGetValue(point.Key, out var timer))
             text += "\nRespawn " + timer;
         if (marker.Picked)
@@ -2019,7 +2009,7 @@ internal sealed class CollectorOverlayService : IDisposable
         public uint DefeatColour => Who == "Your kill" ? 0xFFB0D64Du : 0xFFD0D0D0u;
     }
 
-    private readonly record struct EmptyMarker(string Key, Vector3 Position, CoverageStatus Status, bool Hollow, bool Greyed, bool Pinned);
+    private readonly record struct EmptyMarker(string Key, Vector3 Position, CoverageStatus Status, string Text, bool Hollow, bool Greyed, bool Pinned);
 
     private readonly record struct Target(bool Valid, string? Key, Vector3 Anchor, bool HeightKnown, string Name, string Status,
         uint Colour, string RangeText, float Meter, string Advice, string Respawn, string Photo, bool MoveCloser);

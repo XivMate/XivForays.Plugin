@@ -8,10 +8,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <summary>Observed tracks only. These never enter the catalogue or claim a spawn by proximity.</summary>
 internal sealed class LiveFieldMarkers
 {
-    internal enum Kind { Flash, Clock, Spawn, Drop }
-    internal static string Label(CoverageStatus status, bool detail) => status == CoverageStatus.Confirmed
-        ? detail ? "Drop data needed: many kills for the drop rate" : "Drop data needed"
-        : detail ? "Spawn point needed: kill once, watch it respawn" : "Spawn point needed";
+    internal enum Kind { Flash, Clock, Spawn, Known }
 
     internal static string ScanNeeded(uint territory) =>
         "Live feedback needs Crowdsource data and recording in " +
@@ -98,16 +95,16 @@ internal sealed class LiveFieldMarkers
             var status = needsSpawn ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
             if (world && (flashing || features.EnemyMarkers))
             {
-                var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : Label(status, false);
+                var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : PlaceWords.Do(status, true);
                 if (enemy.Caption.Length > 0)
                     text = enemy.Caption + "\n" + text;
-                World.Add(new(enemy.Position, text, flashing ? Kind.Flash : needsSpawn ? Kind.Spawn : Kind.Drop, distance2));
+                World.Add(new(enemy.Position, text, flashing ? Kind.Flash : needsSpawn ? Kind.Spawn : Kind.Known, distance2));
                 lastShown |= flashing && flash == last;
             }
             else
                 WorldReason = "enemy markers off";
 
-            var detail = Label(status, true);
+            var detail = PlaceWords.Do(status, true);
             if (!unmatchedMapOnly && features.NearbyList)
             {
                 var at = Nearby.Count;

@@ -503,20 +503,6 @@ internal static class ConditionCheck
 
         return any ? ConditionState.Unavailable : ConditionState.Unknown;
     }
-
-    /// <summary>The short reason shown on a greyed point.</summary>
-    public static string Reason(string condition) =>
-        condition.Contains("FATE", StringComparison.Ordinal) ? "FATE inactive" :
-        condition.Contains("night", StringComparison.Ordinal) ? "Night only" :
-        condition.Contains("weather ", StringComparison.Ordinal) ? "Needs " + WeatherPart(condition) :
-        "Unavailable";
-
-    private static string WeatherPart(string condition)
-    {
-        var from = condition.IndexOf("weather ", StringComparison.Ordinal) + "weather ".Length;
-        var end = condition.IndexOf(" + ", from, StringComparison.Ordinal);
-        return end < 0 ? condition[from..] : condition[from..end];
-    }
 }
 
 /// <summary>When the collector overlay must not draw at all (its window, world markers and map layer).</summary>

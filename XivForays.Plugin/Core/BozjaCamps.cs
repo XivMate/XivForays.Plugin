@@ -29,7 +29,7 @@ internal sealed class BozjaCamps
         public bool Greyed { get; private set; }
         public float Distance2 { get; private set; }
         public string Number { get; private set; } = "";
-        public string Action => LiveFieldMarkers.Label(Status, false);
+        public string Action => PlaceWords.Do(Status);
 
         public void Reset(Vector2 seed, Camp? next)
         {
@@ -73,7 +73,7 @@ internal sealed class BozjaCamps
                     text.Append("  ").Append(level);
                 if (point.Area)
                     text.Append(point.AreaSize is > 0 ? $"  ({point.AreaSize:0.#} y area)" : "  (area)");
-                text.Append("  ").Append(LiveFieldMarkers.Label(point.Status, false));
+                text.Append("  ").Append(PlaceWords.Line(point.Status, point.Condition));
             }
             if (Count > MaxLines)
                 text.AppendLine().Append("and ").Append(Count - MaxLines).Append(" more");
