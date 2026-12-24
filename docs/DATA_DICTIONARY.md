@@ -12,7 +12,9 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 
 - The facts count. A link made by the plugin is a hint: linking is done again later from the facts.
 - A drop goes into a rate only when its link is certain. A late reward stays open.
-- An absent field means "not known", never "no" or 0.
+- An absent field means "not known", never "no" or 0. Two exceptions are written only when they are true: the burst fields and `lootChainTierCrossed`. Absent there is "no" or "not known".
+- Absent can also mean that this kind or zone never has the field. The lists below say what may be there, not what always is.
+- Records that wait to be sent are lost when the plugin closes or sharing is switched off.
 - Not collected, by decision: rewards to other players, and bag changes other than an opened lockbox and an appraised fragment.
 - Party size, jobs, levels and sync are facts about the party. No record says who somebody is.
 
@@ -24,6 +26,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 | 55 | The text of an NPC line could hold a player's name | 33 |
 | 57 | Two different fragments of one kill both without their enemy | 9 |
 | 58 | A redraw of the area counted as births | 1, 15, 16 |
+| 59 (58 and 59) | A Bozja or Zadnor reward called certain while a party member was away and another own item came in between | 9 |
 | 60 | Rewards and deaths during a loading screen inside the zone missing, neighbours without packet fields | 9, 36, 37 |
 | 61 (61 only) | `lootSilent` and `defeatSilent` can be 1 without cause | 14 |
 | 62 | Chain, defeat, EXP, full bag and Delubrum mettle lines during a loading screen missing | 10, 13, 23, 25 |
@@ -33,6 +36,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 | 67 | Hooks and listeners on in every zone. No record is wrong because of it | none |
 | 68 (68 only) | No `zoneServerId` | 14, 19 |
 | 70 | An appraisal can say kept when nobody could tell. Rare | 38 |
+| 71 | Deaths above 5,000 in one visit push out older ones that were not sent yet, or are lost | 36 |
 | 71 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
 
 0.0.0.27, the version friends have, is revision 55.
@@ -154,8 +158,8 @@ One of your own rewards, and what the plugin thinks it came from.
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
 - **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs`
-- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy.
-- **Use:** Amounts always. The enemy only when the link is certain (`dropAnswer` 1 where that rule runs). The plugin's own link is a hint. Rates: only what the ledger allows.
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between.
+- **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
 
 ### 10 Chain: Kill chain
 
@@ -199,13 +203,13 @@ Your kill, a party member's or another player's, as a category only.
 
 ### 14 RecordingActive: Recording is on
 
-Every 30 seconds: your place and the counts that prove nothing is missing.
+Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused.
 
 - **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
 - **Shared fields:** Basis, Zone
 - **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
-- **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you.
-- **Use:** Time watched: 30 seconds each, without those that have `sinceHeartbeatMs`.
+- **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you. The counts can start again within a visit. None is sent when the plugin closes.
+- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server.
 
 ### 15 EnemySpawnPose: How an enemy stands
 
@@ -261,7 +265,7 @@ Job, levels, statuses, and party members as job, level and role.
 
 The light in your kettle changed.
 
-- **Since:** before the revision numbers
+- **Since:** 5
 - **Shared fields:** Basis, Zone, Notice, Packet, Kettle
 - **Own fields:** `fateId` `groupSize` `lightYieldBefore` `lightBarBefore` `lightYieldAfter` `lightBarAfter` `lightDelta` `lightCap` `lightTier` `lightFull` `forgeEmptied` `lightSource` `lightLink` `lightCandidates` `lightCandidateTracks` `lightLinkAgeMs` `lightFateCredit`
 - **Known faults:** Read with the known game versions only.
@@ -271,7 +275,7 @@ The light in your kettle changed.
 
 A portal appeared or went.
 
-- **Since:** before the revision numbers
+- **Since:** 5
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `objectTrackId` `portalColour` `state` `x` `y` `z` `visibleMs`
 - **Known faults:** Up to 5 seconds late.
@@ -281,7 +285,7 @@ A portal appeared or went.
 
 One light line with the kettle before and after.
 
-- **Since:** before the revision numbers
+- **Since:** 5
 - **Shared fields:** Basis, Zone, Notice, Packet, Kettle
 - **Own fields:** `situation` `noticeParams` `gainType` `gainSource` `gainFateRank` `gainFateGapMs` `gainAmount` `gainAtLeast` `gainKillGapMs` `gainYieldBefore` `gainBarBefore` `gainYieldAfter` `gainBarAfter` `gainElementalLevelBefore` `gainEffectiveLevelBefore` `gainSyncedBefore` `gainExperienceBefore` `gainExperienceNeededBefore` `gainElementalLevelAfter` `gainEffectiveLevelAfter` `gainSyncedAfter` `gainExperienceAfter` `gainExperienceNeededAfter`
 - **Known faults:** As kind 20.
@@ -291,11 +295,11 @@ One light line with the kettle before and after.
 
 A line number with its numbers, where no other kind holds it.
 
-- **Since:** before the revision numbers; counter lines raw from 56
+- **Since:** 5; counter lines raw from 56
 - **Shared fields:** Basis, Zone
 - **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs`
-- **Known faults:** Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
-- **Use:** To learn lines. Not for rates.
+- **Known faults:** In Eureka the same line comes once a minute at most, and 12 lines a minute in all. Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
+- **Use:** To learn lines. Not for rates. In the Occult Crescent a job EXP line and a repeated payout line also carry `pktSeq` and `pktTickUs`: the same `pktSeq` as a kind 9 record is the same payout.
 
 ### 24 FateReward: Reward of a FATE
 
@@ -304,8 +308,8 @@ Rank and rewards from the reward window, and the items that came.
 - **Since:** 6
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** `activeRelicQuests` `outcome` `outcomeInferred` `durationSeconds` `fateLevel` `playerClassJobId` `playerJobLevel` `groupSize` `rewardRank` `rewardMedalRaw` `rewardWindowSeen` `rewardEndSeen` `insideFateRadius` `windowAfterEndMs` `rewardExperience` `rewardElementalExperience` `mettleBuffs` `rewardExperienceFlags` `rewardCurrency` `rewardItems` `rewardExtraItems` `receivedItems` `notReceived` `currencyPaid` `receivedNotInWindow` `rewardZone` `inventoryFullNotices` `overlapCount`
-- **Known faults:** Without the window the rank is missing.
-- **Use:** Rewards per FATE.
+- **Known faults:** Without the window the rank is missing. A FATE without any reward for you usually has no record. In the Southern Front and Zadnor it lists what the window showed, not what arrived.
+- **Use:** Rewards per FATE that paid. Not a success rate. The items can be in kind 9 too: never add the two up.
 
 ### 25 ElementalExp: Elemental EXP
 
@@ -314,8 +318,8 @@ One EXP line with the state before and after.
 - **Since:** before revision 11 (field work)
 - **Shared fields:** Basis, Zone, Notice, Packet, Link
 - **Own fields:** `situation` `gameId` `form` `enemyElementalLevel` `noticeParams` `groupSize` `syncWindow` `fateRewardId` `pktExpTotalAfter` `pktExpToNext` `pktExpAmount` `pktExpBonus` `expAmount` `expBonusPercent` `expLevelFrom` `expLevelTo` `expBefore` `pktExpBeforeWhy` `expNeededBefore` `expAfter` `expNeededAfter` `expLevelBefore` `expLevelAfter` `expFlags` `expSource` `expSourceReason` `expFateGapMs` `expFateWindowGapMs` `expKillCandidateTrackId` `expKillCandidateAgeMs` `expKillCandidateBy` `expFateCandidateCount` `expFateCandidateIds` `expFateCandidatesTruncated`
-- **Known faults:** Up to 62 missing during a loading screen. The source is a timing guess: `expSource` 0 is unknown.
-- **Use:** Amounts always, the cause only when `expSource` is set.
+- **Known faults:** Up to 62 missing during a loading screen. The source is a timing guess: `expSource` 0 is unknown and 3 is more than one possible cause.
+- **Use:** Amounts where `expAmount` is there: a level change or a warning has none. The cause only with `expSource` 1, 2 or 4, and even then it is a hint.
 
 ### 26 ContainerOpened: Lockbox opened
 
@@ -324,7 +328,7 @@ The box and what came out.
 - **Since:** before revision 11 (field work)
 - **Shared fields:** Basis, Zone
 - **Own fields:** `containerKind` `containerItemId` `place` `containerNoticeMs` `containerFlags` `receivedItems`
-- **Known faults:** Boxes that give the same box back are left out, so rates are not exact.
+- **Known faults:** When a box gives another lockbox, that item is not in the list. A box has no record when something outside the four bags changed in the same step. So rates are not exact.
 - **Use:** What a box can hold.
 
 ### 27 FieldMark: Test mark
@@ -344,18 +348,18 @@ From the knock-out to the revive, with EXP before and after.
 - **Since:** before revision 11 (field work)
 - **Shared fields:** Basis, Zone
 - **Own fields:** `koAtMs` `reviveAtMs` `raiseSeen` `expLost` `deathLevelBefore` `deathLevelAfter` `deathExpBefore` `deathExpAfter` `groupSize`
-- **Known faults:** Read every 2 seconds: a very short one is not seen.
-- **Use:** EXP lost.
+- **Known faults:** Read every 2 seconds: a very short one is not seen. `expLost` is absent when the level changed.
+- **Use:** EXP lost, without the deaths that cost a level.
 
 ### 29 BunnyCoffer: Bunny coffer
 
-The line, the coffer and what it gave.
+The line that a coffer was found, the coffer that fits it and what came then. `outcome`: 1 opened (worked out), 2 gone, 3 not known, 4 no coffer seen. `openedAtMs` and `goneAtMs` are milliseconds after the first sight of the coffer, not times. `noticeAtMs` and `pairedAtMs` are times.
 
 - **Since:** 11
 - **Shared fields:** Basis, Zone
 - **Own fields:** `potFateId` `potContinuation` `objectId` `gameId` `treasureGrade` `x` `y` `z` `playerX` `playerY` `playerZ` `pairDistance` `noticeAtMs` `pairedAtMs` `pairedFromNoticeMs` `openedAtMs` `goneAtMs` `receivedItems` `lootFromPairedMs` `flags` `outcome`
-- **Known faults:** None known.
-- **Use:** Places and contents of bunny coffers.
+- **Known faults:** Which coffer and which items belong to it is worked out from time and distance. `receivedItems` is absent without a coffer and empty when no item fitted.
+- **Use:** Places of bunny coffers. Contents only with `outcome` 1 and `flags` 0. The items are in kind 9 too: never add the two up.
 
 ### 30 CarrotHint: Carrot hint
 
@@ -424,8 +428,8 @@ Every enemy death near you, whoever made it, as a category.
 - **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `hitProof` `enemyTrackId`
-- **Known faults:** Up to 60 missing during a loading screen.
-- **Use:** The count of deaths. Complete when kind 14 `deathPackets` says the same number.
+- **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
+- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known.
 
 ### 37 GameFact: What the game said
 
@@ -444,5 +448,5 @@ The fragment, the result, kept or thrown away, and how many are left.
 - **Since:** 67
 - **Shared fields:** Basis, Zone
 - **Own fields:** `fragmentId` `appraisalResultId` `quantity` `appraisalDiscarded` `fragmentsLeft` `appraisalNumber`
-- **Known faults:** In 67 the numbers start again when a tick changes. Up to 70 `appraisalDiscarded` can be false when it was not known. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost.
-- **Use:** Rates from records with `quantity` only. Never together with kind 23 or 37.
+- **Known faults:** In 67 the numbers start again when a tick changes. Up to 70 `appraisalDiscarded` can be false when it was not known. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost. All revisions: a record without `quantity` need not be a finished appraisal.
+- **Use:** Rates from records with `quantity` only, and per fragment only where the fragment is there. Never together with kind 23 or 37.
