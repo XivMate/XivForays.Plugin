@@ -106,6 +106,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         this.damage = damage;
         this.recordDeath = recordDeath;
         this.interop = interop;
+        zones.Count(() => (hook is { IsDisposed: false, IsEnabled: true } ? 1 : 0, 0));
         takeOut = zones.Add(ZonePart.ActorMessages, TurnOn, TurnOff);
     }
 

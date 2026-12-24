@@ -56,8 +56,11 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         this.sharing = sharing;
         this.log = log;
         this.interop = interop;
+        zones.Count(() => (hook is { IsDisposed: false, IsEnabled: true } ? 1 : 0, frameJob ? 1 : 0));
         takeOut = zones.Add(ZonePart.ActionHits, TurnOn, TurnOff);
     }
+
+    private bool frameJob;
 
     private void TurnOn()
     {
@@ -78,6 +81,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         if (autoOff) return; // Its own faults keep it off until the plugin loads again.
 #endif
         framework.Update += Update;
+        frameJob = true;
         intercept = true;
         hook?.Enable();
     }
@@ -86,6 +90,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     {
         intercept = false;
         framework.Update -= Update;
+        frameJob = false;
         try { hook?.Disable(); }
         finally
         {

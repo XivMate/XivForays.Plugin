@@ -46,6 +46,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
         // Generated addresses resolve the relative call patterns to the callee.
         fx = damage;
         fx.Observed += ActionEffect;
+        zones.Count(() => (inv.On + invu.On + npc.On + evp.On, 0));
         takeOut = zones.Add(ZonePart.Diagnostics, () => TurnOn(interop), () =>
         {
             intercept = false;
@@ -349,6 +350,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
         public bool Missing => tried && !Installed;
         public void Disable() => hook?.Disable();
+        public int On => hook is { IsDisposed: false, IsEnabled: true } ? 1 : 0;
         public T Original { get; private set; } = null!;
         public bool Installed { get; private set; }
         public string Reason { get; private set; } = "not in a recorded zone yet";

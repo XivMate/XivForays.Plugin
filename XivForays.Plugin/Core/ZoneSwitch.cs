@@ -74,7 +74,7 @@ internal static class Places
 /// logging out and closing the plugin turn it off. The loading screen of a teleport inside the zone does not: the zone stays the
 /// same, and rewards still come in then.
 /// </summary>
-internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
+internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<string>? info = null)
 {
     /// <summary>Longer than anything is held (a FATE waits 10.5 s for its rewards).</summary>
     public const long ClosingMs = 15_000;
@@ -90,6 +90,9 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
     private readonly object gate = new();
     private readonly List<Entry> entries = [];
     private bool stopped;
+    private readonly List<Func<(int Hooks, int Jobs)>> counts = [];
+    private (int Hooks, int Jobs) logged;
+    private long? leftAtMs;
 
     public Place Here { get; private set; }
 
@@ -97,6 +100,12 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
     public IReadOnlyList<ZonePart> On
     {
         get { lock (gate) return entries.FindAll(e => e.IsOn).ConvertAll(e => e.Part); }
+    }
+
+    /// <summary>An owner of hooks or frame jobs says how many of its own are on, for the log line.</summary>
+    public void Count(Func<(int Hooks, int Jobs)> read)
+    {
+        lock (gate) counts.Add(read);
     }
 
     /// <summary>Adds a part, on at once where it belongs. The answer takes it out again.</summary>
@@ -126,8 +135,10 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
             if (stopped || place == Here)
                 return;
             Here = place;
+            leftAtMs = place == Place.None ? clock() : null;
             foreach (var entry in entries.ToArray())
                 Set(entry, place);
+            Report();
         }
     }
 
@@ -135,9 +146,17 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
     public void CloseDue()
     {
         lock (gate)
+        {
+            var closed = false;
             foreach (var entry in entries.ToArray())
                 if (entry.OffAtMs <= clock())
+                {
                     TurnOff(entry);
+                    closed = true;
+                }
+            if (closed)
+                Report();
+        }
     }
 
     /// <summary>The plugin closes: everything off at once, and nothing goes on again.</summary>
@@ -149,7 +168,30 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn)
             Here = Place.None;
             foreach (var entry in entries.ToArray())
                 TurnOff(entry);
+            Report();
         }
+    }
+
+    // One line in dalamud.log when the numbers change, once nothing is still closing.
+    private void Report()
+    {
+        if (info == null || entries.Exists(e => e.OffAtMs != null))
+            return;
+        try
+        {
+            (int Hooks, int Jobs) now = default;
+            foreach (var read in counts)
+            {
+                var one = read();
+                now = (now.Hooks + one.Hooks, now.Jobs + one.Jobs);
+            }
+            if (now == logged)
+                return;
+            logged = now;
+            var after = leftAtMs is { } left ? $", {(clock() - left) / 1000} s after leaving" : "";
+            info($"[hooks] on {now.Hooks}, frame jobs {now.Jobs}{after}");
+        }
+        catch (Exception ex) { Warn($"XivForays: hooks could not be counted ({ex.GetType().Name})."); }
     }
 
     private void Set(Entry entry, Place place)

@@ -13,6 +13,9 @@ internal sealed class SchedulerService(IFramework framework, IPluginLog log, Cor
     private readonly Dictionary<Delegate, Action> stopActions = new();
 
     /// <summary>Runs only where the part belongs, and a moment longer to finish what is held.</summary>
+    private readonly HashSet<Delegate> running = [];
+    private bool counted;
+
     public void ScheduleOnFrameworkThread(Core.ZonePart part, Action action, int intervalMs)
     {
         long nextTick = 0;
@@ -32,11 +35,24 @@ internal sealed class SchedulerService(IFramework framework, IPluginLog log, Cor
         {
             nextTick = 0;
             framework.Update += Tick;
+            running.Add(Tick);
+        }
+
+        void TurnOffTimer()
+        {
+            framework.Update -= Tick;
+            running.Remove(Tick);
+        }
+
+        if (!counted)
+        {
+            counted = true;
+            zones.Count(() => (0, running.Count));
         }
 
         if (stopActions.ContainsKey(action))
             throw new InvalidOperationException("This timer is already scheduled.");
-        stopActions.Add(action, zones.Add(part, TurnOnTimer, () => framework.Update -= Tick));
+        stopActions.Add(action, zones.Add(part, TurnOnTimer, TurnOffTimer));
     }
 
     public void ScheduleOnNewThread(Action<CancellationToken> action, int intervalMs)

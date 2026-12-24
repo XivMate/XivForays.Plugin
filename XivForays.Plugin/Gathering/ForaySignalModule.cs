@@ -127,6 +127,7 @@ internal sealed partial class ForaySignalModule(
             Listen(ZonePart.GameLines, TurnOnLines, () => chatGui.LogMessage -= OnLogMessage);
             Listen(ZonePart.RewardWindow, TurnOnRewardWindow, () => addonLifecycle.UnregisterListener(OnRewardAddon));
             Listen(ZonePart.BagComparison, TurnOnBags, () => gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw);
+            zones.Count(() => (0, (checklistJob ? 1 : 0) + (questJob ? 1 : 0)));
             Listen(ZonePart.QuestWindows, TurnOnQuests, StopQuestCapture);
             Listen(ZonePart.ChecklistSave, TurnOnChecklist, TurnOffChecklist);
             rewardTracker.ExpCompletion += NoteExpCompletion;
@@ -188,11 +189,18 @@ internal sealed partial class ForaySignalModule(
 
     private void TurnOnChat() => chatGui.ChatMessage += OnGameNotice;
     private void TurnOnBags() => gameInventory.InventoryChangedRaw += OnInventoryChangedRaw;
-    private void TurnOnChecklist() => framework.Update += checklist.EndFrame;
+    private bool checklistJob, questJob;
+
+    private void TurnOnChecklist()
+    {
+        framework.Update += checklist.EndFrame;
+        checklistJob = true;
+    }
 
     private void TurnOffChecklist()
     {
         framework.Update -= checklist.EndFrame;
+        checklistJob = false;
         checklist.Flush();
     }
 

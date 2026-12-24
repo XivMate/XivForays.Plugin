@@ -40,6 +40,8 @@ internal sealed unsafe class AppraisalHook : IDisposable
     {
         (this.interop, this.log, this.framework, this.forays, this.sharing, this.appraisals, this.basis, this.readsDiscards) =
             (interop, log, framework, forays, sharing, appraisals, basis, readsDiscards);
+        zones.Count(() => ((slotHook is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
+            (sceneHook is { IsDisposed: false, IsEnabled: true } ? 1 : 0), 0));
         takeOut = zones.Add(ZonePart.AppraisalMessages, TurnOn, TurnOff);
     }
 

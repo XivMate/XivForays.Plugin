@@ -39,3 +39,7 @@ anything else and passes the message straight on when it is off.
 
 `ZoneSwitchTests` goes through every zone number with every set of ticks, and reads the built plugin file: it fails when a hook, a listener or
 a frame job is started without the switch, or when a hook does anything before it looks at its flag.
+
+## Seeing it in dalamud.log
+
+When the number of hooks or frame jobs on this switch changes, one Information line says so, for example `[hooks] on 2, frame jobs 6` on entering and `[hooks] on 0, frame jobs 0, 15 s after leaving` once the closing timers have ended. Hooks are counted by asking each hook whether it is enabled. Frame jobs are the ones each part has subscribed and not yet taken out. The checklist window's own job, on only while that window is open, is not counted.

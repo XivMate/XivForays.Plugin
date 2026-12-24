@@ -201,6 +201,30 @@ public class ZoneSwitchTests
         Assert.Equal(11, undone);
     }
 
+    [Fact]
+    public void TheLogSaysOnceWhatIsOnAndWhatIsOffAfterLeaving()
+    {
+        long at = 0;
+        var lines = new List<string>();
+        var on = new ZoneSwitch(() => at, warnings.Add, lines.Add);
+        var hook = 0;
+        var job = 0;
+        on.Count(() => (hook, job));
+        on.Add(ZonePart.ActionHits, () => hook = 1, () => hook = 0);
+        on.Add(ZonePart.SignalTimer, () => job = 1, () => job = 0);
+
+        on.Follow(Place.Zone);
+        on.CloseDue();
+        on.Follow(Place.None);
+        Assert.Equal("[hooks] on 1, frame jobs 1", Assert.Single(lines));
+        at += ZoneSwitch.ClosingMs;
+        on.CloseDue();
+        on.CloseDue();
+
+        Assert.Equal("[hooks] on 0, frame jobs 0, 15 s after leaving", lines[1]);
+        Assert.Equal(2, lines.Count);
+    }
+
     // ---- the built file ----
 
     // The only things that may be started without the switch. All of them cost nothing while nothing happens, and none is a hook.

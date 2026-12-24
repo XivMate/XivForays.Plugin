@@ -58,12 +58,14 @@ internal sealed partial class ForaySignalModule
         addonLifecycle.RegisterListener(AddonEvent.PostHide, DialogueAddons, ResetQuestDialogueLine);
         addonLifecycle.RegisterListener(AddonEvent.PreFinalize, DialogueAddons, ResetQuestDialogueLine);
         framework.Update += QuestTick;
+        questJob = true;
     }
 
     private void StopQuestCapture()
     {
         StopStep(gameLines.Stop);
         StopStep(() => framework.Update -= QuestTick);
+        questJob = false;
         StopStep(() => chatGui.ChatMessage -= OnQuestChat);
         StopStep(() => addonLifecycle.UnregisterListener(OnQuestInteractionAddon, OnQuestDialogueAddon, ResetQuestDialogueLine));
         // Clearing on the framework thread also covers turning sharing off and back on between updates.

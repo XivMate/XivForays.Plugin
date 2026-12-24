@@ -129,7 +129,8 @@ public sealed class Plugin : IDalamudPlugin
             if (Configuration.MigrateOverlay())
                 PluginInterface.SavePluginConfig(Configuration);
 
-            lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, () => Framework.Update -= TickRecorderLease));
+            Zones.Count(() => (0, leaseJob ? 1 : 0));
+            lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, TurnOffLease));
             SetupServices();
             var control = provider.GetRequiredService<ActorDeathHook>();
             var appraisalHook = new AppraisalHook(GameInterop, Framework, provider.GetRequiredService<ForayService>(),
@@ -156,9 +157,11 @@ public sealed class Plugin : IDalamudPlugin
                 DataManager.GameData.Repositories.TryGetValue("ffxiv", out var game) ? game.Version : null);
             lifetime.OnStop(observerMessages.Dispose);
             observerHooks.Messages = observerMessages;
+            Zones.Count(() => (0, scopeJob ? 1 : 0));
             lifetime.OnStop(Zones.Add(Core.ZonePart.Diagnostics, TurnOnObserverScope, () =>
             {
                 Framework.Update -= UpdateObserverScope;
+                scopeJob = false;
                 Condition.ConditionChange -= ClearObserverScopeOnTransition;
                 ClearObserverScope();
                 observerSampler.Update(null);
@@ -211,10 +214,13 @@ public sealed class Plugin : IDalamudPlugin
     }
 
 #if XIVFORAYS_DEV
+    private bool scopeJob;
+
     private void TurnOnObserverScope()
     {
         Condition.ConditionChange += ClearObserverScopeOnTransition;
         Framework.Update += UpdateObserverScope;
+        scopeJob = true;
     }
 
     private void ClearObserverScope()
@@ -262,12 +268,24 @@ public sealed class Plugin : IDalamudPlugin
 #endif
 
     /// <summary>Every hook, listener and timer that belongs to a zone hangs on this one switch.</summary>
-    internal Core.ZoneSwitch Zones { get; } = new(() => Environment.TickCount64, m => Log.Warning(m));
+    internal Core.ZoneSwitch Zones { get; } = new(() => Environment.TickCount64, m => Log.Warning(m), m => Log.Information(m));
 
     /// <summary>Everything is in place, so the switch may turn parts on.</summary>
     internal bool Loaded { get; private set; }
 
-    private void TurnOnLease() => Framework.Update += TickRecorderLease;
+    private bool leaseJob;
+
+    private void TurnOnLease()
+    {
+        Framework.Update += TickRecorderLease;
+        leaseJob = true;
+    }
+
+    private void TurnOffLease()
+    {
+        Framework.Update -= TickRecorderLease;
+        leaseJob = false;
+    }
 
     // Another copy may take over or give way at any moment inside the zone, so the switch follows each frame there.
     private void TickRecorderLease(IFramework framework)

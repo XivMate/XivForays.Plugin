@@ -61,6 +61,10 @@ internal sealed unsafe partial class ObserverMessageHook : IDisposable
         ring = new ObserverMessages(output.EnqueueRaw);
         output.Statistics = () => string.Create(CultureInfo.InvariantCulture,
             $" messages={seen} sized={sized} unsized={unsized} rawWritten={ring.Written} rawLost={ring.Lost} rawChars={ring.Characters} rawFull={(ring.Full ? 1 : 0)} failures={failures}");
+        zones.Count(() => ((receive is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
+            (currency is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
+            (symbolic is { IsDisposed: false, IsEnabled: true } ? 1 : 0) +
+            (special is { IsDisposed: false, IsEnabled: true } ? 1 : 0), 0));
         takeOut = zones.Add(ZonePart.Diagnostics, TurnOn, TurnOff);
     }
 
