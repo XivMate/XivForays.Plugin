@@ -17,6 +17,7 @@
         <RootNamespace>XivForays.Plugin.Tests</RootNamespace>
         <XivForaysDev Condition="'$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true'">true</XivForaysDev>
         <DefineConstants Condition="'$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true'">$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
+        <DefineConstants Condition="'$(RouteOnMap)' == 'true'">$(DefineConstants);XIVFORAYS_ROUTE</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>

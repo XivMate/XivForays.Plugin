@@ -33,6 +33,16 @@
         <DefineConstants>$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
     </PropertyGroup>
 
+    <!-- MAINTAINER-ONLY walk on the map (docs/ROUTE_ON_MAP.md). Compiled only with -p:RouteOnMap=true. The published build never
+         sets it and GitHub Actions refuses it, so no route type or text reaches the released dll (FriendsAssemblyTests). -->
+    <Target Name="CheckRouteOnMap" BeforeTargets="PrepareForBuild;CoreCompile"
+            Condition="'$(RouteOnMap)' == 'true' And ('$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true' Or '$(ContinuousIntegrationBuild)' == 'true')">
+        <Error Text="RouteOnMap requires a local build and cannot run in CI." />
+    </Target>
+    <PropertyGroup Condition="'$(RouteOnMap)' == 'true'">
+        <DefineConstants>$(DefineConstants);XIVFORAYS_ROUTE</DefineConstants>
+    </PropertyGroup>
+
     <!-- DEVELOPER-ONLY value scanner. Compiled only with -p:DevScanner=true. The published Release build never
          sets it, so Dev\ is not even compiled and no scanner type reaches the released dll. -->
     <Target Name="CheckDevScanner" BeforeTargets="PrepareForBuild;CoreCompile"

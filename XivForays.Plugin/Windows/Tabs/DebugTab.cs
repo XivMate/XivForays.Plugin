@@ -52,6 +52,9 @@ internal class DebugTab(
             ImGui.TextUnformatted(line);
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
+#if XIVFORAYS_ROUTE
+        RenderRoute(plugin.RouteOverlay);
+#endif
         if (!ImGui.CollapsingHeader("Details"))
             return;
 
@@ -101,6 +104,54 @@ internal class DebugTab(
             RenderEnemiesTable(enemies);
         }
     }
+
+#if XIVFORAYS_ROUTE
+    // A walk on the game's own map. Not in a published build (docs/ROUTE_ON_MAP.md).
+    private static void RenderRoute(CollectorOverlayService overlay)
+    {
+        var route = overlay.Route;
+        route.TakeLoaded();
+        if (!ImGui.CollapsingHeader("Route on the map", ImGuiTreeNodeFlags.DefaultOpen))
+            return;
+        if (ImGui.Button("Paste a route##RoutePaste"))
+            route.Paste(ImGui.GetClipboardText());
+        ImGui.SameLine();
+        if (ImGui.Button("Newest from folder##RouteNewest"))
+            route.LoadNewest();
+        ImGui.SameLine();
+        if (ImGui.Button("Clear##RouteClear"))
+            route.Clear();
+        ImGui.InputText("Folder##RouteFolder", ref route.Folder, 260);
+        ImGui.SameLine();
+        if (ImGui.Button("Keep##RouteFolderKeep"))
+            route.SaveFolder();
+
+        ImGui.PushTextWrapPos(0);
+        if (route.Message.Length > 0)
+            ImGui.TextUnformatted(route.Message);
+        if (route.HasRoute)
+        {
+            var chosen = route.Chosen;
+            if (route.Names.Length > 1 && ImGui.Combo("Walk##RouteWalk", ref chosen, route.Names, route.Names.Length))
+                route.Choose(chosen);
+            else if (route.Names.Length == 1)
+                ImGui.TextUnformatted(route.Names[0]);
+            if (ImGui.Button("< Back one##RouteBack"))
+                route.Step(-1);
+            ImGui.SameLine();
+            if (ImGui.Button("Next one >##RouteForward"))
+                route.Step(1);
+            ImGui.TextUnformatted(route.Status);
+            if (!overlay.MapDisplayOn)
+                ImGui.TextUnformatted("Not drawn: turn on Enable Collector Map Overlay under General.");
+            else if (!route.Here)
+                ImGui.TextUnformatted("Not drawn here: this walk belongs to another map.");
+        }
+
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+    }
+#endif
 
     private void RenderLightGains()
     {

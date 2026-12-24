@@ -29,11 +29,21 @@ public class FriendsAssemblyTests
             Assert.DoesNotContain("RawDump", name);
             Assert.NotEqual("LineAppender", name);
             Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
+#if !XIVFORAYS_ROUTE
+            Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
+#endif
         }
         // Nothing in a release build sets the note text of a record, so no typed text can leave.
         foreach (var handle in metadata.MethodDefinitions)
             Assert.DoesNotContain("QuestNote", metadata.GetString(metadata.GetMethodDefinition(handle).Name));
         Assert.DoesNotContain("/xivforays quest", UserStrings(metadata));
+#if XIVFORAYS_ROUTE
+        Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
+#else
+        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder" })
+            Assert.DoesNotContain(text, UserStrings(metadata));
+        Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
+#endif
         // Job 2044C: the raw message recorder reaches the game through these. None may be named in a release build.
         foreach (var handle in metadata.MemberReferences)
         {
@@ -48,7 +58,8 @@ public class FriendsAssemblyTests
     private static string UserStrings(MetadataReader metadata)
     {
         var all = new System.Text.StringBuilder();
-        for (var handle = MetadataTokens.UserStringHandle(0); !handle.IsNil; handle = metadata.GetNextHandle(handle))
+        // From 1: 0 is the empty handle, and starting there read nothing at all.
+        for (var handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = metadata.GetNextHandle(handle))
             all.AppendLine(metadata.GetUserString(handle));
         return all.ToString();
     }

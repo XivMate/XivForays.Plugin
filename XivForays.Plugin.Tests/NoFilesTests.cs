@@ -12,12 +12,19 @@ namespace XivForays.Plugin.Tests;
 /// </summary>
 public class NoFilesTests
 {
+#if XIVFORAYS_ROUTE
+    // The maintainer's walk on the map: reads the walks, keeps the name of their folder. Not in the friends build.
+    private static string[] Route => ["RouteOnMap"];
+#else
+    private static string[] Route => [];
+#endif
+
 #if XIVFORAYS_DEV
     // The maintainer's own capture tools, which the friends build does not contain. CoverageFeed only reads.
-    private static readonly string[] MayTouchFiles = ["CoverageFeed", "LineAppender", "ObserverFiles", "Plugin"];
+    private static readonly string[] MayTouchFiles = ["CoverageFeed", "LineAppender", "ObserverFiles", "Plugin", .. Route];
     private static readonly string[] FilesHere = ["LineAppender", "ObserverFiles"];
 #else
-    private static readonly string[] MayTouchFiles = [];
+    private static readonly string[] MayTouchFiles = Route;
     private static readonly string[] FilesHere = [];
 #endif
 

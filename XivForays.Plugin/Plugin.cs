@@ -92,6 +92,9 @@ public sealed class Plugin : IDalamudPlugin
     private ChecklistWindow ChecklistWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
+#if XIVFORAYS_ROUTE
+    internal CollectorOverlayService RouteOverlay => CollectorOverlay;
+#endif
 #if DEV_SCANNER
     private Dev.ScannerHost? devScanner;
 #endif

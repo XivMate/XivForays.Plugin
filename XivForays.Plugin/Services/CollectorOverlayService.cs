@@ -153,7 +153,17 @@ internal sealed class CollectorOverlayService : IDisposable
             rows[i] = new ListRow();
         for (var i = 0; i < deathRows.Length; i++)
             deathRows[i] = new DeathRow();
+#if XIVFORAYS_ROUTE
+        Route = new RouteOnMap(pluginInterface);
+#endif
     }
+
+#if XIVFORAYS_ROUTE
+    /// <summary>A walk drawn on the map with the marks. Not in a published build.</summary>
+    internal RouteOnMap Route { get; }
+
+    internal bool MapDisplayOn => features.Map;
+#endif
 
     private enum ZoneSupport : byte
     {
@@ -259,6 +269,13 @@ internal sealed class CollectorOverlayService : IDisposable
         territory = clientState.IsLoggedIn ? clientState.TerritoryType : 0u;
         session.Territory = territory;
         support = Support(territory, clientState.MapId);
+#if XIVFORAYS_ROUTE
+        // Before the support check: below the lake of North Horn there are no marks, but the walk goes on.
+        var walker = clientState.IsLoggedIn ? objectTable.LocalPlayer?.Position : null;
+        Route.Tick(territory, clientState.MapId, walker);
+        if (Route.Here && walker is { } stands)
+            player = stands;
+#endif
         // A new visit (zone change, new instance) or an unsupported map: no state is carried over.
         if (visitId != forayService.VisitId || support != ZoneSupport.Supported)
         {
@@ -722,7 +739,11 @@ internal sealed class CollectorOverlayService : IDisposable
 
         try
         {
+#if XIVFORAYS_ROUTE
+            if ((ready || Route.Here && !updateFailed) && features.Map)
+#else
             if (ready && features.Map)
+#endif
                 DrawMap();
         }
         catch (Exception ex)
@@ -1309,6 +1330,10 @@ internal sealed class CollectorOverlayService : IDisposable
         var component = addon->ComponentMap;
         var mapId = agent == null ? 0u : agent->SelectedMapId;
         diagnostics.OwnMap = agent != null && OverlayDiagnostics.IsOwnMap(territory, mapId, agent->CurrentMapId, clientState.MapId);
+#if XIVFORAYS_ROUTE
+        var routeShown = agent != null && Route.Shows(territory, mapId, agent->CurrentMapId, clientState.MapId);
+        diagnostics.OwnMap |= routeShown;
+#endif
         var image = component == null || component->BaseMapImage == null ? null : &component->BaseMapImage->AtkResNode;
         var shown = diagnostics.OwnMap && image != null && addon->AtkUnitBase.RootNode != null &&
             addon->AtkUnitBase.Alpha != 0 && image->Width > 0 && image->Height > 0 && ShownOnScreen(image);
@@ -1428,6 +1453,12 @@ internal sealed class CollectorOverlayService : IDisposable
             list.AddLine(playerOnMap - new Vector2(6f, 0f), playerOnMap + new Vector2(6f, 0f), cross, 1.5f);
             list.AddLine(playerOnMap - new Vector2(0f, 6f), playerOnMap + new Vector2(0f, 6f), cross, 1.5f);
             var alpha = features.Opacity;
+#if XIVFORAYS_ROUTE
+            // The map centre placement needs no help from the arrow, and without its shift the line does not twitch while the player runs.
+            var routeView = model == MapModels.MapCentre ? raw : view;
+            if (routeShown)
+                Route.DrawLine(list, routeView, alpha);
+#endif
             var size = 4.5f * features.MarkerScale;
             var mouse = ImGui.GetMousePos();
             var hoverLimit = MathF.Max(MapRates.HoverPixels, size + 2f);
@@ -1487,6 +1518,10 @@ internal sealed class CollectorOverlayService : IDisposable
 
             if (features.PackWatch && pack.Line.Length > 0)
                 DrawPackOnMap(list, view, alpha);
+#if XIVFORAYS_ROUTE
+            if (routeShown)
+                Route.DrawNumbers(list, routeView, alpha);
+#endif
         }
         finally
         {
