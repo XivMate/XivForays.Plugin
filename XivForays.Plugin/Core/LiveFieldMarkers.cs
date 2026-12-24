@@ -42,6 +42,13 @@ internal sealed class LiveFieldMarkers
         _ => CoverageStatus.ToConfirm
     };
 
+    /// <summary>
+    /// No label in the game over an enemy at a known place: there is nothing to do. "Show confirmed enemies too" brings it
+    /// back, and the short flash right after a watched spawn always shows. The map keeps its dot and its words.
+    /// </summary>
+    internal static bool NothingToSay(CoverageStatus status, bool showConfirmed, bool flash) =>
+        status == CoverageStatus.Confirmed && !showConfirmed && !flash;
+
     internal readonly record struct LiveRow(string Text, CoverageStatus Status, float Distance2);
     public readonly List<LiveRow> Nearby = new(OverlayRates.MaxListRows + 1);
     internal readonly record struct Marker(Vector3 Position, string Text, Kind Type, float Distance2, bool Hollow = false);
@@ -93,7 +100,9 @@ internal sealed class LiveFieldMarkers
             var flash = last?.TrackId == enemy.TrackId ? last : local?.TrackId == enemy.TrackId ? local : null;
             var flashing = flash != null && now - flash.AtMs < OverlayRates.ConfirmFlashMs;
             var status = needsSpawn ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
-            if (world && (flashing || features.EnemyMarkers))
+            if (world && features.EnemyMarkers && NothingToSay(status, features.ShowConfirmed, flashing))
+                WorldReason = "confirmed hidden";
+            else if (world && (flashing || features.EnemyMarkers))
             {
                 var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : PlaceWords.Do(status, true);
                 if (enemy.Caption.Length > 0)

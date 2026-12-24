@@ -109,6 +109,10 @@ public class LiveFieldMarkerTests
         Assert.Equal(PlaceWords.Known, map[0].LiveText);
         if (show)
         {
+            Assert.Empty(markers.World); // nothing to do: no label in the game, the map keeps its words
+            Assert.Equal("confirmed hidden", markers.WorldReason);
+            config.OverlayShowConfirmed = true;
+            Assert.Equal(1, Prepare(975, 5000));
             var marker = Assert.Single(markers.World);
             Assert.Equal(LiveFieldMarkers.Kind.Known, marker.Type);
             Assert.Equal(PlaceWords.Known, marker.Text);
@@ -119,6 +123,17 @@ public class LiveFieldMarkerTests
             Assert.Equal("enemy markers off", markers.WorldReason);
         }
     }
+
+    [Theory]
+    [InlineData((byte)CoverageStatus.Confirmed, false, false, true)]
+    [InlineData((byte)CoverageStatus.Confirmed, true, false, false)]
+    [InlineData((byte)CoverageStatus.Confirmed, false, true, false)]
+    [InlineData((byte)CoverageStatus.ToConfirm, false, false, false)]
+    [InlineData((byte)CoverageStatus.WalkPast, false, false, false)]
+    [InlineData((byte)CoverageStatus.NeverSeen, false, false, false)]
+    [InlineData((byte)CoverageStatus.Unknown, false, false, false)]
+    public void ALabelInTheGameOnlyWhereThereIsSomethingToDo(byte status, bool showConfirmed, bool flash, bool hidden) =>
+        Assert.Equal(hidden, LiveFieldMarkers.NothingToSay((CoverageStatus)status, showConfirmed, flash));
 
     [Theory]
     [InlineData(920u)]

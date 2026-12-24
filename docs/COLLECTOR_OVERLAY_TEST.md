@@ -150,13 +150,12 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   world clock uses the known home, falling back to the death spot. Both clock and hover text count up,
   for example **died 2:15 ago**. With **Pending respawn only** on, expect death spots alone.
   Watch a qualifying respawn. Check the clock and ring clear, one **Confirmed locally** flash appears
-  and a teal check with **Nothing to do here, we know this place.** follows, also in the
-  tooltip and row. Repeat with enemy markers off. Only the flash
+  and then the label in the game goes. The tooltip and row say **Nothing to do here, we know this place.** With
+  **Show confirmed enemies too** on, a teal check with those words stays in the game. Repeat with enemy markers off. Only the flash
   should appear in the world. Check that unrelated enemies keep their own labels.
 - With a populated Bozja catalogue, check an occupied To confirm point uses an amber diamond and
-  **Kill it once and stay until it comes back.** A live Confirmed point should show
-  **Nothing to do here, we know this place.** without requiring
-  **Show confirmed enemies too**. Enable the Confirmed map filter to check its tooltip.
+  **Kill it once and stay until it comes back.** A live Confirmed point has no label in the game;
+  **Show confirmed enemies too** brings back **Nothing to do here, we know this place.** Enable the Confirmed map filter to check its tooltip.
 - With live recording paused and no catalogue, check that the counts clear and **scan paused** appears.
   Check an empty catalogue behaves like a missing one. Repeat the Eureka checks with catalogue rows.
 - Check that entering Castrum (616), the Dalriada (673 to 675), Delubrum (936 or 937) or the Arsenal

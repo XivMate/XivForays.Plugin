@@ -87,7 +87,8 @@ still shows nearby enemies and respawn clocks. The usual Eureka labels return wh
 Every place says one thing to do, on the map, in the game and in the window, in the same words as the site:
 **Nothing to do here, we know this place.** (teal check), **Kill it once and stay until it comes back.** (amber diamond, or a
 lavender question mark over a live enemy we have no place for yet) or **Walk by and look if it stands here.** (circle or question
-mark). Behind it stands when the enemy is up, where we know it: **Only at night.** or **Only in rain.** Without a catalogue, window rows show observations only and cannot be picked.
+mark). Behind it stands when the enemy is up, where we know it: **Only at night.** or **Only in rain.** In the game
+there is no label where there is nothing to do, unless **Show confirmed enemies too** is on in Advanced. Without a catalogue, window rows show observations only and cannot be picked.
 In the Bozjan Southern Front, Zadnor and the Occult Crescent, clocks without a spawn map show how long ago an enemy died,
 for example **died 2:15 ago**. In every supported field without a catalogue, the area map shows nearby enemies and the places
 where you saw enemies die. **Pending respawn only** hides live enemies. The status boxes apply to catalogue rows.

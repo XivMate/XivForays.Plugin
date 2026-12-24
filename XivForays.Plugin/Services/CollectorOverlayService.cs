@@ -1096,9 +1096,12 @@ internal sealed class CollectorOverlayService : IDisposable
                 OverlayConfirmation? local = null;
                 var status = point == null ? CoverageStatus.Unknown : session.StatusOf(point, out local);
                 var flash = local != null && now - local.AtMs <= OverlayRates.ConfirmFlashMs;
-                var confirmed = status == CoverageStatus.Confirmed;
                 var bozja = ForayZones.IsLiveCatalogueField(territory);
-                if (!bozja && confirmed && !features.ShowConfirmed && !flash)
+                if (bozja && !flash)
+                    status = point == null ? session.LiveOnlyNeedsData(enemy, out _) ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed :
+                        liveMarkers.TryGetNeed(point, out var need) ? need : LiveFieldMarkers.Need(status);
+                var confirmed = status == CoverageStatus.Confirmed;
+                if (LiveFieldMarkers.NothingToSay(status, features.ShowConfirmed, flash))
                 {
                     diagnostics.Filtered("confirmed hidden");
                     continue;
@@ -1109,16 +1112,8 @@ internal sealed class CollectorOverlayService : IDisposable
                     continue;
                 }
                 var text = flash ? "Confirmed locally" :
-                    point != null ? PlaceWords.Line(status, point.Condition, true) :
+                    point != null || bozja ? PlaceWords.Line(status, point?.Condition ?? "", true) :
                     UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId));
-                if (bozja && !flash)
-                {
-                    if (point != null)
-                        status = liveMarkers.TryGetNeed(point, out var need) ? need : LiveFieldMarkers.Need(status);
-                    else
-                        status = session.LiveOnlyNeedsData(enemy, out _) ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
-                    text = PlaceWords.Line(status, point?.Condition ?? "", true);
-                }
                 var colour = bozja || confirmed ? CoverageStatusMap.Colour(status) : NeedsDataColour;
                 if (Label(list, enemy.Position + new Vector3(0, 2.5f, 0), text, Colour(colour, alpha), scale,
                         bozja ? ShapeOf(status) : confirmed ? Shape.Check : Shape.Circle, false, point?.Key, enemy.Anchor))

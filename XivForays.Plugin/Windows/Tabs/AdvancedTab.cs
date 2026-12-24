@@ -82,7 +82,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
         released |= ImGui.IsItemDeactivatedAfterEdit();
 
         changed |= Box("Show confirmed enemies too##OverlayShowConfirmed", configuration.OverlayShowConfirmed, v => configuration.OverlayShowConfirmed = v,
-            "Also mark enemies whose spawn point is already Confirmed.");
+            "Also mark enemies in the game where there is nothing to do. The map shows those places with its own Confirmed box.");
 
         ImGui.SetNextItemWidth(200);
         var killSource = configuration.OverlayPackEveryoneNearby ? 1 : 0;
