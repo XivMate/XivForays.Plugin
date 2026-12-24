@@ -1,8 +1,10 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using Dalamud.Plugin.Services;
 using XivMate.DataGathering.Forays.Dalamud.Core;
-using XivMate.DataGathering.Forays.Dalamud.Services;
 using Xunit;
 
 namespace XivForays.Plugin.Tests;
@@ -39,66 +41,50 @@ public class PartyKeyTests
         var second = OwnCopy();
         Assert.NotSame(first, second);
         foreach (var at in new[] { Noon, Noon + 43_199 })
-            Assert.Equal(first.Invoke(null, [Party, 4, at]), second.Invoke(null, [Party, 4, at]));
-        Assert.Equal((object?)PartyKey.Of(Party, 4, Noon), first.Invoke(null, [Party, 4, Noon]));
-        // Nothing else can go in.
-        Assert.Equal([typeof(long), typeof(int), typeof(long)], first.GetParameters().Select(p => p.ParameterType));
+        {
+            var one = first.Invoke(null, [Party, 4, at]);
+            Assert.NotNull(one);
+            Assert.Equal(one, second.Invoke(null, [Party, 4, at]));
+        }
+        // Nothing but the party's number, its size and the time can go in: no character, home world, language, join moment or place.
+        Assert.Equal("partyId,members,unixSeconds", string.Join(",", first.GetParameters().Select(p => p.Name)));
     }
 
     private static MethodInfo OwnCopy()
     {
-        var context = new AssemblyLoadContext(null, isCollectible: false);
-        var copy = context.LoadFromAssemblyPath(typeof(PartyKey).Assembly.Location);
-        return copy.GetType(typeof(PartyKey).FullName!)!.GetMethod(nameof(PartyKey.Of))!;
+        var copy = new AssemblyLoadContext(null).LoadFromAssemblyPath(PluginFile());
+        return copy.GetType(typeof(PartyKey).FullName!, true)!.GetMethod(nameof(PartyKey.Of), BindingFlags.Public | BindingFlags.Static)!;
     }
 
-    // What the game hands over, on two PCs. Only the party's number and size may be read: the player's own character, home world,
-    // language, join moment and place in the list are all behind the other members of IPartyList, and reading any one of them
-    // throws here, which gives no number.
+    // What the plugin hands to that function, read from the built file: of the party only its number and size, and of the rest
+    // only the clock. Reading a member (its place, id, name or world) or anything about the own character shows up here.
     [Fact]
     public void NothingAboutThePlayerEntersTheNumber()
     {
-        var mine = FakeParty.Of(Party, 4);
-        var theirs = FakeParty.Of(Party, 4);
-        for (var tries = 0; ; tries++)
+        using var file = File.OpenRead(PluginFile());
+        using var pe = new PEReader(file);
+        var md = pe.GetMetadataReader();
+        var method = md.MethodDefinitions.Select(md.GetMethodDefinition).Single(m =>
+            md.GetString(m.Name) == "PartyKey" && md.GetString(md.GetTypeDefinition(m.GetDeclaringType()).Name) == "GameClock");
+        var code = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
+        var called = new List<string>();
+        for (var i = 0; i + 5 <= code.Length; i++)
         {
-            var before = DateTimeOffset.UtcNow.UtcDateTime.Date;
-            var one = GameClock.PartyKey(mine, 0);
-            var two = GameClock.PartyKey(theirs, 0);
-            if (DateTimeOffset.UtcNow.UtcDateTime.Date != before && tries == 0)
-                continue; // Midnight fell in between.
-            Assert.NotNull(one);
-            Assert.Equal(one, two);
-            break;
+            if (code[i] is not (0x28 or 0x6F)) // call, callvirt
+                continue;
+            var token = BitConverter.ToInt32(code, i + 1);
+            var row = token & 0xFFFFFF;
+            if (token >> 24 == 0x0A && row >= 1 && row <= md.GetTableRowCount(TableIndex.MemberRef))
+                called.Add(md.GetString(md.GetMemberReference(MetadataTokens.MemberReferenceHandle(row)).Name));
+            else if (token >> 24 == 0x06 && row >= 1 && row <= md.MethodDefinitions.Count)
+                called.Add(md.GetString(md.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(row)).Name));
         }
-        Assert.Equal(["get_Length", "get_PartyId"], ((FakeParty)mine).Read.Order().Distinct());
+        Assert.Equal(new[] { "Of", "ToUnixTimeMilliseconds", "get_HasValue", "get_Length", "get_PartyId", "get_UtcNow", "GetValueOrDefault" }
+            .Order(StringComparer.Ordinal), called.Where(n => n != ".ctor").Distinct().Order(StringComparer.Ordinal));
     }
 
-    public class FakeParty : DispatchProxy
-    {
-        private long id;
-        private int size;
-        public List<string> Read { get; } = [];
-
-        internal static IPartyList Of(long id, int size)
-        {
-            var party = Create<IPartyList, FakeParty>();
-            var fake = (FakeParty)(object)party;
-            (fake.id, fake.size) = (id, size);
-            return party;
-        }
-
-        protected override object? Invoke(MethodInfo? method, object?[]? args)
-        {
-            Read.Add(method!.Name);
-            return method.Name switch
-            {
-                "get_PartyId" => id,
-                "get_Length" => size,
-                _ => throw new InvalidOperationException(method.Name)
-            };
-        }
-    }
+    private static string PluginFile([CallerFilePath] string here = "") => Path.GetFullPath(
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "XivForays.Plugin", "bin", "x64", "Release", "XivForays.Plugin.dll"));
 
     // A server day ends at midnight UTC: the last second before it and the first after it give two numbers for one party.
     [Fact]
