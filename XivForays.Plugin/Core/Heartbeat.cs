@@ -16,7 +16,7 @@ internal static class Heartbeat
     public static bool IsDue(long nowMs, long lastSentMs) => lastSentMs == 0 || nowMs - lastSentMs >= IntervalMs;
 
     public static Observation Create(Observation context, Vector3 position, long? gameVersion = null,
-        bool? lootListening = null, ChatFilterCheck.Status filters = default, int? deathPackets = null) => new()
+        bool? lootListening = null, ChatFilterCheck.Status filters = default, int? deathPackets = null, int[]? awards = null) => new()
     {
         Kind = ObservationKind.RecordingActive,
         ObservedAtMs = context.ObservedAtMs,
@@ -40,6 +40,7 @@ internal static class Heartbeat
         LootSilent = filters.LootHidden is { } loot ? (loot ? 1 : 0) : null,
         DefeatSilent = filters.DefeatHidden is { } defeat ? (defeat ? 1 : 0) : null,
         DeathPackets = deathPackets,
+        Awards = awards,
         ZoneServerId = ZoneServer.For(context.TerritoryId)
     };
 }

@@ -330,6 +330,7 @@ internal sealed partial class ForaySignalModule(
                 var eureka = ForayZones.IsEureka(forayService.TerritoryId);
                 var occult = ForayZones.IsOccultCrescent(forayService.TerritoryId);
                 var itemRow = LogNotices.IsPacketLootRow(row) || occult && LogNotices.IsOccultPayRow(row);
+                actorDeath.Awards.Read(row, now);
                 if (loot.Record)
                 {
                     if (itemRow)
@@ -346,7 +347,12 @@ internal sealed partial class ForaySignalModule(
                             : linker.RevisePickup(forayService.VisitId, chatOrdinal, row, loot.ItemId, loot.Quantity, occult
                                 ? held => PacketLootRecords.StampOccultRow(held, row, checked((int)loot.ItemId), tick, ledger)
                                 : null)))
+                    {
                         LootCounters.RowAfterChatGone();
+                        // Its chat line's record has left already, without the row.
+                        if (AwardCheck.Counts(forayService.TerritoryId, 517, row))
+                            actorDeath.Awards.Sent(forayService.VisitId, true);
+                    }
                 }
                 if (itemRow && eureka)
                     NoteLootRowForInventory(loot.ItemId, now);
@@ -426,6 +432,7 @@ internal sealed partial class ForaySignalModule(
             else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { Record: true } loot)
             {
                 LootCounters.RowTaken();
+                actorDeath.Awards.Read(row, now);
                 PrepareExpScope();
                 Emit(BeginNotice(observations.GetContext(), now) with
                 {
@@ -797,7 +804,11 @@ internal sealed partial class ForaySignalModule(
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif
-        if (!observations.TryRecord(observation))
+        var taken = observations.TryRecord(observation);
+        if (observation is { Kind: ObservationKind.Loot, NoticeRow: { } awardRow } &&
+            AwardCheck.Counts(observation.TerritoryId, 517, awardRow))
+            actorDeath.Awards.Sent(observation.VisitId, taken);
+        if (!taken)
             return;
         if (observation.Kind == ObservationKind.SelfDefeat && ForayZones.IsBozjaField(observation.TerritoryId) &&
             ledger.PathState == PacketPath.On)
@@ -1282,7 +1293,8 @@ internal sealed partial class ForaySignalModule(
             {
                 lastHeartbeat = now;
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
-                    forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId)));
+                    forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
+                    actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now)));
             }
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))

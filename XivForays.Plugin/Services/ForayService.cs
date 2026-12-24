@@ -120,6 +120,9 @@ public sealed class ForayService : IDisposable
     /// </summary>
     internal bool IsReceiving() => !Standby && forayTerritory && IsContentEnabled(territoryId) && IsInTerritory() && MapMatchesTerritory();
 
+    /// <summary>Whether what the player is paid here belongs into the records at all, whatever the game shows at the moment.</summary>
+    internal bool WantsAwards => !Standby && forayTerritory && IsContentEnabled(territoryId);
+
     internal bool IsLoading => condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
 
     public bool IsInQuestRecordingTerritory()

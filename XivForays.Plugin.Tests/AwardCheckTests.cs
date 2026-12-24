@@ -1,0 +1,88 @@
+using System.Text.Json;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using Xunit;
+
+namespace XivForays.Plugin.Tests;
+
+/// <summary>Every own award ends as a record or as a counted reason.</summary>
+public sealed class AwardCheckTests
+{
+    private static readonly Guid Visit = Guid.NewGuid();
+    private readonly AwardCheck check = new();
+
+    private void Award(long ms, bool read = true, bool? taken = true, uint row = 1232)
+    {
+        check.Came(Visit, 1, row, ms);
+        if (read) check.Read(row, ms);
+        if (read && taken is { } sent) check.Sent(Visit, sent);
+    }
+
+    [Fact]
+    public void NothingIsSaidBeforeTheFirstAward() => Assert.Null(check.For(Visit, 1, 0));
+
+    // 24 Dec 2026: five awards of the same item, the third while the screen loaded.
+    [Fact]
+    public void AnAwardWhoseLineIsNotReadShowsAsLost()
+    {
+        Award(0);
+        Award(3_630);
+        Award(4_052, read: false);
+        Assert.Equal([3, 2, 0, 0], check.For(Visit, 1, 7_052)); // Could still come.
+        Award(8_921);
+        Award(12_881);
+        Assert.Equal([5, 4, 1, 0], check.For(Visit, 1, 13_000));
+        Assert.Equal([5, 4, 1, 0], check.For(Visit, 1, 60_000));
+    }
+
+    [Fact]
+    public void ARecordStillHeldAndOneNotTakenAreToldApart()
+    {
+        Award(0, taken: null);
+        Award(10, taken: false);
+        Assert.Equal([2, 0, 0, 1], check.For(Visit, 1, 20));
+        check.Sent(Visit, true);
+        Assert.Equal([2, 1, 0, 1], check.For(Visit, 1, 20));
+    }
+
+    [Fact]
+    public void TheSameRowTwiceNeedsTwoLines()
+    {
+        check.Came(Visit, 1, 1232, 0);
+        check.Came(Visit, 1, 1232, 400);
+        check.Read(1232, 405);
+        Assert.Equal([2, 0, 1, 0], check.For(Visit, 1, 5_000));
+    }
+
+    [Fact]
+    public void AnotherVisitOrASwitchedAreaStartsAnew()
+    {
+        Award(0);
+        Assert.Null(check.For(Visit, 2, 10));
+        check.Came(Visit, 2, 1232, 20);
+        check.Sent(Guid.NewGuid(), true); // A record of the visit before.
+        Assert.Equal([1, 0, 0, 0], check.For(Visit, 2, 30));
+        Assert.Null(check.For(Guid.NewGuid(), 1, 40));
+    }
+
+    [Theory]
+    [InlineData(ForayZones.Zadnor, 517u, 1232u, true)]
+    [InlineData(ForayZones.Zadnor, 517u, 4576u, true)]
+    [InlineData(ForayZones.EurekaPagos, 517u, 1233u, true)]
+    [InlineData(ForayZones.EurekaPagos, 517u, 4576u, false)]
+    [InlineData(ForayZones.SouthHorn, 517u, 4592u, true)]
+    [InlineData(ForayZones.Zadnor, 517u, 4592u, false)]
+    [InlineData(ForayZones.Zadnor, 517u, 557u, false)] // A defeat.
+    [InlineData(ForayZones.Zadnor, 6u, 1232u, false)]
+    public void OnlyAwardsThatMakeAPickupRecordCount(uint zone, uint category, uint row, bool counts) =>
+        Assert.Equal(counts, AwardCheck.Counts(zone, category, row));
+
+    [Fact]
+    public void TheHeartbeatCarriesTheCounts()
+    {
+        var beat = Heartbeat.Create(new Observation { TerritoryId = ForayZones.Zadnor }, default, awards: [5, 4, 1, 0]);
+        Assert.Equal("[5,4,1,0]", JsonSerializer.SerializeToElement(beat, ObservationJson.Options).GetProperty("awards").GetRawText());
+        Assert.False(JsonSerializer.SerializeToElement(Heartbeat.Create(new Observation(), default), ObservationJson.Options)
+            .TryGetProperty("awards", out _));
+    }
+}

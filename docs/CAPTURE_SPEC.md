@@ -98,6 +98,14 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 61 keeps rewards that come while the screen loads inside a zone, for example during a teleport. Kinds 9, 36 and 37 are
+then written as usual. Up to revision 60 such a reward left no record at all, and the pickup held at that moment and the first one after it
+had no packet fields (`packetPath`, `pktSeq`, `dropAnswer`). A kind 9 of such a moment has no `playerX`/`Y`/`Z` and no party distances, and outside
+the two Bozja fields `lootSource` 0. Chain, EXP and defeat lines of such a moment have no record of their own; the packet is in kind 37 (fact 1).
+Kind 14 carries `awards`: own item and currency awards of this visit (control 517, rows 1232 and 1233, 4576 in the Bozja fields, the Occult
+Crescent's pay rows) as [came, stored, line never read, record not taken]. The rest of the sum is still held, for a second or two. A rest that
+stays, or a number in the last two places, is a loss.
+
 Capture revision 60 narrows one certainty of 58 ([drop rule, step 6](#bozja-field-attribution)): while a member is away, an own
 item that came from another kill stands between a death and its award, so the award is answer 2 again. No field changes.
 
@@ -144,6 +152,7 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   off by the length of the stall, so use the middle value of several records.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
+- `awards` (kind 14): own awards of this visit and what became of them, see capture revision 61. Absent before the first one.
 - `deathPackets` (kind 14): enemy death packets that reached the plugin so far in this visit, whoever made the kill, counted
   before any is recorded. Absent when deaths are not being read. If as many kind 36 records of the visit arrived up to that
   heartbeat, none is missing, and only then does the absence of a death prove anything.

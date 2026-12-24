@@ -414,6 +414,12 @@ internal sealed record Observation
     /// <summary>Kind 14: enemy death packets seen so far in this visit (Core.DeathCount). Absent when deaths are not being read.</summary>
     public int? DeathPackets { get; init; }
 
+    /// <summary>
+    /// Kind 14: own item and currency awards of this visit (Core.AwardCheck): [came, stored, line never read, record not taken].
+    /// Absent before the first one.
+    /// </summary>
+    public int[]? Awards { get; init; }
+
     /// <summary>Kind 14: server number from the last permitted zone-in for this territory.</summary>
     public ushort? ZoneServerId { get; init; }
 

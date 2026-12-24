@@ -39,6 +39,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     public bool Installed => guard.Installed;
     private readonly DeathCount deaths = new();
     internal RaidFights Fights { get; } = new();
+    internal AwardCheck Awards { get; } = new();
     /// <summary>Enemy death packets seen in this visit. Null while the hook is not installed.</summary>
     public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
@@ -133,6 +134,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         }
         try
         {
+            if (AwardCheck.Counts(forays.TerritoryId, category, a1) && sharing() && forays.WantsAwards && OwnEntity() is > 0 and var me && me == entity)
+                Awards.Came(forays.VisitId, forays.RecordingVersion, a1, Environment.TickCount64);
             if (category == 6 && DeathPackets.IsBattleNpc(entity) && sharing() && forays.IsReceiving())
                 deaths.Seen(forays.VisitId);
             if (RaidFights.IsWin(category, a1, a2, a4) && ForayZones.IsRaid(forays.TerritoryId, forays.CurrentMapId) && sharing() &&
@@ -288,7 +291,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private (Guid Visit, uint Entity) own;
     private uint OwnEntity()
     {
-        if (Plugin.ObjectTable.LocalPlayer is { } player)
+        if (framework.IsInFrameworkUpdateThread && Plugin.ObjectTable.LocalPlayer is { } player)
             own = (forays.VisitId, player.EntityId);
         return own.Visit == forays.VisitId ? own.Entity : 0;
     }
