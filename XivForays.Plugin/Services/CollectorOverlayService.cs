@@ -77,7 +77,14 @@ internal sealed class CollectorOverlayService : IDisposable
     private readonly bool[] packApproximate = new bool[PackWatch.MaxPoints];
     private readonly bool[] packInRange = new bool[PackWatch.MaxPoints];
     private readonly SpawnLabels labels = new();
+#if XIVFORAYS_ROUTE
+    private readonly DropRolls drops = new();
+    private readonly DropRollsFolder dropFolder = new();
+    private readonly LiveFieldMarkers liveMarkers;
+    private bool dropsOn;
+#else
     private readonly LiveFieldMarkers liveMarkers = new();
+#endif
     private readonly OverlayDiagnostics diagnostics = new();
     private string mapEmptyReason = "preparing";
     private string emptyReason = "no candidates";
@@ -155,6 +162,8 @@ internal sealed class CollectorOverlayService : IDisposable
             deathRows[i] = new DeathRow();
 #if XIVFORAYS_ROUTE
         Route = new RouteOnMap(pluginInterface);
+        liveMarkers = new LiveFieldMarkers { Drops = drops };
+        session.OwnKill = (track, enemy) => drops.Own(track, enemy, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 #endif
     }
 
@@ -163,6 +172,20 @@ internal sealed class CollectorOverlayService : IDisposable
     internal RouteOnMap Route { get; }
 
     internal bool MapDisplayOn => features.Map;
+
+    // The loot rolls still needed to know an enemy's drops (docs/DROP_ROLLS.md).
+    internal string DropRollsAge => ticking && support == ZoneSupport.Supported
+        ? drops.Age(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), territory) : drops.Age(0, 0);
+
+    private string RollsLeft(uint enemy) => drops.Text(enemy);
+    private string WithRolls(string task, CoverageStatus status, uint enemy) => drops.Line(task, status, enemy);
+    private string BoxWithRolls(string text, uint enemy) => drops.Box(text, enemy);
+    private string CampBox(BozjaCamps.Camp camp) => camp.Tooltip(session, (point, line) => drops.Box(line, point.BnpcId).Replace("\n", "  "));
+#else
+    private static string RollsLeft(uint _) => "";
+    private static string WithRolls(string task, CoverageStatus _, uint enemy) => task;
+    private static string BoxWithRolls(string text, uint _) => text;
+    private string CampBox(BozjaCamps.Camp camp) => camp.Tooltip(session);
 #endif
 
     private enum ZoneSupport : byte
@@ -177,6 +200,9 @@ internal sealed class CollectorOverlayService : IDisposable
     public void ApplyConfig(Configuration.Configuration configuration)
     {
         features = configuration.OverlayFeatures;
+#if XIVFORAYS_ROUTE
+        dropsOn = configuration.OverlayDropRolls;
+#endif
         if (features.Enabled && !ticking)
         {
             ticking = true;
@@ -289,6 +315,10 @@ internal sealed class CollectorOverlayService : IDisposable
         UpdateScan();
         feed.Tick(now, support == ZoneSupport.Supported ? territory : 0u);
         session.SetSnapshot(feed.SnapshotForOverlay(now));
+#if XIVFORAYS_ROUTE
+        drops.Use(dropsOn && support == ZoneSupport.Supported ? dropFolder.Newest(territory, now) : null);
+        drops.Refresh(unixNow, dropsOn);
+#endif
         statusLine = support switch
         {
             ZoneSupport.NotAvailable => "Coverage not available for this zone.",
@@ -460,13 +490,26 @@ internal sealed class CollectorOverlayService : IDisposable
         }
 
         var display2 = features.DisplayYalms * features.DisplayYalms;
+        watchPoint = null;
+        var watchDistance = float.MaxValue;
+        rollPlaces.Clear();
         foreach (var point in snapshot.Points)
         {
             if (!point.CanGuide)
                 continue;
             var status = session.StatusOf(point, out _);
             if (status == CoverageStatus.Confirmed && !liveMarkers.TryGetNeed(point, out _))
+            {
+                // A known place of an enemy that needs rolls: only the nearest one of each enemy, so the list isn't full of it.
+                if (features.NearbyList && RollsLeft(point.BnpcId).Length > 0 && !session.Hides(point) &&
+                    conditions.Shows(features.ListSpawnsNow, point, point.Key == pinnedKey))
+                {
+                    var far = MathF.Sqrt((point.X - player.X) * (point.X - player.X) + (point.Z - player.Z) * (point.Z - player.Z));
+                    if (!rollPlaces.TryGetValue(point.BnpcId, out var have) || far < have.Distance)
+                        rollPlaces[point.BnpcId] = (point, far);
+                }
                 continue;
+            }
             var dx = point.X - player.X;
             var dz = point.Z - player.Z;
             var d2 = dx * dx + dz * dz;
@@ -474,7 +517,12 @@ internal sealed class CollectorOverlayService : IDisposable
             if (!picked && session.Hides(point))
                 continue;
             if (want > 0 && conditions.Shows(features.ListSpawnsNow, point, picked))
-                Insert(point, MathF.Sqrt(d2), want);
+            {
+                var away = MathF.Sqrt(d2);
+                Insert(point, away, want);
+                if (away < watchDistance || away == watchDistance && string.CompareOrdinal(point.Key, watchPoint?.Key) < 0)
+                    (watchPoint, watchDistance) = (point, away);
+            }
             if (features.EmptyPoints && emptyCount < MaxEmpty && !session.IsOccupied(point))
             {
                 var skip = OverlayDiagnostics.EmptyGate(d2 <= display2, point.HeightKnown,
@@ -491,6 +539,9 @@ internal sealed class CollectorOverlayService : IDisposable
             }
         }
 
+        foreach (var (point, away) in rollPlaces.Values)
+            Insert(point, away, want);
+
         for (var i = 0; i < want && features.NearbyList; i++)
         {
             if (nearest[i] is not { } point)
@@ -499,6 +550,10 @@ internal sealed class CollectorOverlayService : IDisposable
             Fill(row, point, nearestDistance[i]);
         }
     }
+
+    // The nearest place that itself needs something: what the rings and the advice are about when nothing is picked.
+    private CoveragePoint? watchPoint;
+    private readonly Dictionary<uint, (CoveragePoint Point, float Distance)> rollPlaces = new();
 
     private void Insert(CoveragePoint point, float distance, int want)
     {
@@ -527,7 +582,8 @@ internal sealed class CollectorOverlayService : IDisposable
         row.PinnedName = "> " + row.Name;
         var live = liveMarkers.TryGetNeed(point, out var need);
         var extra = PlaceWords.Extra(point);
-        row.Status = PlaceWords.Do(live ? need : status, live || session.IsOccupied(point)) + (extra.Length > 0 ? " (" + extra + ")" : "");
+        row.Status = WithRolls(PlaceWords.Do(live ? need : status, live || session.IsOccupied(point)) + (extra.Length > 0 ? " (" + extra + ")" : ""),
+            live ? need : status, point.BnpcId);
         row.Colour = CoverageStatusMap.Colour(live ? need : status);
         row.Distance = distance.ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(point.X - player.X, point.Z - player.Z);
         row.Condition = PlaceWords.When(point.Condition);
@@ -592,7 +648,7 @@ internal sealed class CollectorOverlayService : IDisposable
 
         if (point == null && death?.Key != null && session.Snapshot?.ByKey.TryGetValue(death.Key, out var byDeath) == true && byDeath.CanGuide)
             point = byDeath;
-        if (point == null && death == null && nearest[0] != null && session.Snapshot?.ByKey.TryGetValue(nearest[0]!.Key, out var first) == true)
+        if (point == null && death == null && watchPoint != null && session.Snapshot?.ByKey.TryGetValue(watchPoint.Key, out var first) == true)
             point = first;
         if (point == null && death == null)
             return;
@@ -612,6 +668,8 @@ internal sealed class CollectorOverlayService : IDisposable
             status = need;
             label = PlaceWords.Line(need, point.Condition, true);
         }
+        if (point != null)
+            label = WithRolls(label, status, point.BnpcId);
         selected = new Target(true, point?.Key, anchor, heightKnown,
             NameOf(point?.Name ?? death?.Name ?? "", point?.BnpcId ?? 0) + (pinnedKey != null && point?.Key == pinnedKey ? " (pinned)" : ""),
             label,
@@ -1102,7 +1160,8 @@ internal sealed class CollectorOverlayService : IDisposable
                     status = point == null ? session.LiveOnlyNeedsData(enemy, out _) ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed :
                         liveMarkers.TryGetNeed(point, out var need) ? need : LiveFieldMarkers.Need(status);
                 var confirmed = status == CoverageStatus.Confirmed;
-                if (LiveFieldMarkers.NothingToSay(status, features.ShowConfirmed, flash))
+                var rolls = flash ? "" : RollsLeft(enemy.BnpcId);
+                if (rolls.Length == 0 && LiveFieldMarkers.NothingToSay(status, features.ShowConfirmed, flash))
                 {
                     diagnostics.Filtered("confirmed hidden");
                     continue;
@@ -1115,6 +1174,12 @@ internal sealed class CollectorOverlayService : IDisposable
                 var text = flash ? "Confirmed locally" :
                     point != null || bozja ? PlaceWords.Line(status, point?.Condition ?? "", true) :
                     UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId));
+                if (rolls.Length > 0)
+                {
+                    text = WithRolls(text, status, enemy.BnpcId);
+                    if (confirmed) // The place is known, but the enemy needs kills: not a check mark.
+                        (status, confirmed) = (CoverageStatus.ToConfirm, false);
+                }
                 var colour = bozja || confirmed ? CoverageStatusMap.Colour(status) : NeedsDataColour;
                 if (Label(list, enemy.Position + new Vector3(0, 2.5f, 0), text, Colour(colour, alpha), scale,
                         bozja ? ShapeOf(status) : confirmed ? Shape.Check : Shape.Circle, false, point?.Key, enemy.Anchor))
@@ -1537,7 +1602,7 @@ internal sealed class CollectorOverlayService : IDisposable
                 mapHoverIndex = hovered;
                 mapHoverCamp = hoveredCamp;
                 mapHoverTick = tickNow;
-                mapHoverText = hoveredCamp?.Tooltip(session) ?? MapTooltip(mapPoints[hovered]);
+                mapHoverText = hoveredCamp != null ? CampBox(hoveredCamp) : MapTooltip(mapPoints[hovered]);
             }
 
             ImGui.BeginTooltip();
@@ -1704,6 +1769,7 @@ internal sealed class CollectorOverlayService : IDisposable
         var live = liveMarkers.TryGetNeed(point, out var need);
         var text = PlaceWords.Tooltip(NameOf(point.Name, point.BnpcId), session.LevelText(point), point,
             live ? need : marker.Status, live || session.IsOccupied(point));
+        text = BoxWithRolls(text, point.BnpcId);
         if (marker.Pending && pendingTimers.TryGetValue(point.Key, out var timer))
             text += "\nRespawn " + timer;
         if (marker.Picked)

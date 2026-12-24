@@ -13,8 +13,9 @@ namespace XivForays.Plugin.Tests;
 public class NoFilesTests
 {
 #if XIVFORAYS_ROUTE
-    // The maintainer's walk on the map: reads the walks, keeps the name of their folder. Not in the friends build.
-    private static string[] Route => ["RouteOnMap"];
+    // The maintainer's walk on the map: reads the walks, keeps the name of their folder. DropRollsFolder only reads.
+    // Not in the friends build.
+    private static string[] Route => ["DropRollsFolder", "RouteOnMap"];
 #else
     private static string[] Route => [];
 #endif
@@ -37,7 +38,7 @@ public class NoFilesTests
     public void NothingInThePluginCanWriteAFileBesidesTheSettings()
     {
         var (touching, savesSettings) = Scan(PluginPath());
-        Assert.Equal(MayTouchFiles, touching.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(MayTouchFiles.Order(StringComparer.Ordinal), touching.Keys.Order(StringComparer.Ordinal));
         foreach (var type in FilesHere) // proof that the scan finds a writer when there is one
             Assert.Contains(touching[type], m => m is "File.AppendAllText" or "FileStream..ctor");
         // The only libraries in the package.

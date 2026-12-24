@@ -49,6 +49,15 @@ internal sealed class LiveFieldMarkers
     internal static bool NothingToSay(CoverageStatus status, bool showConfirmed, bool flash) =>
         status == CoverageStatus.Confirmed && !showConfirmed && !flash;
 
+#if XIVFORAYS_ROUTE
+    internal DropRolls? Drops { get; init; }
+    private string RollsLeft(uint enemy) => Drops?.Text(enemy) ?? "";
+    private string WithRolls(string task, CoverageStatus status, uint enemy) => Drops?.Line(task, status, enemy) ?? task;
+#else
+    private static string RollsLeft(uint _) => "";
+    private static string WithRolls(string task, CoverageStatus _, uint enemy) => task;
+#endif
+
     internal readonly record struct LiveRow(string Text, CoverageStatus Status, float Distance2);
     public readonly List<LiveRow> Nearby = new(OverlayRates.MaxListRows + 1);
     internal readonly record struct Marker(Vector3 Position, string Text, Kind Type, float Distance2, bool Hollow = false);
@@ -100,11 +109,11 @@ internal sealed class LiveFieldMarkers
             var flash = last?.TrackId == enemy.TrackId ? last : local?.TrackId == enemy.TrackId ? local : null;
             var flashing = flash != null && now - flash.AtMs < OverlayRates.ConfirmFlashMs;
             var status = needsSpawn ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
-            if (world && features.EnemyMarkers && NothingToSay(status, features.ShowConfirmed, flashing))
+            if (world && features.EnemyMarkers && NothingToSay(status, features.ShowConfirmed, flashing) && RollsLeft(enemy.BnpcId).Length == 0)
                 WorldReason = "confirmed hidden";
             else if (world && (flashing || features.EnemyMarkers))
             {
-                var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : PlaceWords.Do(status, true);
+                var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : WithRolls(PlaceWords.Do(status, true), status, enemy.BnpcId);
                 if (enemy.Caption.Length > 0)
                     text = enemy.Caption + "\n" + text;
                 World.Add(new(enemy.Position, text, flashing ? Kind.Flash : needsSpawn ? Kind.Spawn : Kind.Known, distance2));
@@ -113,7 +122,7 @@ internal sealed class LiveFieldMarkers
             else
                 WorldReason = "enemy markers off";
 
-            var detail = PlaceWords.Do(status, true);
+            var detail = WithRolls(PlaceWords.Do(status, true), status, enemy.BnpcId);
             if (!unmatchedMapOnly && features.NearbyList)
             {
                 var at = Nearby.Count;

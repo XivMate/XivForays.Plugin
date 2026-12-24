@@ -59,7 +59,7 @@ internal sealed class BozjaCamps
             Number = Count.ToString(CultureInfo.InvariantCulture);
         }
 
-        public string Tooltip(CollectorSession session)
+        public string Tooltip(CollectorSession session, Func<CoveragePoint, string, string>? words = null)
         {
             var text = new StringBuilder();
             for (var i = 0; i < Math.Min(Count, MaxLines); i++)
@@ -73,7 +73,8 @@ internal sealed class BozjaCamps
                     text.Append("  ").Append(level);
                 if (point.Area)
                     text.Append(point.AreaSize is > 0 ? $"  ({point.AreaSize:0.#} y area)" : "  (area)");
-                text.Append("  ").Append(PlaceWords.Line(point.Status, point.Condition));
+                var line = PlaceWords.Line(point.Status, point.Condition);
+                text.Append("  ").Append(words == null ? line : words(point, line));
             }
             if (Count > MaxLines)
                 text.AppendLine().Append("and ").Append(Count - MaxLines).Append(" more");

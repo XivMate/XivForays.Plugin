@@ -101,6 +101,11 @@ public partial class Configuration
         return $"On for {Names(true)}. Off for {Names(false)}. Press it to turn it on for all three.";
     }
 
+#if XIVFORAYS_ROUTE
+    /// <summary>"212 of 300 rolls" at an enemy whose drops need more kills (docs/DROP_ROLLS.md). Not in a published build.</summary>
+    public bool OverlayDropRolls { get; set; } = true;
+#endif
+
     /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
     public bool OverlayEventEnemies { get; set; } = false;
 

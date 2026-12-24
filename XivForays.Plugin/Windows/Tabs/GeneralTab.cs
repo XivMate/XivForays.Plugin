@@ -91,6 +91,14 @@ internal class GeneralTab(
         ImGui.Separator();
         ImGui.TextUnformatted("Collector overlay");
         var changed = DrawOnlyUpNow(configuration);
+#if XIVFORAYS_ROUTE
+        changed |= Box("Show kills needed for drops##OverlayDropRolls", configuration.OverlayDropRolls,
+            v => configuration.OverlayDropRolls = v,
+            "How much is still missing to know an enemy's drops, for example \"212 of 300 rolls\": at the enemy in the game, in the box " +
+            "on the map and in the window. One kill is one roll for each of us with the plugin. When it is enough the line is gone.");
+        if (configuration.OverlayDropRolls)
+            ImGui.TextDisabled(collectorOverlay.DropRollsAge);
+#endif
         changed |= Box("Enable Collector Game Overlay##OverlayGameEnabled", configuration.OverlayGameEnabled,
             v => configuration.OverlayGameEnabled = v, "Show markers in the game. Live enemy updates need Crowdsource data and recording for this area.");
         if (configuration.OverlayGameEnabled)
