@@ -387,6 +387,19 @@ public class CollectorOverlayTests
     }
 
     [Fact]
+    public void ASpawnTheServerCannotUseLeavesThePlaceOpen()
+    {
+        var session = new CollectorSession();
+        session.SetSnapshot(Snapshot(Point("spot", 8000, 0, 100, 200)));
+        session.BeginScan(0, Vector3.Zero);
+        var confirmation = session.Evidence(Appeared(Guid.NewGuid(), layout: 0, seenSpawning: true));
+        Assert.Equal("spot", confirmation!.Key);
+        Assert.True(confirmation.NoLayout);
+        Assert.Equal(CoverageStatus.ToConfirm, session.StatusOf(session.Snapshot!.ByKey["spot"], out var local));
+        Assert.Same(confirmation, local); // the flash still says it was watched
+    }
+
+    [Fact]
     public void ACleanSpawnFarFromAnyRowIsAProvisionalPoint()
     {
         var session = new CollectorSession();

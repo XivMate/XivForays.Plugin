@@ -515,7 +515,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     public CoverageStatus StatusOf(CoveragePoint point, out OverlayConfirmation? local)
     {
         if (LocalOverrides && point.Status != CoverageStatus.Confirmed && confirmations.TryGetValue(point.Key, out local))
-            return CoverageStatus.Confirmed;
+            // The server drops a sighting without a layout id: the site would never call this place known.
+            return local.NoLayout ? point.Status : CoverageStatus.Confirmed;
         local = null;
         return point.Status;
     }
