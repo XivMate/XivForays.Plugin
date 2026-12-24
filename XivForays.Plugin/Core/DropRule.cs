@@ -9,6 +9,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// scorer: change neither alone. It reads only deaths and rewards, their packet order and time, the killer and whether a
 /// party member was away. The item gives the sort only and never chooses between kills.
 /// Capture revision 49 adds one certainty to step 6 and changes no other answer: an award straight behind its death.
+/// Capture revision 58 lets one death pay two different items straight behind it if the table lists both for that enemy.
 /// </summary>
 internal static class DropRule
 {
@@ -80,6 +81,11 @@ internal static class DropRule
         List<int> Paid(int death) => paid.TryGetValue(death, out var list) ? list : paid[death] = [];
         var links = new int?[events.Length];
         var answers = new Answer?[events.Length];
+        // Every earlier one still has its link, no item comes twice, and the table lists each of them for this enemy.
+        bool Together(int death, int[] earlier, int item) =>
+            earlier.All(j => links[j] == death && events[j].Item != events[item].Item) &&
+            earlier.Append(item).All(i => Within(death, i, DirectUs) &&
+                table.Check(events[death].Enemy, events[i].Item) == LinkRule.TableVerdict.Agrees);
         var loose = new List<int>();
         int? front = null;
         long lastUs = 0;
@@ -118,9 +124,12 @@ internal static class DropRule
             // 3c. An own kill that always pays still waits for its fragment.
             var owed = sort == Sort.Fragment && Enumerable.Range(0, death).Skip(death - LookBack).Any(j =>
                 events[j].IsDeath && events[j].Own && Always(j) && Within(j, i, LateUs) && Paid(j).All(k => Of(k) != Sort.Fragment));
-            if (same.Length != 0 || twin || owed) answers[i] = Answer.Open;
+            // 3d. Two different items right behind one death are both its own when this enemy is listed with both. The same
+            // item twice, a later one or one the table does not list for it can be another kill's: all stay open.
+            var open = twin || owed || same.Length != 0 && !Together(death, same, i);
+            if (open) answers[i] = Answer.Open;
             else links[i] = death;
-            foreach (var j in same)
+            foreach (var j in open ? same : [])
             {
                 answers[j] = Answer.Open;
                 links[j] = null;
@@ -147,12 +156,15 @@ internal static class DropRule
             return new(answers[target]!.Value, null);
         // 6. Sure or likely.
         bool Proof(int i) => links[i] == owner && Of(i) == Sort.Fragment && Always(owner);
-        // Nothing between: no other death, no other item block of anybody, no event end.
+        // Nothing between: no other death, no other item block of anybody, no event end. Items of step 3d count as one block.
         bool Direct()
         {
-            var at = Array.FindIndex(all, e => e.Seq == awardSeq);
+            var end = Array.FindIndex(all, e => e.Seq == awardSeq);
+            var at = end;
+            while (at > 0 && all[at - 1] is { IsDeath: false, Own: true } earlier && SortOf(earlier.Item) != Sort.None &&
+                   (SortOf(earlier.Item) == Sort.Memory) == (Of(target) == Sort.Memory)) at--;
             return !eventBetween && at > 0 && all[at - 1] is { IsDeath: true, Hit: true } death && death.Seq == events[owner].Seq &&
-                   all[at].TickUs - death.TickUs is >= 0 and <= DirectUs;
+                   all[end].TickUs - death.TickUs is >= 0 and <= DirectUs;
         }
         var sure = !memberAway || Proof(target) || Direct() ||
             Of(target) == Sort.Memory && Enumerable.Range(owner, target - owner).Any(Proof);

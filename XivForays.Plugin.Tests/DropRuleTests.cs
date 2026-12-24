@@ -69,6 +69,52 @@ public sealed class DropRuleTests
         Open(3, run);
     }
 
+    // Capture revision 58. Recorded Dec 2026: one of each, less than 0.5 ms behind the death.
+    private const uint Payer = 12921, One = 33769, Two = 33770;
+
+    [Fact]
+    public void Step3dTwoDifferentItemsRightBehindOneDeathAreBothItsOwn()
+    {
+        DropRule.Entry[] run = [Death(1, 0, Payer), Reward(2, 136, One), Reward(3, 191, Two)];
+        Linked(1, 2, run);
+        Linked(1, 3, run);
+        // A pull: each death with its own items.
+        DropRule.Entry[] pull = [.. run, Death(4, 300, Payer, own: false), Reward(5, 400, Two), Reward(6, 450, One), Death(7, 600, Payer), Reward(8, 700, One)];
+        Linked(1, 3, pull);
+        Linked(4, 5, pull);
+        Linked(4, 6, pull);
+        Linked(7, 8, pull);
+        // While a member is away both are certain only for an enemy that was hit, with nobody's item between.
+        DropRule.Entry[] away = [HitDeath(1, 0, Payer), Reward(2, 136, One), Reward(3, 191, Two)];
+        Check(DropRule.Answer.Linked, 1, 2, true, away);
+        Check(DropRule.Answer.Linked, 1, 3, true, away);
+        Check(DropRule.Answer.Likely, 1, 3, true, run);
+        Check(DropRule.Answer.Likely, 1, 4, true, HitDeath(1, 0, Payer), Reward(2, 136, One), Reward(3, 150, 12345, own: false), Reward(4, 191, Two));
+    }
+
+    [Fact]
+    public void Step3dNeverGuesses()
+    {
+        void Both(params DropRule.Entry[] run)
+        {
+            foreach (var reward in run.Where(e => !e.IsDeath)) Open(reward.Seq, run);
+        }
+        // The same item twice, also with a different one before, between or behind it.
+        Both(Death(1, 0, Payer), Reward(2, 100, One), Reward(3, 150, One));
+        Both(Death(1, 0, Payer), Reward(2, 100, One), Reward(3, 150, Two), Reward(4, 200, One));
+        Both(Death(1, 0, Payer), Reward(2, 100, One), Reward(3, 150, One), Reward(4, 200, Two));
+        Both(Death(1, 0, Payer), Reward(2, 100, Two), Reward(3, 150, One), Reward(4, 200, One));
+        // An enemy that is not listed, or not with both: one can be from a kill nobody saw.
+        Both(Death(1, 0, null), Reward(2, 100, One), Reward(3, 150, Two));
+        Both(Death(1, 0, Tormentor), Reward(2, 100, Awakening), Reward(3, 150, Skill));
+        Both(Death(1, 0, Payer), Reward(2, 100, One), Reward(3, 150, Skill));
+        // Too late for one payout.
+        Both(Death(1, 0, Payer), Reward(2, 100, One), Reward(3, 2_001, Two));
+        // Two deaths together, or an own kill still owed its item.
+        Both(Death(1, 0, Payer), Death(2, 100, Payer), Reward(3, 200, One), Reward(4, 250, Two));
+        Both(Death(1, 0, Sprite), Death(2, 50_000, Payer), Reward(3, 50_100, One), Reward(4, 50_150, Two));
+    }
+
     [Fact]
     public void Step3bTwoDeathsTogetherStayOpenUnlessARewardOrSortSeparatesThem()
     {
@@ -170,6 +216,36 @@ public sealed class DropRuleTests
 
     private const uint Front = 920, Local = 16, Partner = 17, Outsider = 0x10000099, Nobody = 0xE0000000;
     private static readonly Guid Visit = new(1, 0, 0, new byte[8]);
+
+    [Fact]
+    public void ThePluginSendsBothItemsOfOneKillWithTheSameKill()
+    {
+        var cache = new SeenEnemyCache();
+        cache.Reset(Visit);
+        cache.Remember(0x40000001, Payer, 1, new Guid(7, 0, 0, new byte[8]));
+        var party = new BozjaParty(Local, 2, [Local, Partner]);
+        var sent = new List<Observation>();
+        var route = new BozjaPickups(o => sent.Add(PacketStamp.AtEnqueue(o, PacketPath.On, PacketPathWhy.None)),
+            fieldParty: () => party, seenActor: cache.SeenActor, ownerOf: _ => null);
+        const long death = 3_000_000;
+        route.Follow(Visit, 1, 1_000_000);
+        for (var us = 1_100_000L; us <= death; us += 100_000) route.Drain(us);
+        route.Packet(Visit, 975, 1, 10, death, 0x40000001, 6, Local, Local, 0, null, HitProof.Killer);
+        route.Packet(Visit, 975, 1, 11, death + 136, Local, 517, 1232, One, 0);
+        route.Packet(Visit, 975, 1, 12, death + 191, Local, 517, 1232, Two, 0);
+        foreach (var item in new[] { One, Two })
+            route.TakeRow(new Observation { Kind = ObservationKind.Loot, VisitId = Visit, TerritoryId = 975, PartyTotal = 2, PartyWithin30 = 1 },
+                1232, item, 1, death + 4_000, party: party);
+        for (var us = death + 100_000; us <= death + 2_000_000; us += 100_000) route.Drain(us);
+        Assert.Equal([One, Two], sent.Select(o => o.GameId!.Value));
+        Assert.All(sent, o =>
+        {
+            Assert.Equal((byte)LootSource.Enemy, o.LootSource);
+            Assert.Equal(10, o.PktOwnerSeq);
+            Assert.Equal((byte)DropRule.Answer.Linked, o.DropAnswer);
+        });
+        Assert.Equal(sent[0].DefeatTrackId, sent[1].DefeatTrackId);
+    }
 
     private static Observation Pickup(uint item, uint enemy, uint killer = Local, long gap = 300, byte? total = 2,
         byte? near = 1, uint zone = Front, bool seen = true, uint[]? quests = null, PacketPath path = PacketPath.On,

@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 58 changes one link rule: one death in the Southern Front or Zadnor can own two different items
+([drop rule, step 3](#bozja-field-attribution)). No field changes. Both items name the same death in `pktOwnerSeq`.
+
 Capture revision 57 changes three details of 56. A number of 0x10000000 or more in a kind 23 line could be an actor's and becomes
 -1, as in kind 37. A loading screen writes no path record. Counts of one visit never include messages of another. Reading the
 game's texts for kind 33 is also tried again after a failure (after 1, 2, 4 and up to 30 minutes), with one warning in the log.
@@ -1134,13 +1137,16 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   3. Answer 3 instead if that death already has a fragment or cluster (for a memory: a memory), which opens both awards. Also
      if another death that could pay came at most 12 ms before with no award between, or for a fragment while an own
      kill of an always-paying type from the last 100 ms still has none.
+     From revision 58 different items keep their link to one death when each came at most 2 ms after it, none comes twice and
+     the drop table lists each of them for that enemy. In December 2026 every pair recorded was one of each, less than 0.5 ms
+     after the death. Up to revision 57 both are answer 3, with that death in `pktOrderDeathSeq`, so processing can restore them.
   4. An award not placed by step 2 looks back 100 ms at deaths not yet paid that sort. A fragment goes to the recorder's own
      always-paying kill if that is the only one and it is the only loose fragment in its 100 ms. Otherwise answer 3.
   5. No such death: answer 4, a kill out of sight.
   6. Unless `partyWithin30` accounts for every other member, a placed award is only answer 2 when the kill might have paid nothing: a cluster, a
      fragment of a type outside the always-paying list, or a memory without a sure fragment. Unknown party numbers count as away.
      From revision 49 an award straight behind its death is answer 1 there too: at most 2 ms after it, no other death, award or
-     event end between, and the player or the party hit or killed that enemy (`hitProof` 1 to 3). Steps 1 to 5 are unchanged.
+     event end between, and the player or the party hit or killed that enemy (`hitProof` 1 to 3). Items that share a death under step 3 count as one block.
      In the captures since 25 Nov 2026, 832 fragments and clusters came that close behind a death, and the drop table spoke against
      none. A later award stays answer 2: nothing in the packets tells it from one of a kill out of sight (one came 59 ms behind another kill).
   - `dropAnswer`: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Absent when the packet evidence is
@@ -1275,7 +1281,7 @@ New nullable fields, omitted when absent:
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first. In Eureka from revision 50, verdict 1 can come with several candidates. |
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
 | `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
-| `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. |
+| `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. From revision 58 two different items right behind one death can both be 1. |
 | `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
 | `cofferProof`, `cofferCandidates` | Kind 9, Occult Crescent, from revision 48: why a coffer was named (1, 2) or not (3 to 8), and the coffers it can have been when the source stays open. |
 | `pktCandidateTicksUs`, `pktFateSeqs` | Candidate death hook-entry ticks in microseconds, in exactly the order of `pktCandidates`; capture sequences of FATE packets in the ownership window. These are numbers and capture keys, never runtime entities |
