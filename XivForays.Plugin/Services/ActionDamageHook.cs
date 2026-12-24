@@ -56,11 +56,13 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         this.sharing = sharing;
         this.log = log;
         this.interop = interop;
+        recount = zones.Recount;
         zones.Count(() => (hook is { IsDisposed: false, IsEnabled: true } ? 1 : 0, frameJob ? 1 : 0));
         takeOut = zones.Add(ZonePart.ActionHits, TurnOn, TurnOff);
     }
 
     private bool frameJob;
+    private readonly Action recount;
 
     private void TurnOn()
     {
@@ -130,6 +132,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
 #if !XIVFORAYS_DEV
             intercept = false;
             try { hook?.Disable(); } catch (Exception) { Warn("Action damage hook disable failed."); }
+            recount();
 #endif
         }
         if (!Installed || autoOff) return;

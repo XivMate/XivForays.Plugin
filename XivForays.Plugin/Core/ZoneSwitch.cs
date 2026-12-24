@@ -110,6 +110,12 @@ internal sealed class ZoneSwitch(Func<long> clock, Action<string> warn, Action<s
         lock (gate) counts.Add(read);
     }
 
+    /// <summary>An owner switched one of its own hooks off by itself: the next call says the numbers again.</summary>
+    public void Recount()
+    {
+        lock (gate) changed = true;
+    }
+
     /// <summary>
     /// Adds a part, on at once where it belongs. The answer takes it out again. Jobs and listeners are what this part has on
     /// while it is on, for the log line.

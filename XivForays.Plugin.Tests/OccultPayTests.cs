@@ -21,6 +21,7 @@ public sealed partial class OccultPayTests
         public readonly DropLinker Linker = new();
         public readonly FateRewardTracker Tracker = new();
         public readonly List<Observation> Sent = [];
+        public readonly CofferWait Waits = new();
         private readonly uint zone;
         private long seq, ordinal;
         public ulong? Coffer { get; init; }
@@ -93,10 +94,14 @@ public sealed partial class OccultPayTests
                     Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity
                 }, row, (int)loot.ItemId, us, Ledger);
                 record = PacketLootRecords.StampOccultCoffer(record, InReach, Linker.HasOwnDefeatCandidate(record));
-                record = PacketLootRecords.StampPotCoffer(record, Ledger,
-                    entity => Objects.TryGetValue(entity, out var id) ? id : entity == Coffer && CofferBase != 0 ? CofferBase : null);
-                record = PacketLootRecords.StampFieldCoffer(record, InReach, Ledger);
-                Linker.Loot(record, FateCandidate, Send);
+                uint? BaseOf(uint entity) => Objects.TryGetValue(entity, out var id) ? id
+                    : entity == Coffer && CofferBase != 0 ? CofferBase : null;
+                var reach = InReach;
+                void Answer(Observation pot) =>
+                    Linker.Loot(PacketLootRecords.StampFieldCoffer(pot, reach, Ledger), FateCandidate, Send);
+                var atRow = PacketLootRecords.StampPotCoffer(record, Ledger, BaseOf);
+                if (!Waits.Hold(record, atRow, Ledger, BaseOf, us, Answer))
+                    Answer(atRow);
             }
             else if (read is { ChatOrdinal: { } chat } late)
                 Assert.True(Linker.RevisePickup(Visit, chat, row, late.ItemId, late.Quantity,
@@ -123,6 +128,7 @@ public sealed partial class OccultPayTests
 
         public Observation[] Finish(long us)
         {
+            Waits.Tick(us + PacketLedger.UseUs, Visit, Ledger);
             Linker.Tick(us / 1000 + OccultRewards.EncounterSpanMs + 1, (d, _, _, _) => d, Send);
             return Sent.Where(o => o.Kind == ObservationKind.Loot).ToArray();
         }

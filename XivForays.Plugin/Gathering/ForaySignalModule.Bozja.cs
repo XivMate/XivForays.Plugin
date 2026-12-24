@@ -173,7 +173,7 @@ internal sealed partial class ForaySignalModule
         PrepareExpScope();
         bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tickUs);
         LootCounters.RowTaken();
-        actorDeath.Awards.Read(row, mono);
+        actorDeath.Awards.Read(forayService.VisitId, forayService.RecordingVersion, row, mono);
         var record = PacketLootRecords.StampChallenge(BozjaRecord(itemId, quantity, row, mono), tickUs, ledger);
         if (ForayZones.IsRaid(record.TerritoryId, record.MapId) && !forayService.IsLoading && objects.LocalPlayer is { } player)
             record = record with

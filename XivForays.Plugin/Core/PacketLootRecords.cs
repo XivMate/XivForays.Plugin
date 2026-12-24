@@ -58,6 +58,59 @@ internal readonly record struct CoffersInReach(ulong[]? Ids, bool StrangerBeside
         StrangerBeside ? CofferProof.Stranger : CofferProof.OnlyOne;
 }
 
+/// <summary>
+/// The items of a pot or carrot coffer whose opening no use message has named yet: the message can come just after the opening
+/// (recorded: 77.5 ms). They wait until it is there or <see cref="PacketLedger.UseUs"/> have passed, and are answered at once
+/// when the visit ends or the plugin closes. Sharing off drops them with everything else that is held.
+/// </summary>
+internal sealed class CofferWait
+{
+    private const int Capacity = 64;
+
+    private sealed record Held(Observation Row, Observation AtRow, uint BaseId, long UntilUs, Action<Observation> Answer);
+
+    private readonly List<Held> held = [];
+
+    public int Count => held.Count;
+
+    /// <param name="row">The pickup before <see cref="PacketLootRecords.StampPotCoffer"/>.</param>
+    /// <param name="atRow">What that gave at the row. It stays the answer if the packets are gone later.</param>
+    /// <returns>True when it waits: <paramref name="answer"/> is then called later, once.</returns>
+    public bool Hold(Observation row, Observation atRow, PacketLedger ledger, Func<uint, uint?> baseOf, long nowUs,
+        Action<Observation> answer)
+    {
+        if (atRow.CofferProof != (byte)CofferProof.NotSeen || held.Count >= Capacity || row.PktSeq is not { } seq ||
+            ledger.CofferBlockOf(seq) is not { Own: null } block || nowUs > block.TickUs + PacketLedger.UseUs ||
+            baseOf(block.Entity) is not { } id || FieldworkRows.EventCofferGrade(id) == null)
+            return false;
+        held.Add(new Held(row, atRow, id, block.TickUs + PacketLedger.UseUs, answer));
+        return true;
+    }
+
+    /// <summary>Answers what has its use message, has waited long enough or belongs to another visit.</summary>
+    public void Tick(long nowUs, Guid visit, PacketLedger ledger) => Release(ledger, h =>
+        h.Row.VisitId != visit || nowUs > h.UntilUs || ledger.CofferBlockOf(h.Row.PktSeq!.Value) is not { Own: null });
+
+    /// <summary>The plugin closes: answered with what is known, not lost.</summary>
+    public void Flush(PacketLedger ledger) => Release(ledger, _ => true);
+
+    public void Clear() => held.Clear();
+
+    private void Release(PacketLedger ledger, Predicate<Held> due)
+    {
+        for (var i = 0; i < held.Count; i++)
+        {
+            var h = held[i];
+            if (!due(h))
+                continue;
+            held.RemoveAt(i--);
+            // The base id was read at the row: the coffer can be gone from view by now.
+            var now = PacketLootRecords.StampPotCoffer(h.Row, ledger, _ => h.BaseId);
+            h.Answer(now.CofferProof == null ? h.AtRow : now);
+        }
+    }
+}
+
 internal static class PacketLootRecords
 {
     /// <summary>A FATE end packet (2357) this close to the row, before or after it, names the FATE of a reward line.</summary>

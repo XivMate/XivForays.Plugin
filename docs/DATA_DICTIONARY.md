@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 73.**
+**Up to date with capture revision 74.**
 
 ## Rules for every kind
 
@@ -28,6 +28,7 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 - **Use:** beside shared kills, never instead of them. Records of two players with the same `partyKey` at about the same time say they were in one party. A shared kill marked "mine" in one record and "my party's" in the other says the same. Processing uses both and **shows every case where they disagree** (same number but no matching side, or matching sides with different numbers). It does not silently pick one.
 - **Limits:** join by number and time, not by number alone: the number can stay or come back after members change (one leaves and another joins: the same size again), and it changes at midnight UTC and when the size changes. In an alliance it covers the own party only.
 - **Around midnight UTC (processing must accept two numbers there):** the day is the server's day at the moment the record is made. That can be some seconds after the event (records are held before they are written), and the server time is right to about a second (more after a game stall). So within a minute of 00:00 UTC (`observedAtMs` + `serverOffsetMs`) one party can show the old and the new number, between two members and between two records of one member. There a different number is not a disagreement and does not split the party; join on shared kills.
+- **At a change in the party** two members can have different numbers for a moment (one game client already counts the new size); treat it like midnight.
 - **Not yet checked in game:** that two members read the same party number, and what the game does with it when members change.
 
 ## Known faults by revision
@@ -50,6 +51,9 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 | 70 | An appraisal can say kept when nobody could tell. Rare | 38 |
 | 71 | Deaths above 5,000 in one visit push out older ones that were not sent yet, or are lost | 36 |
 | 71 | A finished FATE often has no result (`outcome` 0), and one that ends during a teleport is stored as gone. Nothing false is stored | 7, 8 |
+| 73 | A pot coffer's items without a source when the use message came after them, or when a full silver or gold purse put a message in place of the award | 9, 29 |
+| 73 | `awards`: an item without an award message counted as recorded, so recorded could be higher than came, and could hide one lost award | 14 |
+| all | An amount cut off by a full purse is stored as received and not marked | 9, 29 |
 
 0.0.0.27, the version friends have, is revision 55.
 
@@ -170,7 +174,7 @@ One of your own rewards, and what the plugin thinks it came from.
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
 - **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs`
-- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between.
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part and nothing marks it, so it is not what the coffer held.
 - **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
 
 ### 10 Chain: Kill chain
@@ -215,7 +219,7 @@ Your kill, a party member's or another player's, as a category only.
 
 ### 14 RecordingActive: Recording is on
 
-Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused.
+Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused. From revision 74 `awards` counts as recorded only the pickups that an award message came for (a coffer's item can come without one), so equal numbers mean that no award was lost.
 
 - **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
 - **Shared fields:** Basis, Zone

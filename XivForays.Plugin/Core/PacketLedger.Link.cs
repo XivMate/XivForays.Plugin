@@ -455,7 +455,7 @@ internal sealed partial class PacketLedger
     internal const long CofferBlockUs = 20_000;
 
     /// <summary>The use message comes this close to the opening (recorded: at most 58 ms).</summary>
-    private const long UseUs = 100_000;
+    internal const long UseUs = 100_000;
 
     // True: the player opened it. False: only somebody else did. Null: no message names anybody.
     private bool? OwnUse(uint coffer, long openingUs)
@@ -465,11 +465,20 @@ internal sealed partial class PacketLedger
     }
 
     /// <summary>
+    /// A purse that is full: "you can't take any more" (row 4577, item) comes where the silver or gold award would. It holds
+    /// that award's place in a coffer's block. It is no amount and no pickup.
+    /// </summary>
+    private bool IsFullPurse(LedgerEntry e) => e.Category == 517 && e.A1 == 4577 && e.A2 is 45043 or 45044 or 51975 or 51976 &&
+        ForayZones.IsOccultCrescent(territory);
+
+    private static uint Coin(LedgerEntry pay) => pay.OccultPay ? pay.A3 : pay.A2;
+
+    /// <summary>
     /// The object whose opening closes the award block this packet is in: items, silver, gold, then the opening. Null when it
     /// is in no such block, so a kill's gold in front of it is not. <c>Only</c> is false when another payout or another
     /// opened object lies in the same span.
     /// </summary>
-    internal (uint Entity, bool Only, uint Amount, bool? Own)? CofferBlockOf(long packetSeq)
+    internal (uint Entity, bool Only, uint Amount, bool? Own, long TickUs)? CofferBlockOf(long packetSeq)
     {
         lock (gate)
         {
@@ -478,16 +487,16 @@ internal sealed partial class PacketLedger
             foreach (var opening in openings.OrderBy(o => o.Seq))
             {
                 if (opening.Seq < award.Seq || !Within(award.TickUs, opening.TickUs, CofferBlockUs)) continue;
-                var pays = entries.Where(e => e.OccultPay && e.Seq < opening.Seq && Within(e.TickUs, opening.TickUs, CofferBlockUs))
-                    .OrderBy(e => e.Seq).ToArray();
-                if (pays.Length < 2 || !OccultRewards.IsGold(pays[^1].A3) || OccultRewards.IsGold(pays[^2].A3)) continue;
+                var pays = entries.Where(e => (e.OccultPay || IsFullPurse(e)) && e.Seq < opening.Seq &&
+                        Within(e.TickUs, opening.TickUs, CofferBlockUs)).OrderBy(e => e.Seq).ToArray();
+                if (pays.Length < 2 || !OccultRewards.IsGold(Coin(pays[^1])) || OccultRewards.IsGold(Coin(pays[^2]))) continue;
                 var silver = pays[^2];
                 if (award.Seq != silver.Seq && award.Seq != pays[^1].Seq && !(award.A1 is 1232 or 1233 && award.Seq < silver.Seq))
                     continue;
                 return (opening.Entity, pays.Length == 2 && openings.All(o =>
                     o.Entity == opening.Entity || Math.Abs((decimal)o.TickUs - opening.TickUs) > CofferBlockUs),
                     award.OccultPay ? award.A2 : award.A1 == 1233 ? award.A3 : 1,
-                    OwnUse(opening.Entity, opening.TickUs));
+                    OwnUse(opening.Entity, opening.TickUs), opening.TickUs);
             }
             return null;
         }

@@ -14,8 +14,8 @@ public sealed class AwardCheckTests
     private void Award(long ms, bool read = true, bool? taken = true, uint row = 1232)
     {
         check.Came(Visit, 1, row, ms);
-        if (read) check.Read(row, ms);
-        if (read && taken is { } sent) check.Sent(Visit, sent);
+        if (read) check.Read(Visit, 1, row, ms);
+        if (read && taken is { } sent) check.Sent(Visit, row, sent);
     }
 
     [Fact]
@@ -41,8 +41,42 @@ public sealed class AwardCheckTests
         Award(0, taken: null);
         Award(10, taken: false);
         Assert.Equal([2, 0, 0, 1], check.For(Visit, 1, 20));
-        check.Sent(Visit, true);
+        check.Sent(Visit, 1232, true);
         Assert.Equal([2, 1, 0, 1], check.For(Visit, 1, 20));
+    }
+
+    // 24 Dec 2026: a bronze coffer's item came with a line and no award message.
+    [Fact]
+    public void AnItemWithoutAnAwardMessageIsNotCountedAsStored()
+    {
+        Award(0);
+        check.Read(Visit, 1, 1232, 5_000);
+        check.Sent(Visit, 1232, true);
+        Assert.Equal([1, 1, 0, 0], check.For(Visit, 1, 5_100));
+        Award(6_000);
+        Assert.Equal([2, 2, 0, 0], check.For(Visit, 1, 6_100));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALostAwardStaysSeenBesideAnItemWithoutOne(bool bareFirst)
+    {
+        Award(0);
+        if (!bareFirst) Award(1_000, taken: null); // Its line was read; its record never left.
+        check.Read(Visit, 1, 1232, 2_000);
+        check.Sent(Visit, 1232, true);
+        if (bareFirst) Award(3_000, taken: null);
+        Assert.Equal([2, 1, 0, 0], check.For(Visit, 1, 60_000));
+    }
+
+    [Fact]
+    public void AnItemWithoutAnAwardMessageBeforeTheFirstAwardOfAVisitIsKnown()
+    {
+        check.Read(Visit, 1, 1232, 0);
+        check.Sent(Visit, 1232, true);
+        Award(10);
+        Assert.Equal([1, 1, 0, 0], check.For(Visit, 1, 20));
     }
 
     [Fact]
@@ -50,7 +84,7 @@ public sealed class AwardCheckTests
     {
         check.Came(Visit, 1, 1232, 0);
         check.Came(Visit, 1, 1232, 400);
-        check.Read(1232, 405);
+        check.Read(Visit, 1, 1232, 405);
         Assert.Equal([2, 0, 1, 0], check.For(Visit, 1, 5_000));
     }
 
@@ -60,7 +94,7 @@ public sealed class AwardCheckTests
         Award(0);
         Assert.Null(check.For(Visit, 2, 10));
         check.Came(Visit, 2, 1232, 20);
-        check.Sent(Guid.NewGuid(), true); // A record of the visit before.
+        check.Sent(Guid.NewGuid(), 1232, true); // A record of the visit before.
         Assert.Equal([1, 0, 0, 0], check.For(Visit, 2, 30));
         Assert.Null(check.For(Guid.NewGuid(), 1, 40));
     }
@@ -94,7 +128,7 @@ public sealed class AwardCheckTests
         Award(100, read: false);
         Award(200, taken: null);
         check.Came(Guid.NewGuid(), 1, 1232, 300); // The next visit has begun.
-        check.Sent(Visit, true); // What was held leaves late.
+        check.Sent(Visit, 1232, true); // What was held leaves late.
         Assert.Equal([3, 2, 1, 0], check.Last(Visit));
         Assert.Equal([3, 2, 1, 0], check.Last(Visit));
         Assert.Null(check.Last(Guid.NewGuid()));

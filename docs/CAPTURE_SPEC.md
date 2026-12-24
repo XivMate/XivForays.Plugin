@@ -100,6 +100,12 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 74 adds no field. A pot coffer's items wait up to 100 ms for its use message. When the silver or gold purse
+is full the game sends "you cannot carry any more" (message 4577, with the item) in place of that award: it holds the
+award's place when the coffer's block is recognised, and is never an amount received. An amount of which only part fits is
+recorded as that part; no message says so. The heartbeat's `awards` counts as recorded only pickups that an award message
+came for.
+
 Capture revision 71 leaves `appraisalDiscarded` (kind 38) out when the discard message was not being read at the moment of the result. In 67 to 70
 it could say false (kept) then. No other field changes.
 
@@ -486,8 +492,9 @@ earlier builds. No North Horn recording was available.
   other condition met; the target itself was not stored. It is no longer read.
   - *Pot and carrot coffers:* ActorControl 3 with values 0 and 21 has the player as its entity and the used object as its
     target. In the captures since 1 Dec 2026 it came with 168 of 168 own openings that gave loot (nearly all Eureka bunny
-    coffers; one pot coffer, no carrot coffer), at most 58 ms from the opening. In 167 it came before the first item line; in the
-    other one that pickup would stay open. It named another player for all 40 strangers' openings that carried it. Only a
+    coffers; one pot coffer, no carrot coffer), at most 58 ms from the opening. In 167 it came before the first item line. Once,
+    on 24 Dec 2026, it came 77.5 ms after the opening and after the items: from capture revision 74 the items wait for it, at
+    most 100 ms from the opening, and leave at once when the visit ends or the plugin closes. It named another player for all 40 strangers' openings that carried it. Only a
     message that names the player names the coffer.
   - *Field coffers:* the captures hold no opening and no use message for one. A pickup takes the coffer when it is the only field
     coffer within 10 yalms, no player from outside the party stands within 5 yalms of it, and no FATE or engagement end lies

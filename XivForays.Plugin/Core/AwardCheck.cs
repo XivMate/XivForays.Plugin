@@ -17,6 +17,8 @@ internal sealed class AwardCheck
     {
         public readonly Guid Visit = visit;
         public readonly List<(uint Row, long AtMs)> Open = [];
+        /// <summary>Lines read without an award message, by row: their records are not counted as stored.</summary>
+        public readonly Dictionary<uint, int> Bare = [];
         public int Came, Stored, Unread, Refused;
         public int[]? Counts => Came == 0 ? null : [Came, Stored, Unread, Refused];
     }
@@ -61,25 +63,31 @@ internal sealed class AwardCheck
         }
     }
 
-    /// <summary>Its line was read, so a record is on its way.</summary>
-    public void Read(uint row, long nowMs)
+    /// <summary>
+    /// Its line was read, so a record is on its way. A line that no award message came for (a coffer's item, a message that
+    /// came too late to count) is noted: its record must not stand for another award that was lost.
+    /// </summary>
+    public void Read(Guid visit, int recording, uint row, long nowMs)
     {
         lock (gate)
         {
+            Follow(visit, recording);
             Expire(nowMs);
             var at = now.Open.FindIndex(o => o.Row == row);
             if (at >= 0) now.Open.RemoveAt(at);
+            else if (row != 0) now.Bare[row] = now.Bare.GetValueOrDefault(row) + 1; // Row 0: the gains, counted as they were.
         }
     }
 
     /// <summary>A record was handed to the upload queue, or the queue did not take it.</summary>
-    public void Sent(Guid visit, bool taken)
+    public void Sent(Guid visit, uint row, bool taken)
     {
         lock (gate)
         {
             if (Of(visit) is not { } tally) return;
-            if (taken) tally.Stored++;
-            else tally.Refused++;
+            if (!taken) tally.Refused++;
+            else if (tally.Bare.GetValueOrDefault(row) > 0) tally.Bare[row]--;
+            else tally.Stored++;
         }
     }
 

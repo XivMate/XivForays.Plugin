@@ -82,6 +82,7 @@ internal sealed partial class ForaySignalModule(
         lootPairingVersion = forayService.RecordingVersion;
     }
     private readonly DropLinker linker = new();
+    private readonly CofferWait cofferWait = new();
     private readonly LightTracker light = new();
     private readonly FateCompletionWatch fateWatch = new();
     private readonly ChainEndDetector chainEnd = new();
@@ -149,6 +150,7 @@ internal sealed partial class ForaySignalModule(
             StopStep(FlushBozja);
             if (disposing) // Closing the plugin takes nothing back. Sharing off does, and drops these.
             {
+                StopStep(() => cofferWait.Flush(ledger));
                 StopStep(() => linker.FlushLoot(Emit));
                 StopStep(() => EmitAppraisals(true));
             }
@@ -157,6 +159,7 @@ internal sealed partial class ForaySignalModule(
             rewardTracker.Clear();
             lastRewardSignature = null;
             lootPairing.Clear();
+            cofferWait.Clear();
             linker.Clear();
             blindDefeats.Clear();
             actorDeath.Evidence.Clear();
@@ -368,7 +371,7 @@ internal sealed partial class ForaySignalModule(
                 var eureka = ForayZones.IsEureka(forayService.TerritoryId);
                 var occult = ForayZones.IsOccultCrescent(forayService.TerritoryId);
                 var itemRow = LogNotices.IsPacketLootRow(row) || occult && LogNotices.IsOccultPayRow(row);
-                actorDeath.Awards.Read(row, now);
+                actorDeath.Awards.Read(forayService.VisitId, forayService.RecordingVersion, row, now);
                 if (loot.Record)
                 {
                     if (itemRow)
@@ -389,7 +392,7 @@ internal sealed partial class ForaySignalModule(
                         LootCounters.RowAfterChatGone();
                         // Its chat line's record has left already, without the row.
                         if (AwardCheck.Counts(forayService.TerritoryId, 517, row))
-                            actorDeath.Awards.Sent(forayService.VisitId, true);
+                            actorDeath.Awards.Sent(forayService.VisitId, row, true);
                     }
                 }
                 if (itemRow && eureka)
@@ -448,7 +451,7 @@ internal sealed partial class ForaySignalModule(
     private void NoteLedgerLine(ILogMessage message, uint row, long tick, bool field)
     {
         if (AwardCheck.IsGainRow(row) && message.TryGetIntParameter(1, out var gain) && gain > 0)
-            actorDeath.Gains.Read(0, Environment.TickCount64);
+            actorDeath.Gains.Read(forayService.VisitId, forayService.RecordingVersion, 0, Environment.TickCount64);
         if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
             PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
                 ForayZones.IsOccultCrescent(forayService.TerritoryId)))
@@ -507,7 +510,7 @@ internal sealed partial class ForaySignalModule(
                 if (!loot.Record)
                     return;
                 LootCounters.RowTaken();
-                actorDeath.Awards.Read(row, now);
+                actorDeath.Awards.Read(forayService.VisitId, forayService.RecordingVersion, row, now);
                 PrepareExpScope();
                 Emit(BeginNotice(observations.GetContext(), now) with
                 {
@@ -768,23 +771,38 @@ internal sealed partial class ForaySignalModule(
             itemId, quantity, ordinal: loot.NoticeOrdinal);
 #endif
         var hasDefeat = linker.HasDefeatCandidate(loot);
+        FollowBunnyScope(context, mono);
+        void Finish(Observation done)
+        {
+            linker.Loot(done, fate, Emit);
+            // A pickup that waited past its visit leaves at once; that visit's coffers have ended.
+            if (done.VisitId != forayService.VisitId)
+                linker.FlushOtherVisits(forayService.VisitId, Emit);
+            else if (PacketLootRecords.CanBeCofferContents(done, payout))
+                coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue,
+                    done.LootSource == (byte)LootSource.Coffer ? done.ObjectId : null, PacketLootRecords.ProvenWithoutKill(done));
+        }
         if (ForayZones.IsOccultCrescent(loot.TerritoryId) && (payout || noticeRow is { } itemRow && LogNotices.IsKillDropRow(itemRow)))
         {
             var near = CoffersNear(playerPosition);
-            loot = PacketLootRecords.StampOccultCoffer(loot, near, linker.HasOwnDefeatCandidate(loot));
-            loot = StampAwardedCoffer(loot, near);
+            StampAwardedCoffer(PacketLootRecords.StampOccultCoffer(loot, near, linker.HasOwnDefeatCandidate(loot)), near, Finish);
         }
-        linker.Loot(loot, fate, Emit);
-        FollowBunnyScope(context, mono);
-        if (PacketLootRecords.CanBeCofferContents(loot, payout))
-            coffers.Loot(itemId, quantity ?? 1, mono, hasDefeat, fate.HasValue,
-                loot.LootSource == (byte)LootSource.Coffer ? loot.ObjectId : null, PacketLootRecords.ProvenWithoutKill(loot));
+        else
+            Finish(loot);
         return loot.NoticeOrdinal;
     }
 
-    private Observation StampAwardedCoffer(Observation loot, CoffersInReach coffers) =>
-        PacketLootRecords.StampFieldCoffer(
-            PacketLootRecords.StampPotCoffer(loot, ledger, entity => objects.SearchByEntityId(entity)?.BaseId), coffers, ledger);
+    // A pot coffer's items can wait up to 0.1 s for the use message (CofferWait); everything else goes on at once.
+    private void StampAwardedCoffer(Observation loot, CoffersInReach coffers, Action<Observation> finish)
+    {
+        uint? BaseOf(uint entity) => objects.SearchByEntityId(entity)?.BaseId;
+        void Answer(Observation pot) => finish(PacketLootRecords.StampFieldCoffer(pot, coffers, ledger));
+        var atRow = PacketLootRecords.StampPotCoffer(loot, ledger, BaseOf);
+        if (!cofferWait.Hold(loot, atRow, ledger, BaseOf, CaptureKey.TickUs(), Answer))
+            Answer(atRow);
+    }
+
+    private void AnswerCoffers() => cofferWait.Tick(CaptureKey.TickUs(), forayService.VisitId, ledger);
 
     /// <summary>The raid coffers in reach right now. A coffer that the sampling has not met yet is first seen here.</summary>
     private List<(ulong Id, uint BaseId)> RaidCoffersNear(Vector3 playerPosition)
@@ -900,9 +918,9 @@ internal sealed partial class ForaySignalModule(
         var taken = observations.TryRecord(observation);
         if (observation is { Kind: ObservationKind.Loot, NoticeRow: { } awardRow } &&
             AwardCheck.Counts(observation.TerritoryId, 517, awardRow))
-            actorDeath.Awards.Sent(observation.VisitId, taken);
+            actorDeath.Awards.Sent(observation.VisitId, awardRow, taken);
         if (AwardCheck.IsGain(observation))
-            actorDeath.Gains.Sent(observation.VisitId, taken);
+            actorDeath.Gains.Sent(observation.VisitId, 0, taken);
         if (!taken)
             return;
         if (observation.Kind == ObservationKind.SelfDefeat && ForayZones.IsBozjaField(observation.TerritoryId) &&
@@ -1009,12 +1027,14 @@ internal sealed partial class ForaySignalModule(
     {
         if (!Enabled || linker.PendingCount == 0 && light.PendingCount == 0 && expQueue.PendingCount == 0 &&
             expQueue.UnresolvedCount == 0 &&
-            bunnyNotices.PendingCount == 0 && burst.PendingCount == 0 && bozja.PendingCount == 0)
+            bunnyNotices.PendingCount == 0 && burst.PendingCount == 0 && bozja.PendingCount == 0 && cofferWait.Count == 0)
             return;
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         try
         {
             PrepareExpScope();
+            if (cofferWait.Count > 0)
+                AnswerCoffers();
             if (bunnyNotices.PendingCount > 0)
             {
                 var mono = Environment.TickCount64;
@@ -1265,6 +1285,7 @@ internal sealed partial class ForaySignalModule(
     {
         if (!recording.Moved(forayService.RecordingVersion))
             return;
+        cofferWait.Clear();
         rewardTracker.Clear();
         fateRewards.Clear();
         fateWatch.Observe(Guid.Empty, [], 0, 0, 0);
@@ -1300,6 +1321,18 @@ internal sealed partial class ForaySignalModule(
     private void SignalTick()
     {
         FollowRecording();
+        // Before anything of a visit that ended is closed or counted.
+        if (Enabled && cofferWait.Count > 0)
+        {
+            try
+            {
+                AnswerCoffers();
+            }
+            catch (Exception ex)
+            {
+                log.Warning($"Foray loot finishing failed ({ex.GetType().Name}).");
+            }
+        }
         // Overdue burst-held loot is finalized (and the reward tracker told of it) before the tracker can finish a completion
         // in this tick: after a frame pause this tick can run before ResolveTick. The same drain ResolveTick uses.
         if (Enabled && linker.RecordingVersion == forayService.RecordingVersion)
