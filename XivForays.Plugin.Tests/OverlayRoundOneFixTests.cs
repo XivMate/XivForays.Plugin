@@ -389,7 +389,8 @@ public class OverlayRoundOneFixTests
         // Standing at Anubys: inside the area of Anubys and Fluturini, so no walk advice.
         Assert.True(status.HasSpot);
         Assert.True(status.InArea);
-        Assert.Equal("Pack watch: no spot covers all 3, area covers 2, left out: Wildebeest", status.Line);
+        Assert.Equal("Stop 1 of 2: 2 of 3, waiting: next ~10 s", status.Line);
+        Assert.Equal(new Vector2(140, 0), status.SecondSpot);
         Assert.Equal(new[] { new Vector2(0, 0), new Vector2(10, 5) }, watch.AreaXz);
     }
 
@@ -574,10 +575,12 @@ public class OverlayRoundOneFixTests
         session.BeginScan(50000, home);
         session.Seen(existing, 9000, 0, home, home, home, false, 0);
         session.Seen(Guid.NewGuid(), 9100, 0, home, home, home, false, 0);
-        var far = home + (OverlayRates.MatchYalms + 0.1f) * Vector3.UnitX;
+        var beside = home + (OverlayRates.MatchYalms + 0.1f) * Vector3.UnitX;
+        session.Seen(Guid.NewGuid(), 9000, 8, beside, beside, beside, false, 0);
+        var far = home + (PackWatch.SameLayoutYalms + 0.1f) * Vector3.UnitX;
         var distant = Guid.NewGuid();
         session.Seen(distant, 9000, 7, far, far, home, true, 0);
-        // Capture may link a shared layout even when the new home is outside the overlay match distance.
+        // Capture may link a shared layout even when the new home is far: such an id belongs to several places.
         session.Evidence(new Observation
         {
             Kind = ObservationKind.EnemyAppeared, EnemyTrackId = distant, GameId = 9000,

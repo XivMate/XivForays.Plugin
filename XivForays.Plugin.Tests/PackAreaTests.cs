@@ -122,22 +122,6 @@ public class PackAreaTests
             Assert.True(Vector2.Distance(edge, inside) < 0.5f);
     }
 
-    [Fact]
-    public void BestCoverTakesTheMostPoints()
-    {
-        // Three close together, two far away (and far from each other).
-        List<Vector2> points = [new(300, 0), new(0, 0), new(30, 10), new(15, 40), new(-300, 0)];
-        var chosen = new List<int>();
-        Assert.Equal(3, PackGeometry.BestCover(points, R, chosen));
-        Assert.Equal(new[] { 1, 2, 3 }, chosen);
-
-        // Two groups of two where a crossing point (not a point itself) is needed: 110 y apart pairs.
-        List<Vector2> pairs = [new(0, 0), new(110, 0), new(500, 0), new(500, 200)];
-        Assert.Equal(2, PackGeometry.BestCover(pairs, R, chosen));
-        Assert.Equal(new[] { 0, 1 }, chosen);
-        Assert.Equal(0, PackGeometry.BestCover([], R, chosen));
-    }
-
     private static PackPoint Kill(string key, string name, float x, float z, string condition = "any time") =>
         new() { Key = key, Name = name, BnpcId = 9000, Anchor = new Vector3(x, 0, z), Condition = condition, DiedAtMs = 0 };
 
@@ -158,7 +142,7 @@ public class PackAreaTests
     }
 
     [Fact]
-    public void WithNoCommonSpotTheAreaCoversTheMostAndNamesTheRest()
+    public void WithNoCommonSpotTheAreaIsThatOfTheFirstStop()
     {
         var watch = new PackWatch();
         watch.Killed(Kill("a", "Anubys", 0, 0));
@@ -170,7 +154,8 @@ public class PackAreaTests
         Assert.True(status.HasSpot);
         Assert.True(status.Partial);
         Assert.False(status.InArea);
-        Assert.StartsWith("Pack watch: no spot covers all 5, area covers 3, left out: Wildebeest, Tiger. Move ", status.Line);
+        Assert.StartsWith("Stop 1 of 3: 3 of 5, move ", status.Line);
+        Assert.Equal("Stop 2 of 3: 1 of 5", status.SecondTag);
         Assert.Equal(3, watch.AreaXz.Count);
         var outline = new Vector2[64];
         Assert.True(PackGeometry.IntersectionOutline(watch.AreaXz, R, outline, out var spot));

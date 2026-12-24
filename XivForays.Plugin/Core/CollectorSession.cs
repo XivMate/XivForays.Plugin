@@ -37,6 +37,7 @@ internal sealed class OverlayEnemy
 internal sealed class OverlayDeath
 {
     public Vector3 DeathPosition { get; init; }
+    public Vector3? Home { get; init; }
     public string Caption { get; init; } = "";
     public Guid TrackId { get; init; }
     public uint BnpcId { get; init; }
@@ -269,13 +270,24 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         // It is up again: any countdown of the same point ends.
         if (enemy.Match.Point is { } point && deaths.Count > 0)
             deaths.RemoveAll(d => d.PointKey == point.Key && d.TrackId != trackId);
-        if (PackEnabled && newAnchor && !enemy.ResolvedPackPoint && Pack.MatchRespawn(enemy) is { } match)
-        {
-            Pack.Respawned(match.Key, NowMs, HasPlayer ? PackWatch.DistanceTo(match, Player) : float.MaxValue, PackRadius);
-            enemy.ResolvedPackPoint = true;
-            if (match.Death != null)
-                deaths.Remove(match.Death);
-        }
+        if (newAnchor)
+            FillPack(enemy, false);
+    }
+
+    /// <summary>A waiting pack point this enemy brings back ends with its countdown.</summary>
+    private void FillPack(OverlayEnemy enemy, bool born)
+    {
+        if (!PackEnabled || enemy.ResolvedPackPoint || Pack.PendingCount == 0)
+            return;
+        var ownsLayout = true;
+        foreach (var other in live.Values)
+            ownsLayout &= other == enemy || other.LayoutId != enemy.LayoutId || other.BnpcId != enemy.BnpcId;
+        if (Pack.MatchRespawn(enemy, ownsLayout, born) is not { } match)
+            return;
+        Pack.Respawned(match.Key, NowMs, HasPlayer ? PackWatch.DistanceTo(match, Player) : float.MaxValue, PackRadius, enemy);
+        enemy.ResolvedPackPoint = true;
+        if (match.Death != null)
+            deaths.Remove(match.Death);
     }
 
     /// <summary>
@@ -298,6 +310,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         var death = new OverlayDeath
         {
             DeathPosition = deathPosition,
+            Home = enemy?.Home ?? home,
             Caption = enemy?.Caption ?? "",
             TrackId = trackId,
             BnpcId = bnpcId,
@@ -365,6 +378,22 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         return false;
     }
 
+    /// <summary>A pack point that came back is Confirmed now, locally or in the coverage.</summary>
+    public bool PackConfirmed(PackPoint point) => point.Confirmed |= confirmations.ContainsKey(point.Key) ||
+        point.RespawnTrackId is { } track && WatchedBy(track) || IsConfirmedRow(point.Key) || IsConfirmedRow(point.RespawnKey) ||
+        point.Key.StartsWith("track:", StringComparison.Ordinal) && ConfirmedNear(point.BnpcId, point.Anchor, point.DiedAtMs);
+
+    private bool WatchedBy(Guid track)
+    {
+        foreach (var confirmation in confirmations.Values)
+            if (confirmation.TrackId == track)
+                return true;
+        return false;
+    }
+
+    private bool IsConfirmedRow(string? key) =>
+        key != null && snapshot?.ByKey.TryGetValue(key, out var row) == true && StatusOf(row, out _) == CoverageStatus.Confirmed;
+
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)
     {
@@ -415,11 +444,14 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             if (PackEnabled && previous.InPack && canUseLink && appeared?.ResolvedPackPoint != true &&
                 previous.BnpcId == record.GameId && previous.DiedAtMs < NowMs)
             {
-                Pack.Respawned(PackKey(previous), NowMs, HasPlayer ? Vector3.Distance(Player, previous.Anchor) : float.MaxValue, PackRadius);
+                Pack.Respawned(PackKey(previous), NowMs, HasPlayer ? Vector3.Distance(Player, previous.Anchor) : float.MaxValue, PackRadius, appeared);
                 if (appeared != null)
                     appeared.ResolvedPackPoint = true;
             }
         }
+        if (record is { Kind: ObservationKind.EnemyAppeared, SeenSpawning: true, EnemyTrackId: { } newborn } &&
+            live.TryGetValue(newborn, out var born))
+            FillPack(born, true);
         var evidence = LocalConfirmation.Evaluate(record);
         if (evidence == LocalEvidence.None || record.EnemyTrackId is not { } trackId)
             return null;

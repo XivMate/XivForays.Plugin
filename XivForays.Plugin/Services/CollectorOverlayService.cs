@@ -71,8 +71,11 @@ internal sealed class CollectorOverlayService : IDisposable
     private readonly Vector2[] fillScreen = new Vector2[AreaSegments * AreaBands];
     private readonly bool[] fillOk = new bool[AreaSegments * AreaBands];
     private readonly Vector2[] mapArea = new Vector2[AreaSegments];
+    private const uint PackInRange = 0xFF7FE07Fu;
+    private const uint PackTooFar = 0xFF40E0FFu;
     private readonly Vector3[] packPoints = new Vector3[PackWatch.MaxPoints];
     private readonly bool[] packApproximate = new bool[PackWatch.MaxPoints];
+    private readonly bool[] packInRange = new bool[PackWatch.MaxPoints];
     private readonly SpawnLabels labels = new();
     private readonly LiveFieldMarkers liveMarkers = new();
     private readonly OverlayDiagnostics diagnostics = new();
@@ -351,25 +354,22 @@ internal sealed class CollectorOverlayService : IDisposable
             next = next < 0 ? left : Math.Min(next, left);
         }
 
-        pack = watch.Status(player, features.PackRadius, now, IsConfirmedNow, next);
+        var reach = PackWatch.Reach(features.PackRadius);
+        pack = watch.Status(player, reach, now, session.PackConfirmed, next);
         var sumY = 0f;
         foreach (var p in watch.Points)
             if (p.Outcome == PackOutcome.Pending && packCount < packPoints.Length)
             {
                 packApproximate[packCount] = p.Approximate;
+                packInRange[packCount] = p.InRange;
                 packPoints[packCount++] = p.Anchor;
                 sumY += p.Anchor.Y;
             }
 
         packY = packCount > 0 ? sumY / packCount : player.Y;
         if (pack.HasSpot)
-            PackGeometry.Outline(watch.AreaXz, pack.Spot, features.PackRadius, area);
+            PackGeometry.Outline(watch.AreaXz, pack.Spot, reach, area);
     }
-
-    private bool IsConfirmedNow(PackPoint p) =>
-        session.Confirmations.ContainsKey(p.Key) ||
-        p.Key.StartsWith("track:", StringComparison.Ordinal) && session.ConfirmedNear(p.BnpcId, p.Anchor, p.DiedAtMs) ||
-        session.Snapshot?.ByKey.TryGetValue(p.Key, out var row) == true && session.StatusOf(row, out _) == CoverageStatus.Confirmed;
 
     private ZoneSupport Support(uint zone, uint mapId)
     {
@@ -1220,12 +1220,13 @@ internal sealed class CollectorOverlayService : IDisposable
             return;
         if (features.PackRings)
         {
-            var ringColour = Colour(0xFF66D1FFu, alpha);
+            // Green and a thicker line: in range from where the player stands. Yellow and thin: too far.
             // A spot from the row or the home: ring with a filled centre. An approximate spot (walk-past row or the death
             // spot): a hollow ring only.
             for (var i = 0; i < packCount; i++)
             {
-                DrawWorldCircle(list, packPoints[i], 2.5f, ringColour, 2.5f);
+                var ringColour = Colour(packInRange[i] ? PackInRange : PackTooFar, alpha);
+                DrawWorldCircle(list, packPoints[i], 2.5f, ringColour, packInRange[i] ? 5f : 2f);
                 if (!packApproximate[i] && gameGui.WorldToScreen(packPoints[i], out var dot))
                     list.AddCircleFilled(dot, 4f, ringColour);
             }
@@ -1246,17 +1247,9 @@ internal sealed class CollectorOverlayService : IDisposable
                     list.AddLine(fillScreen[outer + i], fillScreen[outer + j], areaColour, 2.5f);
             }
 
-            if (gameGui.WorldToScreen(new Vector3(pack.Spot.X, packY, pack.Spot.Y), out var at))
-            {
-                list.AddCircleFilled(at, 7f, Colour(0xFF000000u, 0.6f));
-                list.AddLine(at - new Vector2(7, 7), at + new Vector2(7, 7), areaColour, 3f);
-                list.AddLine(at - new Vector2(7, -7), at + new Vector2(7, -7), areaColour, 3f);
-                const string tag = "Best spot";
-                var tagSize = ImGui.CalcTextSize(tag);
-                var tagAt = new Vector2(at.X - tagSize.X / 2, at.Y + 10);
-                list.AddRectFilled(tagAt - new Vector2(3, 1), tagAt + tagSize + new Vector2(3, 1), Colour(0xFF000000u, 0.6f), 3f);
-                list.AddText(tagAt, areaColour, tag);
-            }
+            DrawStop(list, pack.Spot, pack.Tag, areaRgb, alpha * 0.9f);
+            if (pack.SecondTag.Length > 0)
+                DrawStop(list, pack.SecondSpot, pack.SecondTag, PackTooFar, alpha * 0.45f);
         }
 
         // The status line on screen, top centre.
@@ -1272,6 +1265,22 @@ internal sealed class CollectorOverlayService : IDisposable
         list.AddText(new Vector2(viewport.Pos.X + (viewport.Size.X - lineSize.X) / 2, top), Colour(colour, 1f), pack.Line);
         if (pack.Detail.Length > 0)
             list.AddText(new Vector2(viewport.Pos.X + (viewport.Size.X - detailSize.X) / 2, top + lineSize.Y + 2), Colour(0xFF66D1FFu, 1f), pack.Detail);
+    }
+
+    /// <summary>A cross on the ground with its label.</summary>
+    private void DrawStop(ImDrawListPtr list, Vector2 spot, string tag, uint rgb, float alpha)
+    {
+        if (!gameGui.WorldToScreen(new Vector3(spot.X, packY, spot.Y), out var at))
+            return;
+        var colour = Colour(rgb, alpha);
+        var backing = Colour(0xFF000000u, MathF.Min(0.6f, alpha));
+        list.AddCircleFilled(at, 7f, backing);
+        list.AddLine(at - new Vector2(7, 7), at + new Vector2(7, 7), colour, 3f);
+        list.AddLine(at - new Vector2(7, -7), at + new Vector2(7, -7), colour, 3f);
+        var tagSize = ImGui.CalcTextSize(tag);
+        var tagAt = new Vector2(at.X - tagSize.X / 2, at.Y + 10);
+        list.AddRectFilled(tagAt - new Vector2(3, 1), tagAt + tagSize + new Vector2(3, 1), backing, 3f);
+        list.AddText(tagAt, colour, tag);
     }
 
     /// <summary>
@@ -1687,11 +1696,11 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         if (features.PackRings)
         {
-            var ringColour = Colour(0xFF66D1FFu, alpha);
             for (var i = 0; i < packCount; i++)
             {
                 var at0 = view.ToScreen(packPoints[i].X, packPoints[i].Z);
-                list.AddCircle(at0, 7f, ringColour, 16, 2f);
+                var ringColour = Colour(packInRange[i] ? PackInRange : PackTooFar, alpha);
+                list.AddCircle(at0, 7f, ringColour, 16, packInRange[i] ? 3.5f : 1.5f);
                 if (!packApproximate[i])
                     list.AddCircleFilled(at0, 3f, ringColour);
             }
@@ -1707,9 +1716,16 @@ internal sealed class CollectorOverlayService : IDisposable
         for (var i = 0; i < AreaSegments; i++)
             list.AddLine(mapArea[i], mapArea[(i + 1) % AreaSegments], areaColour, 2f);
 
-        var at = view.ToScreen(pack.Spot.X, pack.Spot.Y);
-        list.AddLine(at - new Vector2(5, 5), at + new Vector2(5, 5), areaColour, 2.5f);
-        list.AddLine(at - new Vector2(5, -5), at + new Vector2(5, -5), areaColour, 2.5f);
+        Cross(pack.Spot, areaColour);
+        if (pack.SecondTag.Length > 0)
+            Cross(pack.SecondSpot, Colour(PackTooFar, alpha * 0.5f));
+
+        void Cross(Vector2 spot, uint colour)
+        {
+            var at = view.ToScreen(spot.X, spot.Y);
+            list.AddLine(at - new Vector2(5, 5), at + new Vector2(5, 5), colour, 2.5f);
+            list.AddLine(at - new Vector2(5, -5), at + new Vector2(5, -5), colour, 2.5f);
+        }
     }
 
     /// <summary>A small map marker in the in-world shapes: check, diamond, circle (hollow for walk-past), ?, square.</summary>

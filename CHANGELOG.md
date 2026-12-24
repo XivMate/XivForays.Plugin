@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 64)
+## 0.0.0.28 (capture revision 65)
 
 What changes for you:
 
@@ -10,6 +10,8 @@ What changes for you:
 - **An enemy that drops two different fragments at once now gets both.** Until now both pickups were sent without their enemy. This happens in Zadnor.
 - **Fewer wrong spawn places.** When the game redraws everything around you at once, those enemies are no longer taken for newly spawned, on the overlay or in what is sent.
 - **Fewer enemies on the overlay that you cannot just go and find.** Enemies that only come with a FATE, a skirmish or a critical engagement are now left out on the map, in the game and in the window. Tick **FATE and engagement enemies** under **General** to see them. They are recorded either way.
+- **Pack watch no longer waits for enemies that are already back.** Some, like the sprites of the Southern Front, come back a few yalms beside their last spot. Their circle now goes as soon as they are up.
+- **Pack watch shows what is in range and the fewest stops.** With **Pack watch: ring at each spawn point** on, a circle is green and thick when you are in range and yellow and thin when you are too far. When one spot cannot reach all, it says "Stop 1 of 2: 7 of 10" and shows the second stop fainter. In range now leaves 9 yalms to spare.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):

@@ -100,9 +100,11 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
             dragged = true;
         }
         released |= ImGui.IsItemDeactivatedAfterEdit();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Pack watch plans with 9 yalms less, because some enemies come back a few yalms beside their last spot.");
 
         changed |= Box("Pack watch: ring at each spawn point##OverlayPackRings", configuration.OverlayPackRings, v => configuration.OverlayPackRings = v,
-            "Also a small ring at each waiting spawn point (a filled centre for a row or home spot, hollow when approximate). Off: only the one area.");
+            "Also a small ring at each waiting spawn point: green and thick when you are in range, yellow and thin when too far. A dot in the middle: the place is known, without it is approximate. Off: only the one area.");
         changed |= Box("Hide while in combat##OverlayHideInCombat", configuration.OverlayHideInCombat, v => configuration.OverlayHideInCombat = v,
             "Hides the window and the markers while you are in combat.");
 

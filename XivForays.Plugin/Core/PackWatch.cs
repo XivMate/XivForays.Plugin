@@ -157,53 +157,6 @@ internal static class PackGeometry
         Outline(points, centre, radius, outline);
         return true;
     }
-
-    /// <summary>
-    /// The largest set of points one spot can keep within the radius, for when no spot covers all of them. The best
-    /// spot is at a point or where two circles cross, so only those are tried (no allocation: <paramref name="chosen"/>
-    /// is refilled with the indices). Ties keep the earliest candidate. Returns the count.
-    /// </summary>
-    public static int BestCover(IReadOnlyList<Vector2> points, float radius, List<int> chosen)
-    {
-        chosen.Clear();
-        if (points.Count == 0)
-            return 0;
-        var bestAt = points[0];
-        var best = -1;
-        for (var i = 0; i < points.Count; i++)
-        {
-            Try(points[i]);
-            for (var j = i + 1; j < points.Count; j++)
-            {
-                var d = Vector2.Distance(points[i], points[j]);
-                if (d > 2f * radius || d < 1e-4f)
-                    continue;
-                var mid = (points[i] + points[j]) / 2f;
-                var h = MathF.Sqrt(MathF.Max(0f, radius * radius - d * d / 4f));
-                var across = new Vector2(-(points[j].Y - points[i].Y), points[j].X - points[i].X) / d;
-                Try(mid + across * h);
-                Try(mid - across * h);
-            }
-        }
-
-        for (var i = 0; i < points.Count; i++)
-            if (Vector2.Distance(points[i], bestAt) <= radius + 1e-2f)
-                chosen.Add(i);
-        return chosen.Count;
-
-        void Try(Vector2 at)
-        {
-            var n = 0;
-            foreach (var p in points)
-                if (Vector2.Distance(p, at) <= radius + 1e-2f)
-                    n++;
-            if (n > best)
-            {
-                best = n;
-                bestAt = at;
-            }
-        }
-    }
 }
 
 /// <summary>Why a pack point left the waiting set.</summary>
@@ -244,6 +197,16 @@ internal sealed class PackPoint
     public PackOutcome Outcome { get; set; }
     public long ResolvedAtMs { get; set; }
 
+    /// <summary>Its respawn would count as seen from where the player stands (refilled by <see cref="PackWatch.Status"/>).</summary>
+    public bool InRange { get; set; }
+
+    /// <summary>The enemy that came back and its coverage row: both can differ from those of the dead one.</summary>
+    public Guid? RespawnTrackId { get; set; }
+    public string? RespawnKey { get; set; }
+
+    /// <summary>Its respawn was confirmed once. Kept, because a local confirmation leaves when the public file has it.</summary>
+    public bool Confirmed { get; set; }
+
     /// <summary>The player was beyond the keep-within radius when it respawned.</summary>
     public bool OutOfRangeAtRespawn { get; set; }
 
@@ -261,11 +224,16 @@ internal readonly record struct PackStatus(
     bool AllInRange,
     bool Done,
     bool InArea = false,
-    bool Partial = false)
+    bool Partial = false,
+    Vector2 SecondSpot = default,
+    string Tag = "",
+    string SecondTag = "")
 {
     // A struct can be zero-initialized even when its constructor requires text.
     public string Line { get => field ?? ""; init; } = Line;
     public string Detail { get => field ?? ""; init; } = Detail;
+    public string Tag { get => field ?? ""; init; } = Tag;
+    public string SecondTag { get => field ?? ""; init; } = SecondTag;
     public static PackStatus Empty => default;
 }
 
@@ -286,12 +254,32 @@ internal sealed class PackWatch
     public const float MinRadius = 50f;
     public const float MaxRadius = 80f;
 
+    /// <summary>
+    /// Some enemies come back beside their last spot under the same layout id. Nine Lightning Sprites of the Southern
+    /// Front, all killed and seen coming back on 24 December 2026: 0.4 to 8.9 yalms beside it.
+    /// </summary>
+    public const float BirthMarginYalms = 9f;
+
+    /// <summary>
+    /// Farthest a spot of one layout id moved between respawns in records of a month: 0 to 18 yalms, then nothing up to
+    /// 22. Beyond it the id belongs to several places.
+    /// </summary>
+    public const float SameLayoutYalms = 20f;
+
+    /// <summary>The plan is made again after this many yalms, or when the waiting points change.</summary>
+    public const float ReplanYalms = 5f;
+
+    /// <summary>How far a spot may be to count as in range: the chosen radius less the margin.</summary>
+    public static float Reach(float radius) => radius - BirthMarginYalms;
+
     private readonly List<PackPoint> points = new();
     private readonly List<Vector2> scratch = new();
     private readonly List<PackPoint> scratchPoints = new();
     private readonly List<Vector2> areaXz = new();
-    private readonly List<int> chosen = new();
-    private readonly bool[] covered = new bool[MaxPoints];
+    private readonly PackPlan plan = new();
+    private readonly List<PackPoint> planned = new();
+    private float plannedRadius;
+    private Vector2 plannedFrom;
 
     public IReadOnlyList<PackPoint> Points => points;
 
@@ -333,11 +321,16 @@ internal sealed class PackWatch
         points.Add(point);
     }
 
-    /// <summary>Prefer the row, then the closest unmatched kill. One new track can fill only one spot.</summary>
-    public PackPoint? MatchRespawn(OverlayEnemy enemy)
+    /// <summary>
+    /// Prefer the row, then the same layout id, then the closest unmatched kill. One new track can fill only one spot.
+    /// </summary>
+    /// <param name="ownsLayout">No other enemy alive has this layout id, so it can only be the one that died.</param>
+    /// <param name="born">It was seen coming into being, so it is no old neighbour that came into view.</param>
+    public PackPoint? MatchRespawn(OverlayEnemy enemy, bool ownsLayout, bool born = false)
     {
         PackPoint? nearest = null;
         var best = float.MaxValue;
+        var bestSameLayout = false;
         foreach (var p in points)
         {
             if (p.Outcome != PackOutcome.Pending || p.BnpcId != enemy.BnpcId || p.DiedAtMs >= enemy.FirstSeenAtMs ||
@@ -345,21 +338,29 @@ internal sealed class PackWatch
                 continue;
             if (p.Key == enemy.Match.Point?.Key)
                 return p;
-            if (p.Death is not { PointKey: null })
+            if (p.Death is not { } death)
                 continue;
             var distance = CoverageMatcher.DistanceXz(p.Anchor.X, p.Anchor.Z, enemy.Anchor.X, enemy.Anchor.Z);
-            if (distance <= OverlayRates.MatchYalms && distance < best)
-            {
-                nearest = p;
-                best = distance;
-            }
+            // The row can lie beside the home the dead one had.
+            var home = death.Home ?? p.Anchor;
+            var moved = MathF.Min(distance, CoverageMatcher.DistanceXz(home.X, home.Z, enemy.Anchor.X, enemy.Anchor.Z));
+            var sameLayout = enemy.LayoutId != 0 && death.LayoutId == enemy.LayoutId && (born || ownsLayout && moved <= SameLayoutYalms);
+            if (!sameLayout && (bestSameLayout || death.PointKey != null || distance > OverlayRates.MatchYalms))
+                continue;
+            if (sameLayout)
+                distance = moved;
+            if (sameLayout == bestSameLayout && distance >= best)
+                continue;
+            nearest = p;
+            best = distance;
+            bestSameLayout = sameLayout;
         }
 
         return nearest;
     }
 
     /// <summary>The point's enemy is up again.</summary>
-    public void Respawned(string key, long nowMs, float playerDistance, float radius)
+    public void Respawned(string key, long nowMs, float playerDistance, float radius, OverlayEnemy? enemy = null)
     {
         foreach (var p in points)
             if (p.Key == key && p.Outcome == PackOutcome.Pending)
@@ -367,6 +368,8 @@ internal sealed class PackWatch
                 p.Outcome = PackOutcome.Respawned;
                 p.ResolvedAtMs = nowMs;
                 p.OutOfRangeAtRespawn = playerDistance > radius;
+                p.RespawnTrackId = enemy?.TrackId;
+                p.RespawnKey = enemy?.Match.Point?.Key;
             }
     }
 
@@ -432,7 +435,8 @@ internal sealed class PackWatch
                 continue;
             scratch.Add(new Vector2(p.Anchor.X, p.Anchor.Z));
             scratchPoints.Add(p);
-            if (DistanceTo(p, player) <= radius)
+            p.InRange = DistanceTo(p, player) <= radius;
+            if (p.InRange)
                 inRange++;
         }
 
@@ -494,42 +498,32 @@ internal sealed class PackWatch
             return new PackStatus(line, missedText, 0, false, default, false, true);
         }
 
-        var (centre, mec) = PackGeometry.EnclosingCircle(scratch);
         var playerXz = new Vector2(player.X, player.Z);
-        if (mec > radius)
+        Plan(radius, playerXz);
+        var centre = plan.FirstSpot;
+        var wait = nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next ~" + nextSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+        if (plan.Stops > 1)
         {
-            // No spot covers all: the area that covers the most of them, and which are left out.
-            PackGeometry.BestCover(scratch, radius, chosen);
-            Array.Clear(covered);
-            foreach (var i in chosen)
-            {
-                covered[i] = true;
-                areaXz.Add(scratch[i]);
-            }
-
-            var (spot, _) = PackGeometry.EnclosingCircle(areaXz);
-            var left = new StringBuilder();
-            var inChosen = 0;
+            var inArea = true;
             for (var i = 0; i < scratch.Count; i++)
-            {
-                if (!covered[i])
-                    left.Append(left.Length == 0 ? "" : ", ").Append(NameOf(scratchPoints[i]));
-                else if (DistanceTo(scratchPoints[i], player) <= radius)
-                    inChosen++;
-            }
+                if ((plan.First & 1 << i) != 0)
+                {
+                    areaXz.Add(scratch[i]);
+                    inArea &= scratchPoints[i].InRange;
+                }
 
-            var inArea = inChosen == chosen.Count;
-            var line = "Pack watch: no spot covers all " + pending.ToString(CultureInfo.InvariantCulture) + ", area covers " +
-                       chosen.Count.ToString(CultureInfo.InvariantCulture) + ", left out: " + left;
+            var tag = StopText(1, plan.First);
+            var line = tag + ", waiting: " + wait;
             if (!inArea)
             {
-                var move = PackGeometry.MoveInto(areaXz, spot, radius, playerXz);
-                var to = spot - playerXz;
-                line += ". Move " + MathF.Max(1f, MathF.Ceiling(move)).ToString("0", CultureInfo.InvariantCulture) + " y " +
-                        Compass.Direction(to.X, to.Y);
+                var move = PackGeometry.MoveInto(areaXz, centre, radius, playerXz);
+                var to = centre - playerXz;
+                line = tag + ", move " + MathF.Max(1f, MathF.Ceiling(move)).ToString("0", CultureInfo.InvariantCulture) + " y " +
+                       Compass.Direction(to.X, to.Y);
             }
 
-            return new PackStatus(line, missedText, pending, true, spot, false, false, inArea, true);
+            return new PackStatus(line, missedText, pending, true, centre, false, false, inArea, true, plan.SecondSpot, tag,
+                StopText(2, plan.Second));
         }
 
         areaXz.AddRange(scratch);
@@ -539,13 +533,40 @@ internal sealed class PackWatch
             var to = centre - playerXz;
             var line = "Pack watch: in range of " + inRange.ToString(CultureInfo.InvariantCulture) + "/" + pending.ToString(CultureInfo.InvariantCulture) +
                        ", move " + MathF.Max(1f, MathF.Ceiling(move)).ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(to.X, to.Y);
-            return new PackStatus(line, missedText, pending, true, centre, false, false);
+            return new PackStatus(line, missedText, pending, true, centre, false, false, Tag: "Best spot");
         }
 
-        var wait = nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next ~" + nextSeconds.ToString(CultureInfo.InvariantCulture) + " s";
         return new PackStatus("In range of all " + pending.ToString(CultureInfo.InvariantCulture) + ", waiting: " + wait, missedText,
-            pending, true, centre, true, false, true);
+            pending, true, centre, true, false, true, Tag: "Best spot");
     }
+
+    /// <summary>Makes the plan again only when the waiting points or the radius changed, or the player moved a few yalms.</summary>
+    private void Plan(float radius, Vector2 player)
+    {
+        var same = planned.Count == scratchPoints.Count && plannedRadius == radius;
+        for (var i = 0; same && i < planned.Count; i++)
+            same = ReferenceEquals(planned[i], scratchPoints[i]);
+        if (same && Vector2.Distance(plannedFrom, player) < ReplanYalms)
+            return;
+        // Whoever waits at a stop stays until its points are back, unless a new kill changes the pack.
+        var keep = 0;
+        var standing = scratchPoints.TrueForAll(planned.Contains);
+        for (var i = 0; standing && i < planned.Count; i++)
+            if ((plan.First & 1 << i) != 0 && scratchPoints.IndexOf(planned[i]) is >= 0 and var now)
+            {
+                keep |= 1 << now;
+                standing = planned[i].InRange;
+            }
+
+        plan.Make(scratch, radius, player, standing ? keep : 0);
+        planned.Clear();
+        planned.AddRange(scratchPoints);
+        plannedRadius = radius;
+        plannedFrom = player;
+    }
+
+    private string StopText(int stop, int points) => string.Create(CultureInfo.InvariantCulture,
+        $"Stop {stop} of {plan.Stops}: {BitOperations.PopCount((uint)points)} of {scratch.Count}");
 
     /// <summary>"dropped: Ashkin (day), Val Keeper x2 (5 min)": each dropped name and reason once.</summary>
     private string DroppedText()
@@ -592,7 +613,7 @@ internal sealed class PackWatch
 
     /// <summary>
     /// The points whose circles make the one drawn area (refilled by <see cref="Status"/>): all waiting points, or when
-    /// no spot covers all of them the largest set one spot can cover.
+    /// no spot covers all of them those of the first stop.
     /// </summary>
     public IReadOnlyList<Vector2> AreaXz => areaXz;
 }

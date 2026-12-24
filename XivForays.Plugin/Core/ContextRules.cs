@@ -19,7 +19,8 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 64;
+    public const int CaptureRevision = 65;
+    // 65: overlay only, the records are those of 64.
     // 64: the extra kind 14 of a visit that ends carries sinceHeartbeatMs, so it is not taken for 30 s of watching.
     // 63: chain, EXP, defeat, "inventory full" and Delubrum mettle lines are kept during a loading screen too, a kill without its
     //     enemy. Kind 14 counts own mettle and EXP gains, and one more leaves when a visit ends.

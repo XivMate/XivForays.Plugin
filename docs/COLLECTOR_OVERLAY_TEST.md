@@ -383,9 +383,12 @@ What you should see:
   matched coverage row, else the enemy's home, else (no row and no home) the death spot. Your or party kills with no
   matched row join the pack too, anchored at their home when known.
 - A "Best spot" cross in the area (the centre of the smallest circle round the waiting points).
+- In range means the chosen distance less 9 yalms, because some enemies come back up to 9 yalms beside their last spot.
+  Such an enemy still takes its circle away as soon as it is up.
 - The fill is drawn ahead of you when you stand inside the area too (a part behind the camera is left out, never
   stretched across the screen).
-- **Ring at each spawn point** (off by default, in Advanced): also a small sky blue ring at each waiting spot,
+- **Ring at each spawn point** (off by default, in Advanced): also a small ring at each waiting spot, green and thick
+  while you are in range, yellow and thin while you are too far, changing within half a second as you walk. It is drawn
   with a filled centre dot for a row or home spot, hollow (no dot) when approximate (a walk-past row or the death spot).
   Without the rings, the second line still says "1 approximate (death spot)".
 - One status line, in the window and at the top of the screen:
@@ -401,9 +404,10 @@ What you should see:
   line names it once, "dropped: Ashkin (day)" ("dropped: Sprite (weather over)", "dropped: Ashkin x2 (day)" for two of
   the same). It is never counted as missed. A point also drops after 5 minutes: "dropped: <name> (5 min)". FATE
   enemies are not part of the pack.
-- Too far apart (no spot covers all): the area that covers the most of them is drawn, and the line says which are left
-  out: "Pack watch: no spot covers all 5, area covers 3, left out: <D>, <E>", with ". Move 12 y NE" while you are
-  outside that area. Watch that group, then the others.
+- Too far apart (no spot covers all): the fewest stops that cover all, the one with the most points first, then the
+  shortest way. The area of the first is drawn and the line says "Stop 1 of 2: 7 of 10", with ", move 12 y NE" while
+  you are outside that area. The second stop is a fainter cross. While you wait at a stop it stays the first until its
+  points are back.
 - When the last point respawns, expires or loses its condition, the cross, area and optional rings all disappear.
   The next eligible kill after "All good" starts a new pack.
 - Select a point. The blue 80 y watch and amber 70 y photo circles should be absent. Check the best-spot
@@ -411,8 +415,8 @@ What you should see:
 
 Fail if:
 
-- You stand inside the drawn area and the line does not say "In range of all" (or, when some are left out, still says
-  "Move").
+- You stand inside the drawn area and the line does not say "In range of all" (or, with several stops, still says
+  "move").
 - More than one area is drawn, or a ring per enemy shows while **Ring at each spawn point** is off.
 - A respawn you watched from inside the area counts as missed, or a dropped point (condition ended) counts as missed.
 - A night or weather enemy stays in the pack (and in the area) for more than a second or two after its condition ends.
@@ -481,8 +485,8 @@ What you should see:
 - **Pending respawn only**: only the points of enemies that died recently and are waiting to respawn, each with a green
   ring; a point leaves as soon as its enemy is back. FATE enemies are not included.
 - The picked row: a large cyan ring with a cross, shown even when its status box is off or the cap is reached.
-- Pack watch: the same ONE area as on the ground (faint fill and outline, amber outside, green inside; the area that
-  covers the most when no spot covers all) and the best spot cross. No ring per enemy unless **Ring at each spawn
+- Pack watch: the same ONE area as on the ground (faint fill and outline, amber outside, green inside; that of the
+  first stop when no spot covers all) and the best spot cross, with a fainter one for the second stop. No ring per enemy unless **Ring at each spawn
   point** is on.
 - Closing the map removes everything at once and stops point preparation. Reopen it and check that markers
   return on the next 500 ms update. Check that the frame rate stays steady with the map open.

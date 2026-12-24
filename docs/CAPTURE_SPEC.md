@@ -98,6 +98,8 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 65 changes the overlay only (Pack watch). No field changes.
+
 Capture revision 64 marks the extra kind 14 that leaves when a visit ends: `sinceHeartbeatMs` is the time since the regular one before it, 0 to
 about 30,000. Every other kind 14 has no such field. A reader that counts a kind 14 as 30 seconds of watching leaves the marked one out, because
 the regular one before it already stands for that time. The extra one is not sent when the plugin closes, when sharing is turned off or when
