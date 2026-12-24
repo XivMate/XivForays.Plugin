@@ -85,6 +85,7 @@ internal static class PacketStamp
     public static Observation Clear(Observation record) => record with
     {
         KillerInParty = null, KillerFromNotice = null, DropAnswer = null, LinkKind = null, LinkRule = null, LinkTable = null, FieldLootDeath = null,
+        BundleStartSeq = null, FrontSeq = null, FrontCategory = null, FrontAgeUs = null, // They stand on the packet number.
         HitProof = null, PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,

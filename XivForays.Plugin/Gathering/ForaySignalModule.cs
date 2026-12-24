@@ -926,11 +926,13 @@ internal sealed partial class ForaySignalModule(
                     : syncWindow.At(observation.ObservedAtMs, observation.Situation?.LevelSynced, ForayZones.IsEureka(observation.TerritoryId))
             };
         }
-        QueueSignal(actorDeath.Bundles.Stamp(observation));
+        QueueSignal(observation);
     }
 
+    // Both routes end here, the general one and the pickups of the Southern Front and Zadnor.
     private void QueueSignal(Observation observation)
     {
+        observation = actorDeath.Bundles.Stamp(observation);
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
 #endif

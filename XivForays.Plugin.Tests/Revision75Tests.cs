@@ -158,4 +158,74 @@ public class Revision75Tests
         Assert.Null(Line(4577, 45043).PktSeq);
         Assert.Null(Line(460, 45043).PktSeq);
     }
+
+    // A cluster in Zadnor: the death, the purse, the award, then the line. Through the field's own route.
+    private static Observation FieldCluster()
+    {
+        const uint zone = 975, me = 16, enemy = 0x40000001, cluster = 31135;
+        var visit = Guid.NewGuid();
+        var b = new RewardBundles();
+        var sent = new List<Observation>();
+        var route = new BozjaPickups(sent.Add);
+        route.Follow(visit, 1, 8_000_000);
+        for (long us = 8_100_000; us < 10_000_000; us += 100_000) route.Drain(us);
+        void Control(long seq, long us, uint entity, uint category, uint a1, uint a2, uint a3, uint a4)
+        {
+            b.Note(seq, us, category, entity == me && RewardBundles.IsPayout(category), a1, a2, a3, a4);
+            route.Packet(visit, zone, 1, seq, us, entity, category, a1, a2, a3);
+        }
+        Control(1, 10_000_000, enemy, 6, me, 0, 0, 0);
+        Control(2, 10_000_100, me, 378, 255, cluster, 999, 999);
+        Control(3, 10_000_200, me, 517, BozjaPickups.ClusterRow, 1, cluster, 0);
+        route.TakeRow(new Observation
+        {
+            Kind = ObservationKind.Loot, VisitId = visit, TerritoryId = zone, GameId = cluster, Quantity = 1, NoticeRow = BozjaPickups.ClusterRow
+        }, BozjaPickups.ClusterRow, cluster, 1, 10_000_300);
+        for (long us = 10_100_000; us <= 20_000_000; us += 100_000) route.Drain(us);
+        return b.Stamp(Assert.Single(sent, o => o.Kind == ObservationKind.Loot));
+    }
+
+    [Fact]
+    public void AFieldPickupKeepsItsPlaceInTheMessageOrderAndTheFullPurse()
+    {
+        var pickup = PacketStamp.AtEnqueue(FieldCluster(), PacketPath.On, PacketPathWhy.None);
+        Assert.Equal(3, pickup.PktSeq);
+        Assert.Equal((2L, 1L, 6u), Fields(pickup));
+        Assert.Equal([999, 999], pickup.PurseFull);
+    }
+
+    [Fact]
+    public void WithoutItsPacketNumberAPickupHasNoPlaceInTheMessageOrder()
+    {
+        var stamped = FieldCluster();
+        Assert.Equal(1, stamped.FrontSeq);
+        var pickup = PacketStamp.AtEnqueue(stamped, PacketPath.Off, PacketPathWhy.Gap);
+        Assert.Null(pickup.PktSeq);
+        Assert.Equal((null, null, null), Fields(pickup));
+        Assert.Null(pickup.FrontAgeUs);
+    }
+
+    /// <summary>The Southern Front and Zadnor have a route of their own, so the stamp belongs where all routes meet.</summary>
+    [Fact]
+    public void EveryRouteOfAPickupIsStampedInTheBuiltPlugin()
+    {
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(PluginFile()));
+        var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        int? stamp = null;
+        byte[]? queue = null;
+        foreach (var handle in md.MethodDefinitions)
+        {
+            var method = md.GetMethodDefinition(handle);
+            var name = md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name) + "." + md.GetString(method.Name);
+            if (name == "RewardBundles.Stamp") stamp = System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle);
+            if (name == "ForaySignalModule.QueueSignal")
+                queue = System.Reflection.Metadata.PEReaderExtensions.GetMethodBody(pe, method.RelativeVirtualAddress).GetILBytes();
+        }
+        Assert.NotNull(stamp);
+        Assert.NotNull(queue);
+        Assert.True(queue.AsSpan().IndexOf(BitConverter.GetBytes(stamp.Value)) > 0, "QueueSignal does not stamp the message order.");
+    }
+
+    private static string PluginFile([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "XivForays.Plugin", "bin", "x64", "Release", "XivForays.Plugin.dll");
 }
