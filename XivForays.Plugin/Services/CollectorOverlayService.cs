@@ -425,7 +425,8 @@ internal sealed class CollectorOverlayService : IDisposable
             activeFates.Add(fate.FateId);
         var weather = WeatherManager.Instance();
         weatherId = weather == null ? (byte)0 : weather->GetCurrentWeather();
-        conditions.Refresh(ConditionCheck.WeatherFor(territory, unixNow, WeatherName()), ConditionCheck.IsNight(unixNow), activeFates);
+        conditions.Refresh(ConditionCheck.WeatherFor(territory, unixNow, WeatherName()),
+            EorzeaClock.IsNight(territory, unixNow), activeFates, EorzeaClock.EtHour(unixNow));
     }
 
     private string? WeatherName()

@@ -437,7 +437,7 @@ What you should see:
 - A fourth column with the condition text ("any time", "night", "weather Snow", "during its FATE (1346)").
 - Rows greyed when the condition is known to be unmet now, with the reason: "Needs Snow", "Night only", "FATE
   inactive". Empty markers of such points are faded.
-- Night is Eorzea 18:00 to 06:00.
+- Night is Eorzea 18:00 to 06:00, in South Horn and North Horn 22:00 to 04:00.
 - Unknown conditions are never greyed.
 
 Fail if:

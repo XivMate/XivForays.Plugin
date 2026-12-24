@@ -52,7 +52,7 @@ internal static class PlaceWords
         foreach (var raw in condition.Split(" + "))
         {
             var part = raw.Trim();
-            if (part is "night")
+            if (part is "night" || ConditionCheck.TryNightHours(part, out _, out _))
                 time = "at night";
             else if (part is "day")
                 time = "during the day";

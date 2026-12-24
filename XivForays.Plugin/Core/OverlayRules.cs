@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -14,13 +15,15 @@ internal sealed class SpawnConditions
     private readonly Dictionary<string, ConditionState> states = new(StringComparer.Ordinal);
     private string? weather;
     private bool night;
+    private int? etHour;
     private ICollection<uint>? activeFates;
 
-    public void Refresh(string? currentWeather, bool isNight, ICollection<uint> fates)
+    public void Refresh(string? currentWeather, bool isNight, ICollection<uint> fates, int? hour = null)
     {
         states.Clear();
         weather = currentWeather;
         night = isNight;
+        etHour = hour;
         activeFates = fates;
     }
 
@@ -31,7 +34,7 @@ internal sealed class SpawnConditions
     {
         if (!states.TryGetValue(point.Condition, out var state))
         {
-            state = ConditionCheck.Evaluate(point.Condition, weather, night, activeFates);
+            state = ConditionCheck.Evaluate(point.Condition, weather, night, activeFates, etHour);
             if (states.Count < 256)
                 states[point.Condition] = state;
         }
@@ -422,13 +425,16 @@ internal enum ConditionState : byte
 }
 
 /// <summary>
-/// Reads the coverage <c>condition</c> display text ("any time", "night", "weather Blizzard/Snow",
+/// Reads the coverage <c>condition</c> display text ("any time", "night", "night 22:00 to 4:00", "weather Blizzard/Snow",
 /// "during its FATE (1346)", parts joined by " + "). Weather is compared by English name like the exporter (lower
 /// case, "fair skies" = fair, "heat waves" = heat, "blizzards" = blizzard). Anything not understood is Unknown.
 /// </summary>
 internal static class ConditionCheck
 {
-    public static ConditionState Evaluate(string condition, string? weatherName, bool? night, ICollection<uint>? activeFates)
+    /// <param name="night">Night by the zone's own hours (<see cref="EorzeaClock.IsNight(uint, long)"/>), for the plain word.</param>
+    /// <param name="etHour">The Eorzea hour, for a night that brings its own hours.</param>
+    public static ConditionState Evaluate(string condition, string? weatherName, bool? night, ICollection<uint>? activeFates,
+        int? etHour = null)
     {
         if (string.IsNullOrWhiteSpace(condition))
             return ConditionState.Unknown;
@@ -441,6 +447,9 @@ internal static class ConditionCheck
                 state = ConditionState.Available;
             else if (part is "night" or "day")
                 state = night is { } isNight ? (isNight == (part == "night") ? ConditionState.Available : ConditionState.Unavailable)
+                    : ConditionState.Unknown;
+            else if (TryNightHours(part, out var from, out var to))
+                state = etHour is { } hour ? (EorzeaClock.InHours(hour, from, to) ? ConditionState.Available : ConditionState.Unavailable)
                     : ConditionState.Unknown;
             else if (part.StartsWith("weather ", StringComparison.Ordinal))
                 state = Weather(part["weather ".Length..], weatherName);
@@ -456,6 +465,24 @@ internal static class ConditionCheck
         }
 
         return result;
+    }
+
+    /// <summary>"night 22:00 to 4:00", as the files of both Horns write it. Full hours only, anything else is not understood.</summary>
+    public static bool TryNightHours(string part, out int from, out int to)
+    {
+        from = to = 0;
+        const string Word = "night ";
+        const string Zero = ":00";
+        if (!part.StartsWith(Word, StringComparison.Ordinal) || part[Word.Length..].Split(" to ") is not [var start, var end])
+            return false;
+        return Hour(start, out from) && Hour(end, out to) && from != to;
+
+        static bool Hour(string text, out int hour)
+        {
+            hour = 0;
+            return text.EndsWith(Zero, StringComparison.Ordinal) &&
+                int.TryParse(text[..^Zero.Length], NumberStyles.None, CultureInfo.InvariantCulture, out hour) && hour < 24;
+        }
     }
 
     /// <summary>Eorzea night (the exporter's boundary): ET hour before 6 or from 18. One ET hour is 175 s.</summary>

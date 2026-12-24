@@ -561,6 +561,61 @@ public class CollectorOverlayTests
     public void ReadsConditionText(string condition, string? weather, bool? night, byte expected) =>
         Assert.Equal((ConditionState)expected, ConditionCheck.Evaluate(condition, weather, night, new HashSet<uint> { 1346 }));
 
+    // The Horns' files name the hours; every hour of the day, so both borders are checked.
+    [Fact]
+    public void TheHornsNightIsTenToFour()
+    {
+        for (var hour = 0; hour < 24; hour++)
+        {
+            var expected = hour is >= 22 or < 4 ? ConditionState.Available : ConditionState.Unavailable;
+            Assert.Equal(expected, ConditionCheck.Evaluate("night 22:00 to 4:00", null, null, null, hour));
+            Assert.Equal(expected, ConditionCheck.Evaluate("night 22:00 to 4:00 + weather Rain", "Rain", null, null, hour));
+            Assert.Equal(ConditionState.Unavailable, ConditionCheck.Evaluate("night 22:00 to 4:00 + weather Rain", "Clouds", null, null, hour));
+            // The plain word follows the zone, to the last millisecond of the hour.
+            foreach (var ms in new[] { hour * EorzeaClock.EtHourMs, (hour + 1) * EorzeaClock.EtHourMs - 1 })
+            {
+                Assert.Equal(hour is >= 22 or < 4, EorzeaClock.IsNight(ForayZones.SouthHorn, ms));
+                Assert.Equal(hour is >= 22 or < 4, EorzeaClock.IsNight(ForayZones.NorthHorn, ms));
+                foreach (var zone in new uint[] { ForayZones.EurekaPagos, ForayZones.BozjanSouthernFront, ForayZones.Zadnor })
+                    Assert.Equal(hour is >= 18 or < 6, EorzeaClock.IsNight(zone, ms));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("night 22:00 to 4:00")] // the hour is not known
+    [InlineData("night 22:30 to 4:00")]
+    [InlineData("night 24:00 to 4:00")]
+    [InlineData("night 4:00 to 4:00")]
+    [InlineData("night -2:00 to 4:00")]
+    [InlineData("night 22:00")]
+    [InlineData("night ")]
+    public void ANightThatIsNotUnderstoodStaysUnknown(string condition) =>
+        Assert.Equal(ConditionState.Unknown,
+            ConditionCheck.Evaluate(condition, "Rain", false, null, condition == "night 22:00 to 4:00" ? null : 12));
+
+    [Theory]
+    [InlineData(21, false)]
+    [InlineData(22, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void ANightPlaceInTheHornsIsHiddenOrFaintByItsOwnHours(int hour, bool up)
+    {
+        var session = new CollectorSession { Territory = ForayZones.NorthHorn };
+        session.SetSnapshot(new CoverageSnapshot(ForayZones.NorthHorn, "",
+        [
+            new CoveragePoint { Key = "night", Status = CoverageStatus.ToConfirm, Condition = "night 22:00 to 4:00", X = 1 },
+            new CoveragePoint { Key = "unknown", Status = CoverageStatus.ToConfirm, Condition = "unknown", X = 2 }
+        ]));
+        var conditions = new SpawnConditions();
+        conditions.Refresh("Clouds", EorzeaClock.IsNight(ForayZones.NorthHorn, hour * EorzeaClock.EtHourMs), [], hour);
+        var points = new MapPoint[4];
+        MapPoint[] Draw(bool onlyNow) => points[..MapPoint.Prepare(true, session, new MapFilter(false, true, true, true, onlyNow, false),
+            null, Vector3.Zero, new(), conditions, points)];
+        Assert.Equal(up ? ["night", "unknown"] : ["unknown"], Draw(true).Select(p => p.Point!.Key));
+        Assert.Equal([!up, false], Draw(false).Select(p => p.Greyed)); // all shown, the unknown one never faint
+    }
+
     [Fact]
     public void MissingFateDataNeverMeansInactive() =>
         Assert.Equal(ConditionState.Unknown, ConditionCheck.Evaluate("during its FATE (1346)", null, null, null));

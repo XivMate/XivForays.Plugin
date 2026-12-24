@@ -40,6 +40,13 @@ internal static class EorzeaClock
     /// <summary>Night is ET 18:00 to 06:00 (the exporter's boundary).</summary>
     public static bool IsNight(long unixMs) => EtHour(unixMs) is < 6 or >= 18;
 
+    /// <summary>Night for a zone's night enemies: 22:00 to 4:00 in South Horn and North Horn, 18:00 to 6:00 everywhere else.</summary>
+    public static bool IsNight(uint territory, long unixMs) =>
+        ForayZones.IsOccultCrescent(territory) ? InHours(EtHour(unixMs), 22, 4) : IsNight(unixMs);
+
+    /// <summary>From one full hour up to another, also over midnight.</summary>
+    public static bool InHours(int hour, int from, int to) => from < to ? hour >= from && hour < to : hour >= from || hour < to;
+
     /// <summary>The standard weather hash (0 to 99) of the 8 ET hour period holding this time.</summary>
     public static int WeatherTarget(long unixMs)
     {

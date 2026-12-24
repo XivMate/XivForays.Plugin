@@ -29,6 +29,9 @@ public class PlaceWordsTests
 
     [Theory]
     [InlineData("night", "Only at night.")]
+    [InlineData("night 22:00 to 4:00", "Only at night.")]
+    [InlineData("weather Rain + night 22:00 to 4:00", "Only in rain at night.")]
+    [InlineData("night 22:30 to 4:00", "")]
     [InlineData("day", "Only during the day.")]
     [InlineData("weather Rain", "Only in rain.")]
     [InlineData("weather Rain/Wind", "Only in rain or wind.")]
