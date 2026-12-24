@@ -4,7 +4,7 @@
 
 What changes for you:
 
-- **The plugin is off outside the zones you ticked.** Its hooks into the game and everything that listens for messages now start when you enter a ticked zone and stop when you leave it, untick it, turn sharing off or log out. Until now they ran everywhere from the moment the plugin loaded, also in other duties, where they looked at each message and passed it on. Only a few things stay on: see [where it runs](docs/WHERE_IT_RUNS.md).
+- **The plugin stays out of everything you did not tick.** Its hooks into the game and everything that listens for messages now start when you enter a ticked zone and stop when you leave it, untick it, turn sharing off or log out. Until now they ran everywhere from the moment the plugin loaded, also in other duties, where they looked at each message and passed it on. Only a few things stay on: see [where it runs](docs/WHERE_IT_RUNS.md).
 - **The collector overlay shows only in the zones you ticked** under **Record in**.
 - **NPC speech can no longer carry another player's name.** What an NPC says is sent only when the game's own files on your PC hold that line word for word, with your own name replaced. Any other line is recorded without its text. No player chat is sent; NPC speech is sent only when the game's own files hold the line.
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
