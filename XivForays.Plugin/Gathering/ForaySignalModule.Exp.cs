@@ -64,7 +64,7 @@ internal sealed partial class ForaySignalModule
     private void NoteExpDefeatDone(long key, Observation defeat) => expQueue.DefeatFinished(key, defeat);
 
     /// <summary>An EXP LogMessage row (gain, loss, level up or down, far below): remembered now, finished by <see cref="ExpTick"/>.</summary>
-    private void RecordExpNotice(uint row, int[] parameters, long packetTick)
+    private void RecordExpNotice(uint row, int[] parameters, long packetTick, bool blind = false)
     {
         var mono = Environment.TickCount64;
         var context = observations.GetContext();
@@ -84,7 +84,7 @@ internal sealed partial class ForaySignalModule
         if (row == 9051)
             EarlyChecklist(context with { Kind = ObservationKind.ElementalExp, GroupSize = group, ExpSource = ExpSource.Kill });
         EmitExp(expQueue.Notice(new PendingExp(context.ObservedAtMs, context.ObservedAtMs + FieldworkRows.ExpAfterDelayMs, context,
-            snapshot, row, parameters, chain.Number, chain.AgeMs, group), mono));
+            snapshot, row, parameters, chain.Number, chain.AgeMs, group) { Blind = blind }, mono));
     }
 
     /// <summary>

@@ -72,6 +72,9 @@ internal sealed record PendingExp(
     /// <summary>Emitted early because the pending list was full, or because its visit ended before the after read (flag 64).</summary>
     public bool Early { get; init; }
 
+    /// <summary>It came while the screen loaded, where a FATE's end is not seen: never put down to a kill.</summary>
+    public bool Blind { get; init; }
+
     public Guid VisitId => Context.VisitId;
 }
 
@@ -310,7 +313,7 @@ internal sealed class ExpQueue(BufferWarnings? warnings = null)
 
         var challenge = ChallengeSource(p.Classification, window.LatestEvidence,
             ElementalExpRows.Parse(p.Row, p.Params).BonusPercent == 0);
-        var kill = p.Classification?.Result?.Source == ExpSource.Kill && challenge == null;
+        var kill = p.Classification?.Result?.Source == ExpSource.Kill && challenge == null && !p.Blind;
         var diagnosticProposal = challenge == ExpSource.Ambiguous && p.Classification is { } gain &&
             window.LatestEvidence is { } latest && !gains.TakeWhile(g => g.Gain != gain)
                 .Any(g => g.Latest == latest && CouldBeChallenge(g.Gain) && InCreditBlock(g.Gain, latest));

@@ -98,6 +98,16 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 63 keeps more of what comes while the screen loads inside a zone, with the usual kinds: chain (10), defeats (8), elemental EXP
+(25), "inventory full" and the mettle of Delubrum Reginae (23). None has a position. A defeat of such a moment outside the two Bozja fields has no
+enemy (`enemyMatch` none), because the enemies in view afterwards are others; its packet number still joins kind 36. An EXP gain of such a moment is
+never put down to a kill (`expSource` 0), because a FATE's end is not seen then. A kind 36 of such a moment has no `deathDistance`, and an own kill
+is no longer written as a party member's when the own character can't be read for a moment. Other lines of such a moment are only counted
+(kind 37, fact 7).
+Kind 14 carries `gains`: own mettle gains (Bozja) and own elemental EXP gains (Eureka), counted like `awards`. The message is control 109 with step
+0x80000010 and an amount. When a visit ends, one more kind 14 leaves with its last counts, at the time and place of the last reading (at most about a second
+before the end or the loading screen). It has no `lootSilent` or `defeatSilent`.
+
 Capture revision 62 expects no chat line for an award or own kill that comes while the screen loads. In 61 such a moment could set
 `lootSilent` or `defeatSilent` to 1 although the messages were on. No other field changes.
 
@@ -155,6 +165,7 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   off by the length of the stall, so use the middle value of several records.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
+- `gains` (kind 14): the same for own mettle and elemental EXP gains, see capture revision 63.
 - `awards` (kind 14): own awards of this visit and what became of them, see capture revision 61. Absent before the first one.
 - `deathPackets` (kind 14): enemy death packets that reached the plugin so far in this visit, whoever made the kill, counted
   before any is recorded. Absent when deaths are not being read. If as many kind 36 records of the visit arrived up to that

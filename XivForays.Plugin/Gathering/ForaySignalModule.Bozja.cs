@@ -8,6 +8,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Lumina.Excel.Sheets;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Models;
+using XivMate.DataGathering.Forays.Dalamud.Services;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
@@ -23,7 +24,7 @@ internal sealed partial class ForaySignalModule
     }
 
     // Keep field notices out of the general order-based matcher and visible-only fallback.
-    private void RecordBozjaDefeat(ILogMessageEntity source, IPlayerCharacter player, uint? nameId, long mono, long tickUs)
+    private void RecordBozjaDefeat(ILogMessageEntity source, OwnCharacter player, uint? nameId, long mono, long tickUs)
     {
         PrepareExpScope();
         var context = BeginNotice(observations.GetContext(), mono);
@@ -36,12 +37,14 @@ internal sealed partial class ForaySignalModule
 #if XIVFORAYS_DEV
             var meter = HookMeter.Start();
 #endif
+            // What stands around the player says nothing while the screen loads.
+            var loading = forayService.IsLoading;
             using var scan = enemies.NewDefeatScan();
-            var choice = scan.Choose(nameId, context.ObservedAtMs);
+            var choice = loading ? null : scan.Choose(nameId, context.ObservedAtMs);
 #if XIVFORAYS_DEV
             HookMeter.Stop("object scan for a defeat line", meter);
 #endif
-            visible = choice?.Candidates ?? 0;
+            visible = loading ? null : choice?.Candidates ?? 0;
             if (choice is { Candidates: 1, Match: EnemyMatch.WeakNameOnly } named)
                 candidate = enemies.FieldCandidate(context.VisitId, named.Target);
         }
@@ -60,7 +63,7 @@ internal sealed partial class ForaySignalModule
         try
         {
             var version = forayService.RecordingVersion;
-            var local = player.EntityId;
+            var local = player.Entity;
             var party = FieldParty();
             var deaths = bozja.WithOwners(ledger.FieldDeathsNear(context.VisitId, context.TerritoryId, version, tickUs));
             var alliance = partyList.IsAlliance;
@@ -109,9 +112,9 @@ internal sealed partial class ForaySignalModule
     {
         try
         {
-            if (objects.LocalPlayer is not { } player) return null;
+            if (forayService.OwnEntity() is not (> 0 and var me)) return null;
             var size = partyList.Length;
-            var party = new BozjaParty(player.EntityId, size, partyList.Select(member => member.EntityId));
+            var party = new BozjaParty(me, size, partyList.Select(member => member.EntityId));
             return size == partyList.Length ? party : null;
         }
         catch (Exception)
@@ -121,15 +124,15 @@ internal sealed partial class ForaySignalModule
         }
     }
 
-    private byte BozjaCategory(ILogMessageEntity source, IPlayerCharacter player)
+    private byte BozjaCategory(ILogMessageEntity source, OwnCharacter player)
     {
         // SourceEntity is structured data, independent of how a chat tab prints the line.
         var name = source.Name.ExtractText();
         var home = source.HomeWorldId;
-        if (home == 0 || player.HomeWorld.RowId == 0 || string.IsNullOrWhiteSpace(player.Name.TextValue) ||
+        if (home == 0 || player.World == 0 || string.IsNullOrWhiteSpace(player.Name) ||
             string.IsNullOrWhiteSpace(name))
             return 0;
-        if (home == player.HomeWorld.RowId && name == player.Name.TextValue)
+        if (home == player.World && name == player.Name)
             return BozjaDefeats.Category(true, true, false, false);
 
         var size = partyList.Length;
@@ -142,12 +145,12 @@ internal sealed partial class ForaySignalModule
                 return 0;
             inParty |= member.World.RowId == home && member.Name.TextValue == name;
         }
-        var complete = size == partyList.Length && size == members.Count && (size == 0 || members.Contains(player.EntityId));
+        var complete = size == partyList.Length && size == members.Count && (size == 0 || members.Contains(player.Entity));
         var other = false;
-        if (complete && !inParty)
+        if (complete && !inParty && !forayService.IsLoading)
             foreach (var actor in objects)
                 if (actor is IPlayerCharacter seen && seen.EntityId is not (0 or 0xE0000000) &&
-                    seen.EntityId != player.EntityId && !members.Contains(seen.EntityId) &&
+                    seen.EntityId != player.Entity && !members.Contains(seen.EntityId) &&
                     seen.HomeWorld.RowId == home && seen.Name.TextValue == name)
                 {
                     other = true;

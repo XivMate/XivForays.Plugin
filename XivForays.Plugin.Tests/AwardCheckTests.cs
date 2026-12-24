@@ -85,4 +85,37 @@ public sealed class AwardCheckTests
         Assert.False(JsonSerializer.SerializeToElement(Heartbeat.Create(new Observation(), default), ObservationJson.Options)
             .TryGetProperty("awards", out _));
     }
+
+    // A loss in the half minute before leaving would otherwise never be said.
+    [Fact]
+    public void AVisitThatIsOverStillTellsItsLastCounts()
+    {
+        Award(0);
+        Award(100, read: false);
+        Award(200, taken: null);
+        check.Came(Guid.NewGuid(), 1, 1232, 300); // The next visit has begun.
+        check.Sent(Visit, true); // What was held leaves late.
+        Assert.Equal([3, 2, 1, 0], check.Last(Visit));
+        Assert.Equal([3, 2, 1, 0], check.Last(Visit));
+        Assert.Null(check.Last(Guid.NewGuid()));
+    }
+
+    [Theory]
+    [InlineData(ForayZones.Zadnor, 0x80040021u, 0x80000010u, 1200u, true)]
+    [InlineData(ForayZones.EurekaPagos, 0x80040010u, 0x80000010u, 1200u, true)]
+    [InlineData(ForayZones.Zadnor, 0x80040021u, 0x80000010u, 0u, false)]
+    [InlineData(ForayZones.Zadnor, 0x80040021u, 0x80000011u, 1200u, false)]
+    [InlineData(ForayZones.SouthHorn, 0x80040021u, 0x80000010u, 1200u, false)]
+    public void AMettleOrExpGainIsADirectorStepWithAnAmount(uint zone, uint content, uint step, uint amount, bool gain) =>
+        Assert.Equal(gain, AwardCheck.IsGain(zone, 109, content, step, amount));
+
+    [Fact]
+    public void AGainIsStoredOnItsPickupOrOnARecordOfItsOwn()
+    {
+        Assert.True(AwardCheck.IsGain(new Observation { Kind = ObservationKind.Loot, MettleGain = 5 }));
+        Assert.False(AwardCheck.IsGain(new Observation { Kind = ObservationKind.Loot }));
+        Assert.True(AwardCheck.IsGain(new Observation { Kind = ObservationKind.Notice, NoticeRow = 9635 }));
+        Assert.True(AwardCheck.IsGain(new Observation { Kind = ObservationKind.ElementalExp, NoticeRow = 9051, ExpAmount = 5 }));
+        Assert.False(AwardCheck.IsGain(new Observation { Kind = ObservationKind.ElementalExp, NoticeRow = 9053 }));
+    }
 }

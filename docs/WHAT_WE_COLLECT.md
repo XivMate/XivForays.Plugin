@@ -14,7 +14,7 @@ A request already on its way cannot be recalled.
   Defeat records use levels, form and position captured in the death callback when available, with numeric
   state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
-- **Reward counts**: how many item and currency rewards the game announced to you in this visit and how many were
+- **Reward counts**: how many item, currency, mettle and experience rewards the game announced to you in this visit and how many were
   recorded, so that a loss shows. Numbers only.
 - **Enemy deaths** in enabled forays include those the game reports without a defeat notice,
   including kills by other players. The record gives the time, a local packet number, the enemy

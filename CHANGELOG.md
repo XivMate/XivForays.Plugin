@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 62)
+## 0.0.0.28 (capture revision 63)
 
 What changes for you:
 
 - **NPC speech can no longer carry another player's name.** What an NPC says is sent only when the game's own files on your PC hold that line word for word, with your own name replaced. Any other line is recorded without its text. No player chat is sent; NPC speech is sent only when the game's own files hold the line.
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
-- **Rewards during a teleport are no longer lost.** An item or currency that came while the screen was loading inside the zone was not recorded, mostly from a party member's kill. The pickups right before and after it lost part of their data.
+- **Rewards during a teleport are no longer lost.** An item or currency that came while the screen was loading inside the zone was not recorded, mostly from a party member's kill. Kills, chains, experience and mettle of those seconds are now kept too. The pickups right before and after it lost part of their data.
 - **An enemy that drops two different fragments at once now gets both.** Until now both pickups were sent without their enemy. This happens in Zadnor.
 - **Fewer wrong spawn places.** When the game redraws everything around you at once, those enemies are no longer taken for newly spawned, on the overlay or in what is sent.
 - **Fewer enemies on the overlay that you cannot just go and find.** Enemies that only come with a FATE, a skirmish or a critical engagement are now left out on the map, in the game and in the window. Tick **FATE and engagement enemies** under **General** to see them. They are recorded either way.
@@ -19,7 +19,7 @@ What changes for you:
 - when the plugin could not read the game's messages for a while;
 - with each enemy death: whether you, your party or a pet of yours hit that enemy, and the plugin's own number for it;
 - lines about mettle you lose, ranks, levels and experience, as numbers;
-- how many item and currency rewards the game announced to you in this visit, and how many of them were recorded;
+- how many item, currency, mettle and experience rewards the game announced to you in this visit, and how many of them were recorded;
 - with each enemy that comes into view: how many came and went at that moment, and how long ago you saw it die there.
 
 Apart from two fragments at once, which drop goes to which enemy has not changed. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).

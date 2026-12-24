@@ -41,6 +41,19 @@ public class ElementalExpTests
     private static Observation Defeat(long at, byte by, Guid? visit = null) =>
         new() { Kind = ObservationKind.SelfDefeat, VisitId = visit ?? Visit, ObservedAtMs = at, DefeatBy = by, TerritoryId = 827 };
 
+    // While the screen loads the end of a FATE is not seen, so its EXP must not go to the kill before it.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void AnExpGainWhileTheScreenLoadsIsNeverPutDownToAKill(bool blind, int source)
+    {
+        var q = new ExpQueue();
+        q.DefeatFinished(q.DefeatNotice(Defeat(10_000, 1)), Defeat(10_000, 1));
+        q.Notice(Pending(9051, [0, 500, 0], Context(at: 10_050), afterTaken: false) with { Blind = blind });
+        var sent = q.Sample(Visit, Sample(60_000, 1_000, 30), 60_000);
+        Assert.Equal((ExpSource)source, Assert.Single(sent).ExpSource);
+    }
+
     [Fact]
     public void RecordedBurstPairsNineChainNoticesAndTenKillGainsIndependently()
     {

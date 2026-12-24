@@ -155,8 +155,8 @@ internal sealed partial class ForaySignalModule
     {
         if (!exchange && !IsRewardRow(row))
             return false;
-        if (message.SourceEntity is { IsPlayer: true } source && objects.LocalPlayer is { } player &&
-            (source.HomeWorldId != player.HomeWorld.RowId || source.Name.ExtractText() != player.Name.TextValue))
+        if (message.SourceEntity is { IsPlayer: true } source &&
+            (forayService.Own() is not { } own || source.HomeWorldId != own.World || source.Name.ExtractText() != own.Name))
             return false;
         var notice = observations.GetContext() with
         {

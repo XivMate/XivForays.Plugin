@@ -471,7 +471,7 @@ public sealed class EnemyTrackingService(
             }
             else if (obj == null)
                 gameId = SeenEntity(visit, entity)?.GameId;
-            origin = objectTable.LocalPlayer?.Position;
+            origin = forayService.IsLoading ? null : objectTable.LocalPlayer?.Position;
         }
         catch (Exception) { /* Optional target evidence. */ }
         try { by = KillerCategory(killer, party); }
@@ -500,7 +500,7 @@ public sealed class EnemyTrackingService(
         entity = SummonOwner(entity) ?? entity;
         if (entity is 0 or 0xE0000000)
             return ObjectCategory.None;
-        if (objectTable.LocalPlayer?.EntityId == entity)
+        if (forayService.OwnEntity() == entity)
             return ObjectCategory.Self;
         foreach (var member in party)
             if (member.EntityId == entity)

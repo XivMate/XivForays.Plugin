@@ -100,6 +100,7 @@ internal sealed partial class ForaySignalModule(
     private readonly PortalTracker portals = new();
     private Guid visitId;
     private long lastHeartbeat;
+    private (Observation Context, Vector3 Position, ushort? Server)? lastSeen;
     private long lastPortalScan;
     private long lastContextRead;
     private readonly TreasureClassCache treasureClasses = new();
@@ -149,11 +150,16 @@ internal sealed partial class ForaySignalModule(
             forayService.ClearChatFilters();
             StopStep(FlushBozja);
             if (disposing) // Closing the plugin takes nothing back. Sharing off does, and drops these.
+            {
                 StopStep(() => linker.FlushLoot(Emit));
+                StopStep(SendLastHeartbeat);
+            }
+            lastSeen = null;
             rewardTracker.Clear();
             lastRewardSignature = null;
             lootPairing.Clear();
             linker.Clear();
+            blindDefeats.Clear();
             actorDeath.Evidence.Clear();
             damage.Reset();
             StopStep(() => ledger.Reset(disposing ? "disposal" : "recording"));
@@ -361,23 +367,7 @@ internal sealed partial class ForaySignalModule(
 
             if (row == LogNotices.DefeatRow)
             {
-                var source = message.SourceEntity;
-                var target = message.TargetEntity;
-                if (field)
-                {
-                    if (source is { IsPlayer: true } && target is { IsPlayer: false })
-                        RecordBozjaDefeat(source, player, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
-                    return;
-                }
-                var self = source is { IsPlayer: true } && source.HomeWorldId == player.HomeWorld.RowId &&
-                           source.Name.ExtractText() == player.Name.TextValue;
-                // The party member is compared here in memory only; the record carries the category.
-                var party = !self && source is { IsPlayer: true } && IsPartyMember(source);
-                // Another player (not self, not party): category 3 only (field work P3); nothing about them is kept.
-                var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
-                if (by == null || target == null)
-                    return;
-                RecordDefeat(by.Value, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
+                ReadDefeat(message, row, field, now, tick);
                 return;
             }
 
@@ -400,8 +390,33 @@ internal sealed partial class ForaySignalModule(
         }
     }
 
+    /// <summary>False when nobody can be told apart, because the own character was not seen in this visit yet.</summary>
+    private bool ReadDefeat(ILogMessage message, uint row, bool field, long now, long tick)
+    {
+        var source = message.SourceEntity;
+        var target = message.TargetEntity;
+        if (forayService.Own() is not { } own)
+            return false;
+        if (field)
+        {
+            if (source is { IsPlayer: true } && target is { IsPlayer: false })
+                RecordBozjaDefeat(source, own, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
+            return true;
+        }
+        var self = source is { IsPlayer: true } && source.HomeWorldId == own.World && source.Name.ExtractText() == own.Name;
+        // The party member is compared here in memory only; the record carries the category.
+        var party = !self && source is { IsPlayer: true } && IsPartyMember(source);
+        // Another player (not self, not party): category 3 only (field work P3); nothing about them is kept.
+        var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
+        if (by != null && target != null)
+            RecordDefeat(by.Value, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
+        return true;
+    }
+
     private void NoteLedgerLine(ILogMessage message, uint row, long tick, bool field)
     {
+        if (AwardCheck.IsGainRow(row) && message.TryGetIntParameter(1, out var gain) && gain > 0)
+            actorDeath.Gains.Read(0, Environment.TickCount64);
         if (!(field && row is LogNotices.DefeatRow or LogNotices.ChainRow) &&
             PacketLedger.AcceptsNotice(row, ForayZones.IsEureka(forayService.TerritoryId),
                 ForayZones.IsOccultCrescent(forayService.TerritoryId)))
@@ -409,8 +424,8 @@ internal sealed partial class ForaySignalModule(
     }
 
     /// <summary>
-    /// A loading screen inside the zone, or no own character for a moment: rewards are kept, without a position. Outside the
-    /// Bozja fields they get no source either, because what was in reach can't be read.
+    /// A loading screen inside the zone, or no own character for a moment: rewards, kills, chains and EXP are kept, without a
+    /// position. Outside the Bozja fields a pickup gets no source and a kill no enemy, because what was around can't be read.
     /// </summary>
     private void ReadWhileLoading(ILogMessage message, uint row, long tick)
     {
@@ -421,7 +436,33 @@ internal sealed partial class ForaySignalModule(
             PrepareLedgerScope();
             var field = ForayZones.IsBozjaField(forayService.TerritoryId);
             NoteLedgerLine(message, row, tick, field);
-            if (field && LogNotices.Mettle(row, Int) is { } mettle)
+            var raid = ForayZones.IsRaid(forayService.TerritoryId, forayService.CurrentMapId);
+            if (row == FieldworkRows.ChallengeCompletedRow && ForayZones.IsEureka(forayService.TerritoryId))
+            {
+                PrepareExpScope();
+                expQueue.NoteChallenge(forayService.VisitId, now);
+            }
+            if (InventoryFullRows.IsFull(row))
+            {
+                var context = observations.GetContext();
+                rewardTracker.NoteInventoryFull(context.VisitId, context.ObservedAtMs);
+                RecordUnlistedReward(message, row, false, tick);
+            }
+            else if (ElementalExpRows.IsExpRow(row))
+                RecordExpNotice(row, NoticeParameters(message), tick, blind: true);
+            else if (LogNotices.Chain(row, Int) is { } chain)
+                RecordChain(chain.Number, chain.SecondsLeft, tick);
+            else if (row == LogNotices.DefeatRow)
+            {
+                if (!ReadDefeat(message, row, field, now, tick))
+                    actorDeath.Facts?.Line(actorDeath.FactBasis, forayService.VisitId, row, now);
+            }
+            else if (ForayZones.IsDelubrum(forayService.TerritoryId) && LogNotices.Mettle(row, Int) is { } runMettle)
+                Emit(RaidLoot.Mettle(observations.GetContext(), runMettle, MettleBuffsNow(), tick, actorDeath.Fights));
+            else if (raid && field && LogNotices.Mettle(row, Int) is { } raidMettle &&
+                     RaidLoot.WonMettle(observations.GetContext(), raidMettle, MettleBuffsNow(), tick, actorDeath.Fights) is { } wonMettle)
+                Emit(wonMettle);
+            else if (field && LogNotices.Mettle(row, Int) is { } mettle)
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
@@ -429,8 +470,10 @@ internal sealed partial class ForaySignalModule(
             }
             else if (field && BozjaPickups.Loot(row, Int) is { } pickup)
                 RecordBozjaRow(row, pickup.ItemId, pickup.Quantity, now, tick);
-            else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { Record: true } loot)
+            else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { } loot)
             {
+                if (!loot.Record)
+                    return;
                 LootCounters.RowTaken();
                 actorDeath.Awards.Read(row, now);
                 PrepareExpScope();
@@ -440,6 +483,8 @@ internal sealed partial class ForaySignalModule(
                     LootSource = (byte)LootSource.NotKnown, ExpLinkMethod = (byte)ExpLinkMethod.Open
                 });
             }
+            else // Not kept here. The count says that it came.
+                actorDeath.Facts?.Line(actorDeath.FactBasis, forayService.VisitId, row, now);
         }
         catch (Exception ex)
         {
@@ -592,7 +637,9 @@ internal sealed partial class ForaySignalModule(
         defeat = StampNotice(defeat, () => ledger.PairDefeat(packetTick));
         RememberDefeatPacket(defeat);
         defeat = StampPacketChain(defeat);
-        if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
+        if (forayService.IsLoading || objects.LocalPlayer == null)
+            blindDefeats.Add(defeat.NoticeOrdinal!.Value);
+        else if (actorDeath.Installed && defeat.NoticeOrdinal is { } ordinal)
             actorDeath.Evidence.Note(defeat.VisitId, forayService.RecordingVersion, ordinal, enemyNameId, mono, mono, by);
         NoteContainerDefeat(defeat);
         FollowBunnyScope(context, mono);
@@ -603,6 +650,9 @@ internal sealed partial class ForaySignalModule(
         var expKey = NoteExpDefeatNotice(defeat);
         linker.Defeat(defeat, enemyNameId, ResolveDefeat, Emit, expKey, chainAtKill.Number);
     }
+
+    // Kills whose enemy can't be looked up: the enemies in view after a loading screen are others.
+    private readonly HashSet<long> blindDefeats = [];
 
     private Observation? ResolveDefeat(Observation defeat, uint? nameId, bool final, long now)
     {
@@ -615,6 +665,14 @@ internal sealed partial class ForaySignalModule(
     {
         // The chain packet can follow the defeat notice. Re-query its death sequence on every resolve attempt.
         defeat = StampPacketChain(defeat);
+        if (defeat.NoticeOrdinal is { } blind && blindDefeats.Contains(blind))
+        {
+            if (!final)
+                return null;
+            blindDefeats.Remove(blind);
+            defeat = defeat with { EnemyMatch = (byte)EnemyMatch.None };
+            return defeat;
+        }
         Observation? found;
         if (!actorDeath.Installed)
             found = enemies.IdentifyDefeat(defeat, nameId, final, now, scan);
@@ -808,6 +866,8 @@ internal sealed partial class ForaySignalModule(
         if (observation is { Kind: ObservationKind.Loot, NoticeRow: { } awardRow } &&
             AwardCheck.Counts(observation.TerritoryId, 517, awardRow))
             actorDeath.Awards.Sent(observation.VisitId, taken);
+        if (AwardCheck.IsGain(observation))
+            actorDeath.Gains.Sent(observation.VisitId, taken);
         if (!taken)
             return;
         if (observation.Kind == ObservationKind.SelfDefeat && ForayZones.IsBozjaField(observation.TerritoryId) &&
@@ -1188,6 +1248,22 @@ internal sealed partial class ForaySignalModule(
             PrepareExpScope();
     }
 
+    /// <summary>The visit was left and everything held is out: its last counts, at the last moment and place it was read.</summary>
+    private void SendLastHeartbeat()
+    {
+        if (lastSeen is not { } seen)
+            return;
+        lastSeen = null;
+        var visit = seen.Context.VisitId;
+        observations.Record(Heartbeat.Create(seen.Context, seen.Position, gameVersion.Value, lootListening,
+            deathPackets: actorDeath.DeathsSeen(visit) is > 0 and var deaths ? deaths : null,
+            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit)) with
+        {
+            ZoneServerId = seen.Server,
+            ObservedAtMs = seen.Context.ObservedAtMs + 1 // The regular one can be of the same moment.
+        });
+    }
+
     private void SignalTick()
     {
         FollowRecording();
@@ -1257,6 +1333,9 @@ internal sealed partial class ForaySignalModule(
             chainEnd.Clear();
         }
 
+        if (Enabled && lastSeen is { } seen && seen.Context.VisitId != forayService.VisitId)
+            SendLastHeartbeat();
+
         // Kind 26 (P4): runs in Kugane too (opt-in), where nothing below this point runs.
         ContainerTick();
 
@@ -1294,8 +1373,11 @@ internal sealed partial class ForaySignalModule(
                 lastHeartbeat = now;
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
                     forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
-                    actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now)));
+                    actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
+                    actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now)));
             }
+            lastSeen = (context, player.Position, ZoneServer.For(context.TerritoryId));
+            forayService.Own();
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                 ReadRewardWindow();

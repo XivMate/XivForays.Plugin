@@ -6,6 +6,9 @@ using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
+/// <summary>Who the recorder is, compared in memory and never written or sent.</summary>
+internal readonly record struct OwnCharacter(uint Entity, uint World, string Name);
+
 /// <summary>
 /// The zone gate. Territory IDs (any client language) from <see cref="ForayZones"/>; any map layer that
 /// belongs to the zone (Baldesion Arsenal, the Dalriada, Delubrum floors, Forked Tower ...) is accepted.
@@ -124,6 +127,21 @@ public sealed class ForayService : IDisposable
     internal bool WantsAwards => !Standby && forayTerritory && IsContentEnabled(territoryId);
 
     internal bool IsLoading => condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51];
+
+    // Kept in memory for the visit only: the own character can be missing for a moment while the screen loads.
+    private (Guid Visit, OwnCharacter Who) own;
+
+    /// <summary>The own character, also while it can't be read for a moment. Null when it was not seen in this visit yet.</summary>
+    internal OwnCharacter? Own()
+    {
+        if (Plugin.ObjectTable.LocalPlayer is { } player)
+            own = (VisitId, new OwnCharacter(player.EntityId, player.HomeWorld.RowId, player.Name.TextValue));
+        return own.Visit == VisitId ? own.Who : null;
+    }
+
+    /// <summary>Its number, or 0. Off the game's thread only the remembered one.</summary>
+    internal uint OwnEntity(bool gameThread = true) =>
+        gameThread && Plugin.ObjectTable.LocalPlayer is { } player ? player.EntityId : own.Visit == VisitId ? own.Who.Entity : 0;
 
     public bool IsInQuestRecordingTerritory()
     {
