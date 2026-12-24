@@ -112,7 +112,6 @@ public class SpriteSceneTests
         }
 
         Assert.Empty(session.Deaths);
-
         Assert.All(session.Pack.Points, p => Assert.True(session.PackConfirmed(p)));
 
         // Killed again: each birth was seen, so there is nothing left to wait for and no circle.
@@ -130,6 +129,62 @@ public class SpriteSceneTests
         session.Seen(first, Sprite, 5, Vector3.One, Vector3.One, Vector3.One, false, 0);
         Kill(session, first, 5, Vector3.One);
         Assert.Equal(Vector3.One, Assert.Single(session.Pack.Points).Anchor);
+    }
+
+    // One layout id can stand for several places. A birth at another one says nothing about the place of the kill.
+    [Theory]
+    [InlineData("one place", 20.5f, true, PackOutcome.Pending, false)]
+    [InlineData("two places", 100f, true, PackOutcome.Pending, false)]
+    [InlineData("no places", 100f, true, PackOutcome.Pending, false)]
+    [InlineData("one place", 15f, true, PackOutcome.Respawned, true)]
+    [InlineData("two places", 15f, true, PackOutcome.Respawned, true)]
+    [InlineData("no places", 15f, true, PackOutcome.Respawned, true)]
+    [InlineData("two places", 15f, false, PackOutcome.Respawned, false)]
+    [InlineData("no places", 15f, false, PackOutcome.Respawned, false)]
+    public void OnlyASeenReturnNearbyConfirmsThePlaceOfTheKill(string file, float yalms, bool seen, object outcome, bool confirmed)
+    {
+        var a = new Vector3(100, 40, 100);
+        var b = a + yalms * Vector3.UnitX;
+        var neighbour = Row("layout:7:2", 7, b, "any time");
+        var rows = new List<CoveragePoint>();
+        if (file != "no places")
+            rows.Add(Row("layout:7", 7, a, "any time"));
+        if (file == "two places")
+            rows.Add(new CoveragePoint
+            {
+                Key = neighbour.Key, BnpcId = Sprite, LayoutId = 7, X = b.X, Y = b.Y, Z = b.Z, HeightKnown = true,
+                Status = CoverageStatus.Confirmed, Condition = "any time", Name = "Sprite"
+            });
+        var session = new CollectorSession { PackEnabled = true, Territory = 920 };
+        session.SetSnapshot(new CoverageSnapshot(920, "", rows.ToArray()));
+        var (dead, back) = (Guid.NewGuid(), Guid.NewGuid());
+        session.BeginScan(Start, a);
+        session.Seen(dead, Sprite, 7, a, a, a, false, 0);
+        session.EndScan();
+        session.BeginScan(Start + 500, a);
+        Kill(session, dead, 7, a);
+        session.EndScan();
+        session.BeginScan(Start + 130_000, a);
+        session.Seen(back, Sprite, 7, b, b, b, false, 0);
+        session.Evidence(new Observation
+        {
+            Kind = ObservationKind.EnemyAppeared, EnemyTrackId = back, GameId = Sprite, LayoutId = 7,
+            HomePosition = [b.X, b.Y, b.Z], SeenSpawning = seen,
+            Respawn = new EnemyRespawn { PreviousTrackId = dead, AnchorDistance = yalms, MaxPlayerDistance = seen ? 30 : 140 }
+        });
+        session.EndScan();
+        var point = Assert.Single(session.Pack.Points);
+        Assert.Equal(outcome, point.Outcome);
+        string Line(long at) => session.Pack.Status(a, 60, Start + at, session.PackConfirmed, -1).Line;
+        if (point.Outcome == PackOutcome.Pending)
+            Assert.Equal("In range of all 1, waiting: next unknown", Line(140_000));
+        else if (confirmed)
+            Assert.Equal("All good: 1 of 1 respawned, 1 confirmed, 0 already done. Move on.", Line(130_000));
+        else
+        {
+            Assert.Equal("All good: 1 of 1 respawned, 0 confirmed, 0 already done. Checking.", Line(130_000));
+            Assert.Equal("All good: 1 of 1 respawned, 0 confirmed, 0 already done.", Line(134_000));
+        }
     }
 
     private static void Kill(CollectorSession session, Guid track, uint layout, Vector3 home)

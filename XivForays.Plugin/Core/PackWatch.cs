@@ -200,9 +200,8 @@ internal sealed class PackPoint
     /// <summary>Its respawn would count as seen from where the player stands (refilled by <see cref="PackWatch.Status"/>).</summary>
     public bool InRange { get; set; }
 
-    /// <summary>The enemy that came back and its coverage row: both can differ from those of the dead one.</summary>
+    /// <summary>The enemy that came back here.</summary>
     public Guid? RespawnTrackId { get; set; }
-    public string? RespawnKey { get; set; }
 
     /// <summary>Its respawn was confirmed once. Kept, because a local confirmation leaves when the public file has it.</summary>
     public bool Confirmed { get; set; }
@@ -336,15 +335,17 @@ internal sealed class PackWatch
             if (p.Outcome != PackOutcome.Pending || p.BnpcId != enemy.BnpcId || p.DiedAtMs >= enemy.FirstSeenAtMs ||
                 p.Death?.TrackId == enemy.TrackId)
                 continue;
+            var distance = CoverageMatcher.DistanceXz(p.Anchor.X, p.Anchor.Z, enemy.Anchor.X, enemy.Anchor.Z);
+            // The row can lie beside the home the dead one had.
+            var home = p.Death?.Home ?? p.Anchor;
+            var moved = MathF.Min(distance, CoverageMatcher.DistanceXz(home.X, home.Z, enemy.Anchor.X, enemy.Anchor.Z));
+            if (moved > SameLayoutYalms)
+                continue; // another place, also under the same row or layout id
             if (p.Key == enemy.Match.Point?.Key)
                 return p;
             if (p.Death is not { } death)
                 continue;
-            var distance = CoverageMatcher.DistanceXz(p.Anchor.X, p.Anchor.Z, enemy.Anchor.X, enemy.Anchor.Z);
-            // The row can lie beside the home the dead one had.
-            var home = death.Home ?? p.Anchor;
-            var moved = MathF.Min(distance, CoverageMatcher.DistanceXz(home.X, home.Z, enemy.Anchor.X, enemy.Anchor.Z));
-            var sameLayout = enemy.LayoutId != 0 && death.LayoutId == enemy.LayoutId && (born || ownsLayout && moved <= SameLayoutYalms);
+            var sameLayout = enemy.LayoutId != 0 && death.LayoutId == enemy.LayoutId && (born || ownsLayout);
             if (!sameLayout && (bestSameLayout || death.PointKey != null || distance > OverlayRates.MatchYalms))
                 continue;
             if (sameLayout)
@@ -359,6 +360,13 @@ internal sealed class PackWatch
         return nearest;
     }
 
+    /// <summary>The coming back of this enemy was watched well enough to count, so its point is confirmed.</summary>
+    public void Watched(Guid track)
+    {
+        foreach (var p in points)
+            p.Confirmed |= p.RespawnTrackId == track;
+    }
+
     /// <summary>The point's enemy is up again.</summary>
     public void Respawned(string key, long nowMs, float playerDistance, float radius, OverlayEnemy? enemy = null)
     {
@@ -369,7 +377,6 @@ internal sealed class PackWatch
                 p.ResolvedAtMs = nowMs;
                 p.OutOfRangeAtRespawn = playerDistance > radius;
                 p.RespawnTrackId = enemy?.TrackId;
-                p.RespawnKey = enemy?.Match.Point?.Key;
             }
     }
 
@@ -494,7 +501,7 @@ internal sealed class PackWatch
             var line = "All good: " + respawned.ToString(CultureInfo.InvariantCulture) + " of " + total.ToString(CultureInfo.InvariantCulture) +
                        " respawned, " + newlyConfirmed.ToString(CultureInfo.InvariantCulture) + " confirmed, " +
                        alreadyDone.ToString(CultureInfo.InvariantCulture) + " already done." +
-                       (missedCount == 0 ? " Move on." : "");
+                       (missedCount > 0 ? "" : respawned > newlyConfirmed ? " Checking." : " Move on.");
             return new PackStatus(line, missedText, 0, false, default, false, true);
         }
 
@@ -516,10 +523,7 @@ internal sealed class PackWatch
             var line = tag + ", waiting: " + wait;
             if (!inArea)
             {
-                var move = PackGeometry.MoveInto(areaXz, centre, radius, playerXz);
-                var to = centre - playerXz;
-                line = tag + ", move " + MathF.Max(1f, MathF.Ceiling(move)).ToString("0", CultureInfo.InvariantCulture) + " y " +
-                       Compass.Direction(to.X, to.Y);
+                line = tag + MoveText(areaXz, centre, radius, playerXz);
             }
 
             return new PackStatus(line, missedText, pending, true, centre, false, false, inArea, true, plan.SecondSpot, tag,
@@ -529,15 +533,22 @@ internal sealed class PackWatch
         areaXz.AddRange(scratch);
         if (inRange < pending)
         {
-            var move = PackGeometry.MoveInto(scratch, centre, radius, playerXz);
-            var to = centre - playerXz;
             var line = "Pack watch: in range of " + inRange.ToString(CultureInfo.InvariantCulture) + "/" + pending.ToString(CultureInfo.InvariantCulture) +
-                       ", move " + MathF.Max(1f, MathF.Ceiling(move)).ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(to.X, to.Y);
+                       MoveText(scratch, centre, radius, playerXz);
             return new PackStatus(line, missedText, pending, true, centre, false, false, Tag: "Best spot");
         }
 
         return new PackStatus("In range of all " + pending.ToString(CultureInfo.InvariantCulture) + ", waiting: " + wait, missedText,
             pending, true, centre, true, false, true, Tag: "Best spot");
+    }
+
+    // The plan is flat, in range counts height: at the best spot no step helps with a point far above or below.
+    private static string MoveText(IReadOnlyList<Vector2> area, Vector2 centre, float radius, Vector2 player)
+    {
+        var to = centre - player;
+        return to.Length() < 1.5f ? ", the rest is too far above or below" :
+            ", move " + MathF.Max(1f, MathF.Ceiling(PackGeometry.MoveInto(area, centre, radius, player))).ToString("0", CultureInfo.InvariantCulture) +
+            " y " + Compass.Direction(to.X, to.Y);
     }
 
     /// <summary>Makes the plan again only when the waiting points or the radius changed, or the player moved a few yalms.</summary>

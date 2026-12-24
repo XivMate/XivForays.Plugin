@@ -380,19 +380,11 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     /// <summary>A pack point that came back is Confirmed now, locally or in the coverage.</summary>
     public bool PackConfirmed(PackPoint point) => point.Confirmed |= confirmations.ContainsKey(point.Key) ||
-        point.RespawnTrackId is { } track && WatchedBy(track) || IsConfirmedRow(point.Key) || IsConfirmedRow(point.RespawnKey) ||
+        IsConfirmedRow(point.Key) ||
         point.Key.StartsWith("track:", StringComparison.Ordinal) && ConfirmedNear(point.BnpcId, point.Anchor, point.DiedAtMs);
 
-    private bool WatchedBy(Guid track)
-    {
-        foreach (var confirmation in confirmations.Values)
-            if (confirmation.TrackId == track)
-                return true;
-        return false;
-    }
-
-    private bool IsConfirmedRow(string? key) =>
-        key != null && snapshot?.ByKey.TryGetValue(key, out var row) == true && StatusOf(row, out _) == CoverageStatus.Confirmed;
+    private bool IsConfirmedRow(string key) =>
+        snapshot?.ByKey.TryGetValue(key, out var row) == true && StatusOf(row, out _) == CoverageStatus.Confirmed;
 
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)
@@ -440,7 +432,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             deaths.Remove(previous);
             // Seen runs first. A layout-only capture link can point farther away or to a second nearby death.
             var appeared = record.EnemyTrackId is { } id ? live.GetValueOrDefault(id) : null;
-            var canUseLink = previous.PointKey != null || (appeared == null && respawn.AnchorDistance <= OverlayRates.MatchYalms);
+            var canUseLink = previous.PointKey != null && respawn.AnchorDistance <= PackWatch.SameLayoutYalms || (appeared == null && respawn.AnchorDistance <= OverlayRates.MatchYalms);
             if (PackEnabled && previous.InPack && canUseLink && appeared?.ResolvedPackPoint != true &&
                 previous.BnpcId == record.GameId && previous.DiedAtMs < NowMs)
             {
@@ -455,6 +447,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         var evidence = LocalConfirmation.Evaluate(record);
         if (evidence == LocalEvidence.None || record.EnemyTrackId is not { } trackId)
             return null;
+        Pack.Watched(trackId);
 
         var home = record.Kind switch
         {

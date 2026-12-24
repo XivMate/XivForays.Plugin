@@ -398,7 +398,8 @@ What you should see:
   - "All good: 5 of 5 respawned, 5 confirmed, 1 already done. Move on." when all five waiting points are back
     and confirmed. The respawn count can rise without a local confirmation. The spot still clears.
 - A second line "1 missed: <name>" when a point respawned without a confirmation (usually because you were out of
-  range). Then the "Move on." is left out.
+  range). Then the "Move on." is left out. In the 3 seconds before, the line ends with "Checking."
+- "the rest is too far above or below" when you stand at the best spot and only height keeps a point out of range.
 - A point whose condition ends (a night enemy such as Ashkin when day comes, a weather enemy such as a sprite when the
   weather is over) leaves the pack at once, on the next update: the area grows to the remaining points and the second
   line names it once, "dropped: Ashkin (day)" ("dropped: Sprite (weather over)", "dropped: Ashkin x2 (day)" for two of

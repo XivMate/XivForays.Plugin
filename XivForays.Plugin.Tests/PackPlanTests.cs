@@ -120,6 +120,19 @@ public class PackPlanTests
     }
 
     [Fact]
+    public void APointFarBelowDoesNotAskForAnEndlessStep()
+    {
+        var watch = new PackWatch();
+        watch.Killed(Kill("a", 0, 0));
+        watch.Killed(new PackPoint { Key = "b", BnpcId = 9000, Anchor = new Vector3(20, -55, 0), Condition = "any time" });
+        string At(float x) => watch.Status(new Vector3(x, 0, 0), R, 0, _ => false, -1).Line;
+        Assert.Equal("Pack watch: in range of 1/2, move 1 y E", At(0));
+        Assert.Equal("Pack watch: in range of 1/2, the rest is too far above or below", At(10));
+        watch.Killed(Kill("c", 200, 0));
+        Assert.Equal("Stop 1 of 2: 2 of 3, the rest is too far above or below", At(10));
+    }
+
+    [Fact]
     public void WhoWaitsAtAStopStaysUntilItsPointsAreBack()
     {
         var watch = new PackWatch();
