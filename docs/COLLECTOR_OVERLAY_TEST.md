@@ -149,8 +149,8 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   Hover a dot, move and zoom the map and check the image edges as in section 9. Repeat with only Map enabled.
   The catalogue status boxes and spawn conditions do not classify live observations.
 - Pull an enemy away from home and kill it. Check the ring at the observed death spot on the map. The
-  world clock uses the known home, falling back to the death spot. Both clock and hover text count up,
-  for example **died 2:15 ago**. With **Pending respawn only** on, expect death spots alone.
+  world clock uses the known home, falling back to the death spot. Both clock and hover text say
+  **back in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Pending respawn only** on, expect death spots alone.
   Watch a qualifying respawn. Check the clock and ring clear, one **Confirmed locally** flash appears
   and then the label in the game goes. The tooltip and row say **Nothing to do here, we know this place.** With
   **Show confirmed enemies too** on, a teal check with those words stays in the game. Repeat with enemy markers off. Only the flash
@@ -247,7 +247,10 @@ What you should see:
 - In Hydatos a night-only enemy counts 146 s and a weather-only enemy 191 s, the same class values as the other zones
   (plugin records: Ashkin 146.0 s, n 123; sprites 190.6 s, n 170). An enemy that needs night and weather together still says
   "timer unknown (night and weather)".
-- At zero the text reads **Awaiting spawn**. It never says Confirmed. When the enemy respawns, its row disappears.
+- In the Southern Front and Zadnor: "back in 0:41" (night 1:41, weather 2:11, a star 30:10), in South Horn "back in 1:11" (night 2:11).
+  "back in about 0:41" when only its kind is measured. By day "Only at night.", at zero "back any moment". "died 0:20 ago" stays for
+  weather enemies of both Horns, night enemies of North Horn, enemies of events and any whose time of day or weather is not known.
+- At zero the text reads **Awaiting spawn** in Eureka. It never says Confirmed. When the enemy respawns, its row disappears.
 - A FATE enemy shows "FATE enemy: no timer" instead of a countdown.
 
 Fail if:
@@ -398,7 +401,7 @@ What you should see:
   Without the rings, the second line still says "1 approximate (death spot)".
 - One status line, in the window and at the top of the screen:
   - "Pack watch: in range of 4/5, move 12 y NE" while you are outside the area (walk that far towards the best spot);
-  - "In range of all 5, waiting: next ~20 s" inside it (the soonest estimated respawn of the waiting points, from the
+  - "In range of all 5, waiting: next in ~0:20" inside it (the soonest estimated respawn of the waiting points, from the
     same estimates as section 2);
   - "All good: 5 of 5 respawned, 5 confirmed, 1 already done. Move on." when all five waiting points are back
     and confirmed. The respawn count can rise without a local confirmation. The spot still clears.

@@ -508,7 +508,7 @@ internal sealed class PackWatch
         var playerXz = new Vector2(player.X, player.Z);
         Plan(radius, playerXz);
         var centre = plan.FirstSpot;
-        var wait = nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next ~" + nextSeconds.ToString(CultureInfo.InvariantCulture) + " s";
+        var wait = nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next in ~" + RespawnText.Clock(nextSeconds);
         if (plan.Stops > 1)
         {
             var inArea = true;

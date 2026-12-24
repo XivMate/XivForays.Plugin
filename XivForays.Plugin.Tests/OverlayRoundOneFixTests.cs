@@ -352,7 +352,7 @@ public class OverlayRoundOneFixTests
         Assert.True(far.HasSpot);
 
         var inside = watch.Status(new Vector3(20, 0, 10), 60, 1000, _ => false, 40);
-        Assert.Equal("In range of all 3, waiting: next ~40 s", inside.Line);
+        Assert.Equal("In range of all 3, waiting: next in ~0:40", inside.Line);
         Assert.True(inside.AllInRange);
 
         watch.Respawned("a", 50_000, 10, 60);
@@ -389,7 +389,7 @@ public class OverlayRoundOneFixTests
         // Standing at Anubys: inside the area of Anubys and Fluturini, so no walk advice.
         Assert.True(status.HasSpot);
         Assert.True(status.InArea);
-        Assert.Equal("Stop 1 of 2: 2 of 3, waiting: next ~10 s", status.Line);
+        Assert.Equal("Stop 1 of 2: 2 of 3, waiting: next in ~0:10", status.Line);
         Assert.Equal(new Vector2(140, 0), status.SecondSpot);
         Assert.Equal(new[] { new Vector2(0, 0), new Vector2(10, 5) }, watch.AreaXz);
     }

@@ -71,6 +71,9 @@ internal sealed class OverlayDeath
     public bool InPack { get; set; }
 
     public float MaxPlayerDistance { get; set; }
+
+    /// <summary>How long it stays in the list: 10 minutes, for a star until it was due.</summary>
+    public long KeepMs { get; init; } = OverlayRates.DeathKeepMs;
 }
 
 /// <summary>A local, server-equivalent confirmation (feature 4), kept until the coverage row says Confirmed.</summary>
@@ -232,7 +235,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         Meter.Add(nowMs, position);
         foreach (var death in deaths)
             death.MaxPlayerDistance = MathF.Max(death.MaxPlayerDistance, Vector3.Distance(death.Anchor, position));
-        deaths.RemoveAll(d => nowMs - d.DiedAtMs > OverlayRates.DeathKeepMs);
+        deaths.RemoveAll(d => nowMs - d.DiedAtMs > d.KeepMs);
     }
 
     /// <summary>A live enemy this scan. The match is made once per track (and again only when the file changes).</summary>
@@ -312,8 +315,9 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             claimed.Remove(enemy.Match.Point.Key);
         live.Remove(trackId);
         deaths.RemoveAll(d => d.TrackId == trackId);
+        // Full: the oldest goes, but never a star for the many that died after it.
         if (deaths.Count >= MaxDeaths)
-            deaths.RemoveAt(0);
+            deaths.RemoveAt(Math.Max(0, deaths.FindIndex(d => d.KeepMs == OverlayRates.DeathKeepMs)));
         var death = new OverlayDeath
         {
             DeathPosition = deathPosition,
@@ -331,6 +335,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             FateBound = fateId != 0,
             WatchedLocally = PackEnabled && enemy != null && !LiveOnlyNeedsData(enemy, out _),
             MaxPlayerDistance = HasPlayer ? Vector3.Distance(anchor, Player) : 0,
+            KeepMs = Math.Max(OverlayRates.DeathKeepMs, fateId != 0 ? 0 :
+                RespawnTable.For(row?.BnpcId ?? bnpcId, WhenOf(bnpcId, row), Territory).Seconds * 1000L + OverlayRates.DueKeepMs),
             DefeatBy = pendingDefeats.Remove(trackId, out var by) ? by : (byte)0
         };
         deaths.Add(death);
@@ -343,6 +349,10 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     /// <summary>The pack watch key of a death: its coverage row, else its track (an unmatched kill).</summary>
     public static string PackKey(OverlayDeath death) => death.PointKey ?? "track:" + death.TrackId.ToString("N");
+
+    // In Eureka only the place says when. In Bozja and the Horns the enemy does too, for a kill at a place not known yet.
+    private string WhenOf(uint bnpcId, CoveragePoint? point) =>
+        ForayZones.IsLiveCatalogueField(Territory) ? snapshot?.WhenOf(bnpcId, point) ?? "" : point?.Condition ?? "";
 
     /// <summary>
     /// A non-FATE death joins the pack watch, anchored exactly like its countdown (the death's
@@ -370,7 +380,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             Anchor = death.Anchor,
             HeightKnown = death.HeightKnown,
             Source = death.AnchorSource,
-            Condition = point?.Condition ?? "",
+            Condition = WhenOf(death.BnpcId, point),
             AlreadyDone = alreadyDone,
             DiedAtMs = death.DiedAtMs
         });

@@ -165,6 +165,8 @@ internal readonly record struct SpawnCondition(bool AnyTime, bool? Night, string
             anyTime = false;
             if (part is "night" or "day")
                 night = part == "night";
+            else if (ConditionCheck.TryNightHours(part, out _, out _))
+                night = true;
             else if (part.StartsWith("weather ", StringComparison.Ordinal))
                 weathers = part["weather ".Length..].Replace(',', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             else if (part.StartsWith("during its FATE (", StringComparison.Ordinal))

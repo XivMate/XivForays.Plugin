@@ -70,7 +70,7 @@ internal sealed class LiveFieldMarkers
         (snapshot == null || snapshot.Points.Count == 0);
 
     public int Prepare(CollectorSession session, uint territory, long now, Vector3 player, OverlayFeatures features,
-        bool mapVisible, MapPoint[] map, bool unmatchedMapOnly = false)
+        bool mapVisible, MapPoint[] map, bool unmatchedMapOnly = false, SpawnConditions? conditions = null)
     {
         World.Clear();
         Nearby.Clear();
@@ -160,7 +160,7 @@ internal sealed class LiveFieldMarkers
             if (!clock && !mapDeath)
                 continue;
             // Without a row there is no forecast. Only elapsed time matters for the countdown.
-            var timer = RespawnTimer.ForDeath(territory, death, null, death.DiedAtMs, now);
+            var timer = RespawnTimer.ForDeath(territory, death, null, death.DiedAtMs, now, session.Snapshot, conditions);
             if (clock)
             {
                 var note = eureka ? SpawnAnchor.Note(death.AnchorSource) : "";

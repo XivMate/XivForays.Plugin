@@ -139,15 +139,15 @@ public class PackPlanTests
         foreach (var (key, x) in new[] { ("a", 0f), ("b", 20f), ("c", 40f), ("d", 200f), ("e", 220f) })
             watch.Killed(Kill(key, x, 0));
         PackStatus At(float x) => watch.Status(new Vector3(x, 0, 0), R, 0, _ => true, 20);
-        Assert.Equal("Stop 1 of 2: 3 of 5, waiting: next ~20 s", At(20).Line);
+        Assert.Equal("Stop 1 of 2: 3 of 5, waiting: next in ~0:20", At(20).Line);
         watch.Respawned("a", 0, 0, R);
         watch.Respawned("b", 0, 0, R);
         // Two wait elsewhere and one here: finish here first. Only leaving changes the order.
-        Assert.Equal("Stop 1 of 2: 1 of 3, waiting: next ~20 s", At(20).Line);
-        Assert.Equal("Stop 1 of 2: 1 of 3, waiting: next ~20 s", At(28).Line);
+        Assert.Equal("Stop 1 of 2: 1 of 3, waiting: next in ~0:20", At(20).Line);
+        Assert.Equal("Stop 1 of 2: 1 of 3, waiting: next in ~0:20", At(28).Line);
         Assert.StartsWith("Stop 1 of 2: 2 of 3, move ", At(120).Line);
         watch.Respawned("c", 0, 0, R);
-        Assert.Equal("In range of all 2, waiting: next ~20 s", At(210).Line);
+        Assert.Equal("In range of all 2, waiting: next in ~0:20", At(210).Line);
         // A new kill far away is planned at once.
         watch.Killed(Kill("f", 500, 0));
         Assert.Equal("Stop 2 of 2: 1 of 3", At(210).SecondTag);

@@ -30,13 +30,15 @@ internal sealed class SpawnConditions
     public bool Shows(bool filter, CoveragePoint point, bool picked) =>
         !filter || picked || Evaluate(point) != ConditionState.Unavailable;
 
-    public ConditionState Evaluate(CoveragePoint point)
+    public ConditionState Evaluate(CoveragePoint point) => Evaluate(point.Condition);
+
+    public ConditionState Evaluate(string condition)
     {
-        if (!states.TryGetValue(point.Condition, out var state))
+        if (!states.TryGetValue(condition, out var state))
         {
-            state = ConditionCheck.Evaluate(point.Condition, weather, night, activeFates, etHour);
+            state = ConditionCheck.Evaluate(condition, weather, night, activeFates, etHour);
             if (states.Count < 256)
-                states[point.Condition] = state;
+                states[condition] = state;
         }
         return state;
     }
@@ -65,6 +67,9 @@ internal static class OverlayRates
 
     /// <summary>A death timer is forgotten this long after the death (the capture matcher keeps deaths 30 min).</summary>
     public const long DeathKeepMs = 10 * 60 * 1000;
+
+    /// <summary>An enemy that takes longer (a star: 30 minutes) is kept until this long after it is due.</summary>
+    public const long DueKeepMs = 5 * 60 * 1000;
 
     /// <summary>"Confirmed locally" is shown this long, then the window keeps the upload status.</summary>
     public const long ConfirmFlashMs = 3000;
@@ -363,6 +368,9 @@ internal static class RespawnText
     /// <summary>"~18 s" while counting, "Awaiting spawn" at zero. Never "Confirmed": a timer confirms nothing.</summary>
     public static string Text(int remainingSeconds) =>
         remainingSeconds <= 0 ? Awaiting : remainingSeconds < Seconds.Length ? Seconds[remainingSeconds] : "~" + remainingSeconds + " s";
+
+    /// <summary>"1:40": minutes and seconds.</summary>
+    public static string Clock(int seconds) => string.Create(CultureInfo.InvariantCulture, $"{seconds / 60}:{seconds % 60:00}");
 
     private static string[] Build()
     {

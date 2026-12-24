@@ -105,6 +105,9 @@ internal sealed class CoverageSnapshot
         {
             byKey[point.Key] = point;
             (point.Event ? events : ordinary).Add(point.BnpcId);
+            if (!point.Event)
+                whens[point.BnpcId] = whens.TryGetValue(point.BnpcId, out var other) && other != point.Condition ? "" : point.Condition;
+            knowsWhen |= point.Condition.StartsWith("night", StringComparison.Ordinal) || point.Condition.StartsWith("weather ", StringComparison.Ordinal);
             if (!point.HasPosition)
                 unplaced.Add(point);
             if (!point.CanGuide)
@@ -123,6 +126,8 @@ internal sealed class CoverageSnapshot
     }
 
     private readonly HashSet<uint> eventOnly;
+    private readonly Dictionary<uint, string> whens = new();
+    private readonly bool knowsWhen;
     private readonly IReadOnlyDictionary<uint, byte> levels;
     private readonly IReadOnlySet<uint> notShown;
 
@@ -137,6 +142,16 @@ internal sealed class CoverageSnapshot
 
     /// <summary>The file lists this enemy in events and nowhere else.</summary>
     public bool OnlyInEvents(uint bnpcId) => bnpcId != 0 && eventOnly.Contains(bnpcId);
+
+    /// <summary>
+    /// When an enemy can be up: by its place, else by all its places outside events when they agree, else "" (not known). A
+    /// file of the Horns made before 24 December 2026 calls every enemy "any time", the night ones too: that counts as not known.
+    /// </summary>
+    public string WhenOf(uint bnpcId, CoveragePoint? point = null)
+    {
+        var when = point?.Condition ?? whens.GetValueOrDefault(bnpcId, "");
+        return when == "any time" && !knowsWhen && ForayZones.IsOccultCrescent(Territory) ? "" : when;
+    }
 
     public uint Territory { get; }
 

@@ -347,7 +347,8 @@ internal sealed class CollectorOverlayService : IDisposable
         player = local.Position;
         hasPlayer = true;
         var prepareMap = features.Map && mapVisible;
-        if (session.Snapshot != null && (features.Conditions || features.ListSpawnsNow || features.EmptyPoints || prepareMap))
+        var timers = ForayZones.IsLiveCatalogueField(territory) && (features.Respawn || features.PackWatch);
+        if (session.Snapshot != null && (timers || features.Conditions || features.ListSpawnsNow || features.EmptyPoints || prepareMap))
             ReadConditions();
         BuildDeaths(now);
         liveMarkers.PrepareCatalogue(session, territory, now);
@@ -387,8 +388,9 @@ internal sealed class CollectorOverlayService : IDisposable
             return;
         var watch = session.Pack;
         // A point whose condition ended leaves at once (this tick) and is named once as dropped, never as missed.
-        var nightNow = EorzeaClock.IsNight(unixNow);
-        watch.Expire(now, p => RespawnTimer.HoldsNow(territory, p.Condition, unixNow), p => PackWatch.EndReason(p.Condition, nightNow));
+        var nightNow = EorzeaClock.IsNight(territory, unixNow);
+        watch.Expire(now, p => RespawnTimer.HoldsNow(territory, p.Condition, unixNow) &&
+            !(ForayZones.IsLiveCatalogueField(territory) && RespawnTimer.OutOfTime(p.Condition, conditions)), p => PackWatch.EndReason(p.Condition, nightNow));
         var next = -1;
         foreach (var p in watch.Points)
         {
@@ -609,7 +611,7 @@ internal sealed class CollectorOverlayService : IDisposable
             row.Anchor = death.Anchor;
             row.Name = LiveOnly ? (death.Caption.Length == 0 ? "Enemy" : death.Caption) : NameOf(point?.Name ?? "", death.BnpcId);
             row.Who = death.DefeatBy switch { 1 => "Your kill", 2 => "Party kill", _ => "Observed death" };
-            row.Timer = RespawnTimer.ForDeath(territory, death, point, Unix(death.DiedAtMs), unixNow);
+            row.Timer = RespawnTimer.ForDeath(territory, death, point, Unix(death.DiedAtMs), unixNow, session.Snapshot, conditions);
 
             row.Lost = WatchRules.ContinuityLost(death.MaxPlayerDistance);
             row.Approximate = death.AnchorApproximate;
@@ -710,7 +712,7 @@ internal sealed class CollectorOverlayService : IDisposable
         mapEmptyReason = "preparing";
         if (LiveOnly)
         {
-            mapPointCount = liveMarkers.Prepare(session, territory, tickNow, player, features, visible, mapPoints);
+            mapPointCount = liveMarkers.Prepare(session, territory, tickNow, player, features, visible, mapPoints, conditions: conditions);
             if (visible)
                 mapEmptyReason = liveMarkers.MapReason;
             return;
@@ -728,9 +730,7 @@ internal sealed class CollectorOverlayService : IDisposable
             if (death.PointKey == null || death.FateBound || pendingTimers.Count >= CollectorSession.MaxDeaths)
                 continue;
             var point = snapshot.ByKey.TryGetValue(death.PointKey, out var p) ? p : null;
-            var condition = point?.Condition ?? "";
-            var estimate = RespawnTable.For(point?.BnpcId ?? death.BnpcId, condition, territory);
-            pendingTimers[death.PointKey] = RespawnTimer.Text(territory, condition, estimate, Unix(death.DiedAtMs), unixNow, out _);
+            pendingTimers[death.PointKey] = RespawnTimer.ForDeath(territory, death, point, Unix(death.DiedAtMs), unixNow, snapshot, conditions);
         }
 
         var bozja = ForayZones.IsLiveCatalogueField(territory);
@@ -743,7 +743,7 @@ internal sealed class CollectorOverlayService : IDisposable
                 bozjaPoints = new MapPoint[capacity + 64];
             mapPoints = bozjaPoints;
             observations = liveMarkers.Prepare(session, territory, tickNow, player, features, true, mapPoints,
-                unmatchedMapOnly: true);
+                unmatchedMapOnly: true, conditions: conditions);
         }
         mapPointCount = MapPoint.Prepare(visible, session, features.MapFilter, pinnedKey, player, pendingTimers, conditions,
             mapPoints, camps: bozja ? camps : null, observations: observations);
