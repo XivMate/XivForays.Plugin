@@ -3,6 +3,7 @@
 XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, in Eureka, Bozja,
 Zadnor, Delubrum and Occult Crescent, plus the separate opt-in activities below.
 In Gangos it records your forgotten fragment appraisals and nothing else, while Bozja is ticked.
+In Delubrum Reginae (Savage) it records nothing.
 Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.

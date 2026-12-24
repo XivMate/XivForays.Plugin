@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 75)
+## 0.0.0.28 (capture revision 76)
 
 What changes for you:
 
 - **The plugin stays out of everything you did not tick.** Its hooks into the game and everything that listens for messages now start when you enter a ticked zone and stop when you leave it, untick it, turn sharing off or log out. Until now they ran everywhere from the moment the plugin loaded, also in other duties, where they looked at each message and passed it on. Only a few things stay on: see [where it runs](docs/WHERE_IT_RUNS.md).
+- **Nothing of the plugin is on in Delubrum Reginae (Savage),** also with **Bozja** ticked, and nothing is recorded there. Delubrum Reginae itself stays as it was.
 - **The collector overlay shows only in the zones you ticked** under **Record in**.
 - **A drop you could not take still counts.** When your bag is full, you already have a unique item or a purse is at its limit, the item is now recorded as not received. A payment cut off by a full purse is marked.
 - **Which kill paid can be told better.** Pickups carry the order of the game's messages around them.

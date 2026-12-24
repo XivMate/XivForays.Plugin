@@ -722,5 +722,5 @@ public class DropLinkingTests
     }
 
     [Fact]
-    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(75, ContextRules.CaptureRevision);
+    public void CaptureRevisionIncludesBozjaDefeatAndClusterLinks() => Assert.Equal(76, ContextRules.CaptureRevision);
 }

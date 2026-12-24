@@ -8,7 +8,7 @@ public class ZoneGateTests
     [Fact]
     public void GateIsExactlyTheForayTerritories()
     {
-        uint[] expected = [732, 763, 795, 827, 920, 975, 936, 937, 1252, 1346];
+        uint[] expected = [732, 763, 795, 827, 920, 975, 936, 1252, 1346];
         Assert.Equal(expected.Order(), ForayZones.All.Order());
     }
 
@@ -37,9 +37,9 @@ public class ZoneGateTests
     [InlineData(975u, 673u, 975u, true)]
     [InlineData(1252u, 968u, 1252u, true)]
     [InlineData(1346u, 1136u, 1346u, true)]
-    // Delubrum: normal and Savage share map rows owned by 936.
+    // Delubrum: Savage uses the map rows of 936 and is not recorded.
     [InlineData(936u, 641u, 936u, true)]
-    [InlineData(937u, 641u, 936u, true)]
+    [InlineData(937u, 641u, 936u, false)]
     [InlineData(937u, 641u, 937u, false)]
     // Loading (map 0), a map from another zone, a non-foray zone.
     [InlineData(827u, 0u, 827u, false)]

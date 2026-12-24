@@ -40,7 +40,7 @@ The baseline has no FATE start/progress upload. The reward module returns before
 
 ## Friends release capture
 
-Recording remains opt-in. The zone gate (`Core/ForayZones.cs`, 0.0.0.12) uses territory IDs for the four Eureka zones (732, 763, 795, 827), Bozjan Southern Front (920), Zadnor (975), Delubrum Reginae normal and Savage (936, 937) and both Occult Crescent Horns (1252, 1346). Any map layer owned by the zone is accepted: the Baldesion Arsenal (maps 520-527 in 827), Castrum Lacus Litore (616 in 920), the Dalriada (673-675 in 975), the Delubrum floors (641-647, shared by 937) and the Forked Tower (Tower of Blood 968-990 in 1252, Tower of Magic 1136-1191 in 1346). Eureka Orthos (1099-1108, 1124) is excluded. A loaded character outside zone transitions is required. `XivForays.Plugin.Tests/GameSheetTerritoryTests.cs` checks the IDs against the local game sheets. A shared random visit ID resets at territory changes. It identifies one recorder's visit, never a shared server instance. No transition synthesizes a kill or event end.
+Recording remains opt-in. The zone gate (`Core/ForayZones.cs`, 0.0.0.12) uses territory IDs for the four Eureka zones (732, 763, 795, 827), Bozjan Southern Front (920), Zadnor (975), Delubrum Reginae (936) and both Occult Crescent Horns (1252, 1346). Any map layer owned by the zone is accepted: the Baldesion Arsenal (maps 520-527 in 827), Castrum Lacus Litore (616 in 920), the Dalriada (673-675 in 975), the Delubrum floors (641-647) and the Forked Tower (Tower of Blood 968-990 in 1252, Tower of Magic 1136-1191 in 1346). Eureka Orthos (1099-1108, 1124) is excluded, and from capture revision 76 Delubrum Reginae (Savage) (937). A loaded character outside zone transitions is required. `XivForays.Plugin.Tests/GameSheetTerritoryTests.cs` checks the IDs against the local game sheets. A shared random visit ID resets at territory changes. It identifies one recorder's visit, never a shared server instance. No transition synthesizes a kill or event end.
 
 The original two POST routes retain their JSON shape and collection layout. Live enemy rows refresh the native foray level at each sample and drop stale dead rows. Zero still means the native value is unavailable. Mutation and adaptation are checked independently against status IDs resolved from the English game sheet. The legacy FATE endpoint still accepts observed disappearance as a completion and uses the initial centre and radius for compatibility.
 
@@ -99,6 +99,10 @@ in the item or mettle row's callback for kind 9, with the reward window for kind
 without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
+
+Capture revision 76. Southern Front and Zadnor pickups, which leave by their own route, now carry `bundleStartSeq`, `frontSeq`,
+`frontCategory`, `frontAgeUs` and `purseFull` of revision 75 too. A record that loses its packet number loses these order fields with it.
+Delubrum Reginae (Savage) (937) is no longer recorded: no hook, listener or timer is on there.
 
 Capture revision 75. Kind 23 is written for every "not received" row (`Core/NotReceivedRows.cs`), in every recorded zone, live
 or while loading, own messages only, never deduped, with the `pktSeq` of its actor control 517 award when one is there (same row
@@ -774,7 +778,7 @@ field's route. Mettle lost on a defeat (row 9607) is not recorded.
 | Castrum Lacus Litore | 3544 with 3545 (sent as 3544), 3541 (no coffer), 3546, 3547 | 20 Dec, one run with a wipe, 13 items |
 | The Dalriada | 3675 with 3676 (sent as 3675), 3678, 3679 (no coffer), 3680, 3681 | 16 Dec, one run, 9 items; 23 Dec, 6 items |
 | Delubrum Reginae | 3611, 3613, 3614, 3615, 3616, 3619 | 19 Dec, one run, 6 items |
-| Delubrum Reginae (Savage) | also 3612, 3618 | none: same rows in the ACT logs, the win mark is assumed to be the same |
+| Delubrum Reginae (Savage), not recorded from revision 76 | also 3612, 3618 | none: same rows in the ACT logs, the win mark is assumed to be the same |
 | The Baldesion Arsenal | 2895 with 2896, 2897, 2898, 2899 (ACT only) | none: Eureka's rules apply unchanged |
 | The Forked Tower | 5491 to 5494 (ACT only, one run of the Tower of Magic) | none: the Horns' rules apply unchanged |
 

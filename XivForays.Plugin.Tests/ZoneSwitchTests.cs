@@ -77,6 +77,8 @@ public class ZoneSwitchTests
     [InlineData(Savage)]
     [InlineData(Unreal)]
     [InlineData(Ultimate)]
+    [InlineData(1372u)] // Shinryu's Domain (Unreal)
+    [InlineData(937u)] // Delubrum Reginae (Savage)
     [InlineData(1099u)] // Eureka Orthos is no Eureka zone.
     [InlineData(FieldworkRows.Kugane)]
     [InlineData(ForayZones.RhalgrsReach)]
@@ -93,6 +95,24 @@ public class ZoneSwitchTests
             AssertOnlyClosing();
         }
         Assert.Empty(warnings);
+    }
+
+    /// <summary>Delubrum Reginae is on with the Bozja tick, its Savage version never: no hook, no listener, no timer, no window.</summary>
+    [Fact]
+    public void DelubrumReginaeIsOnAndItsSavageVersionIsNot()
+    {
+        (ticks.RecordLockboxesInKugane, ticks.RecordQuestNpcsOutsideEureka) = (true, true);
+        Assert.Equal(Place.Zone | Place.Appraisals | Place.Boxes | Place.Map | Place.Lease, Places.Of(936, ticks, true));
+        Assert.Equal(Place.None, Places.Of(937, ticks, true));
+        Assert.Equal(Place.None, Places.Of(937, ticks, false));
+        Assert.False(ticks.RecordsIn(937));
+        Assert.False(ForayZones.IsForayTerritory(937));
+        Go(936);
+        Assert.Contains(ZonePart.ActorMessages, running);
+        Assert.Contains(ZonePart.ActionHits, running);
+        Assert.Contains(ZonePart.AppraisalMessages, running);
+        Go(937);
+        AssertOnlyClosing();
     }
 
     /// <summary>All zone numbers there can be, with every set of ticks: on exactly where it belongs.</summary>

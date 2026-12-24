@@ -74,7 +74,6 @@ internal static class DebugSummary
             ForayZones.BozjanSouthernFront => "Bozjan Southern Front",
             ForayZones.Zadnor => "Zadnor",
             ForayZones.DelubrumReginae => "Delubrum Reginae",
-            ForayZones.DelubrumReginaeSavage => "Delubrum Reginae (Savage)",
             ForayZones.SouthHorn => "Occult Crescent South Horn",
             ForayZones.NorthHorn => "Occult Crescent North Horn",
             FieldworkRows.Kugane when ticked => "Kugane",

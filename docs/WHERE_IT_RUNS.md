@@ -21,7 +21,13 @@ A teleport inside the zone is not leaving: the zone stays the same, and rewards 
 | Saving the checklist | every place in this table; off at once when you leave |
 | Collector overlay | ticked zones, when one of its displays is on |
 
-The Bozja tick includes Delubrum Reginae and Delubrum Reginae (Savage). No other duty is in it.
+The Bozja tick includes Delubrum Reginae. **Delubrum Reginae (Savage) is not in it** (from capture revision 76): it is treated like any
+other duty, with no hook, listener, timer or overlay, whatever is ticked. Nothing is recorded there, also no appraisals.
+No Savage, Unreal or Ultimate duty is in any tick.
+
+These raids are inside a field zone, share its zone number and are on with its tick: the Baldesion Arsenal (Eureka Hydatos), Castrum
+Lacus Litore (Southern Front), the Dalriada (Zadnor), the Forked Tower: Blood (South Horn), and the Forked Tower: Magic with its
+Extreme version (North Horn).
 
 The timers run 15 seconds longer after you leave, to finish rewards that were waiting. They hook and listen to nothing.
 

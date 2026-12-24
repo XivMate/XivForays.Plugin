@@ -20,7 +20,8 @@ internal static class ForayZones
     public const uint RhalgrsReach = 635;
 
     // Save the Queen: Bozjan Southern Front (incl. Castrum Lacus Litore map 616), Zadnor
-    // (the Dalriada is map layers 673-675 of Zadnor), Delubrum Reginae normal and Savage.
+    // (the Dalriada is map layers 673-675 of Zadnor), Delubrum Reginae. Its Savage version is not one of them: nothing of
+    // the plugin is on in a Savage, Unreal or Ultimate duty, whatever is ticked.
     public const uint BozjanSouthernFront = 920;
     public const uint Zadnor = 975;
     public const uint DelubrumReginae = 936;
@@ -36,7 +37,7 @@ internal static class ForayZones
     public static IReadOnlySet<uint> All { get; } = new HashSet<uint>
     {
         EurekaAnemos, EurekaPagos, EurekaPyros, EurekaHydatos,
-        BozjanSouthernFront, Zadnor, DelubrumReginae, DelubrumReginaeSavage,
+        BozjanSouthernFront, Zadnor, DelubrumReginae,
         SouthHorn, NorthHorn
     };
 
@@ -54,9 +55,9 @@ internal static class ForayZones
         territory is EurekaAnemos or EurekaPagos or EurekaPyros or EurekaHydatos;
 
     public static bool IsBozja(uint territory) =>
-        territory is BozjanSouthernFront or Zadnor or DelubrumReginae or DelubrumReginaeSavage;
+        territory is BozjanSouthernFront or Zadnor or DelubrumReginae;
 
-    public static bool IsDelubrum(uint territory) => territory is DelubrumReginae or DelubrumReginaeSavage;
+    public static bool IsDelubrum(uint territory) => territory == DelubrumReginae;
 
     /// <summary>
     /// The raids whose rewards follow <see cref="RaidLoot"/>: Delubrum Reginae, Castrum Lacus Litore (map 616) and the Dalriada
@@ -78,7 +79,7 @@ internal static class ForayZones
 
     /// <summary>
     /// The per-content recording toggle for <paramref name="territory"/>: Eureka (the 4 Eureka zones), Bozja (Southern
-    /// Front, Zadnor, Delubrum Reginae and Savage) or Occult Crescent (South and North Horn). False outside the gate.
+    /// Front, Zadnor, Delubrum Reginae) or Occult Crescent (South and North Horn). False outside the gate.
     /// </summary>
     public static bool IsContentEnabled(uint territory, bool eureka, bool bozja, bool occultCrescent) =>
         IsEureka(territory) ? eureka :
@@ -96,16 +97,11 @@ internal static class ForayZones
     public static bool HasCriticalEngagements(uint territory) =>
         territory is BozjanSouthernFront or Zadnor || IsOccultCrescent(territory);
 
-    /// <summary>The territory that owns the Map rows used inside <paramref name="territory"/>.</summary>
-    /// <remarks>Delubrum Reginae (Savage) reuses the normal mode's map rows, whose TerritoryType is 936.</remarks>
-    public static uint MapOwner(uint territory) =>
-        territory == DelubrumReginaeSavage ? DelubrumReginae : territory;
-
     /// <summary>
     /// True when the player is in a gated zone on any map layer that belongs to it (default map,
     /// BA, Dalriada, Castrum Lacus Litore, Delubrum floors, Forked Tower ...). Map ID 0 means the
     /// client has not settled the map yet (loading), which is never recorded.
     /// </summary>
     public static bool IsRecordable(uint territory, uint mapId, uint mapTerritory) =>
-        IsForayTerritory(territory) && mapId != 0 && mapTerritory == MapOwner(territory);
+        IsForayTerritory(territory) && mapId != 0 && mapTerritory == territory;
 }

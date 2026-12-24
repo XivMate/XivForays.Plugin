@@ -21,7 +21,7 @@ The map overlay can be off after an update: see [Collector overlay](#collector-o
 
 ## Privacy: exactly what is sent
 
-Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (normal and Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. With Bozja ticked, forgotten fragment appraisals are recorded in Gangos too, and nothing else there. Kugane lockboxes and quest activity in Kugane and Rhalgr's Reach each require their own opt-in. The plugin sends the following while **Crowdsource data** is on and the relevant option is enabled.
+Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (not Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. With Bozja ticked, forgotten fragment appraisals are recorded in Gangos too, and nothing else there. Kugane lockboxes and quest activity in Kugane and Rhalgr's Reach each require their own opt-in. The plugin sends the following while **Crowdsource data** is on and the relevant option is enabled.
 
 | What | Fields |
 | --- | --- |

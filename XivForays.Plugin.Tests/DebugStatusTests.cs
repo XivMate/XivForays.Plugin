@@ -285,6 +285,7 @@ public class DebugStatusTests
     [InlineData(false, 0u, false, false, false, "Crowdsource is off")]
     [InlineData(true, ForayZones.EurekaPagos, false, false, false, "no content ticked")]
     [InlineData(true, 0u, true, false, false, "not in a foray zone")]
+    [InlineData(true, ForayZones.DelubrumReginaeSavage, true, false, false, "not in a foray zone")]
     [InlineData(true, ForayZones.EurekaPagos, true, false, false, "this zone is not ticked")]
     [InlineData(true, ForayZones.EurekaPagos, true, true, false, "waiting for the foray zone to be ready")]
     public void RecordingExplainsWhyItIsOff(bool crowdsourceOn, uint territory, bool anyContent, bool content,
@@ -302,7 +303,6 @@ public class DebugStatusTests
     [InlineData(ForayZones.BozjanSouthernFront, "Bozja (Bozjan Southern Front)")]
     [InlineData(ForayZones.Zadnor, "Bozja (Zadnor)")]
     [InlineData(ForayZones.DelubrumReginae, "Bozja (Delubrum Reginae)")]
-    [InlineData(ForayZones.DelubrumReginaeSavage, "Bozja (Delubrum Reginae (Savage))")]
     [InlineData(ForayZones.SouthHorn, "Occult Crescent (South Horn)")]
     [InlineData(ForayZones.NorthHorn, "Occult Crescent (North Horn)")]
     public void RecordingNamesTheContentAndZone(uint territory, string place)

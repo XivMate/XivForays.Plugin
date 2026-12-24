@@ -1,6 +1,8 @@
 #if HAS_LUMINA
 using Lumina;
+using Lumina.Data;
 using Lumina.Excel.Sheets;
+using XivMate.DataGathering.Forays.Dalamud.Configuration;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -33,7 +35,6 @@ public class GameSheetTerritoryTests(ITestOutputHelper output)
         [920] = ("n4b4", "Bozjan Southern Front"),
         [975] = ("n4b6", "Zadnor"),
         [936] = ("n4b5", "Delubrum Reginae"),
-        [937] = ("n4b5_2", "Delubrum Reginae"),
         [1252] = ("o6b1", "South Horn"),
         [1346] = ("o6b2", "North Horn"),
     };
@@ -65,9 +66,6 @@ public class GameSheetTerritoryTests(ITestOutputHelper output)
             Assert.True(ForayZones.IsRecordable(map.TerritoryType.RowId, map.RowId, map.TerritoryType.RowId));
         }
 
-        var delubrumMap = territories.GetRow(ForayZones.DelubrumReginaeSavage).Map.Value;
-        Assert.True(ForayZones.IsRecordable(ForayZones.DelubrumReginaeSavage, delubrumMap.RowId, delubrumMap.TerritoryType.RowId));
-
         string MapPlace(Map m) => m.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
         Assert.Contains(maps, m => m.TerritoryType.RowId == 975 && MapPlace(m) == "The Dalriada");
         Assert.Contains(maps, m => m.TerritoryType.RowId == 1252 && MapPlace(m) == "Tower of Blood");
@@ -91,13 +89,36 @@ public class GameSheetTerritoryTests(ITestOutputHelper output)
         }
 
         // Completeness: every territory with a foray intended use (Eureka 41, Bozja/Zadnor 48, Delubrum 52/53,
-        // Occult Crescent 61) is gated. Quest battles (29) and cutscene copies (15) that reuse the same level
+        // Occult Crescent 61) is gated, but for Delubrum Reginae (Savage). Quest battles (29) and cutscene copies (15) that reuse the same level
         // files, e.g. 955 "Fit for a Queen" and 964 in Delubrum's level, are deliberately not gated.
         uint[] forayUses = [41, 48, 52, 53, 61];
-        foreach (var t in territories.Where(t => forayUses.Contains(t.TerritoryIntendedUse.RowId)))
+        foreach (var t in territories.Where(t => forayUses.Contains(t.TerritoryIntendedUse.RowId) && t.RowId != ForayZones.DelubrumReginaeSavage))
             Assert.True(ForayZones.IsForayTerritory(t.RowId), $"{t.RowId} {t.Bg.ExtractText()} has a foray intended use but is not gated");
         foreach (var id in ForayZones.All)
             Assert.Contains(territories.GetRow(id).TerritoryIntendedUse.RowId, forayUses);
+    }
+
+    /// <summary>
+    /// Nothing of the plugin is on in a Savage, Unreal or Ultimate duty, whatever is ticked. By the game's own names, so a
+    /// duty added by a patch is in it. The Extreme Forked Tower is no territory of its own: it is inside North Horn (1346).
+    /// </summary>
+    [SkippableFact]
+    public void NothingIsOnInAnySavageUnrealOrUltimateDuty()
+    {
+        var game = Game.Value;
+        Skip.If(game == null, "No local game install (set XIV_SQPACK).");
+        var ticks = new Configuration
+        {
+            RecordEureka = true, RecordBozja = true, RecordOccultCrescent = true, RecordLockboxesInKugane = true, RecordQuestNpcsOutsideEureka = true
+        };
+        var duties = game!.GetExcelSheet<ContentFinderCondition>(Language.English)!
+            .Select(c => (Name: c.Name.ExtractText(), Territory: c.TerritoryType.RowId))
+            .Where(c => c.Territory != 0 && new[] { "(Savage)", "(Unreal)", "(Ultimate)" }.Any(c.Name.Contains)).ToArray();
+        foreach (var word in new[] { "(Savage)", "(Unreal)", "(Ultimate)" })
+            Assert.Contains(duties, d => d.Name.Contains(word));
+        Assert.Contains(("Delubrum Reginae (Savage)", 937u), duties);
+        output.WriteLine($"{duties.Length} duties");
+        Assert.All(duties, d => Assert.True(Places.Of(d.Territory, ticks, true) == Place.None, $"{d.Territory} {d.Name}"));
     }
 }
 #endif

@@ -16,7 +16,7 @@ public partial class Configuration
     /// <summary>Record in Eureka (Anemos, Pagos, Pyros, Hydatos incl. the Baldesion Arsenal). On by default.</summary>
     public bool RecordEureka { get => recordEureka; set => Set(ref recordEureka, value); }
 
-    /// <summary>Record in Bozja (Southern Front, Zadnor, Delubrum Reginae and Savage). On by default.</summary>
+    /// <summary>Record in Bozja (Southern Front, Zadnor, Delubrum Reginae; not its Savage version). On by default.</summary>
     public bool RecordBozja
     {
         get => recordBozja;

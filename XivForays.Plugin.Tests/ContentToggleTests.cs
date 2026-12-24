@@ -19,7 +19,6 @@ public class ContentToggleTests
         (ForayZones.BozjanSouthernFront, Content.Bozja),
         (ForayZones.Zadnor, Content.Bozja),
         (ForayZones.DelubrumReginae, Content.Bozja),
-        (ForayZones.DelubrumReginaeSavage, Content.Bozja),
         (ForayZones.SouthHorn, Content.OccultCrescent),
         (ForayZones.NorthHorn, Content.OccultCrescent)
     ];
@@ -85,6 +84,7 @@ public class ContentToggleTests
 
     [Theory]
     [InlineData(129u)] // Limsa Lominsa Lower Decks
+    [InlineData(ForayZones.DelubrumReginaeSavage)]
     [InlineData(1099u)] // Eureka Orthos is a deep dungeon, never gated in
     [InlineData(0u)]
     public void NonForayTerritoriesAreNeverEnabled(uint territory)

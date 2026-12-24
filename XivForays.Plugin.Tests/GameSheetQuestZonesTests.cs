@@ -59,7 +59,7 @@ public class GameSheetQuestZonesTests(ITestOutputHelper output)
             var npcCount = actors.Count(actor => npcs.TryGetRow(actor, out _));
             var territory = territories.GetRow(id);
             var place = territory.PlaceName.Value.Name.ExtractText();
-            Assert.Equal(ForayZones.MapOwner(id), territory.Map.Value.TerritoryType.RowId);
+            Assert.Equal(id, territory.Map.Value.TerritoryType.RowId);
             output.WriteLine($"{id} {place}: {npcCount} NPCs, {actors.Length - npcCount} event objects");
         }
 

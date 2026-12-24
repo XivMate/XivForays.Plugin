@@ -68,12 +68,10 @@ public sealed class RaidLootTests
     }
 
     // 23 Dec 2026: deaths from the plugin's records, ends from the ACT log (the clocks differ by about a tenth of a second).
-    [Theory]
-    [InlineData(ForayZones.DelubrumReginae)]
-    [InlineData(ForayZones.DelubrumReginaeSavage)]
-    public void TheRecordedEveningNamesItsThreeFights(uint zone)
+    [Fact]
+    public void TheRecordedEveningNamesItsThreeFights()
     {
-        var rig = new Rig(zone);
+        var rig = new Rig();
         rig.Fight(Seeker, 1_728_000_000, 2_047_930_000);
         rig.Death(2_049_712_163);
         IsFight(rig.Item(2_050_837_703, 1233), Seeker, 2_907);
@@ -210,11 +208,11 @@ public sealed class RaidLootTests
     {
         foreach (var zone in ForayZones.All)
         {
-            Assert.Equal(zone is 936 or 937, ForayZones.IsDelubrum(zone));
-            Assert.Equal(zone is 936 or 937, ForayZones.IsRaid(zone, 1));
+            Assert.Equal(zone == 936, ForayZones.IsDelubrum(zone));
+            Assert.Equal(zone == 936, ForayZones.IsRaid(zone, 1));
             // Hydatos 520 to 527 is the Baldesion Arsenal, 968 and 1136 are towers.
             foreach (var map in new uint[] { 606, 616, 665, 672, 674, 675, 520, 968, 1136 })
-                Assert.Equal(zone is 936 or 937 || zone == 920 && map == 616 || zone == 975 && map is >= 672 and <= 675,
+                Assert.Equal(zone == 936 || zone == 920 && map == 616 || zone == 975 && map is >= 672 and <= 675,
                     ForayZones.IsRaid(zone, map));
         }
     }

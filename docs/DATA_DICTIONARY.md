@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 75.**
+**Up to date with capture revision 76.**
 
 ## Rules for every kind
 
@@ -31,7 +31,7 @@ One number for the recorder's own party of 2 to 8, made from the party number th
 - **At a change in the party** two members can have different numbers for a moment (one game client already counts the new size); treat it like midnight.
 - **Not yet checked in game:** that two members read the same party number, and what the game does with it when members change.
 
-## Payout order and full purse (kinds 9 and 23, from revision 75)
+## Payout order and full purse (kinds 9 and 23, from revision 75; Southern Front and Zadnor pickups from 76)
 
 A kill's payout messages follow each other with nothing in between, and the message directly in front of them is, as far as recorded, what paid. A death in front can still be wrong: in the recordings 4 of 48 payouts without a seen source had one, and `frontAgeUs` tells only 2 of them.
 
@@ -66,6 +66,9 @@ A kill's payout messages follow each other with nothing in between, and the mess
 | 73 | `awards`: an item without an award message counted as recorded, so recorded could be higher than came, and could hide one lost award | 14 |
 | 74 | An amount cut off by a full purse is stored as received and not marked | 9, 29 |
 | 74 | A reward that did not fit or was already owned is stored in Eureka only (thinned) or counted for a FATE only | 23 |
+| 75 (75 only) | Bozjan Southern Front and Zadnor pickups lack the message order (`bundleStartSeq`, `frontSeq`, `frontCategory`, `frontAgeUs`) and the full purse mark (`purseFull`). Absent there says nothing about the purse. Nothing false is stored | 9 |
+
+From 76 nothing is recorded in Delubrum Reginae (Savage) (937). No records from there is by decision, not a fault.
 
 0.0.0.27, the version friends have, is revision 55.
 
@@ -186,7 +189,7 @@ One of your own rewards, and what the plugin thinks it came from.
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
 - **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull`
-- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. From 75 such a record carries `purseFull`.
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. From 75 such a record carries `purseFull` (Southern Front and Zadnor from 76).
 - **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
 
 ### 10 Chain: Kill chain

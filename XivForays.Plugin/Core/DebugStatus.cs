@@ -122,7 +122,6 @@ internal static class DebugStatus
             ForayZones.BozjanSouthernFront => "Bozja (Bozjan Southern Front)",
             ForayZones.Zadnor => "Bozja (Zadnor)",
             ForayZones.DelubrumReginae => "Bozja (Delubrum Reginae)",
-            ForayZones.DelubrumReginaeSavage => "Bozja (Delubrum Reginae (Savage))",
             ForayZones.SouthHorn => "Occult Crescent (South Horn)",
             ForayZones.NorthHorn => "Occult Crescent (North Horn)",
             _ => "this foray zone"

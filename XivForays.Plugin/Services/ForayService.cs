@@ -203,7 +203,7 @@ public sealed class ForayService : IDisposable
             cachedMapId = mapId;
             cachedMapRecordable = mapId != 0 &&
                                   dataManager.GetExcelSheet<Map>().TryGetRow(mapId, out var map) &&
-                                  map.TerritoryType.RowId == ForayZones.MapOwner(territoryId);
+                                  map.TerritoryType.RowId == territoryId;
         }
 
         return cachedMapRecordable;
