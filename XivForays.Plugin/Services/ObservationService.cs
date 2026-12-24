@@ -69,7 +69,7 @@ internal sealed class ObservationService(
     }
 
     // Chat lines wait until the player is in the game; at the title screen nobody would see them.
-    private void ShowNotices(IFramework _)
+    internal void ShowNotices()
     {
         if (notices.IsEmpty || !clientState.IsLoggedIn)
             return;
@@ -116,8 +116,6 @@ internal sealed class ObservationService(
         if (loaded && on == uploader.Enabled)
             return;
 
-        if (!loaded)
-            framework.Update += ShowNotices;
         loaded = true;
         if (on)
         {
@@ -406,7 +404,6 @@ internal sealed class ObservationService(
     {
         if (!loaded)
             return;
-        framework.Update -= ShowNotices;
         if (uploader.Enabled)
             scheduler.CancelScheduledTask(UploadObservations);
         if (uploader.Stop() is > 0 and var lost)

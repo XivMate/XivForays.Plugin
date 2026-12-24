@@ -1,0 +1,40 @@
+# Where the plugin runs
+
+From capture revision 68. One switch (`Core/ZoneSwitch.cs`) turns every hook, listener and timer on and off.
+
+**On:** when you enter a zone you ticked under **Record in**, with **Crowdsource data** ticked.
+
+**Off:** when you go to another zone, untick the zone, turn sharing off or log out, and when the plugin closes.
+A teleport inside the zone is not leaving: the zone stays the same, and rewards that arrive during its loading screen are kept.
+
+| What | Runs in |
+|---|---|
+| Hook on actor messages (deaths, rewards, FATE steps) | ticked zones; Gangos for a thrown away appraisal |
+| Hook on action hits | ticked zones |
+| Two hooks for appraisals (bag slot, result) | ticked Bozja zones, and Gangos with Bozja ticked |
+| Game lines | ticked zones, Gangos with Bozja ticked, Kugane with its lockbox tick |
+| Chat lines (rewards and system) | ticked zones, Kugane with its lockbox tick |
+| FATE reward window | ticked zones |
+| Bag comparison for lockboxes | ticked Eureka and Bozja zones, Kugane with its lockbox tick |
+| Quest windows and NPC speech | ticked Eureka zones; Kugane and Rhalgr's Reach with the quest tick |
+| Timers for enemies, FATEs, rewards and the checklist | ticked zones, and what of them Gangos and Kugane need |
+| Collector overlay | ticked zones, when one of its displays is on |
+
+The Bozja tick includes Delubrum Reginae and Delubrum Reginae (Savage). No other duty is in it.
+
+The timers run 15 seconds longer after you leave, to finish rewards that were waiting. They hook and listen to nothing.
+
+**What stays on everywhere:**
+
+- three notices from Dalamud: zone changed, logged in, logged out. This is how the plugin knows that you entered a ticked zone;
+- drawing of the plugin's own windows, with one look at the ticks;
+- the `/xivforays` command;
+- sending what is still waiting, while **Crowdsource data** is ticked, and one line about memory in the log every ten minutes. Neither runs on the game's thread;
+- the "Data capturing" window reads your level once a second while it is open.
+
+**How a hook stays out of the way.** No hook is made before your first visit to a ticked zone. A hook that was made once cannot be taken
+out completely before the game closes: Dalamud leaves a jump in place that leads past the plugin. Each hook also looks at one flag before
+anything else and passes the message straight on when it is off.
+
+`ZoneSwitchTests` goes through every zone number with every set of ticks, and reads the built plugin file: it fails when a hook, a listener or
+a frame job is started without the switch, or when a hook does anything before it looks at its flag.

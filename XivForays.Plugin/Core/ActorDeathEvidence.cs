@@ -12,14 +12,14 @@ internal readonly record struct ActorDeath(uint Entity, uint Killer)
 // Installation is attempted once per instance. An unresolved address or install failure leaves the fallback active.
 internal sealed class ActorDeathHookGuard
 {
-    private bool attempted;
+    public bool Attempted { get; private set; }
     public bool Installed { get; private set; }
 
     public void Install(Func<nint> resolve, Action<nint> enable, Action unavailable)
     {
-        if (attempted)
+        if (Attempted)
             return;
-        attempted = true;
+        Attempted = true;
         try
         {
             var address = resolve();

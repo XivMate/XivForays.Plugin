@@ -116,7 +116,6 @@ public sealed class Plugin : IDalamudPlugin
         {
             RecorderLease = new Core.RecorderLease(() => Core.RecorderLease.OpenSlot(),
                 () => Environment.TickCount64, m => Log?.Warning(m));
-            Framework.Update += TickRecorderLease;
         }
         catch (Exception)
         {
@@ -130,14 +129,11 @@ public sealed class Plugin : IDalamudPlugin
             if (Configuration.MigrateOverlay())
                 PluginInterface.SavePluginConfig(Configuration);
 
-            // ZoneInit is not replayed. Subscribe as soon as consent is available.
-            var zoneServerHook = new ZoneServerHook(GameInterop, Log,
-                zone => Configuration.CanCrowdsourceData && Configuration.RecordsTerritory(zone));
-            lifetime.OnStop(zoneServerHook.Dispose);
+            lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, () => Framework.Update -= TickRecorderLease));
             SetupServices();
             var control = provider.GetRequiredService<ActorDeathHook>();
             var appraisalHook = new AppraisalHook(GameInterop, Framework, provider.GetRequiredService<ForayService>(),
-                () => Configuration.CanCrowdsourceData, Log, control.Appraisals, control.FactBasis);
+                () => Configuration.CanCrowdsourceData, Log, control.Appraisals, control.FactBasis, Zones);
             lifetime.OnStop(appraisalHook.Dispose);
             InitializeModules();
             lastUploadScope = provider.GetRequiredService<ApiService>().Scope;
@@ -153,19 +149,20 @@ public sealed class Plugin : IDalamudPlugin
             lifetime.OnStop(observerLog.Dispose);
             // Dev builds record the raw observer file from load (job 2243E). Friends/release builds never compile this (XIVFORAYS_DEV).
             observerLog.Enabled = true;
-            observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>());
+            observerHooks = new ObserverHooks(GameInterop, Log, observerLog, provider.GetRequiredService<ActorDeathHook>(), provider.GetRequiredService<ActionDamageHook>(), Zones);
             lifetime.OnStop(observerHooks.Dispose);
             // Job 2044C: raw messages around rewards and deaths. Stopped first, before the file it writes to.
-            var observerMessages = new ObserverMessageHook(GameInterop, Log, observerLog, AddonLifecycle, ObserverToasts,
+            var observerMessages = new ObserverMessageHook(GameInterop, Log, observerLog, AddonLifecycle, ObserverToasts, Zones,
                 DataManager.GameData.Repositories.TryGetValue("ffxiv", out var game) ? game.Version : null);
             lifetime.OnStop(observerMessages.Dispose);
             observerHooks.Messages = observerMessages;
-            ClientState.TerritoryChanged += ClearObserverScope;
-            lifetime.OnStop(() => ClientState.TerritoryChanged -= ClearObserverScope);
-            Condition.ConditionChange += ClearObserverScopeOnTransition;
-            lifetime.OnStop(() => Condition.ConditionChange -= ClearObserverScopeOnTransition);
-            Framework.Update += UpdateObserverScope;
-            lifetime.OnStop(() => Framework.Update -= UpdateObserverScope);
+            lifetime.OnStop(Zones.Add(Core.ZonePart.Diagnostics, TurnOnObserverScope, () =>
+            {
+                Framework.Update -= UpdateObserverScope;
+                Condition.ConditionChange -= ClearObserverScopeOnTransition;
+                ClearObserverScope();
+                observerSampler.Update(null);
+            }));
     #endif
     #if DEV_SCANNER
             // Developer-only read-only value scanner; not part of the published build.
@@ -182,7 +179,6 @@ public sealed class Plugin : IDalamudPlugin
             WindowSystem.AddWindow(MainWindow);
             WindowSystem.AddWindow(ApiKeyWindow);
             WindowSystem.AddWindow(ChecklistWindow);
-            Framework.Update += ChecklistWindow.RefreshContext;
             lifetime.OnStop(() => Framework.Update -= ChecklistWindow.RefreshContext);
 
             // Install UI entry points last so shutdown detaches them before removing any window.
@@ -194,6 +190,11 @@ public sealed class Plugin : IDalamudPlugin
             lifetime.OnStop(() => PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUI);
             PluginInterface.UiBuilder.Draw += DrawUI;
             lifetime.OnStop(() => PluginInterface.UiBuilder.Draw -= DrawUI);
+
+            // Last, so a load that fails halfway has turned nothing on. First out, so closing turns everything off at once.
+            lifetime.OnStop(Zones.Stop);
+            Loaded = true;
+            provider.GetRequiredService<ForayService>().Follow();
 
             if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
             {
@@ -210,19 +211,22 @@ public sealed class Plugin : IDalamudPlugin
     }
 
 #if XIVFORAYS_DEV
-    private void ClearObserverScope(uint territory)
+    private void TurnOnObserverScope()
+    {
+        Condition.ConditionChange += ClearObserverScopeOnTransition;
+        Framework.Update += UpdateObserverScope;
+    }
+
+    private void ClearObserverScope()
     {
         observerHooks.InScope = false;
-        observerHooks.Messages?.Scope(false, territory);
+        observerHooks.Messages?.Scope(false, 0);
     }
 
     private void ClearObserverScopeOnTransition(ConditionFlag flag, bool value)
     {
         if (value && flag is (ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51))
-        {
-            observerHooks.InScope = false;
-            observerHooks.Messages?.Scope(false, 0);
-        }
+            ClearObserverScope();
     }
 
     private void UpdateObserverScope(IFramework framework)
@@ -257,7 +261,20 @@ public sealed class Plugin : IDalamudPlugin
     }
 #endif
 
-    private void TickRecorderLease(IFramework framework) => RecorderLease?.Tick(Configuration is not { } c || (c.CanCrowdsourceData && c.RecordsIn(ClientState.TerritoryType)));
+    /// <summary>Every hook, listener and timer that belongs to a zone hangs on this one switch.</summary>
+    internal Core.ZoneSwitch Zones { get; } = new(() => Environment.TickCount64, m => Log.Warning(m));
+
+    /// <summary>Everything is in place, so the switch may turn parts on.</summary>
+    internal bool Loaded { get; private set; }
+
+    private void TurnOnLease() => Framework.Update += TickRecorderLease;
+
+    // Another copy may take over or give way at any moment inside the zone, so the switch follows each frame there.
+    private void TickRecorderLease(IFramework framework)
+    {
+        RecorderLease?.Tick();
+        provider.GetRequiredService<ForayService>().Follow();
+    }
 
     private void SetupServices()
     {
@@ -353,9 +370,10 @@ public sealed class Plugin : IDalamudPlugin
 #endif
         services.AddSingleton<FateModule>();
         // A failing service disposer must not prevent cancellation of the remaining workers.
-        var scheduler = new SchedulerService(Framework, Log);
+        var scheduler = new SchedulerService(Framework, Log, Zones);
         lifetime.OnStop(scheduler.Dispose);
         services.AddSingleton(scheduler);
+        services.AddSingleton(Zones);
         services.AddSingleton<TerritoryService>();
         services.AddSingleton<ApiService>();
         services.AddSingleton<PoseCaptureService>();
@@ -370,7 +388,7 @@ public sealed class Plugin : IDalamudPlugin
         services.AddSingleton<ForayService>();
         services.AddSingleton(_ => new Core.PacketLedger(() => Log.Warning("Packet capture disabled.")));
         services.AddSingleton(sp => new ActionDamageHook(GameInterop, Framework, PartyList, ObjectTable,
-            sp.GetRequiredService<ForayService>(), () => Configuration.CanCrowdsourceData, Log));
+            sp.GetRequiredService<ForayService>(), () => Configuration.CanCrowdsourceData, Log, Zones));
         services.AddSingleton(sp =>
         {
             // Resolve dependencies before installing the hook so a failed resolution cannot strand it.
@@ -383,7 +401,7 @@ public sealed class Plugin : IDalamudPlugin
                     var packet = enemies.DeathPacket(seq, tick, target, killer, second, PartyList, proof);
                     observations.Record(packet);
                     return packet;
-                })
+                }, Zones)
             { SnapshotProvider = enemies.SnapshotEnemyState, RecordFact = observations.Record };
         });
         services.AddSingleton<CollectorOverlayService>();
@@ -403,8 +421,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void ReleaseLease()
     {
-        try { Framework.Update -= TickRecorderLease; }
-        finally { RecorderLease?.Dispose(); }
+        RecorderLease?.Dispose();
     }
 
     public void Dispose() => lifetime.Dispose();
@@ -527,7 +544,6 @@ public sealed class Plugin : IDalamudPlugin
         provider.GetRequiredService<EnemyLocationGatherer>().FollowRecording();
         provider.GetRequiredService<FateModule>().FollowRecording();
         provider.GetServices<Gathering.IModule>().OfType<Gathering.ForaySignalModule>().First().FollowRecording();
-        Core.ZoneServer.Retain(scope);
         lastUploadScope = scope;
     }
 
@@ -539,6 +555,10 @@ public sealed class Plugin : IDalamudPlugin
         if (IsDisposed) // A settings change can fail while restarting modules inside the draw callback.
             return;
         RefreshUploadScope();
+        provider.GetRequiredService<ForayService>().Follow(); // A tick or the sharing box may just have changed.
+        provider.GetRequiredService<ObservationService>().ShowNotices();
+        if (!Zones.Here.HasFlag(Core.Place.Map))
+            return;
 #if XIVFORAYS_DEV
         CollectorOverlay.DrawnOnMap = 0;
         var meter = Core.HookMeter.Start();

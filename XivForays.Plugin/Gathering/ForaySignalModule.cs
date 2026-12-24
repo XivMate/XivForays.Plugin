@@ -36,6 +36,7 @@ internal sealed partial class ForaySignalModule(
     EnemyTrackingService enemies,
     ActorDeathHook actorDeath,
     ActionDamageHook damage,
+    ZoneSwitch zones,
     PacketLedger ledger,
     FateRewardWindow fateRewards,
     SchedulerService scheduler,
@@ -100,7 +101,7 @@ internal sealed partial class ForaySignalModule(
     private readonly PortalTracker portals = new();
     private Guid visitId;
     private long lastHeartbeat;
-    private (Observation Context, Vector3 Position, ushort? Server, long SinceHeartbeatMs)? lastSeen;
+    private (Observation Context, Vector3 Position, long SinceHeartbeatMs)? lastSeen;
     private long lastPortalScan;
     private long lastContextRead;
     private readonly TreasureClassCache treasureClasses = new();
@@ -122,28 +123,25 @@ internal sealed partial class ForaySignalModule(
         {
             ledger.Settled += LedgerSettled;
             ClearExp();
-            chatGui.ChatMessage += OnGameNotice;
-            chatGui.LogMessage += OnLogMessage;
-            addonLifecycle.RegisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
-            addonLifecycle.RegisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
-            StartQuestCapture();
+            Listen(ZonePart.GameChat, TurnOnChat, () => chatGui.ChatMessage -= OnGameNotice);
+            Listen(ZonePart.GameLines, TurnOnLines, () => chatGui.LogMessage -= OnLogMessage);
+            Listen(ZonePart.RewardWindow, TurnOnRewardWindow, () => addonLifecycle.UnregisterListener(OnRewardAddon));
+            Listen(ZonePart.BagComparison, TurnOnBags, () => gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw);
+            Listen(ZonePart.QuestWindows, TurnOnQuests, StopQuestCapture);
+            Listen(ZonePart.ChecklistSave, TurnOnChecklist, () => framework.Update -= checklist.EndFrame);
             rewardTracker.ExpCompletion += NoteExpCompletion;
             lootListening = true;
-            scheduler.ScheduleOnFrameworkThread(SignalTick, StreamRates.SignalScanMs);
-            scheduler.ScheduleOnFrameworkThread(ResolveTick, DefeatResolveMs);
+            scheduler.ScheduleOnFrameworkThread(ZonePart.SignalTimer, SignalTick, StreamRates.SignalScanMs);
+            scheduler.ScheduleOnFrameworkThread(ZonePart.DefeatTimer, ResolveTick, DefeatResolveMs);
             actorDeath.Facts = new GameFacts(IsAwardRow);
-            framework.Update += checklist.EndFrame;
         }
         else
         {
             // LoadConfig can fail midway through subscribing. A missing listener must not strand the rest.
-            StopStep(() => framework.Update -= checklist.EndFrame);
+            foreach (var takeOut in listeners)
+                StopStep(takeOut);
+            listeners.Clear();
             StopStep(checklist.Flush);
-            StopStep(() => chatGui.ChatMessage -= OnGameNotice);
-            StopStep(() => chatGui.LogMessage -= OnLogMessage);
-            StopStep(() => addonLifecycle.UnregisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon));
-            StopStep(() => addonLifecycle.UnregisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon));
-            StopStep(StopQuestCapture);
             actorDeath.Facts = null;
             rewardTracker.ExpCompletion -= NoteExpCompletion;
             lootListening = false;
@@ -183,6 +181,26 @@ internal sealed partial class ForaySignalModule(
             playerContext.Reset();
             syncWindow.Reset();
         }
+    }
+
+    private readonly List<System.Action> listeners = [];
+    private void Listen(ZonePart part, System.Action on, System.Action off) => listeners.Add(zones.Add(part, on, off));
+
+    private void TurnOnChat() => chatGui.ChatMessage += OnGameNotice;
+    private void TurnOnBags() => gameInventory.InventoryChangedRaw += OnInventoryChangedRaw;
+    private void TurnOnChecklist() => framework.Update += checklist.EndFrame;
+
+    private void TurnOnLines()
+    {
+        chatGui.LogMessage += OnLogMessage;
+        // The whole quest sheet: read before the first drop asks for it on the game thread.
+        _ = System.Threading.Tasks.Task.Run(() => relicQuests.Value);
+    }
+
+    private void TurnOnRewardWindow()
+    {
+        addonLifecycle.RegisterListener(AddonEvent.PostSetup, FateRewardAddon, OnRewardAddon);
+        addonLifecycle.RegisterListener(AddonEvent.PostRefresh, FateRewardAddon, OnRewardAddon);
     }
 
     /// <summary>
@@ -1251,7 +1269,7 @@ internal sealed partial class ForaySignalModule(
         playerContext.Reset();
         FollowLootPairing();
         ClearContainers();
-        actorDeath.Appraisals.Clear();
+        actorDeath.Appraisals.DropOpen();
         if (Enabled)
             PrepareExpScope();
     }
@@ -1266,7 +1284,7 @@ internal sealed partial class ForaySignalModule(
         var visit = seen.Context.VisitId;
         observations.Record(Heartbeat.Create(seen.Context, seen.Position, gameVersion.Value, lootListening,
             deathPackets: actorDeath.DeathsSeen(visit) is > 0 and var deaths ? deaths : null,
-            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit), appraisals: actorDeath.Appraisals.Counts(visit)).AsLast(seen.Server, seen.SinceHeartbeatMs));
+            awards: actorDeath.Awards.Last(visit), gains: actorDeath.Gains.Last(visit), appraisals: actorDeath.Appraisals.Counts(visit)).AsLast(seen.SinceHeartbeatMs));
     }
 
     private void SignalTick()
@@ -1386,7 +1404,7 @@ internal sealed partial class ForaySignalModule(
                     actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Appraisals.Counts(context.VisitId)));
             }
-            lastSeen = (context, player.Position, ZoneServer.For(context.TerritoryId), now - lastHeartbeat);
+            lastSeen = (context, player.Position, now - lastHeartbeat);
             forayService.Own();
 
             if (rewardTracker.WantsWindowRead(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))

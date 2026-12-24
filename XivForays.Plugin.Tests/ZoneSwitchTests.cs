@@ -1,0 +1,293 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
+using Xunit;
+using XivMate.DataGathering.Forays.Dalamud.Configuration;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+
+namespace XivForays.Plugin.Tests;
+
+/// <summary>Nothing of the plugin is on outside the ticked zones. Half with zones made up, half from the built plugin file.</summary>
+public class ZoneSwitchTests
+{
+    private const uint Limsa = 129, Savage = 1226, Unreal = 1272, Ultimate = 1238;
+    private const uint Eureka = ForayZones.EurekaPyros, Bozja = ForayZones.Zadnor, Horn = ForayZones.SouthHorn, Gangos = ForayZones.Gangos;
+
+    private long now = 1_000;
+    private readonly List<string> warnings = [];
+    private readonly HashSet<ZonePart> running = [];
+    private readonly ZoneSwitch zones;
+    private readonly Configuration ticks = new();
+    private bool sharing = true;
+
+    public ZoneSwitchTests()
+    {
+        zones = new ZoneSwitch(() => now, warnings.Add);
+        foreach (var part in Enum.GetValues<ZonePart>())
+            zones.Add(part, () => Assert.True(running.Add(part)), () => Assert.True(running.Remove(part)));
+    }
+
+    private void Go(uint territory) => zones.Follow(Places.Of(territory, ticks, sharing));
+
+    private void AssertOnlyClosing()
+    {
+        Assert.All(running, part => Assert.True(Places.Closes(part), part.ToString()));
+        now += ZoneSwitch.ClosingMs;
+        zones.CloseDue();
+        Assert.Empty(running);
+    }
+
+    [Theory]
+    [InlineData(Limsa)]
+    [InlineData(Savage)]
+    [InlineData(Unreal)]
+    [InlineData(Ultimate)]
+    [InlineData(1099u)] // Eureka Orthos is no Eureka zone.
+    [InlineData(FieldworkRows.Kugane)]
+    [InlineData(ForayZones.RhalgrsReach)]
+    [InlineData(0u)]
+    public void NothingIsOnOutsideWhateverIsTickedFirst(uint outside)
+    {
+        Go(outside);
+        Assert.Empty(running);
+        foreach (var zone in new[] { Eureka, Bozja, Horn, Gangos })
+        {
+            Go(zone);
+            Assert.NotEmpty(running);
+            Go(outside);
+            AssertOnlyClosing();
+        }
+        Assert.Empty(warnings);
+    }
+
+    /// <summary>All zone numbers there can be, with every set of ticks: on exactly where it belongs.</summary>
+    [Fact]
+    public void EveryZoneNumberWithEveryTick()
+    {
+        for (var set = 0; set < 64; set++)
+        {
+            var c = new Configuration
+            {
+                RecordEureka = (set & 1) != 0, RecordBozja = (set & 2) != 0, RecordOccultCrescent = (set & 4) != 0,
+                RecordLockboxesInKugane = (set & 8) != 0, RecordQuestNpcsOutsideEureka = (set & 16) != 0
+            };
+            var share = (set & 32) != 0;
+            for (uint territory = 0; territory < 3000; territory++)
+            {
+                var place = Places.Of(territory, c, share);
+                Assert.Equal(share && c.RecordsIn(territory), place.HasFlag(Place.Lease));
+                Assert.Equal(share && c.RecordsTerritory(territory), place.HasFlag(Place.Zone));
+                Assert.Equal(c.RecordsTerritory(territory), place.HasFlag(Place.Map));
+                if (!ForayZones.IsForayTerritory(territory) && territory is not (ForayZones.Gangos or FieldworkRows.Kugane or ForayZones.RhalgrsReach))
+                    Assert.Equal(Place.None, place);
+            }
+        }
+    }
+
+    [Fact]
+    public void UntickingSharingOffAndClosingTurnItOffInsideTheZone()
+    {
+        Go(Bozja);
+        Assert.Contains(ZonePart.ActorMessages, running);
+        ticks.RecordBozja = false;
+        Go(Bozja);
+        AssertOnlyClosing();
+        ticks.RecordBozja = true;
+        Go(Bozja);
+        Assert.Contains(ZonePart.ActionHits, running);
+        sharing = false;
+        Go(Bozja);
+        Assert.Equal([ZonePart.MapTimer], running.Where(p => !Places.Closes(p) || p == ZonePart.MapTimer)); // The map displays need no sharing.
+        sharing = true;
+        Go(Bozja);
+        zones.Stop();
+        Assert.Empty(running); // At once, the timers too.
+        Go(Limsa);
+        Go(Bozja);
+        Assert.Empty(running);
+        zones.Add(ZonePart.ActorMessages, () => Assert.Fail("on after closing"), () => { });
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public void GangosHasOnlyWhatAnAppraisalNeedsAndOnlyWithBozjaTicked()
+    {
+        Go(Gangos);
+        Assert.Equal([ZonePart.Lease, ZonePart.ActorMessages, ZonePart.AppraisalMessages, ZonePart.GameLines, ZonePart.SignalTimer, ZonePart.ChecklistSave],
+            running.Order());
+        ticks.RecordBozja = false;
+        Go(Gangos);
+        AssertOnlyClosing();
+    }
+
+    [Fact]
+    public void KuganeAndRhalgrsReachHaveNoHookOfTheirOwn()
+    {
+        (ticks.RecordLockboxesInKugane, ticks.RecordQuestNpcsOutsideEureka) = (true, true);
+        foreach (var zone in new[] { FieldworkRows.Kugane, ForayZones.RhalgrsReach })
+        {
+            Go(zone);
+            Assert.NotEmpty(running);
+            Assert.DoesNotContain(running, p => p is ZonePart.ActorMessages or ZonePart.ActionHits or ZonePart.AppraisalMessages or ZonePart.Diagnostics);
+        }
+    }
+
+    [Fact]
+    public void TheTimersFinishWhatIsHeldAndComingBackInTimeKeepsThem()
+    {
+        Go(Eureka);
+        Go(Limsa);
+        Assert.Contains(ZonePart.SignalTimer, running);
+        now += ZoneSwitch.ClosingMs - 1;
+        zones.CloseDue();
+        Assert.Contains(ZonePart.SignalTimer, running);
+        Go(Eureka);
+        now += ZoneSwitch.ClosingMs * 2;
+        zones.CloseDue();
+        Assert.Contains(ZonePart.SignalTimer, running);
+        Assert.Contains(ZonePart.ActorMessages, running);
+    }
+
+    /// <summary>A part that fails halfway is taken back, and the others go on.</summary>
+    [Fact]
+    public void AFaultTurnsOnlyThatPartOff()
+    {
+        var undone = 0;
+        var tries = 0;
+        zones.Add(ZonePart.ActionHits, () => { tries++; throw new InvalidOperationException(); }, () => undone++);
+        Go(Eureka);
+        Go(Eureka);
+        Assert.Equal((1, 1), (tries, undone));
+        Assert.Contains(ZonePart.SignalTimer, running);
+        Assert.Single(warnings);
+        var takeOut = zones.Add(ZonePart.ActorMessages, () => undone = 10, () => undone++);
+        takeOut();
+        takeOut();
+        Assert.Equal(11, undone);
+    }
+
+    // ---- the built file ----
+
+    // The only things that may be started without the switch. All of them cost nothing while nothing happens, and none is a hook.
+    private static readonly string[] Stays =
+    [
+        "ForayService..ctor IClientState.add_TerritoryChanged",
+        "ForayService..ctor IClientState.add_Login",
+        "ForayService..ctor IClientState.add_Logout",
+        "Plugin..ctor IUiBuilder.add_Draw",
+        "Plugin..ctor IUiBuilder.add_OpenMainUi",
+        "Plugin..ctor IUiBuilder.add_OpenConfigUi",
+        "ChecklistWindow.OnOpen IFramework.add_Update" // While its window is open.
+    ];
+
+    [Fact]
+    public void InTheBuiltPluginOnlyTheSwitchTurnsAHookAListenerOrAFrameJobOn()
+    {
+        using var file = File.OpenRead(PluginFile());
+        using var pe = new PEReader(file);
+        var md = pe.GetMetadataReader();
+        var starts = new Dictionary<int, string>();
+        var switchAdds = new HashSet<int>();
+        foreach (var handle in md.MemberReferences)
+        {
+            var member = md.GetMemberReference(handle);
+            var name = md.GetString(member.Name);
+            var owner = member.Parent.Kind == HandleKind.TypeReference
+                ? md.GetString(md.GetTypeReference((TypeReferenceHandle)member.Parent).Name) : "Hook";
+            var space = member.Parent.Kind == HandleKind.TypeReference
+                ? md.GetString(md.GetTypeReference((TypeReferenceHandle)member.Parent).Namespace) : "Dalamud";
+            if (space.StartsWith("Dalamud", StringComparison.Ordinal) && (name.StartsWith("add_", StringComparison.Ordinal) || name is "RegisterListener" or "HookFromAddress" ||
+                                                                       owner == "Hook" && name == "Enable"))
+                starts[MetadataTokens.GetToken(handle)] = $"{owner}.{name}";
+        }
+        for (var row = 1; row <= md.GetTableRowCount(TableIndex.MethodSpec); row++)
+            if (starts.TryGetValue(MetadataTokens.GetToken(md.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(row)).Method), out var generic))
+                starts[0x2B000000 | row] = generic;
+        var bodies = new List<(string Name, byte[] Code)>();
+        var turnOns = new Dictionary<int, string>();
+        foreach (var handle in md.MethodDefinitions)
+        {
+            var method = md.GetMethodDefinition(handle);
+            var name = md.GetString(method.Name);
+            var type = md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name);
+            if (method.RelativeVirtualAddress != 0)
+                bodies.Add(($"{type}.{name}", pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!));
+            if (name.Contains("TurnOn", StringComparison.Ordinal) && type != "ZoneSwitch")
+                turnOns[MetadataTokens.GetToken(handle)] = $"{type}.{name}";
+            if (type == "ZoneSwitch" && name == "Add")
+                switchAdds.Add(MetadataTokens.GetToken(handle));
+        }
+
+        var outside = new List<string>();
+        var enables = 0;
+        var given = new HashSet<string>();
+        foreach (var (name, code) in bodies)
+        {
+            var hands = Tokens(code, 0xFE, 0x06).Select(t => turnOns.GetValueOrDefault(t)).OfType<string>().ToList();
+            if (hands.Count > 0 && (Calls(code).Any(switchAdds.Contains) || name.EndsWith(".LoadConfig", StringComparison.Ordinal)))
+                given.UnionWith(hands);
+            foreach (var token in Calls(code))
+            {
+                if (turnOns.TryGetValue(token, out var direct) && !name.Contains("TurnOn", StringComparison.Ordinal) && !name.Contains("DisplayClass", StringComparison.Ordinal))
+                    outside.Add($"{name} calls {direct}");
+                if (!starts.TryGetValue(token, out var start))
+                    continue;
+                if (start == "Hook.Enable") enables++;
+                if (!name.Contains("TurnOn", StringComparison.Ordinal) && !Stays.Contains($"{name} {start}") &&
+                    !name.EndsWith("Probe`1.Install", StringComparison.Ordinal) && !name.Contains("<Make>")) // Developer builds: called by TurnOn alone.
+                    outside.Add($"{name} {start}");
+            }
+        }
+        Assert.Empty(outside);
+        Assert.True(enables >= 4, "The search no longer finds the hooks.");
+        Assert.Subset(given, turnOns.Values.Where(n => !n.Contains(">b__", StringComparison.Ordinal) && !n.Contains("DisplayClass", StringComparison.Ordinal) && !n.StartsWith("ObserverHooks.", StringComparison.Ordinal)).ToHashSet());
+    }
+
+    /// <summary>A teleport inside the zone shows a loading screen, and rewards come in then. It must not turn anything off.</summary>
+    [Fact]
+    public void ALoadingScreenOrAMissingCharacterIsNotLeaving()
+    {
+        var source = File.ReadAllText(Path.Combine(Path.GetDirectoryName(PluginFile())!, "..", "..", "..", "Services", "ForayService.cs"));
+        var at = source.IndexOf("internal void Follow()", StringComparison.Ordinal);
+        var body = source[at..source.IndexOf("plugin.Zones.Follow(place);", at, StringComparison.Ordinal)];
+        foreach (var word in new[] { "IsLoading", "IsReceiving", "IsInRecordable", "IsInTerritory", "LocalPlayer", "MapId", "condition" })
+            Assert.DoesNotContain(word, body);
+    }
+
+    /// <summary>The first thing every hook does is look at its flag. Before that no count, no clock and no lookup.</summary>
+    [Fact]
+    public void EveryHookLooksAtItsFlagFirst()
+    {
+        var services = Path.Combine(Path.GetDirectoryName(PluginFile())!, "..", "..", "..", "Services");
+        var seen = 0;
+        foreach (var file in Directory.GetFiles(services, "*Hook*.cs"))
+        {
+            var text = File.ReadAllText(file);
+            foreach (var hook in System.Text.RegularExpressions.Regex.Matches(text, @"(?:HookFromAddress<[^;]*?>\(\s*[^;]*?, |Value, )(\w+)\)")
+                         .Select(m => m.Groups[1].Value).Distinct())
+            {
+                var body = System.Text.RegularExpressions.Regex.Match(text, @"void " + hook + @"\([^)]*\)\s*\{\s*(?<first>[^\r\n]*)[\r\n\s]*(?<second>[^\r\n]*)");
+                Assert.True(body.Success, hook);
+                var first = body.Groups["first"].Value;
+                Assert.True(first.StartsWith("if (!intercept)", StringComparison.Ordinal) ||
+                            first.StartsWith("original(", StringComparison.Ordinal) && body.Groups["second"].Value.StartsWith("if (!intercept)", StringComparison.Ordinal),
+                    $"{Path.GetFileName(file)} {hook}");
+                seen++;
+            }
+        }
+        Assert.Equal(12, seen);
+    }
+
+    private static IEnumerable<int> Calls(byte[] code) => Tokens(code, 0x28).Concat(Tokens(code, 0x6F));
+
+    private static IEnumerable<int> Tokens(byte[] code, params byte[] op)
+    {
+        for (var i = 0; i + op.Length + 4 <= code.Length; i++)
+            if (code.AsSpan(i, op.Length).SequenceEqual(op))
+                yield return BitConverter.ToInt32(code, i + op.Length);
+    }
+
+    private static string PluginFile([CallerFilePath] string here = "") =>
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "XivForays.Plugin", "bin", "x64", "Release", "XivForays.Plugin.dll");
+}

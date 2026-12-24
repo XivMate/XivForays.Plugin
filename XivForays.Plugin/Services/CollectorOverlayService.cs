@@ -178,7 +178,7 @@ internal sealed class CollectorOverlayService : IDisposable
                 OpenLocal = CoverageFeed.OpenDevFile
 #endif
             };
-            scheduler.ScheduleOnFrameworkThread(Tick, TickMs);
+            scheduler.ScheduleOnFrameworkThread(ZonePart.MapTimer, Tick, TickMs);
         }
         else if (!features.Enabled && ticking)
         {

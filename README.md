@@ -47,7 +47,7 @@ Every upload carries the plugin version and the API key you entered (to authenti
 
 **No player chat is sent; NPC speech is sent only when the game's own files hold the line.** Your own name is replaced in it. A line that is not in those files, for example because it holds another player's name, is recorded without its text. NPC speech is recorded only with Eureka quest activity, and in Kugane and Rhalgr's Reach if you tick that setting. You cannot type any text into a record.
 
-**Never sent or logged:** player chat, character/content/account IDs, other players' positions, IDs of your party members (only their job, level, role and foray level), inventory, retainers, screenshots, or files. The plugin reads NPC dialogue from the game's dialogue windows and NPC channels. It replaces the local character name with `<player>` in dialogue and keeps the text only when the game's own files hold the line, as described in [what we collect](docs/WHAT_WE_COLLECT.md). Local logs contain short status messages and exclude dialogue, request bodies and API keys.
+**Never sent or logged:** player chat, character/content/account IDs, other players' positions, IDs of your party members (only their job, level, role and foray level), inventory (except how many are left of a fragment you have just appraised), retainers, screenshots, or files. The plugin reads NPC dialogue from the game's dialogue windows and NPC channels. It replaces the local character name with `<player>` in dialogue and keeps the text only when the game's own files hold the line, as described in [what we collect](docs/WHAT_WE_COLLECT.md). Local logs contain short status messages and exclude dialogue, request bodies and API keys.
 
 Turn off **Crowdsource data** in `/xivforays config` under **General** to stop collecting and clear pending uploads (a request already in flight may still finish). See [what we collect](docs/WHAT_WE_COLLECT.md) for a plain summary and the [capture specification](docs/CAPTURE_SPEC.md) for field names and limits.
 
@@ -131,6 +131,7 @@ If nothing appears, check the **World** and **Map** counts and reasons in the co
 | Document | Read when |
 |---|---|
 | [docs/WHAT_WE_COLLECT.md](docs/WHAT_WE_COLLECT.md) | You want the full list of what the plugin records and sends. |
+| [docs/WHERE_IT_RUNS.md](docs/WHERE_IT_RUNS.md) | You want to know where the plugin is on and where it is off. |
 | [docs/CAPTURE_SPEC.md](docs/CAPTURE_SPEC.md) | You need the exact capture rules and record formats. |
 | [docs/CAPTURE_DESIGN.md](docs/CAPTURE_DESIGN.md) | You want the reasoning behind how capture is structured. |
 | [docs/INSTANCE_MATCHING.md](docs/INSTANCE_MATCHING.md) | You are working on how observations are matched to an instance. |

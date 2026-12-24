@@ -13,14 +13,19 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
 /// <summary>
 /// Reads the two messages of an appraisal: a bag slot that changes, and the result the appraiser shows. Both go on to the game
-/// unchanged. Nothing is read where no appraisal is recorded.
+/// unchanged. They are on only where appraisals are recorded.
 /// </summary>
 internal sealed unsafe class AppraisalHook : IDisposable
 {
-    private readonly Hook<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket>? slotHook;
-    private readonly Hook<PacketDispatcher.Delegates.HandleEventPlayPacket>? sceneHook;
-    private readonly PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket slotOriginal = null!;
-    private readonly PacketDispatcher.Delegates.HandleEventPlayPacket sceneOriginal = null!;
+    // The first thing both hooks look at. False outside the ticked zones: straight on to the game.
+    private volatile bool intercept;
+    private Hook<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket>? slotHook;
+    private Hook<PacketDispatcher.Delegates.HandleEventPlayPacket>? sceneHook;
+    private PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket slotOriginal = null!;
+    private PacketDispatcher.Delegates.HandleEventPlayPacket sceneOriginal = null!;
+    private readonly IGameInteropProvider interop;
+    private readonly ActorDeathHookGuard guard = new();
+    private readonly Action takeOut;
     private readonly IPluginLog log;
     private readonly IFramework framework;
     private readonly ForayService forays;
@@ -30,35 +35,52 @@ internal sealed unsafe class AppraisalHook : IDisposable
     private bool warned;
 
     public AppraisalHook(IGameInteropProvider interop, IFramework framework, ForayService forays, Func<bool> sharing, IPluginLog log,
-        Appraisals appraisals, Func<Observation> basis)
+        Appraisals appraisals, Func<Observation> basis, ZoneSwitch zones)
     {
-        (this.log, this.framework, this.forays, this.sharing, this.appraisals, this.basis) =
-            (log, framework, forays, sharing, appraisals, basis);
-        try
+        (this.interop, this.log, this.framework, this.forays, this.sharing, this.appraisals, this.basis) =
+            (interop, log, framework, forays, sharing, appraisals, basis);
+        takeOut = zones.Add(ZonePart.AppraisalMessages, TurnOn, TurnOff);
+    }
+
+    // Both or none: with one of them every record would be half a record.
+    private void TurnOn()
+    {
+        guard.Install(() => PacketDispatcher.Addresses.HandleEventPlayPacket.Value, scene =>
         {
             var slot = PacketDispatcher.Addresses.HandleInventoryItemUpdatePacket.Value;
-            var scene = PacketDispatcher.Addresses.HandleEventPlayPacket.Value;
-            if (slot == 0 || scene == 0)
+            if (slot == 0)
                 throw new InvalidOperationException();
             slotHook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleInventoryItemUpdatePacket>(slot, Slot);
             slotOriginal = slotHook.Original;
             sceneHook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleEventPlayPacket>(scene, Scene);
             sceneOriginal = sceneHook.Original;
-            slotHook.Enable();
-            sceneHook.Enable();
-            log.Information("XivForays: appraisal hooks on");
-        }
-        catch (Exception ex)
+        }, () =>
         {
-            Dispose();
-            log.Warning($"XivForays: appraisal hooks not available ({ex.GetType().Name}).");
-        }
+            PluginLifetime.TryStop(() => slotHook?.Dispose(), m => log.Warning(m));
+            (slotHook, sceneHook) = (null, null);
+            log.Warning("XivForays: appraisal hooks not available.");
+        });
+        intercept = sceneHook != null;
+        slotHook?.Enable();
+        sceneHook?.Enable();
+    }
+
+    private void TurnOff()
+    {
+        intercept = false;
+        try { sceneHook?.Disable(); }
+        finally { slotHook?.Disable(); }
     }
 
     private bool Reads => framework.IsInFrameworkUpdateThread && sharing() && forays.RecordsAppraisals;
 
     private void Slot(uint target, InventoryItemPacket* packet)
     {
+        if (!intercept)
+        {
+            slotOriginal(target, packet);
+            return;
+        }
         (uint Item, uint Quantity)? before = null;
         uint container = 0;
         var index = 0;
@@ -84,6 +106,11 @@ internal sealed unsafe class AppraisalHook : IDisposable
 
     private void Scene(GameObjectId actor, EventId eventId, short scene, ulong flags, uint* data, byte count)
     {
+        if (!intercept)
+        {
+            sceneOriginal(actor, eventId, scene, flags, data, count);
+            return;
+        }
         try
         {
             if (data != null && Appraisals.IsResultScene(eventId.Id, scene, count) && Reads)
@@ -128,6 +155,7 @@ internal sealed unsafe class AppraisalHook : IDisposable
 
     public void Dispose()
     {
+        takeOut();
         PluginLifetime.TryStop(() => sceneHook?.Dispose(), m => log.Warning(m));
         PluginLifetime.TryStop(() => slotHook?.Dispose(), m => log.Warning(m));
     }

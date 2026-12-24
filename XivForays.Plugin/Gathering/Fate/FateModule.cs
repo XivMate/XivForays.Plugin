@@ -45,7 +45,7 @@ internal sealed class FateModule(
         enabled = configuration.CanCrowdsourceData;
         if (enabled)
         {
-            scheduler.ScheduleOnFrameworkThread(FateTick, StreamRates.FateScanMs);
+            scheduler.ScheduleOnFrameworkThread(ZonePart.FateTimer, FateTick, StreamRates.FateScanMs);
             scheduler.ScheduleOnNewThread(FateUpload, 2500);
         }
         else

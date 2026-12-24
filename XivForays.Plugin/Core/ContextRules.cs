@@ -19,7 +19,8 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 67;
+    public const int CaptureRevision = 68;
+    // 68: hooks, listeners and timers run only in the ticked zones; zoneServerId is gone, it needed a hook everywhere.
     // 67: kind 38, every appraisal of a forgotten fragment, also in Gangos.
     // 66: overlay only, the records are those of 64.
     // 65: overlay only, the records are those of 64.
@@ -134,7 +135,7 @@ internal static class ContextRules
         if (a.Dead != b.Dead)
             bits |= DeadBit;
         if (a.InstanceStartTs != b.InstanceStartTs || a.PublicInstanceId != b.PublicInstanceId || a.DirectorRowId != b.DirectorRowId ||
-            a.CurrentWorldId != b.CurrentWorldId || a.ZoneServerId != b.ZoneServerId)
+            a.CurrentWorldId != b.CurrentWorldId)
             bits |= InstanceBit;
         if (a.Occult?.SupportJob != b.Occult?.SupportJob || !Same(a.Occult?.SupportJobLevels, b.Occult?.SupportJobLevels) ||
             a.Occult?.KnowledgeLevelSync != b.Occult?.KnowledgeLevelSync)

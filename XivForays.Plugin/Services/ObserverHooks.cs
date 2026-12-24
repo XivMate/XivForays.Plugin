@@ -37,7 +37,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
     /// <summary>Job 2044C: the raw message, currency and window recorder.</summary>
     internal ObserverMessageHook? Messages { get; set; }
 
-    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath, ActionDamageHook damage)
+    public ObserverHooks(IGameInteropProvider interop, IPluginLog log, ObserverLog output, ActorDeathHook actorDeath, ActionDamageHook damage, ZoneSwitch zones)
     {
         this.log = log;
         this.output = output;
@@ -46,6 +46,23 @@ internal sealed unsafe class ObserverHooks : IDisposable
         // Generated addresses resolve the relative call patterns to the callee.
         fx = damage;
         fx.Observed += ActionEffect;
+        takeOut = zones.Add(ZonePart.Diagnostics, () => TurnOn(interop), () =>
+        {
+            intercept = false;
+            evp.Disable();
+            npc.Disable();
+            invu.Disable();
+            inv.Disable();
+        });
+    }
+
+    // The first thing these hooks look at. False outside the ticked zones: straight on to the game.
+    private volatile bool intercept;
+    private readonly Action takeOut;
+
+    private void TurnOn(IGameInteropProvider interop)
+    {
+        intercept = true;
         inv.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemPacket.Value, InventoryItem);
         invu.Install(interop, log, () => PacketDispatcher.Addresses.HandleInventoryItemUpdatePacket.Value, InventoryUpdate);
         npc.Install(interop, log, () => PacketDispatcher.Addresses.HandleSpawnNpcPacket.Value, SpawnNpc);
@@ -84,17 +101,17 @@ internal sealed unsafe class ObserverHooks : IDisposable
         get
         {
             var unattached = new List<string>();
-            if (!actorDeath.Installed)
+            if (actorDeath.Missing)
                 unattached.Add("actor control");
-            if (!fx.Installed)
+            if (fx.Missing)
                 unattached.Add("action effect");
-            if (!inv.Installed)
+            if (inv.Missing)
                 unattached.Add("inventory item");
-            if (!invu.Installed)
+            if (invu.Missing)
                 unattached.Add("inventory update");
-            if (!npc.Installed)
+            if (npc.Missing)
                 unattached.Add("NPC spawn");
-            if (!evp.Installed)
+            if (evp.Missing)
                 unattached.Add("event play");
             return unattached;
         }
@@ -174,6 +191,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private void InventoryItem(uint target, InventoryItemPacket* packet)
     {
+        if (!intercept) { inv.Original(target, packet); return; }
         var seq = ObserverSeq.Next();
         var snapshot = InventorySnapshot(packet);
         var old = OldSlot(packet);
@@ -193,6 +211,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private void InventoryUpdate(uint target, InventoryItemPacket* packet)
     {
+        if (!intercept) { invu.Original(target, packet); return; }
         var seq = ObserverSeq.Next();
         var snapshot = InventorySnapshot(packet);
         var old = OldSlot(packet);
@@ -253,6 +272,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private void SpawnNpc(uint target, SpawnNpcPacket* packet)
     {
+        if (!intercept) { npc.Original(target, packet); return; }
         var seq = ObserverSeq.Next();
         npc.Original(target, packet);
         if (!ShouldObserve)
@@ -279,6 +299,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
     private void EventPlay(GameObjectId actor, EventId eventId, short scene, ulong flags, uint* data, byte count)
     {
+        if (!intercept) { evp.Original(actor, eventId, scene, flags, data, count); return; }
         var seq = ObserverSeq.Next();
         evp.Original(actor, eventId, scene, flags, data, count);
         if (!ShouldObserve)
@@ -298,6 +319,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
     public void Dispose()
     {
         inScope = false;
+        takeOut();
         evp.Dispose(log);
         npc.Dispose(log);
         invu.Dispose(log);
@@ -323,10 +345,13 @@ internal sealed unsafe class ObserverHooks : IDisposable
         private Hook<T>? hook;
         private long count;
         private int warned;
+        private bool tried;
 
+        public bool Missing => tried && !Installed;
+        public void Disable() => hook?.Disable();
         public T Original { get; private set; } = null!;
         public bool Installed { get; private set; }
-        public string Reason { get; private set; } = "address unresolved";
+        public string Reason { get; private set; } = "not in a recorded zone yet";
         public long Calls => Interlocked.Read(ref count);
         public string Status => Installed ? $"{name} {Calls}" : $"{name} not available ({Reason})";
 
@@ -334,6 +359,12 @@ internal sealed unsafe class ObserverHooks : IDisposable
 
         public void Install(IGameInteropProvider interop, IPluginLog log, Func<nint> resolve, T detour)
         {
+            if (tried)
+            {
+                hook?.Enable();
+                return;
+            }
+            tried = true;
             try
             {
                 var address = resolve();
@@ -346,6 +377,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
                     Reason = "installed";
                     return;
                 }
+                Reason = "address unresolved";
             }
             catch (Exception ex)
             {

@@ -43,7 +43,7 @@ internal sealed class EnemyLocationGatherer(
         {
             lastSnapshot = 0;
             lastPeriodicSample = 0;
-            scheduler.ScheduleOnFrameworkThread(EnemyTick, StreamRates.EnemyScanMs);
+            scheduler.ScheduleOnFrameworkThread(ZonePart.EnemyTimer, EnemyTick, StreamRates.EnemyScanMs);
             scheduler.ScheduleOnNewThread(EnemyUpload, 3000);
         }
         else

@@ -48,7 +48,7 @@ internal sealed partial class ForaySignalModule
     private readonly BackgroundLoad<GameLines> gameLines = new(stop => GameLinesReader.Load(data.GameData, stop),
         ex => log.Warning($"Game text files could not be read ({ex.GetType().Name}). NPC speech is not recorded until a later try works."));
 
-    private void StartQuestCapture()
+    private void TurnOnQuests()
     {
         chatGui.ChatMessage += OnQuestChat;
         addonLifecycle.RegisterListener(AddonEvent.PostSetup, InteractionAddons, OnQuestInteractionAddon);
@@ -58,8 +58,6 @@ internal sealed partial class ForaySignalModule
         addonLifecycle.RegisterListener(AddonEvent.PostHide, DialogueAddons, ResetQuestDialogueLine);
         addonLifecycle.RegisterListener(AddonEvent.PreFinalize, DialogueAddons, ResetQuestDialogueLine);
         framework.Update += QuestTick;
-        // The whole quest sheet: read before the first drop asks for it on the game thread.
-        _ = Task.Run(() => relicQuests.Value);
     }
 
     private void StopQuestCapture()

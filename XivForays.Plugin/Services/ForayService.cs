@@ -56,9 +56,11 @@ public sealed class ForayService : IDisposable
         this.clientState = clientState;
         this.condition = condition;
         this.dataManager = dataManager;
+        loggedOut = !clientState.IsLoggedIn;
         OnTerritoryChanged(clientState.TerritoryType);
         clientState.TerritoryChanged += OnTerritoryChanged;
-        clientState.Logout += ForgetOwn;
+        clientState.Logout += OnLogout;
+        clientState.Login += OnLogin;
         if (plugin.RecorderLease is { } lease)
         {
             lease.TookOver += StartVisit;
@@ -132,7 +134,43 @@ public sealed class ForayService : IDisposable
     // Kept in memory for the visit only, and forgotten at logout: the own character can be missing for a moment while the screen loads.
     private (Guid Visit, OwnCharacter Who) own;
 
-    private void ForgetOwn(int type, int code) => own = default;
+    private bool loggedOut;
+
+    private void OnLogout(int type, int code)
+    {
+        own = default;
+        loggedOut = true;
+        Follow();
+    }
+
+    // Logging in again in the same zone is no zone change.
+    private void OnLogin()
+    {
+        loggedOut = false;
+        Follow();
+    }
+
+    /// <summary>
+    /// Turns on what belongs here and the rest off. By zone and ticks alone: neither a loading screen nor an unreadable character
+    /// counts as leaving, so what is paid during a teleport inside the zone is kept.
+    /// </summary>
+    internal void Follow()
+    {
+        if (!plugin.Loaded || plugin.IsDisposed)
+            return;
+        if (!Plugin.Framework.IsInFrameworkUpdateThread)
+        {
+            _ = Plugin.Framework.RunOnFrameworkThread(Follow);
+            return;
+        }
+        var config = plugin.Configuration;
+        var place = loggedOut ? Place.None : Places.Of(territoryId, config, config.CanCrowdsourceData);
+        if (!place.HasFlag(Place.Lease))
+            plugin.RecorderLease?.Tick(false); // Given back at once, for another copy.
+        else if (Standby)
+            place &= Place.Lease | Place.Map;
+        plugin.Zones.Follow(place);
+    }
 
     /// <summary>The own character, also while it can't be read for a moment. Null when it was not seen in this visit yet.</summary>
     internal OwnCharacter? Own()
@@ -201,12 +239,16 @@ public sealed class ForayService : IDisposable
         cachedMapId = uint.MaxValue;
         cachedMapRecordable = false;
         StartVisit();
+        if (clientState.IsLoggedIn)
+            loggedOut = false;
+        Follow();
     }
 
     public void Dispose()
     {
         clientState.TerritoryChanged -= OnTerritoryChanged;
-        clientState.Logout -= ForgetOwn;
+        clientState.Logout -= OnLogout;
+        clientState.Login -= OnLogin;
         own = default;
         if (plugin.RecorderLease is { } lease)
         {

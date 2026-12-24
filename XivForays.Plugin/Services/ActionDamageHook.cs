@@ -32,7 +32,13 @@ internal sealed unsafe class ActionDamageHook : IDisposable
 #endif
     private Hook<ActionEffectHandler.Delegates.Receive>? hook;
     private ActionEffectHandler.Delegates.Receive original = null!;
+    // The first thing the hook looks at. False outside the ticked zones: straight on to the game.
+    private volatile bool intercept;
+    private readonly IGameInteropProvider interop;
+    private readonly ActorDeathHookGuard guard = new();
+    private readonly Action takeOut;
     public bool Installed { get; private set; }
+    internal bool Missing => guard is { Attempted: true, Installed: false };
     public byte Why => autoOff ? (byte)2 : !Installed ? (byte)1 : !active ? (byte)4 : (byte)0;
 #if XIVFORAYS_DEV
     public delegate void ActionEffectObserver(long seq, long tick, uint source, Character* caster, Vector3* position,
@@ -41,7 +47,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
 #endif
 
     public ActionDamageHook(IGameInteropProvider interop, IFramework framework, IPartyList party, IObjectTable objects,
-        ForayService forays, Func<bool> sharing, IPluginLog log)
+        ForayService forays, Func<bool> sharing, IPluginLog log, ZoneSwitch zones)
     {
         this.framework = framework;
         this.party = party;
@@ -49,11 +55,16 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         this.forays = forays;
         this.sharing = sharing;
         this.log = log;
-        new ActorDeathHookGuard().Install(() => ActionEffectHandler.Addresses.Receive.Value, address =>
+        this.interop = interop;
+        takeOut = zones.Add(ZonePart.ActionHits, TurnOn, TurnOff);
+    }
+
+    private void TurnOn()
+    {
+        guard.Install(() => ActionEffectHandler.Addresses.Receive.Value, address =>
         {
             hook = interop.HookFromAddress<ActionEffectHandler.Delegates.Receive>(address, Detour);
             original = hook.Original;
-            hook.Enable();
             Installed = true;
         }, () =>
         {
@@ -62,11 +73,24 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             Installed = false;
             Warn("Action damage hook unavailable.");
         });
-        try { framework.Update += Update; }
-        catch
+        if (!Installed) return;
+#if !XIVFORAYS_DEV
+        if (autoOff) return; // Its own faults keep it off until the plugin loads again.
+#endif
+        framework.Update += Update;
+        intercept = true;
+        hook?.Enable();
+    }
+
+    private void TurnOff()
+    {
+        intercept = false;
+        framework.Update -= Update;
+        try { hook?.Disable(); }
+        finally
         {
-            Dispose();
-            throw;
+            Reset();
+            active = false;
         }
     }
 
@@ -99,6 +123,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         {
             Reset();
 #if !XIVFORAYS_DEV
+            intercept = false;
             try { hook?.Disable(); } catch (Exception) { Warn("Action damage hook disable failed."); }
 #endif
         }
@@ -187,6 +212,8 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
     {
         original(source, caster, position, header, effects, targets);
+        if (!intercept)
+            return;
 #if XIVFORAYS_DEV
         long seq = 0, tick = 0;
         try { seq = ObserverSeq.Next(); tick = CaptureKey.TickUs(); }
@@ -332,7 +359,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private void Warn(string message) { try { log.Warning(message); } catch (Exception) { } }
     public void Dispose()
     {
-        PluginLifetime.TryStop(() => framework.Update -= Update, Warn);
+        takeOut();
         try { hook?.Dispose(); } catch (Exception) { Warn("Action damage hook disposal failed."); }
         Reset();
     }

@@ -29,20 +29,17 @@ internal sealed partial class ForaySignalModule
 {
     private readonly ContainerMatcher containers = new();
     private readonly List<SlotChange> slotChanges = [];
-    private bool inventorySubscribed;
     private bool inventoryOffThreadWarned;
     private Dictionary<string, uint>? englishItemNames;
 
     /// <summary>
-    /// Each signal tick (framework thread), before the zone gate so it also runs in Kugane: the place now, the inventory
-    /// subscription, and the settled openings out.
+    /// Each signal tick (framework thread), before the zone gate so it also runs in Kugane: the settled openings out.
     /// </summary>
     private void ContainerTick()
     {
         try
         {
             var place = Enabled ? forayService.LockboxPlace() : (byte)0;
-            SetInventorySubscription(place != 0);
             if (containers.PendingCount > 0 || place != 0)
                 EmitContainers(containers.Tick(Environment.TickCount64));
         }
@@ -56,15 +53,13 @@ internal sealed partial class ForaySignalModule
     private void ClearContainers() => containers.Clear();
 
     /// <summary>
-    /// Sharing turned off or the plugin unloading: the matcher is cleared and the inventory event let go on the
-    /// framework thread (inline when already on it).
+    /// Sharing turned off or the plugin unloading: the matcher is cleared on the framework thread (inline when already on it).
     /// </summary>
     private void StopContainersOnFrameworkThread()
     {
         void Stop()
         {
             containers.Clear();
-            SetInventorySubscription(false);
             EndBunnyScope(Environment.TickCount64, false);
         }
 
@@ -79,17 +74,6 @@ internal sealed partial class ForaySignalModule
         {
             log.Warning($"Foray container stop failed ({ex.GetType().Name}).");
         }
-    }
-
-    private void SetInventorySubscription(bool on)
-    {
-        if (on == inventorySubscribed)
-            return;
-        inventorySubscribed = on;
-        if (on)
-            gameInventory.InventoryChangedRaw += OnInventoryChangedRaw;
-        else
-            gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw;
     }
 
     /// <summary>Diagnostic only (job 1508P): bag gains (containers 0 to 3) for the loot row check. Changes nothing else.</summary>

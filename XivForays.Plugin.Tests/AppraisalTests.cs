@@ -66,6 +66,20 @@ public class AppraisalTests
 
     private void Settle(long at, bool listening = true) => records.AddRange(appraisals.Due(Visit, listening, at));
 
+    [Fact]
+    public void AChangedTickForgetsWhatIsOpenButTheNumbersGoOn()
+    {
+        Used(33776, 5, 0);
+        Shown(33791, 1);
+        Settle(5_000);
+        Used(33776, 4, 6_000);
+        appraisals.DropOpen();
+        Used(33776, 3, 9_000);
+        Shown(33791, 9_001);
+        Settle(20_000);
+        Assert.Equal([1, 2], records.Select(r => r.AppraisalNumber));
+    }
+
     private Observation One(bool listening = true)
     {
         Settle(10_000, listening);

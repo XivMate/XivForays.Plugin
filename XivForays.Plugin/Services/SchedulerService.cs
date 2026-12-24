@@ -6,13 +6,14 @@ using Dalamud.Plugin.Services;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
-public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDisposable
+internal sealed class SchedulerService(IFramework framework, IPluginLog log, Core.ZoneSwitch zones) : IDisposable
 {
     // Job 1350F: warns (rate limited, once per handler) when a framework handler takes over 2 ms.
     private readonly Core.HandlerTimer timer = new(message => log.Warning(message));
     private readonly Dictionary<Delegate, Action> stopActions = new();
 
-    public void ScheduleOnFrameworkThread(Action action, int intervalMs)
+    /// <summary>Runs only where the part belongs, and a moment longer to finish what is held.</summary>
+    public void ScheduleOnFrameworkThread(Core.ZonePart part, Action action, int intervalMs)
     {
         long nextTick = 0;
         var name = Core.HandlerTimer.NameOf(action);
@@ -23,11 +24,19 @@ public sealed class SchedulerService(IFramework framework, IPluginLog log) : IDi
                 return;
 
             nextTick = now + intervalMs;
+            zones.CloseDue();
             timer.Measure(name, action);
         }
 
-        stopActions.Add(action, () => framework.Update -= Tick);
-        framework.Update += Tick;
+        void TurnOnTimer()
+        {
+            nextTick = 0;
+            framework.Update += Tick;
+        }
+
+        if (stopActions.ContainsKey(action))
+            throw new InvalidOperationException("This timer is already scheduled.");
+        stopActions.Add(action, zones.Add(part, TurnOnTimer, () => framework.Update -= Tick));
     }
 
     public void ScheduleOnNewThread(Action<CancellationToken> action, int intervalMs)

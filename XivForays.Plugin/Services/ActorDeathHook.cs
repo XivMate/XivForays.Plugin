@@ -22,6 +22,10 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private readonly ActorDeathHookGuard guard = new();
     private Hook<PacketDispatcher.Delegates.HandleActorControlPacket>? hook;
     private PacketDispatcher.Delegates.HandleActorControlPacket original = null!;
+    // The first thing the hook looks at. False outside the ticked zones: straight on to the game.
+    private volatile bool intercept;
+    private readonly IGameInteropProvider interop;
+    private readonly Action takeOut;
     private bool warned;
     private bool captureWarned;
     private readonly EnemyStateCapture snapshots = new();
@@ -37,12 +41,14 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     private Func<Observation>? factBasis;
     internal Func<uint, EnemyStateSnapshot?>? SnapshotProvider { get; set; }
     public bool Installed => guard.Installed;
+    /// <summary>The game's function was not found, as opposed to not looked for yet.</summary>
+    internal bool Missing => guard is { Attempted: true, Installed: false };
     private readonly DeathCount deaths = new();
     internal RaidFights Fights { get; } = new();
     internal AwardCheck Awards { get; } = new();
     internal AwardCheck Gains { get; } = new();
     internal Appraisals Appraisals { get; } = new();
-    /// <summary>Enemy death packets seen in this visit. Null while the hook is not installed.</summary>
+    /// <summary>Enemy death packets seen in this visit. Null when the hook is missing.</summary>
     public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
     private long offThreadDrops;
@@ -87,7 +93,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 
     public ActorDeathHook(IGameInteropProvider interop, IFramework framework, ForayService forays,
         Func<bool> sharing, IPluginLog log, PacketLedger ledger, ActionDamageHook damage,
-        Func<long, long, uint, uint, uint, HitProof, Observation> recordDeath)
+        Func<long, long, uint, uint, uint, HitProof, Observation> recordDeath, ZoneSwitch zones)
     {
         this.framework = framework;
         this.forays = forays;
@@ -96,11 +102,17 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         this.ledger = ledger;
         this.damage = damage;
         this.recordDeath = recordDeath;
+        this.interop = interop;
+        takeOut = zones.Add(ZonePart.ActorMessages, TurnOn, TurnOff);
+    }
+
+    // Made on the first visit, not when the plugin loads. "Installed" stays true outside: off is not missing.
+    private void TurnOn()
+    {
         guard.Install(() => PacketDispatcher.Addresses.HandleActorControlPacket.Value, address =>
         {
             hook = interop.HookFromAddress<PacketDispatcher.Delegates.HandleActorControlPacket>(address, Detour);
             original = hook.Original;
-            hook.Enable();
         }, () =>
         {
             try { hook?.Dispose(); }
@@ -109,11 +121,24 @@ internal sealed unsafe class ActorDeathHook : IDisposable
             ledger.Disable("hook");
             Warn("ActorControl death hook unavailable. Defeat notices use visible-enemy matching.");
         });
+        intercept = hook != null;
+        hook?.Enable();
+    }
+
+    private void TurnOff()
+    {
+        intercept = false;
+        hook?.Disable();
     }
 
     private void Detour(uint entity, uint category, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6,
         uint a7, uint a8, GameObjectId target, bool recorded)
     {
+        if (!intercept)
+        {
+            original(entity, category, a1, a2, a3, a4, a5, a6, a7, a8, target, recorded);
+            return;
+        }
 #if XIVFORAYS_DEV
         var meter = HookMeter.Start();
 #endif
@@ -311,6 +336,7 @@ internal sealed unsafe class ActorDeathHook : IDisposable
 
     public void Dispose()
     {
+        takeOut();
         try { hook?.Dispose(); }
         catch (Exception) { Warn("ActorControl death hook disposal failed."); }
     }

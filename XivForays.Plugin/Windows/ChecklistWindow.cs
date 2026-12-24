@@ -43,11 +43,11 @@ internal sealed class ChecklistWindow : Window
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
+    // Runs with the game's frames only while the window is open.
+    public override void OnOpen() => framework.Update += RefreshContext;
+
     internal void RefreshContext(IFramework _)
     {
-        if (!IsOpen)
-            return;
-
         var now = Environment.TickCount64;
         if (now < nextContextAt)
             return;
@@ -71,6 +71,7 @@ internal sealed class ChecklistWindow : Window
 
     public override void OnClose()
     {
+        framework.Update -= RefreshContext;
         resetLevel = null;
         markError = null;
         playerLevel = 0;

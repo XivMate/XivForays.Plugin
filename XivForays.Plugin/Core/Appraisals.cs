@@ -242,6 +242,12 @@ internal sealed class Appraisals
         lock (gate) return now.Visit == visit ? now.Counts : left?.Visit == visit ? left.Counts : null;
     }
 
+    /// <summary>A Record in tick moved: what is not finished is forgotten. The visit's numbers and counts go on.</summary>
+    public void DropOpen()
+    {
+        lock (gate) open.Clear();
+    }
+
     public void Clear()
     {
         lock (gate)

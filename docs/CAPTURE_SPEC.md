@@ -919,11 +919,8 @@ job, level and sync, HP and MP percentages, death, mount and combat flags, chain
 with parameters and durations, alliance and sorted party rows. Area fields include elemental EXP, magia
 board, magicite and charge, Bozja progress, knowledge and support job levels, silver and gold.
 Kinds 22 and 25 can copy that snapshot without `currentWorldId`. This local player's current world in
-kind 19 is weak matching evidence. Both builds can add `zoneServerId` to 14 and `situation.zoneServerId`
-to 19 and retain it in both snapshot copies. The typed ZoneInit hook checks sharing and the incoming
-territory before reading the packet's server number. Zero, a missed zone-in, disabled capture or a
-different territory leaves the field absent. See [instance matching](INSTANCE_MATCHING.md) for
-the handler correction and required two-client check. Instance uniqueness remains unverified.
+kind 19 is weak matching evidence. Revisions 32 to 67 can hold `zoneServerId` on 14 and `situation.zoneServerId` on 19.
+From revision 68 it is gone: see [instance matching](INSTANCE_MATCHING.md).
 
 `PayloadPrivacyTests` lists reviewed JSON paths by kind, including nested arrays, the batch envelope and
 both legacy models. A fully populated model checks the union even for normally absent fields. Fixtures
@@ -949,13 +946,15 @@ an actor's number and becomes -1, except a director's step code (0x80000000 or 0
 | 7 counts | every other ActorControl category and every LogMessage row that no record holds, once a minute | none; `unreadControls` and `unreadLines` as [number, count], `unreadForMs`. At most 64 different numbers each, the rest under 0 |
 
 An ActorControl 517 for another player is only counted under 517, without its row. Rows that can print a quest are left out.
-Not included, because nobody has decided on them: awards to other players, bag changes without a line, and a mark that joins the
-records of one party. Measured on 103 hours of recordings: 139 to 547 records and 36 to 140 KB an hour, depending on the zone. The
+Not included, by decision: awards to other players, and bag changes without a line. Open: a mark that joins the records of one
+party. Measured on 103 hours of recordings: 139 to 547 records and 36 to 140 KB an hour, depending on the zone. The
 kind 23 lines about EXP, mettle and ranks add at most about 5 records an hour in Bozja and 30 in the Horns for a player at the level
 cap (from 85 hours of play). A player who still gains class EXP gets about one more per kill, some 330 bytes each. The
 counts were made from recordings that hold only part of the unknown categories, so a live visit can have up to 60 count records an hour.
 
 ### Appraisal of a forgotten fragment (kind 38)
+
+From capture revision 68 changing a **Record in** tick no longer starts `appraisalNumber` and the counts again within a visit.
 
 From capture revision 67, in the Bozjan Southern Front, Zadnor, Delubrum Reginae and Gangos (915), with **Bozja** ticked. In Gangos this is the
 only kind: no heartbeat, no position, and the upload queue takes nothing else from there. One record per fragment:
@@ -978,6 +977,10 @@ position of the result in the fragment's list, not whether it was kept. Checked 
 - **Missing ones:** `appraisalNumber` without gaps means that every record arrived. `fragmentsLeft` of one fragment falls by one from record to
   record; a bigger step is an appraisal that was not seen, or fragments that left in another way. In the field zones the first number of
   `appraisals` on kind 14 comes from comparing the bags and not from the messages. It also counts fragments that were thrown away.
+- **Rates:** use only records with a `quantity`. When the plugin cannot read the bag and result messages, a discarded result still makes a
+  record, without `quantity` and `fragmentsLeft`, and a kept one makes none. Such a visit looks as if everything was thrown away.
+- Rare: a reward of the same fragment within the 2 ms between taking and showing leaves a result without `fragmentId`. An appraisal of the
+  last 1.5 seconds before the plugin closes is lost.
 - A record without `appraisalResultId` can be one fragment that was put into a saddlebag or thrown away. It is no result for a rate.
 - Logogram appraisals in Eureka use the same scene and are not recorded.
 
@@ -1006,7 +1009,7 @@ The observer switch does not control separate development host traces or `fate-r
 `light-gains.log` and `light-gains.csv`. Each of these three files rotates before exceeding 10,000,000
 UTF-8 bytes and retains one `.1` backup. The optional local `DevScanner` build can save UI text, addresses
 and memory snapshots in separate developer results. CI and friends builds reject that option.
-Release tests require the zone hook and exclude scanner, observer, local writer and raw dump types.
+Release tests exclude scanner, observer, local writer and raw dump types.
 
 ### Remaining evidence gaps
 
@@ -1316,7 +1319,7 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
 
 Hiding a tab, suppressing printing and suppressing a queued row are separate trials. Pure replay checks
 cannot establish native callback delivery, packet locality or exactly-once coverage when triggers are lost.
-The two-contributor split-sector trial and the separate two-client zone hook check remain required.
+The two-contributor split-sector trial remains required.
 
 ## Packet ledger and kettle amounts
 
@@ -1475,7 +1478,7 @@ light TSV only when `XIVFORAYS_REPLAY_OUT` is set. It settles every second of re
 settle. `XIVFORAYS_REPLAY_OUTDIR` independently selects a directory for `links.tsv` and `stats.tsv`. The first
 contains every chain, EXP and non-forge kettle reward and every supported notice, including level up/down
 (`n_level_up`, `n_level_down`). The second contains final per-session numeric statistics. Runtime entities are
-excluded from both. Native hook behavior and the documented two-client zone-hook check still require in-game evidence.
+excluded from both. Native hook behavior still requires in-game evidence.
 
 ### Ledger ownership and settlement (pure logic)
 

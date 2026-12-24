@@ -43,17 +43,16 @@ internal static class Heartbeat
         DeathPackets = deathPackets,
         Awards = awards,
         Gains = gains,
-        Appraisals = appraisals,
-        ZoneServerId = ZoneServer.For(context.TerritoryId)
+        Appraisals = appraisals
     };
 
     /// <summary>
     /// The extra one of a visit that is over. It comes off the regular step, so it says how long after the regular one before it:
     /// that one already stands for this time.
     /// </summary>
-    public static Observation AsLast(this Observation beat, ushort? server, long sinceHeartbeatMs) => beat with
+    public static Observation AsLast(this Observation beat, long sinceHeartbeatMs) => beat with
     {
-        ZoneServerId = server, SinceHeartbeatMs = sinceHeartbeatMs,
+        SinceHeartbeatMs = sinceHeartbeatMs,
         ObservedAtMs = beat.ObservedAtMs + 1 // The regular one can be of the same moment.
     };
 }

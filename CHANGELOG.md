@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 67)
+## 0.0.0.28 (capture revision 68)
 
 What changes for you:
 
+- **The plugin is off outside the zones you ticked.** Its hooks into the game and everything that listens for messages now start when you enter a ticked zone and stop when you leave it, untick it, turn sharing off or log out. Until now they ran everywhere from the moment the plugin loaded, also in other duties, where they looked at each message and passed it on. Only a few things stay on: see [where it runs](docs/WHERE_IT_RUNS.md).
+- **The collector overlay shows only in the zones you ticked** under **Record in**.
 - **NPC speech can no longer carry another player's name.** What an NPC says is sent only when the game's own files on your PC hold that line word for word, with your own name replaced. Any other line is recorded without its text. No player chat is sent; NPC speech is sent only when the game's own files hold the line.
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
 - **Rewards during a teleport are no longer lost.** An item or currency that came while the screen was loading inside the zone was not recorded, mostly from a party member's kill. Kills, chains, experience and mettle of those seconds are now kept too. The pickups right before and after it lost part of their data.
@@ -26,6 +28,8 @@ What changes for you:
 - with each forgotten fragment you have appraised in the Bozja zones and in Gangos: the fragment, the result and amount, whether the game threw it away, how many of that fragment you have left, the time, zone and map;
 - how many forgotten fragments left your bags in this visit, and how many appraisals were recorded;
 - with each enemy that comes into view: how many came and went at that moment, and how long ago you saw it die there.
+
+**What it no longer sends:** the number of the game server your zone runs on. Reading it needed a hook that is on everywhere.
 
 Apart from two fragments at once, which drop goes to which enemy has not changed. The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).
 

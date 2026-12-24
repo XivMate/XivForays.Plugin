@@ -19,7 +19,6 @@ public class FriendsAssemblyTests
             "Release", "XivForays.Plugin.dll"));
         using var pe = new PEReader(file);
         var metadata = pe.GetMetadataReader();
-        var zoneHook = false;
         foreach (var handle in metadata.TypeDefinitions)
         {
             var type = metadata.GetTypeDefinition(handle);
@@ -30,9 +29,7 @@ public class FriendsAssemblyTests
             Assert.DoesNotContain("RawDump", name);
             Assert.NotEqual("LineAppender", name);
             Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
-            zoneHook |= name == "ZoneServerHook";
         }
-        Assert.True(zoneHook);
         // Nothing in a release build sets the note text of a record, so no typed text can leave.
         foreach (var handle in metadata.MethodDefinitions)
             Assert.DoesNotContain("QuestNote", metadata.GetString(metadata.GetMethodDefinition(handle).Name));
