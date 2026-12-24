@@ -438,6 +438,7 @@ What you should see:
 - Rows greyed when the condition is known to be unmet now, with the reason: "Needs Snow", "Night only", "FATE
   inactive". Empty markers of such points are faded.
 - Night is Eorzea 18:00 to 06:00, in South Horn and North Horn 22:00 to 04:00.
+- Weather in Eureka and both Horns is the forecast, not what the sky shows: an event can lay its own weather over it.
 - Unknown conditions are never greyed.
 
 Fail if:

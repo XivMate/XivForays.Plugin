@@ -493,8 +493,8 @@ internal static class ConditionCheck
     }
 
     /// <summary>The weather a spawn condition is judged against: the zone's calculated forecast, falling back to the shown
-    /// weather only outside the Eureka field zones. The shown weather is overridden while the Hydatos Ovni NM is up, so it
-    /// must not decide whether a weather enemy can be up.</summary>
+    /// weather only outside the Eureka field zones and the Horns. The shown weather is overridden while the Hydatos Ovni NM is
+    /// up, and in both Horns by a weather of their own (192) at times, so it must not decide whether a weather enemy can be up.</summary>
     public static string? WeatherFor(uint territory, long unixMs, string? shown) => EorzeaClock.WeatherAt(territory, unixMs) ?? shown;
 
     public static string Normalize(string weather)

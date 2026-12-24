@@ -25,6 +25,10 @@ internal static class EorzeaClock
     private static readonly (string Weather, int Rate)[] Hydatos =
         [("Fair", 12), ("Showers", 22), ("Gloom", 22), ("Thunderstorms", 22), ("Snow", 22)];
 
+    // South Horn and North Horn share one table (WeatherRate 168). Only their weather conditions read it: no timer uses it.
+    private static readonly (string Weather, int Rate)[] Horns =
+        [("Clear Skies", 10), ("Fair Skies", 45), ("Clouds", 15), ("Rain", 10), ("Atmospheric Phantasms", 15), ("Illusory Disturbances", 5)];
+
     /// <summary>The weather table of a Eureka field zone, or null elsewhere.</summary>
     public static (string Weather, int Rate)[]? Rates(uint territory) => territory switch
     {
@@ -58,10 +62,10 @@ internal static class EorzeaClock
         return (int)(((step1 >> 8) ^ step1) % 100);
     }
 
-    /// <summary>The forecast weather ("Fair", "Snow" ...) of a Eureka zone at a time, or null outside Eureka.</summary>
+    /// <summary>The forecast weather ("Fair", "Snow" ...) of a Eureka zone or a Horn at a time, or null elsewhere.</summary>
     public static string? WeatherAt(uint territory, long unixMs)
     {
-        if (Rates(territory) is not { } rates)
+        if ((ForayZones.IsOccultCrescent(territory) ? Horns : Rates(territory)) is not { } rates)
             return null;
         var target = WeatherTarget(unixMs);
         var cumulative = 0;
