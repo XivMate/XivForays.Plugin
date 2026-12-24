@@ -79,7 +79,7 @@ internal sealed class Appraisals
         public uint? Fragment, Result, Amount;
         public int? Stock;
         public long AtMs;
-        public bool Taken, Shown, LineSaid, PacketSaid;
+        public bool Taken, Shown, Read, LineSaid, PacketSaid;
         public bool Said => LineSaid || PacketSaid;
         /// <summary>Only the discard was said, so far.</summary>
         public bool Loose => !Taken && !Shown;
@@ -134,8 +134,11 @@ internal sealed class Appraisals
     public static bool IsResultScene(uint eventId, short scene, int numbers) =>
         eventId >> 16 == EventType && scene == ResultScene && numbers == ResultNumbers;
 
-    /// <summary>An appraiser showed a result. Without its fragment it is kept too, with the fragment open.</summary>
-    public void Shown(Func<Observation> basis, uint result, uint amount, long nowMs)
+    /// <summary>
+    /// An appraiser showed a result. Without its fragment it is kept too, with the fragment open. <paramref name="read"/>: the message
+    /// that a result was thrown away was being read at that moment, so its absence means the result was kept.
+    /// </summary>
+    public void Shown(Func<Observation> basis, uint result, uint amount, bool read, long nowMs)
     {
         if (!Fragments.IsResult(result))
             return;
@@ -150,7 +153,7 @@ internal sealed class Appraisals
                     return;
                 open.Add(entry = new Entry { Basis = basis(), AtMs = nowMs });
             }
-            (entry.Shown, entry.Result, entry.Amount) = (true, result, amount);
+            (entry.Shown, entry.Read, entry.Result, entry.Amount) = (true, read, result, amount);
             Follow(entry.Basis.VisitId).Results++;
         }
     }
@@ -193,10 +196,9 @@ internal sealed class Appraisals
     }
 
     /// <summary>
-    /// The finished records, oldest first. Those of a visit that is over do not wait. <paramref name="listening"/>: the discard
-    /// line or its message was being read, so its absence means the result was kept.
+    /// The finished records, oldest first. Those of a visit that is over do not wait.
     /// </summary>
-    public List<Observation> Due(Guid visit, bool listening, long nowMs, bool all = false)
+    public List<Observation> Due(Guid visit, long nowMs, bool all = false)
     {
         var due = new List<Observation>();
         lock (gate)
@@ -218,7 +220,7 @@ internal sealed class Appraisals
                     (e.PacketSaid, e.Fragment) = (true, same.Fragment);
                 }
                 due.Add(AppraisalRecords.Build(e.Basis, e.Fragment, e.Result, e.Amount,
-                    e.Result == null ? null : e.Said ? true : listening ? false : null,
+                    e.Result == null ? null : e.Said ? true : e.Read ? false : null,
                     e.Stock, ++Follow(e.Basis.VisitId).Number));
             }
         }

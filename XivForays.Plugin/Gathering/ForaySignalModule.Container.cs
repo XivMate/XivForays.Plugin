@@ -155,7 +155,7 @@ internal sealed partial class ForaySignalModule
         try
         {
             var appraisals = actorDeath.Appraisals;
-            foreach (var record in appraisals.Due(forayService.VisitId, lootListening || actorDeath.Installed, Environment.TickCount64, all))
+            foreach (var record in appraisals.Due(forayService.VisitId, Environment.TickCount64, all))
                 appraisals.Sent(record.VisitId, observations.TryRecord(record));
         }
         catch (Exception ex)

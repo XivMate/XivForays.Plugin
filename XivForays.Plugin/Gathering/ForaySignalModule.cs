@@ -128,7 +128,7 @@ internal sealed partial class ForaySignalModule(
             Listen(ZonePart.RewardWindow, TurnOnRewardWindow, () => addonLifecycle.UnregisterListener(OnRewardAddon));
             Listen(ZonePart.BagComparison, TurnOnBags, () => gameInventory.InventoryChangedRaw -= OnInventoryChangedRaw);
             Listen(ZonePart.QuestWindows, TurnOnQuests, StopQuestCapture);
-            Listen(ZonePart.ChecklistSave, TurnOnChecklist, () => framework.Update -= checklist.EndFrame);
+            Listen(ZonePart.ChecklistSave, TurnOnChecklist, TurnOffChecklist);
             rewardTracker.ExpCompletion += NoteExpCompletion;
             lootListening = true;
             scheduler.ScheduleOnFrameworkThread(ZonePart.SignalTimer, SignalTick, StreamRates.SignalScanMs);
@@ -189,6 +189,12 @@ internal sealed partial class ForaySignalModule(
     private void TurnOnChat() => chatGui.ChatMessage += OnGameNotice;
     private void TurnOnBags() => gameInventory.InventoryChangedRaw += OnInventoryChangedRaw;
     private void TurnOnChecklist() => framework.Update += checklist.EndFrame;
+
+    private void TurnOffChecklist()
+    {
+        framework.Update -= checklist.EndFrame;
+        checklist.Flush();
+    }
 
     private void TurnOnLines()
     {
@@ -1359,6 +1365,7 @@ internal sealed partial class ForaySignalModule(
         // Kind 38: runs in Gangos too, and before the last counts of a visit leave.
         if (Enabled)
             EmitAppraisals(false);
+        checklist.EndFrame(framework); // What was held until after leaving can still count.
 
         if (Enabled && lastSeen is { } seen && seen.Context.VisitId != forayService.VisitId)
             SendLastHeartbeat();

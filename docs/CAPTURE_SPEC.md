@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 71 leaves `appraisalDiscarded` (kind 38) out when the discard message was not being read at the moment of the result. In 67 to 70
+it could say false (kept) then. No other field changes.
+
 Capture revision 70 is 69 with one more condition on that read: only inside the memory page the game itself just read. No field changes.
 
 Capture revision 69 reads `zoneServerId` (kinds 14 and 19) inside the ticked zone, from the 16 bytes in front of an action message, and needs no hook
@@ -972,7 +975,7 @@ only kind: no heartbeat, no position, and the upload queue takes nothing else fr
 |---|---|
 | `fragmentId` | the fragment handed in. Absent when only the result was seen |
 | `appraisalResultId`, `quantity` | what came out. Absent when the fragment went and no result was seen |
-| `appraisalDiscarded` | true: the game threw it away. False: kept. Absent: no result seen, or the discard messages were not being read |
+| `appraisalDiscarded` | true: the game threw it away. False: kept. Absent: no result seen, or the discard message was not being read when the result came (from revision 71; before, false) |
 | `fragmentsLeft` | how many of that fragment the four main bags hold afterwards |
 | `appraisalNumber` | running number within the visit, from 1 |
 

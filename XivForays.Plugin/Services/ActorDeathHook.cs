@@ -48,6 +48,9 @@ internal sealed unsafe class ActorDeathHook : IDisposable
     internal AwardCheck Awards { get; } = new();
     internal AwardCheck Gains { get; } = new();
     internal Appraisals Appraisals { get; } = new();
+    private long discardFaultAtMs = long.MinValue / 2;
+    /// <summary>A result thrown away now would be seen. Not with the hook missing or off, or while the own character is not known.</summary>
+    internal bool ReadsDiscards => intercept && OwnEntity() > 0 && Environment.TickCount64 - discardFaultAtMs > Appraisals.PairMs;
     /// <summary>Enemy death packets seen in this visit. Null when the hook is missing.</summary>
     public int? DeathsSeen(Guid visit) => Installed ? deaths.For(visit) : null;
 #if XIVFORAYS_DEV
@@ -173,7 +176,10 @@ internal sealed unsafe class ActorDeathHook : IDisposable
                 forays.IsReceiving())
                 Fights.Won(forays.VisitId, tick);
         }
-        catch (Exception) { /* The count is only ever compared, and an unseen win leaves its items open. */ }
+        catch (Exception) // The count is only ever compared, and an unseen win leaves its items open.
+        {
+            discardFaultAtMs = Environment.TickCount64;
+        }
         // Who hit it, before the death enters any evidence.
         if (ActorDeath.Parse(category, entity, a1) != null)
             proof = damage.Death(seq, entity, a1, a2);

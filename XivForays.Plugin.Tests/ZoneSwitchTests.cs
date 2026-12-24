@@ -34,7 +34,41 @@ public class ZoneSwitchTests
     {
         Assert.All(running, part => Assert.True(Places.Closes(part), part.ToString()));
         now += ZoneSwitch.ClosingMs;
-        zones.CloseDue();
+        TimersTick();
+        Assert.Empty(running);
+    }
+
+    // Only a timer of the scheduler ends the closing time, and only while one is on.
+    private static readonly HashSet<ZonePart> Timers =
+        [ZonePart.SignalTimer, ZonePart.DefeatTimer, ZonePart.EnemyTimer, ZonePart.FateTimer, ZonePart.MapTimer];
+
+    private void TimersTick()
+    {
+        if (running.Overlaps(Timers))
+            zones.CloseDue();
+    }
+
+    [Fact]
+    public void OnlyTimersOfTheSchedulerRunOnForAMoment()
+    {
+        var source = Path.Combine(Path.GetDirectoryName(PluginFile())!, "..", "..", "..");
+        var scheduled = Directory.GetFiles(source, "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains("obj" + Path.DirectorySeparatorChar))
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"ScheduleOnFrameworkThread\(ZonePart\.(\w+)"))
+            .Select(m => Enum.Parse<ZonePart>(m.Groups[1].Value)).ToHashSet();
+        Assert.Equal(Timers.Order(), scheduled.Order());
+        Assert.Subset(scheduled, Enum.GetValues<ZonePart>().Where(Places.Closes).ToHashSet());
+    }
+
+    /// <summary>With the quest tick alone no timer runs there, so nothing may wait for one.</summary>
+    [Theory]
+    [InlineData(FieldworkRows.Kugane)]
+    [InlineData(ForayZones.RhalgrsReach)]
+    public void LeavingAPlaceWithoutTimersLeavesNothingOn(uint place)
+    {
+        (ticks.RecordEureka, ticks.RecordBozja, ticks.RecordOccultCrescent, ticks.RecordQuestNpcsOutsideEureka) = (false, false, false, true);
+        Go(place);
+        Assert.Contains(ZonePart.ChecklistSave, running);
+        Go(Limsa);
         Assert.Empty(running);
     }
 

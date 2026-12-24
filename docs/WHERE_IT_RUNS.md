@@ -17,7 +17,8 @@ A teleport inside the zone is not leaving: the zone stays the same, and rewards 
 | FATE reward window | ticked zones |
 | Bag comparison for lockboxes | ticked Eureka and Bozja zones, Kugane with its lockbox tick |
 | Quest windows and NPC speech | ticked Eureka zones; Kugane and Rhalgr's Reach with the quest tick |
-| Timers for enemies, FATEs, rewards and the checklist | ticked zones, and what of them Gangos and Kugane need |
+| Timers for enemies, FATEs and rewards | ticked zones, and what of them Gangos and Kugane need |
+| Saving the checklist | every place in this table; off at once when you leave |
 | Collector overlay | ticked zones, when one of its displays is on |
 
 The Bozja tick includes Delubrum Reginae and Delubrum Reginae (Savage). No other duty is in it.

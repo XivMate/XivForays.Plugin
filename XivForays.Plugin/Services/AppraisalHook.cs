@@ -32,13 +32,14 @@ internal sealed unsafe class AppraisalHook : IDisposable
     private readonly Func<bool> sharing;
     private readonly Appraisals appraisals;
     private readonly Func<Observation> basis;
+    private readonly Func<bool> readsDiscards;
     private bool warned;
 
     public AppraisalHook(IGameInteropProvider interop, IFramework framework, ForayService forays, Func<bool> sharing, IPluginLog log,
-        Appraisals appraisals, Func<Observation> basis, ZoneSwitch zones)
+        Appraisals appraisals, Func<Observation> basis, Func<bool> readsDiscards, ZoneSwitch zones)
     {
-        (this.interop, this.log, this.framework, this.forays, this.sharing, this.appraisals, this.basis) =
-            (interop, log, framework, forays, sharing, appraisals, basis);
+        (this.interop, this.log, this.framework, this.forays, this.sharing, this.appraisals, this.basis, this.readsDiscards) =
+            (interop, log, framework, forays, sharing, appraisals, basis, readsDiscards);
         takeOut = zones.Add(ZonePart.AppraisalMessages, TurnOn, TurnOff);
     }
 
@@ -114,7 +115,7 @@ internal sealed unsafe class AppraisalHook : IDisposable
         try
         {
             if (data != null && Appraisals.IsResultScene(eventId.Id, scene, count) && Reads)
-                appraisals.Shown(basis, data[0], data[1], Environment.TickCount64);
+                appraisals.Shown(basis, data[0], data[1], readsDiscards(), Environment.TickCount64);
         }
         catch (Exception ex) { Warn(ex); }
 

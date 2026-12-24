@@ -58,13 +58,13 @@ public class AppraisalTests
     private void Used(uint item, uint left, long at) =>
         appraisals.Slot(Basis, item, left + 1, left == 0 ? 0 : item, left, _ => (int)left, at);
 
-    private void Shown(uint result, long at) => appraisals.Shown(Basis, result, 1, at);
+    private void Shown(uint result, long at, bool read = true) => appraisals.Shown(Basis, result, 1, read, at);
 
     private bool Packet(uint fragment, uint result, long at) => appraisals.Discarded(Basis, fragment, result, true, at);
 
     private bool Line(uint fragment, uint result, long at) => appraisals.Discarded(Basis, fragment, result, false, at);
 
-    private void Settle(long at, bool listening = true) => records.AddRange(appraisals.Due(Visit, listening, at));
+    private void Settle(long at) => records.AddRange(appraisals.Due(Visit, at));
 
     [Fact]
     public void AChangedTickForgetsWhatIsOpenButTheNumbersGoOn()
@@ -80,9 +80,9 @@ public class AppraisalTests
         Assert.Equal([1, 2], records.Select(r => r.AppraisalNumber));
     }
 
-    private Observation One(bool listening = true)
+    private Observation One()
     {
-        Settle(10_000, listening);
+        Settle(10_000);
         return Assert.Single(records);
     }
 
@@ -177,8 +177,23 @@ public class AppraisalTests
     public void NobodyListeningMeansNotSureInsteadOfKept()
     {
         Used(Violence, 3, 1000);
-        Shown(Focus, 1001);
-        Assert.Null(One(listening: false).AppraisalDiscarded);
+        Shown(Focus, 1001, read: false);
+        Assert.Null(One().AppraisalDiscarded);
+    }
+
+    /// <summary>It counts what was read when the result came, not what is on when the record leaves. The line alone still says it.</summary>
+    [Fact]
+    public void EachResultHasItsOwnAnswerToWhetherADiscardWouldHaveBeenSeen()
+    {
+        Used(Violence, 3, 1000);
+        Shown(Focus, 1001, read: false);
+        Used(Violence, 2, 1300);
+        Shown(Focus, 1301);
+        Used(Violence, 1, 1600);
+        Shown(Focus, 1601, read: false);
+        Line(Violence, Focus, 1605);
+        Settle(5000);
+        Assert.Equal([null, false, true], records.Select(r => r.AppraisalDiscarded));
     }
 
     [Fact]
@@ -254,8 +269,8 @@ public class AppraisalTests
     {
         Used(Violence, 3, 1000);
         Shown(Death, 1001);
-        Assert.Empty(appraisals.Due(Visit, true, 1200));
-        Assert.Single(appraisals.Due(Guid.NewGuid(), true, 1200));
+        Assert.Empty(appraisals.Due(Visit, 1200));
+        Assert.Single(appraisals.Due(Guid.NewGuid(), 1200));
     }
 
     [Fact]

@@ -63,10 +63,10 @@ internal static class Places
 
     /// <summary>
     /// The plugin's own timers go on for a moment after leaving, to finish what the visit left behind. They hook and listen to
-    /// nothing, and outside they only empty what is held.
+    /// nothing, and outside they only empty what is held. Only a timer of the scheduler may be here: those end this time themselves.
     /// </summary>
     public static bool Closes(ZonePart part) => part is ZonePart.SignalTimer or ZonePart.DefeatTimer or ZonePart.EnemyTimer or
-        ZonePart.FateTimer or ZonePart.ChecklistSave or ZonePart.MapTimer;
+        ZonePart.FateTimer or ZonePart.MapTimer;
 }
 
 /// <summary>
