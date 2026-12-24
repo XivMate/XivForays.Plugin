@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 59)
+## 0.0.0.28 (capture revision 60)
 
 What changes for you:
 
@@ -8,6 +8,7 @@ What changes for you:
 - **No more short stall at the first kill or FATE after the plugin loads.** It took up to a tenth of a second.
 - **An enemy that drops two different fragments at once now gets both.** Until now both pickups were sent without their enemy. This happens in Zadnor.
 - **Fewer wrong spawn places.** When the game redraws everything around you at once, those enemies are no longer taken for newly spawned, on the overlay or in what is sent.
+- **Fewer enemies on the overlay that you cannot just go and find.** Enemies that only come with a FATE, a skirmish or a critical engagement are now left out on the map, in the game and in the window. Tick **FATE and engagement enemies** under **General** to see them. They are recorded either way.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):

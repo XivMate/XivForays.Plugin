@@ -248,23 +248,18 @@ public sealed class EnemyTrackingService(
     // The same tests as the scan itself: another enemy type on the same object is one gone and one new.
     private void CountArrivals()
     {
-        var before = 0;
+        var count = new ArrivalCount();
         foreach (var enemy in tracked.Values)
-            if (!enemy.IsDead)
-                before++;
-        int kept = 0, appeared = 0;
+            count.Before(enemy.IsDead);
         foreach (var candidate in objectTable)
         {
             if (candidate is not IBattleNpc enemy || !IsEnemy(enemy))
                 continue;
-            if (tracked.TryGetValue(enemy.GameObjectId, out var previous) && !previous.IsDead &&
-                previous.Position.MobIngameId == enemy.BaseId)
-                kept++;
-            else if (enemy.CurrentHp > 0)
-                appeared++;
+            count.Now(enemy.BaseId, enemy.CurrentHp > 0, tracked.TryGetValue(enemy.GameObjectId, out var previous)
+                ? (previous.Position.MobIngameId, previous.IsDead) : null);
         }
 
-        poseCapture.Arrivals(appeared, before, before - kept);
+        poseCapture.Arrivals(count.Appeared, count.InViewBefore, count.Gone);
     }
 
     internal DefeatScan<IBattleNpc> NewDefeatScan() => new(VisibleDeaths, defeatLinked.ContainsKey);

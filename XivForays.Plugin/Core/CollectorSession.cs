@@ -138,6 +138,25 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         }
     }
 
+    /// <summary>Off: enemies of FATEs, skirmishes and critical engagements are left out of every display. They are recorded
+    /// all the same.</summary>
+    public bool ShowEventEnemies { get; set; }
+
+    public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies;
+    public bool Hides(OverlayEnemy enemy) => HidesEnemy(enemy.Match.Point, enemy.BnpcId, enemy.FateId != 0);
+    public bool Hides(OverlayDeath death) =>
+        HidesEnemy(death.PointKey != null && snapshot?.ByKey.TryGetValue(death.PointKey, out var point) == true ? point : null,
+            death.BnpcId, death.FateBound);
+
+    // Its place decides first. Without one: an enemy the file has in events only, or one of a FATE. In Eureka notorious
+    // monsters belong to a FATE too, so there only the file decides. Anything else stays.
+    private bool HidesEnemy(CoveragePoint? point, uint bnpcId, bool fate) =>
+        !ShowEventEnemies && (point?.Event ?? (snapshot?.OnlyInEvents(bnpcId) == true ||
+            fate && ForayZones.IsLiveCatalogueField(Territory)));
+
+    /// <summary>The territory the player is in.</summary>
+    public uint Territory { get; set; }
+
     /// <summary>The keep-within radius of the pack watch (yalms).</summary>
     public float PackRadius { get; set; } = PackWatch.DefaultRadius;
 
@@ -309,7 +328,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// </summary>
     private void AddToPack(OverlayDeath death)
     {
-        if (!PackEnabled || death.FateBound || death.InPack)
+        if (!PackEnabled || death.FateBound || death.InPack || Hides(death))
             return;
         CoveragePoint? point = null;
         if (death.PointKey != null)

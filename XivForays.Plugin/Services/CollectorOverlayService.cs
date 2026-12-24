@@ -186,6 +186,7 @@ internal sealed class CollectorOverlayService : IDisposable
         session.PackEnabled = features.PackWatch;
         session.PackEveryoneNearby = features.PackEveryoneNearby;
         session.PackRadius = features.PackRadius;
+        session.ShowEventEnemies = features.EventEnemies;
         if (!features.PackWatch)
         {
             session.Pack.Clear();
@@ -253,6 +254,7 @@ internal sealed class CollectorOverlayService : IDisposable
         tickNow = now;
         unixNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         territory = clientState.IsLoggedIn ? clientState.TerritoryType : 0u;
+        session.Territory = territory;
         support = Support(territory, clientState.MapId);
         // A new visit (zone change, new instance) or an unsupported map: no state is carried over.
         if (visitId != forayService.VisitId || support != ZoneSupport.Supported)
@@ -451,6 +453,8 @@ internal sealed class CollectorOverlayService : IDisposable
             var dz = point.Z - player.Z;
             var d2 = dx * dx + dz * dz;
             var picked = point.Key == pinnedKey;
+            if (!picked && session.Hides(point))
+                continue;
             if (want > 0 && conditions.Shows(features.ListSpawnsNow, point, picked))
                 Insert(point, MathF.Sqrt(d2), want);
             if (features.EmptyPoints && emptyCount < MaxEmpty && !session.IsOccupied(point))
@@ -525,6 +529,8 @@ internal sealed class CollectorOverlayService : IDisposable
         for (var i = 0; i < n; i++)
         {
             var death = deathBuffer[i];
+            if (session.Hides(death) && (pinnedKey == null || death.PointKey != pinnedKey))
+                continue;
             var row = deathRows[deathRowCount++];
             var point = death.PointKey != null && session.Snapshot?.ByKey.TryGetValue(death.PointKey, out var p) == true ? p : null;
             row.Anchor = death.Anchor;
@@ -605,7 +611,8 @@ internal sealed class CollectorOverlayService : IDisposable
     {
         var count = session.Confirmations.Count;
         confirmLine = ConfirmationUploads.Line(territory, count, uploads.Pending, feed?.Snapshot is { Points.Count: > 0 });
-        if (session.LastConfirmation is { } last && now - last.AtMs <= OverlayRates.ConfirmFlashMs)
+        if (session.LastConfirmation is { } last && now - last.AtMs <= OverlayRates.ConfirmFlashMs &&
+            !(session.Live.TryGetValue(last.TrackId, out var enemy) && session.Hides(enemy)))
         {
             flashAnchor = last.Anchor;
             flashKey = last.Key;
@@ -1000,7 +1007,7 @@ internal sealed class CollectorOverlayService : IDisposable
             : pinnedKey == null ? "Click a row to pick it." : "Picked. Click the row again to let go.");
         if (session.Snapshot.Unplaced.Count > 0 && ImGui.CollapsingHeader("Never seen without a location"))
             foreach (var point in session.Snapshot.Unplaced)
-                if (conditions.Shows(features.ListSpawnsNow, point, false))
+                if (!session.Hides(point) && conditions.Shows(features.ListSpawnsNow, point, false))
                     ImGui.TextUnformatted(point.Name.Length > 0 ? point.Name : "Enemy");
     }
 
@@ -1061,6 +1068,11 @@ internal sealed class CollectorOverlayService : IDisposable
                     continue;
                 }
                 var point = enemy.Match.Point;
+                if (session.Hides(enemy) && (point == null || point.Key != pinnedKey))
+                {
+                    diagnostics.Filtered("event enemy hidden");
+                    continue;
+                }
                 OverlayConfirmation? local = null;
                 var status = point == null ? CoverageStatus.Unknown : session.StatusOf(point, out local);
                 var flash = local != null && now - local.AtMs <= OverlayRates.ConfirmFlashMs;

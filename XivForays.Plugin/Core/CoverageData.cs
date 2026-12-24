@@ -61,6 +61,9 @@ internal sealed class CoveragePoint
     public CoverageStatus Status { get; init; }
     public CoverageQualifier Qualifier { get; init; }
 
+    /// <summary>From the file's "events" list: it belongs to a FATE, a skirmish or a critical engagement.</summary>
+    public bool Event { get; init; }
+
     /// <summary>The spawn point is known but a photo pose is still wanted (status partial / needs-pose).</summary>
     public bool PhotoNeeded { get; init; }
 
@@ -88,9 +91,12 @@ internal sealed class CoverageSnapshot
         var byBnpc = new Dictionary<uint, List<CoveragePoint>>();
         var byKey = new Dictionary<string, CoveragePoint>(StringComparer.Ordinal);
         var unplaced = new List<CoveragePoint>();
+        var events = new HashSet<uint>();
+        var ordinary = new HashSet<uint>();
         foreach (var point in points)
         {
             byKey[point.Key] = point;
+            (point.Event ? events : ordinary).Add(point.BnpcId);
             if (!point.HasPosition)
                 unplaced.Add(point);
             if (!point.CanGuide)
@@ -104,7 +110,14 @@ internal sealed class CoverageSnapshot
         ByBnpc = Freeze(byBnpc);
         ByKey = byKey;
         Unplaced = unplaced;
+        events.ExceptWith(ordinary);
+        eventOnly = events;
     }
+
+    private readonly HashSet<uint> eventOnly;
+
+    /// <summary>The file lists this enemy in events and nowhere else.</summary>
+    public bool OnlyInEvents(uint bnpcId) => bnpcId != 0 && eventOnly.Contains(bnpcId);
 
     public uint Territory { get; }
 
@@ -238,15 +251,18 @@ internal static class CoverageParser
             if (!root.TryGetProperty("territoryId", out var territory) || territory.ValueKind != JsonValueKind.Number ||
                 !territory.TryGetUInt32(out var territoryId) || territoryId != expectedTerritory)
                 return Fail("wrong zone", out error);
-            // The Occult Crescent can supply area rows separately. Both arrays share the row limit and key set.
+            // The Occult Crescent can supply area rows separately. All arrays share the row limit and key set.
             var hasRows = root.TryGetProperty("rows", out var rows);
             JsonElement areas = default;
             if (ForayZones.IsOccultCrescent(territoryId))
                 root.TryGetProperty("areas", out areas);
             var hasAreas = areas.ValueKind == JsonValueKind.Array;
+            // Enemies of events stand in their own list, so that a version that does not know it shows none of them.
+            var hasEvents = root.TryGetProperty("events", out var events) && events.ValueKind == JsonValueKind.Array;
             if ((!hasRows && !hasAreas) || (hasRows && rows.ValueKind != JsonValueKind.Array))
                 return Fail("no rows", out error);
-            var count = (hasRows ? rows.GetArrayLength() : 0) + (hasAreas ? areas.GetArrayLength() : 0);
+            var count = (hasRows ? rows.GetArrayLength() : 0) + (hasAreas ? areas.GetArrayLength() : 0) +
+                        (hasEvents ? events.GetArrayLength() : 0);
             if (count > MaxRows)
                 return Fail("too many rows", out error);
 
@@ -258,7 +274,7 @@ internal static class CoverageParser
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
             var points = new List<CoveragePoint>(count);
-            foreach (var (row, fromAreas) in EnumerateRows(rows, areas))
+            foreach (var (row, fromAreas, fromEvents) in EnumerateRows(rows, areas, events))
             {
                 if (row.ValueKind != JsonValueKind.Object || Str(row, "key") is not { Length: > 0 } key)
                     return Fail("row without key", out error);
@@ -296,6 +312,7 @@ internal static class CoverageParser
                     HeightKnown = !area && !unplaced && HeightKnown(Str(row, "ySource")),
                     Status = area ? CoverageStatus.WalkPast : status,
                     Qualifier = qualifier,
+                    Event = fromEvents,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",
                     Condition = Str(row, "condition") is { } condition ? (condition.Length > 80 ? condition[..80] : condition) : "",
                     Name = info.Name ?? "",
@@ -311,14 +328,18 @@ internal static class CoverageParser
         }
     }
 
-    private static IEnumerable<(JsonElement Row, bool Area)> EnumerateRows(JsonElement rows, JsonElement areas)
+    private static IEnumerable<(JsonElement Row, bool Area, bool Event)> EnumerateRows(JsonElement rows, JsonElement areas,
+        JsonElement events)
     {
         if (rows.ValueKind == JsonValueKind.Array)
             foreach (var row in rows.EnumerateArray())
-                yield return (row, false);
+                yield return (row, false, false);
         if (areas.ValueKind == JsonValueKind.Array)
             foreach (var area in areas.EnumerateArray())
-                yield return (area, true);
+                yield return (area, true, false);
+        if (events.ValueKind == JsonValueKind.Array)
+            foreach (var row in events.EnumerateArray())
+                yield return (row, false, true);
     }
 
     /// <summary>Heights from ACT or a seen spawn are trusted; a home position height is not (exporter rule).</summary>

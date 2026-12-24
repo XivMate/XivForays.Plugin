@@ -156,13 +156,15 @@ internal static class DropRule
             return new(answers[target]!.Value, null);
         // 6. Sure or likely.
         bool Proof(int i) => links[i] == owner && Of(i) == Sort.Fragment && Always(owner);
-        // Nothing between: no other death, no other item block of anybody, no event end. Items of step 3d count as one block.
+        // Nothing between: no other death, no other item block of anybody, no event end. Items of step 3d count as one block;
+        // an own item that is not this death's, like a cluster of another kill, still stands between.
+        bool Partner(long seq) => Array.FindIndex(events, e => e.Seq == seq) is >= 0 and var i && links[i] == owner &&
+            Of(i) == Sort.Memory == (Of(target) == Sort.Memory);
         bool Direct()
         {
             var end = Array.FindIndex(all, e => e.Seq == awardSeq);
             var at = end;
-            while (at > 0 && all[at - 1] is { IsDeath: false, Own: true } earlier && SortOf(earlier.Item) != Sort.None &&
-                   (SortOf(earlier.Item) == Sort.Memory) == (Of(target) == Sort.Memory)) at--;
+            while (at > 0 && Partner(all[at - 1].Seq)) at--;
             return !eventBetween && at > 0 && all[at - 1] is { IsDeath: true, Hit: true } death && death.Seq == events[owner].Seq &&
                    all[end].TickUs - death.TickUs is >= 0 and <= DirectUs;
         }

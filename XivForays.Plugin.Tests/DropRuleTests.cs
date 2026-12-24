@@ -166,6 +166,16 @@ public sealed class DropRuleTests
     private static DropRule.Entry HitDeath(long seq, long us, uint? enemy, bool own = true) => Death(seq, us, enemy, own) with { Hit = true };
 
     // Capture revision 49.
+    // Revision 58 stepped over any own item of the same kind, also over one that another kill paid.
+    [Fact]
+    public void Step6AnOwnItemOfAnotherKillStandsBetweenWhileAMemberIsAway()
+    {
+        DropRule.Entry[] run = [HitDeath(1, 0, Payer), Reward(2, 136, Cluster), Reward(3, 191, Two)];
+        Check(DropRule.Answer.Likely, 1, 3, true, run);
+        Check(DropRule.Answer.Linked, 1, 3, false, run);
+        Check(DropRule.Answer.Linked, 1, 3, true, run[0], run[2]);
+    }
+
     [Fact]
     public void Step6StraightBehindAnEnemyThatWasHitIsCertainWhileAMemberIsAway()
     {

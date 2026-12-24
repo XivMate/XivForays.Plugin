@@ -81,6 +81,9 @@ public partial class Configuration
     /// <summary>Markers in the world leave out points whose condition is known to be unmet now (the picked point stays).</summary>
     public bool OverlayWorldSpawnsNow { get; set; } = true;
 
+    /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
+    public bool OverlayEventEnemies { get; set; } = false;
+
     /// <summary>Only points of recently killed enemies that wait for their respawn.</summary>
     public bool OverlayMapPendingOnly { get; set; } = false;
 
@@ -154,7 +157,8 @@ public partial class Configuration
         OverlayWindowEnabled && OverlayListSpawnsNow,
         OverlayGameEnabled && OverlayWorldSpawnsNow,
         OverlayGameEnabled && OverlayPackWatch && OverlayPackRings,
-        OverlayGameEnabled && OverlayPackWatch && OverlayPackEveryoneNearby);
+        OverlayGameEnabled && OverlayPackWatch && OverlayPackEveryoneNearby,
+        OverlayEventEnemies);
 }
 
 /// <summary>Effective features, with each display's switch already applied.</summary>
@@ -180,7 +184,8 @@ internal readonly record struct OverlayFeatures(
     bool ListSpawnsNow,
     bool WorldSpawnsNow,
     bool PackRings = false,
-    bool PackEveryoneNearby = false)
+    bool PackEveryoneNearby = false,
+    bool EventEnemies = false)
 {
     public bool Enabled => DrawsWorld || Map || DrawWindow;
     public bool NeedsDownload => Enabled;

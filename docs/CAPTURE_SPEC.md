@@ -98,6 +98,9 @@ types stays unbound, and every linked pickup carries `defeatAgeMs`. `mettleBuffs
 in the item or mettle row's callback for kind 9, with the reward window for kind 24. A failed read, or a kind 24 record
 without a window, leaves it absent.
 
+Capture revision 60 narrows one certainty of 58 ([drop rule, step 6](#bozja-field-attribution)): while a member is away, an own
+item that came from another kill stands between a death and its award, so the award is answer 2 again. No field changes.
+
 Capture revision 59 stops taking a redraw for births. When at least two enemies, and at least half of the living ones in view,
 are gone in the scan in which new ones come, the game replaced what it shows. Kinds 1, 15 and 16 then have `seenSpawning` false
 and kind 1 has no `respawn`. The sighting itself is sent as before. Every kind 1 carries `arrival`: `appeared` (enemies that came
@@ -1154,7 +1157,8 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   6. Unless `partyWithin30` accounts for every other member, a placed award is only answer 2 when the kill might have paid nothing: a cluster, a
      fragment of a type outside the always-paying list, or a memory without a sure fragment. Unknown party numbers count as away.
      From revision 49 an award straight behind its death is answer 1 there too: at most 2 ms after it, no other death, award or
-     event end between, and the player or the party hit or killed that enemy (`hitProof` 1 to 3). Items that share a death under step 3 count as one block.
+     event end between, and the player or the party hit or killed that enemy (`hitProof` 1 to 3). Items that share a death under step 3 count as one block;
+     from revision 60 no other own item does.
      In the captures since 25 Nov 2026, 832 fragments and clusters came that close behind a death, and the drop table spoke against
      none. A later award stays answer 2: nothing in the packets tells it from one of a kill out of sight (one came 59 ms behind another kill).
   - `dropAnswer`: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Absent when the packet evidence is

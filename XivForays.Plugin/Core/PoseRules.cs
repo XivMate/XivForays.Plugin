@@ -486,6 +486,31 @@ internal sealed class PlayerHistory
     public static bool Redrawn(int inView, int gone) => gone >= 2 && gone * 2 >= inView;
 }
 
+/// <summary>Counts who came and went between two scans. An enemy is the same one while its object and its type stay.</summary>
+internal struct ArrivalCount
+{
+    private int kept;
+    public int Appeared { get; private set; }
+    public int InViewBefore { get; private set; }
+    public readonly int Gone => InViewBefore - kept;
+
+    /// <summary>One enemy of the scan before. A corpse was not in view any more.</summary>
+    public void Before(bool dead)
+    {
+        if (!dead)
+            InViewBefore++;
+    }
+
+    /// <summary>One enemy of this scan, with what its object was in the scan before.</summary>
+    public void Now(uint bnpcId, bool alive, (uint BnpcId, bool Dead)? previous)
+    {
+        if (previous is { Dead: false } was && was.BnpcId == bnpcId)
+            kept++; // One that just died here did not leave.
+        else if (alive)
+            Appeared++;
+    }
+}
+
 /// <summary>Builds the 60 s idle track after a spawn pose (capture-pass mode).</summary>
 internal sealed class IdleTrackBuilder
 {

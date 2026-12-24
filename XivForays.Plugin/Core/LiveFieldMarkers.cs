@@ -84,6 +84,11 @@ internal sealed class LiveFieldMarkers
         {
             if (unmatchedMapOnly && enemy.Match.Point != null)
                 continue;
+            if (session.Hides(enemy))
+            {
+                lastShown |= last?.TrackId == enemy.TrackId;
+                continue;
+            }
             var distance2 = Vector3.DistanceSquared(enemy.Position, player);
             if (!(distance2 <= range2))
                 continue;
@@ -130,7 +135,7 @@ internal sealed class LiveFieldMarkers
 
         foreach (var death in session.Deaths)
         {
-            if (unmatchedMapOnly && death.PointKey != null && !death.FateBound)
+            if (unmatchedMapOnly && death.PointKey != null && !death.FateBound || session.Hides(death))
                 continue;
             var distance2 = Vector3.DistanceSquared(death.Anchor, player);
             var clock = world && features.Respawn && distance2 <= range2;

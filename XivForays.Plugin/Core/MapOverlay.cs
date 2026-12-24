@@ -308,6 +308,8 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
             var status = session.StatusOf(point, out _);
             var pending = pendingTimers.ContainsKey(point.Key);
             var picked = point.CanGuide && point.Key == pinnedKey;
+            if (!picked && session.Hides(point))
+                continue;
             var faint = bozja && status == CoverageStatus.Confirmed;
             if (faint && !filter.Confirmed)
                 continue;

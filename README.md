@@ -68,6 +68,10 @@ collector window is off and sharing is off. Choose any combination of the three 
   watch a spawn. Pick a row to get directions with the game overlay on. **Close window** leaves both overlays
   alone. Turn the window on again in General to reopen it.
 
+**FATE and engagement enemies** is off by default and counts for all three displays: enemies that only come with a FATE,
+a skirmish or a critical engagement are left out, live ones too. A point you picked stays. They are recorded either way.
+In Eureka the spawn map alone decides, so notorious monsters stay.
+
 Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
 watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
 until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn

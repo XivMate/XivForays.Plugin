@@ -134,6 +134,11 @@ internal class GeneralTab(
             ImGui.Unindent();
         }
 
+        if (configuration.OverlayGameEnabled || configuration.OverlayMapEnabled || configuration.OverlayWindowEnabled)
+            changed |= Box("FATE and engagement enemies##OverlayEventEnemies", configuration.OverlayEventEnemies,
+                v => configuration.OverlayEventEnemies = v,
+                "Also show enemies that only come with a FATE, skirmish or critical engagement: on the map, in the game and in the window. They are recorded either way.");
+
         changed |= Box("Enable Collector Window##OverlayWindowEnabled", configuration.OverlayWindowEnabled,
             v => configuration.OverlayWindowEnabled = v, "Show nearby points, spawn conditions, range, readiness and coverage status.");
         if (configuration.OverlayWindowEnabled)

@@ -362,6 +362,7 @@ The collector overlay in General downloads public coverage. It sends no recordin
   map where it has no coverage.
 - What it shows (timers, distances, "Confirmed locally") is worked out on your PC and kept in memory only. It is not
   uploaded, and it does not change what the plugin records.
+- **FATE and engagement enemies** (off by default) only chooses what is shown. Those enemies are recorded either way.
 - With its game, map and window switches off there are no downloads at all.
 
 ## Dev-only observer (local file, never uploaded, absent from release builds)
