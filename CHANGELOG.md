@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.0.28 (capture revision 71)
+## 0.0.0.28 (capture revision 72)
 
 What changes for you:
 
@@ -19,6 +19,7 @@ What changes for you:
 
 **What it sends that 0.0.0.27 did not** (only while **Crowdsource data** is ticked):
 
+- with your pickups, kills and enemy deaths in a party, the plugin also sends one number for your party, the same for everyone in it and new each day; party members without the plugin are part of it, and it holds no names or character ids;
 - what the game itself says at that moment, as numbers: your own reward messages, FATE messages, steps of the zone or duty, coffers near you being opened (never by whom), and objects you use;
 - how often messages came that the plugin does not know, as their numbers and counts, without what they said;
 - when the plugin could not read the game's messages for a while;

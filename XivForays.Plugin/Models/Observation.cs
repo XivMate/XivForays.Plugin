@@ -985,6 +985,8 @@ internal sealed record Observation
     public long? FightEndAgeMs { get; init; }
     /// <summary>Kinds 9, 13, 36 and 37: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
     public int? ServerOffsetMs { get; init; }
+    /// <summary>Kinds 9, 13 and 36: one number for the own party that day, the same for every member (Core.PartyKey). Absent when solo or unknown.</summary>
+    public long? PartyKey { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }
     public long? GoneAtMs { get; init; }

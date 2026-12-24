@@ -483,9 +483,10 @@ public sealed class EnemyTrackingService(
             try { second = KillerCategory(other, party); }
             catch (Exception) { /* Leave it unresolved. */ }
         }
+        var offset = GameClock.ServerOffsetMs();
         return DeathPackets.Create(visit, forayService.TerritoryId, forayService.CurrentMapId,
             at, seq, tick, gameId, by, origin, target, second, proof,
-            SeenActor(visit, entity) is { } seenAs && seenAs.GameId == gameId ? seenAs.Track : null) with { ServerOffsetMs = GameClock.ServerOffsetMs() };
+            SeenActor(visit, entity) is { } seenAs && seenAs.GameId == gameId ? seenAs.Track : null) with { ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(party, offset) };
     }
 
     /// <summary>The player behind a summoned creature, or null. The death record and the pickup route both use this.</summary>

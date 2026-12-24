@@ -22,7 +22,7 @@ public partial class PayloadPrivacyTests
         "pktFateSeqs[] pktFateTicksUs[] pktFateCategories[] pktFateIds[] pktFateStates[] pktBalance pktAmbiguous pktChainNumber pktChainSecondsX100 " +
         "hitProof dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy ";
     private const string Notice = "noticeRow noticeOrdinal chainNumber chainAgeMs ";
-    private const string Recorder = "playerX playerY playerZ partyWithin30 partyTotal partyFarthest serverOffsetMs ";
+    private const string Recorder = "playerX playerY playerZ partyWithin30 partyTotal partyFarthest serverOffsetMs partyKey ";
     private const string Burst = "burstLevelChanged burstUnsynced burstOwnKo burstIncompleteRoster burstIncompleteWindow ";
     private const string Link = "defeatBy defeatTrackId defeatAgeMs expLinkMethod expLinkCandidates expLinkCandidateOrdinals[] " +
         "expLinkProposedOrdinal " + Burst;
@@ -82,7 +82,7 @@ public partial class PayloadPrivacyTests
                 "noticeParams[] gainType gainSource gainFateRank gainFateGapMs gainAmount gainAtLeast gainKillGapMs gainYieldBefore gainBarBefore " +
                 "gainYieldAfter gainBarAfter gainElementalLevelBefore gainEffectiveLevelBefore gainSyncedBefore gainExperienceBefore " +
                 "gainExperienceNeededBefore gainElementalLevelAfter gainEffectiveLevelAfter gainSyncedAfter gainExperienceAfter gainExperienceNeededAfter",
-            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs",
+            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs pktSeq pktTickUs",
             ObservationKind.FateReward => FateFields + "activeRelicQuests[] outcome outcomeInferred durationSeconds fateLevel playerClassJobId playerJobLevel groupSize " +
                 "rewardRank rewardMedalRaw rewardWindowSeen rewardEndSeen insideFateRadius windowAfterEndMs rewardExperience rewardElementalExperience mettleBuffs[][] " +
                 "rewardExperienceFlags rewardCurrency rewardItems[][] rewardExtraItems[][] receivedItems[][] notReceived[][] currencyPaid[][] " +
@@ -103,7 +103,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.Dialogue => "objectId dialogueSpeaker dialogueText dialogueChannel",
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
-            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs hitProof enemyTrackId",
+            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId",
             ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
             _ => throw new InvalidOperationException("Unreviewed kind")

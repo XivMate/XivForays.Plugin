@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 71.**
+**Up to date with capture revision 72.**
 
 ## Rules for every kind
 
@@ -17,6 +17,15 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 - Records that wait to be sent are lost when the plugin closes or sharing is switched off.
 - Not collected, by decision: rewards to other players, and bag changes other than an opened lockbox and an appraised fragment.
 - Party size, jobs, levels and sync are facts about the party. No record says who somebody is.
+
+## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72)
+
+One number for the recorder's own party of 2 to 8, made from the party number the game gives, the party size and the server's day (UTC). No member's id or name goes into it. Members without the plugin are part of it through the size.
+
+- **Absent:** solo, no party number from the game, server time unknown, and records that never carried `serverOffsetMs`. Absent is "not known", not "solo".
+- **Use:** beside shared kills, never instead of them. Records of two players with the same `partyKey` at about the same time say they were in one party. A shared kill marked "mine" in one record and "my party's" in the other says the same. Processing uses both and **shows every case where they disagree** (same number but no matching side, or matching sides with different numbers). It does not silently pick one.
+- **Limits:** join by number and time, not by number alone: the number can stay or come back after members change (one leaves and another joins: the same size again), and it changes at midnight UTC and when the size changes. In an alliance it covers the own party only.
+- **Not yet checked in game:** that two members read the same party number, and what the game does with it when members change.
 
 ## Known faults by revision
 
@@ -61,7 +70,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 
 **Packet.** The game's own message and who hit the enemy: `pktSeq` `pktTickUs` `pktVerdict` `pktOwnerSeq` `pktOrderDeathSeq` `pktCandidates` `pktCandidateTicksUs` `pktFateSeqs` `pktFateTicksUs` `pktFateCategories` `pktFateIds` `pktFateStates` `pktBalance` `pktAmbiguous` `pktChainNumber` `pktChainSecondsX100` `hitProof` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy`
 
-**Recorder.** Your place and your party as counts: `playerX` `playerY` `playerZ` `partyWithin30` `partyTotal` `partyFarthest` `serverOffsetMs`
+**Recorder.** Your place and your party as counts: `playerX` `playerY` `playerZ` `partyWithin30` `partyTotal` `partyFarthest` `serverOffsetMs` `partyKey`
 
 **Burst.** Doubts about a moment: `burstLevelChanged` `burstUnsynced` `burstOwnKo` `burstIncompleteRoster` `burstIncompleteWindow`
 
@@ -297,7 +306,7 @@ A line number with its numbers, where no other kind holds it.
 
 - **Since:** 5; counter lines raw from 56
 - **Shared fields:** Basis, Zone
-- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs`
+- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs`
 - **Known faults:** In Eureka the same line comes once a minute at most, and 12 lines a minute in all. Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
 - **Use:** To learn lines. Not for rates. In the Occult Crescent a job EXP line and a repeated payout line also carry `pktSeq` and `pktTickUs`: the same `pktSeq` as a kind 9 record is the same payout.
 
@@ -427,7 +436,7 @@ Every enemy death near you, whoever made it, as a category.
 
 - **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56
 - **Shared fields:** Basis, Zone
-- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `hitProof` `enemyTrackId`
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId`
 - **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
 - **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known.
 

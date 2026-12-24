@@ -319,6 +319,11 @@ public partial class PayloadPrivacyTests
                 Assert.Equal(typeof(int?), property.PropertyType); // One party-side total or distance, never member identities or arrays.
                 continue;
             }
+            if (type == typeof(Observation) && property.Name == nameof(Observation.PartyKey))
+            {
+                Assert.Equal(typeof(long?), property.PropertyType); // One daily number for the own party, never one per member.
+                continue;
+            }
             if (type == typeof(Observation) && name == "objectid")
             {
                 Assert.Equal(typeof(ulong), t);

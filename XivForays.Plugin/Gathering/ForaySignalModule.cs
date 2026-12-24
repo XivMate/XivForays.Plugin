@@ -579,8 +579,11 @@ internal sealed partial class ForaySignalModule(
         Emit(ended);
     }
 
-    private Observation WithNoticeSnapshot(Observation notice) =>
-        WithParty(notice with { ServerOffsetMs = GameClock.ServerOffsetMs() });
+    private Observation WithNoticeSnapshot(Observation notice)
+    {
+        var offset = GameClock.ServerOffsetMs();
+        return WithParty(notice with { ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(partyList, offset) });
+    }
 
     private Observation WithParty(Observation notice)
     {

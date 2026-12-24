@@ -185,6 +185,11 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   PC's own clock. Checked on 26,458 packets of 21 to 23 December: the second worked out this way was the one in the packet's
   header or the one before it, while the PC's clock was one or two seconds behind. When the game stalls, a single value can be
   off by the length of the stall, so use the middle value of several records.
+- `partyKey` (kinds 9, 13 and 36, from capture revision 72): a whole number below 2^53, the first 53 bits of the SHA-256 of a fixed
+  label, the server's day (UTC), the party number the game holds for the own party (`PartyId`) and the party size. The raw party
+  number is not sent and no member's id or name is read for it. Read from the game's memory when the record is made: no hook and
+  nothing that runs outside the ticked zones. Absent when solo, when the party number is 0, or when the server's time is unknown.
+  It is meant to be the same for all members; this and what `PartyId` does when members change are not yet checked in game.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
 - `sinceHeartbeatMs` (kind 14): only on the extra one of a visit that ended, see capture revision 64.
