@@ -1171,7 +1171,7 @@ internal sealed class CollectorOverlayService : IDisposable
                     diagnostics.Filtered("spawn filter");
                     continue;
                 }
-                var text = flash ? "Confirmed locally" :
+                var text = flash ? local!.NoLayout ? "Spawn watched locally" : "Confirmed locally" :
                     point != null || bozja ? PlaceWords.Line(status, point?.Condition ?? "", true) :
                     UnmatchedText.For(enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0, session.WatchedNewPoint(enemy.TrackId));
                 if (rolls.Length > 0)

@@ -105,7 +105,7 @@ internal class GeneralTab(
         {
             ImGui.Indent();
             changed |= Box("Show respawn countdown##OverlayRespawn", configuration.OverlayRespawn,
-                v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja, Zadnor and the Occult Crescent it shows the time since death.");
+                v => configuration.OverlayRespawn = v, "Shows when a dead enemy is back. Where nobody has measured it yet, it shows how long ago it died.");
             changed |= Box("Show what to do at each enemy##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
                 v => configuration.OverlayEnemyMarkers = v, "One thing to do at each: nothing, or kill it once and stay until it comes back.");
             changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
