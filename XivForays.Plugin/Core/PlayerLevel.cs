@@ -30,8 +30,8 @@ internal static class PlayerLevel
 
     /// <summary>What to say when nobody has recorded it yet. Ranks are not recorded, so walking past would not help there.</summary>
     public static string Missing(uint territory) =>
-        ForayZones.IsOccultCrescent(territory) ? "Knowledge level: missing, walk past it" :
-        ForayZones.IsEureka(territory) ? "Elemental level: missing, walk past it" :
+        ForayZones.IsOccultCrescent(territory) ? "Knowledge level: missing" :
+        ForayZones.IsEureka(territory) ? "Elemental level: missing" :
         ForayZones.IsBozja(territory) ? "Rank: missing" : "";
 
     /// <summary>

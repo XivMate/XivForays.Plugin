@@ -87,11 +87,10 @@ updated separately, so a confirmation there can stay local for the visit.
 
 The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
-Every place says one thing to do, on the map, in the game and in the window, in the same words as the site:
-**Nothing to do here, we know this place.** (teal check), **Kill it once and stay until it comes back.** (amber diamond, or a
-lavender question mark over a live enemy we have no place for yet) or **Walk by and look if it stands here.** (circle or question
-mark). Behind it stands when the enemy is up, where we know it: **Only at night.** or **Only in rain.** In the game
-there is no label where there is nothing to do, unless **Show confirmed enemies too** is on in Advanced. Without a catalogue, window rows show observations only and cannot be picked.
+Every place has one sign, on the map and in the game: a blue X (place not known), a yellow diamond (place known, drops missing) or a
+green tick (done). An enemy in Eureka below your level has no sign when its place is known. General says what the signs mean. The box on
+the map has only the name and the level. The window says what to do and when the enemy is up, where we know it: **Only at night.** or
+**Only in rain.** In the game the tick shows only with **Show confirmed enemies too** on in Advanced. Without a catalogue, window rows show observations only and cannot be picked.
 In the Bozjan Southern Front, Zadnor and the Occult Crescent a dead enemy says when it returns, for example **back in 1:40**, also at
 a place that is not known yet. **About** in front of the time means: measured on others of its kind in that zone. Outside its night or
 weather it says **Only at night.** or **Only in rain.** Where nobody has measured it, it says how long ago it died: **died 2:15 ago**. In every supported field without a catalogue, the area map shows nearby enemies and the places

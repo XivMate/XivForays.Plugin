@@ -17,6 +17,21 @@ internal sealed class LiveFieldMarkers
     internal static string LiveOnlyText(uint territory) =>
         (ForayZones.IsOccultCrescent(territory) ? "Occult Crescent" : "Bozja") + ": live markers only (no spawn catalogue yet)";
 
+    /// <summary>The sign of an enemy or a place. Without a count it is never a tick.</summary>
+    internal Sign SignOf(CollectorSession session, CoverageStatus status, uint enemy, byte level) =>
+        Signs.Of(status, session.CanDrop(level), Full(enemy));
+
+    /// <summary>"12/300" beside a diamond, else "".</summary>
+    internal string NumberOf(Sign sign, uint enemy) => sign == Sign.DropsMissing ? RollsLeft(enemy) : "";
+
+    /// <summary>For the collector window: at a place not known what to do there, at a known one what is left.</summary>
+    internal string WindowText(string task, Sign sign, uint enemy)
+    {
+        var rolls = RollsLeft(enemy);
+        return sign == Sign.PlaceUnknown ? rolls.Length == 0 ? task : task.Length == 0 ? rolls : task + "\n" + rolls :
+            sign == Sign.DropsMissing && rolls.Length > 0 ? rolls : Signs.Meaning(sign);
+    }
+
     // A catalogue can arrive after a spawn was watched. Keep the local result for that live track
     // without changing the downloaded row or the Pack watch rules.
     private readonly Dictionary<string, CoverageStatus> bozjaRows = new(StringComparer.Ordinal);
@@ -42,25 +57,22 @@ internal sealed class LiveFieldMarkers
         _ => CoverageStatus.ToConfirm
     };
 
-    /// <summary>
-    /// No label in the game over an enemy at a known place: there is nothing to do. "Show confirmed enemies too" brings it
-    /// back, and the short flash right after a watched spawn always shows. The map keeps its dot and its words.
-    /// </summary>
-    internal static bool NothingToSay(CoverageStatus status, bool showConfirmed, bool flash) =>
-        status == CoverageStatus.Confirmed && !showConfirmed && !flash;
+    /// <summary>The sign of a spawn that was just watched. Without a layout id the place is still not known.</summary>
+    internal Sign SignOf(CollectorSession session, OverlayConfirmation made) =>
+        SignOf(session, made.NoLayout ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed, made.BnpcId, session.LevelOf(made.BnpcId));
 
 #if XIVFORAYS_ROUTE
     internal DropRolls? Drops { get; init; }
-    private string RollsLeft(uint enemy) => Drops?.Text(enemy) ?? "";
-    private string WithRolls(string task, CoverageStatus status, uint enemy) => Drops?.Line(task, status, enemy) ?? task;
+    internal string RollsLeft(uint enemy) => Drops?.Text(enemy) ?? "";
+    private bool Full(uint enemy) => Drops?.Full(enemy) == true;
 #else
-    private static string RollsLeft(uint _) => "";
-    private static string WithRolls(string task, CoverageStatus _, uint enemy) => task;
+    internal string RollsLeft(uint _) => "";
+    private bool Full(uint _) => false;
 #endif
 
-    internal readonly record struct LiveRow(string Text, CoverageStatus Status, float Distance2);
+    internal readonly record struct LiveRow(string Text, CoverageStatus Status, Sign Sign, float Distance2);
     public readonly List<LiveRow> Nearby = new(OverlayRates.MaxListRows + 1);
-    internal readonly record struct Marker(Vector3 Position, string Text, Kind Type, float Distance2, bool Hollow = false);
+    internal readonly record struct Marker(Vector3 Position, string Text, Kind Type, float Distance2, bool Hollow = false, Sign Sign = Sign.None);
     public readonly List<Marker> World = new();
     public string WorldReason { get; private set; } = "";
     public string MapReason { get; private set; } = "";
@@ -109,20 +121,20 @@ internal sealed class LiveFieldMarkers
             var flash = last?.TrackId == enemy.TrackId ? last : local?.TrackId == enemy.TrackId ? local : null;
             var flashing = flash != null && now - flash.AtMs < OverlayRates.ConfirmFlashMs;
             var status = needsSpawn ? CoverageStatus.NeverSeen : CoverageStatus.Confirmed;
-            if (world && features.EnemyMarkers && NothingToSay(status, features.ShowConfirmed, flashing) && RollsLeft(enemy.BnpcId).Length == 0)
-                WorldReason = "confirmed hidden";
+            var sign = Signs.NoPlaceToFind(territory, enemy.Match.Kind, enemy.LayoutId, enemy.FateId != 0)
+                ? Sign.None : SignOf(session, status, enemy.BnpcId, enemy.Level);
+            if (world && features.EnemyMarkers && Signs.Hidden(sign, features.ShowConfirmed, flashing))
+                WorldReason = sign == Sign.None ? "no sign for it" : "confirmed hidden";
             else if (world && (flashing || features.EnemyMarkers))
             {
-                var text = flashing ? flash!.NoLayout ? "Spawn watched locally" : "Confirmed locally" : WithRolls(PlaceWords.Do(status, true), status, enemy.BnpcId);
-                if (enemy.Caption.Length > 0)
-                    text = enemy.Caption + "\n" + text;
-                World.Add(new(enemy.Position, text, flashing ? Kind.Flash : needsSpawn ? Kind.Spawn : Kind.Known, distance2));
+                if (sign != Sign.None)
+                    World.Add(new(enemy.Position, NumberOf(sign, enemy.BnpcId), flashing ? Kind.Flash : needsSpawn ? Kind.Spawn : Kind.Known,
+                        distance2, Sign: sign));
                 lastShown |= flashing && flash == last;
             }
             else
                 WorldReason = "enemy markers off";
 
-            var detail = WithRolls(PlaceWords.Do(status, true), status, enemy.BnpcId);
             if (!unmatchedMapOnly && features.NearbyList)
             {
                 var at = Nearby.Count;
@@ -131,22 +143,22 @@ internal sealed class LiveFieldMarkers
                 if (at < features.ListRows)
                 {
                     var caption = enemy.Caption.Length == 0 ? "Enemy" : enemy.Caption;
-                    Nearby.Insert(at, new($"{caption} ({MathF.Sqrt(distance2):0} y)  {detail}", status, distance2));
+                    Nearby.Insert(at, new($"{caption} ({MathF.Sqrt(distance2):0} y)  {WindowText(PlaceWords.Do(status, true), sign, enemy.BnpcId)}", status, sign, distance2));
                     if (Nearby.Count > features.ListRows)
                         Nearby.RemoveAt(features.ListRows);
                 }
             }
             if (showMap && !features.MapFilter.PendingOnly && count < map.Length)
                 map[count++] = new(null, status, false, false, false, distance2, enemy.Position,
-                    enemy.Caption.Length == 0 ? detail : enemy.Caption + "\n" + detail);
+                    enemy.Caption.Length == 0 ? "Enemy" : enemy.Caption.Replace("  ", "\n"), LiveSign: sign);
             else if (features.MapFilter.PendingOnly)
                 MapReason = "pending only";
         }
 
         // A confirmation may arrive without a matching live track in this tick.
         if (world && !lastShown && last != null && now - last.AtMs < OverlayRates.ConfirmFlashMs &&
-            Vector3.DistanceSquared(last.Anchor, player) is var gap && gap <= range2)
-            World.Add(new(last.Anchor, last.NoLayout ? "Spawn watched locally" : "Confirmed locally", Kind.Flash, gap));
+            Vector3.DistanceSquared(last.Anchor, player) is var gap && gap <= range2 && SignOf(session, last) is var made && made != Sign.None)
+            World.Add(new(last.Anchor, NumberOf(made, last.BnpcId), Kind.Flash, gap, Sign: made));
 
         foreach (var death in session.Deaths)
         {

@@ -93,8 +93,7 @@ displays off. Both places share the same readings, refreshed at most twice a sec
    the Arsenal clears it. A closed map must never stop game labels.
 2. On a test profile without cached coverage, check a failed download and an empty catalogue. With an
    active Eureka recording scan, **Show what to do at each enemy** on and **Pending respawn only** off,
-   expect **Kill it once and stay until it comes back.** or
-   **Nothing to do here, we know this place.** as in the Bozja checks below. Check that the
+   expect the signs as in the Bozja checks below. Check that the
    window reports the coverage problem and lists only observed nearby enemies, nearest first.
    There should be no invented empty points or global status. Pause recording and expect the live dots,
    rows and labels to clear. Repeat with only Game, only Map and only Window enabled.
@@ -115,18 +114,16 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
    a friends build must use the normal feed and never show the development line.
 2. Open the field map with **Pending respawn only** off. At zoom 0.25 or lower, pan away from nearby
    enemies. Check for up to 60 visible camps nearest to you, within **Max map markers**. Points within
-   60 y of a camp's first point share a marker at their average position. Check the count and the
-   least complete status, in order of priority from Never seen (lavender question mark) to Walk-past
-   only (hollow blue circle) to To confirm (filled amber diamond).
-3. Look for the one thing to do beside the count where space allows. Hover even a crowded camp
-   and check enemy names, levels when known and tasks, up to eight entries followed by **and N more**.
-   Check a 64 y area is identified as an area. Its centre must never get a world marker or pointer.
+   60 y of a camp's first point share a marker at their average position. Check the blue X
+   and the count of places beside it.
+3. Hover even a crowded camp and check enemy names and levels when known, nothing else, up to eight entries
+   followed by **and N more**. The centre of a 64 y area must never get a world marker or pointer.
    A Never seen enemy without a position belongs only in the window under **Never seen without a location**.
-4. Toggle each type and check that the centre, count and task reflect only the remaining points.
-   **Confirmed** starts off. Turn it on and look for faint teal checks with
-   **Nothing to do here, we know this place.** on hover.
+4. Toggle each type and check that the centre and count reflect only the remaining points.
+   **Confirmed** starts off. Turn it on and look for yellow diamonds, and faint green ticks
+   only where the count is fresh and full.
    **Only show what's up now** keeps rows without conditions. Zoom above 0.25 and check that camps split into
-   single markers, including hollow area circles. Zoom out to restore camps. Repeat in Eureka and check
+   single markers. Zoom out to restore camps. Repeat in Eureka and check
    that its individual markers stay at every zoom.
 5. Check that nearby live enemies, pending rings, the picked point and Pack watch stay separate from
    camps. Verify matched live labels against the catalogue and check that unlisted enemies and their
@@ -141,8 +138,8 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 - With no copy, Window shows **Bozja: live markers only (no spawn catalogue yet)**. Close Window and check
   that the message disappears while game markers continue. The window lists observed enemies only.
   Check the nearest rows respect the list limit and cannot be picked as catalogue points.
-- With Bozja recording active, look for lavender question marks with names and levels where known and
-  **Kill it once and stay until it comes back.** Expect the same words in map tooltips and window rows.
+- With Bozja recording active, look for a blue X without words over each enemy. The box on the map has name and level,
+  the window row says **Kill it once and stay until it comes back.**
   Check a tight group and a moving enemy. Separate enemies keep separate markers up to the chosen cap.
   Check the display distance. Turn the camera away and check that off-screen enemies leave room for visible ones.
 - Open the field map with **Pending respawn only** off. Check the magenta cross and the nearby markers.
@@ -151,13 +148,11 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 - Pull an enemy away from home and kill it. Check the ring at the observed death spot on the map. The
   world clock uses the known home, falling back to the death spot. Both clock and hover text say
   **back in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Pending respawn only** on, expect death spots alone.
-  Watch a qualifying respawn. Check the clock and ring clear, one **Confirmed locally** flash appears
-  and then the label in the game goes. The tooltip and row say **Nothing to do here, we know this place.** With
-  **Show confirmed enemies too** on, a teal check with those words stays in the game. Repeat with enemy markers off. Only the flash
+  Watch a qualifying respawn. Check the clock and ring clear, the X turns into a diamond, larger for a moment,
+  and the window says **Confirmed locally**. A tick may appear only with a fresh, full count and **Show confirmed enemies too** on. Repeat with enemy markers off. Only the flash
   should appear in the world. Check that unrelated enemies keep their own labels.
-- With a populated Bozja catalogue, check an occupied To confirm point uses an amber diamond and
-  **Kill it once and stay until it comes back.** A live Confirmed point has no label in the game;
-  **Show confirmed enemies too** brings back **Nothing to do here, we know this place.** Enable the Confirmed map filter to check its tooltip.
+- With a populated Bozja catalogue, check an occupied To confirm point has a blue X and a live
+  Confirmed point a yellow diamond. Turn on the Confirmed map filter and check that the map has the same sign.
 - With live recording paused and no catalogue, check that the counts clear and **scan paused** appears.
   Check an empty catalogue behaves like a missing one. Repeat the Eureka checks with catalogue rows.
 - Check that entering Castrum (616), the Dalriada (673 to 675), Delubrum (936 or 937) or the Arsenal
@@ -171,8 +166,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
    valid local file as in the Southern Front checks. Other map layers remain unsupported.
    While the server has no file, expect live markers only, no error text and one request on entering, after 45 and
    90 seconds, and then about every three minutes.
-2. Check that **Seen in ACT** areas appear as 64 y areas in camp tooltips and hollow circles when
-   zoomed in. Their centres must never get a pointer or world marker. Live enemies remain visible.
+2. Check that **Seen in ACT** areas have a blue X. Their centres must never get a pointer or world marker. Live enemies remain visible.
 3. Check a missing or empty catalogue, a failed refresh and a cached file awaiting validation.
    Expect live records from the current session only. Also check this fallback when more than
    195 seconds have passed since the last successful check. A valid download or a 304 validating
@@ -349,8 +343,7 @@ What to do: leave the same enemy marker box ticked. Clear a camp and look at the
 
 What you should see:
 
-- A marker with the one thing to do on needed points that have no live enemy bound to them. Walk-past (approximate)
-  points are hollow circles.
+- A blue X without words on needed points that have no live enemy bound to them.
 - Points with an uncertain height get no marker (they stay in the list with ", height uncertain"). Nothing is drawn
   far under the ground.
 - When the enemy respawns, the empty marker goes and the enemy marker takes its place.
@@ -474,8 +467,7 @@ first). Click a row in the list and look for it on the map. With Pack watch on, 
 
 What you should see:
 
-- Small map markers by status, diamond To confirm, hollow circle Walk-past, circle with "?" Never
-  seen, check mark Confirmed. With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
+- Small map signs: blue X for a place not known, yellow diamond or green tick for a known one. With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
   on (the default) they are hidden.
 - A small magenta cross where the overlay's maths puts you. It sits on the game's own player arrow.
 - The markers stay glued to their spots while you: resize the map window (small and large), zoom in and out (buttons,

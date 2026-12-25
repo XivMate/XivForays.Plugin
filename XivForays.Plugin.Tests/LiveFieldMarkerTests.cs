@@ -38,8 +38,10 @@ public class LiveFieldMarkerTests
         Assert.All(markers.World, m =>
         {
             Assert.Equal(LiveFieldMarkers.Kind.Spawn, m.Type);
-            Assert.Equal("123  Rank IV\nKill it once and stay until it comes back.", m.Text);
+            Assert.Equal(Sign.PlaceUnknown, m.Sign);
+            Assert.Equal("", m.Text); // no name, no rank, no sentence in the game
         });
+        Assert.Equal("123\nRank IV", map[0].LiveText);
         Assert.Equal(40f, map[39].X);
         Assert.Null(map[0].Point);
         Assert.Equal(0, Prepare(zone, visible: false));
@@ -83,7 +85,8 @@ public class LiveFieldMarkerTests
         Assert.Equal("pending only", markers.MapReason);
         config.OverlayMapPendingOnly = false;
         Assert.Equal(1, Prepare(zone, 136000));
-        Assert.Equal(PlaceWords.Confirm, map[0].LiveText);
+        Assert.Equal("Enemy", map[0].LiveText);
+        Assert.Equal(Sign.PlaceUnknown, map[0].LiveSign);
     }
 
     [Theory]
@@ -101,21 +104,18 @@ public class LiveFieldMarkerTests
             EnemyTrackId = track, HomePosition = [1, 1, 1], SeenSpawning = true
         });
         Assert.Equal(1, Prepare(975));
-        Assert.Equal("Confirmed locally", Assert.Single(markers.World).Text);
+        var flash = Assert.Single(markers.World);
+        Assert.Equal((LiveFieldMarkers.Kind.Flash, "", Sign.DropsMissing), (flash.Type, flash.Text, flash.Sign)); // no count: never a tick
         Assert.Equal(CoverageStatus.Confirmed, map[0].Status);
         session.BeginScan(5000, Vector3.Zero);
         session.Seen(track, 1, 2, Vector3.One, Vector3.One, Vector3.One, false, 0);
         Assert.Equal(1, Prepare(975, 5000));
-        Assert.Equal(PlaceWords.Known, map[0].LiveText);
+        Assert.Equal(Sign.DropsMissing, map[0].LiveSign);
         if (show)
         {
-            Assert.Empty(markers.World); // nothing to do: no label in the game, the map keeps its words
-            Assert.Equal("confirmed hidden", markers.WorldReason);
-            config.OverlayShowConfirmed = true;
-            Assert.Equal(1, Prepare(975, 5000));
             var marker = Assert.Single(markers.World);
             Assert.Equal(LiveFieldMarkers.Kind.Known, marker.Type);
-            Assert.Equal(PlaceWords.Known, marker.Text);
+            Assert.Equal(("", Sign.DropsMissing), (marker.Text, marker.Sign));
         }
         else
         {
@@ -123,17 +123,6 @@ public class LiveFieldMarkerTests
             Assert.Equal("enemy markers off", markers.WorldReason);
         }
     }
-
-    [Theory]
-    [InlineData((byte)CoverageStatus.Confirmed, false, false, true)]
-    [InlineData((byte)CoverageStatus.Confirmed, true, false, false)]
-    [InlineData((byte)CoverageStatus.Confirmed, false, true, false)]
-    [InlineData((byte)CoverageStatus.ToConfirm, false, false, false)]
-    [InlineData((byte)CoverageStatus.WalkPast, false, false, false)]
-    [InlineData((byte)CoverageStatus.NeverSeen, false, false, false)]
-    [InlineData((byte)CoverageStatus.Unknown, false, false, false)]
-    public void ALabelInTheGameOnlyWhereThereIsSomethingToDo(byte status, bool showConfirmed, bool flash, bool hidden) =>
-        Assert.Equal(hidden, LiveFieldMarkers.NothingToSay((CoverageStatus)status, showConfirmed, flash));
 
     [Theory]
     [InlineData(920u)]
@@ -161,7 +150,7 @@ public class LiveFieldMarkerTests
         Assert.Empty(markers.World);
         Assert.Equal(5, markers.Nearby.Count);
         Assert.Equal(CoverageStatus.Confirmed, markers.Nearby[0].Status);
-        Assert.EndsWith(PlaceWords.Known, markers.Nearby[0].Text);
+        Assert.EndsWith("Place known, drops missing", markers.Nearby[0].Text);
         Assert.Equal(CoverageStatus.NeverSeen, markers.Nearby[4].Status);
         Assert.EndsWith(PlaceWords.Confirm, markers.Nearby[4].Text);
         Prepare(zone, 3000);
@@ -200,7 +189,7 @@ public class LiveFieldMarkerTests
         session.BeginScan(1000, Vector3.Zero);
         session.Seen(Guid.NewGuid(), 1, 2, null, Vector3.One, Vector3.One, false, 0);
         Assert.Equal(1, Prepare(zone));
-        Assert.Equal(PlaceWords.Confirm, Assert.Single(markers.World).Text);
+        Assert.Equal(Sign.PlaceUnknown, Assert.Single(markers.World).Sign);
         Assert.Null(map[0].Point);
         Assert.Equal(CoverageStatus.NeverSeen, map[0].Status);
         session.SetSnapshot(new CoverageSnapshot(zone, "", []));

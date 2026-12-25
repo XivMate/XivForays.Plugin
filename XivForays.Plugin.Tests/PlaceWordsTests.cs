@@ -57,22 +57,14 @@ public class PlaceWordsTests
     }
 
     [Fact]
-    public void TheTooltipSaysNameLevelAndOneThingToDo()
+    public void WhatIsOddAboutAPlaceIsForTheWindow()
     {
-        var spot = new CoveragePoint { Key = "a", HeightKnown = true, Condition = "night" };
-        Assert.Equal("Zadnor Gourmand\nRank III\nKill it once and stay until it comes back. Only at night.",
-            PlaceWords.Tooltip("Zadnor Gourmand", "Rank III", spot, CoverageStatus.ToConfirm, false));
-        var area = new CoveragePoint { Key = "b", Area = true, AreaSize = 64, Condition = "unknown" };
-        Assert.Equal("Water Sprite\nWalk by and look if it stands here.\n64 y area",
-            PlaceWords.Tooltip("Water Sprite", "", area, CoverageStatus.WalkPast, false));
-        Assert.Equal("Water Sprite\nKill it once and stay until it comes back.\n64 y area",
-            PlaceWords.Tooltip("Water Sprite", "", area, CoverageStatus.WalkPast, true));
-        var odd = new CoveragePoint { Key = "c", Qualifier = CoverageQualifier.Doubtful };
-        Assert.Equal("Doubtful, height uncertain", PlaceWords.Extra(odd));
+        Assert.Equal("64 y area", PlaceWords.Extra(new CoveragePoint { Key = "b", Area = true, AreaSize = 64 }));
+        Assert.Equal("Doubtful, height uncertain", PlaceWords.Extra(new CoveragePoint { Key = "c", Qualifier = CoverageQualifier.Doubtful }));
     }
 
     [Fact]
-    public void ACampTellsTheTaskAndTheTimeOfEachPlace()
+    public void ACampNamesItsPlacesAndSaysNothingElse()
     {
         var session = new CollectorSession { Territory = 975 };
         CoveragePoint Row(string key, float x, CoverageStatus status, string condition) =>
@@ -85,8 +77,7 @@ public class PlaceWordsTests
         var visible = new BozjaCamps.Camp[1];
         var view = new MapView(new(-1024, -1024), Vector2.One, 0, 0, 100, new(-5000), new(5000), Vector2.Zero);
         Assert.Equal(1, camps.Visible(view, 0, visible));
-        Assert.Equal(PlaceWords.WalkPast, visible[0].Action);
-        Assert.Equal(["A  Kill it once and stay until it comes back.", "B  Walk by and look if it stands here. Only in rain."],
+        Assert.Equal(["A", "B"],
             visible[0].Tooltip(session).Split(Environment.NewLine));
     }
 }

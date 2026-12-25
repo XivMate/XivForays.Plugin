@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Text;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -76,16 +75,6 @@ internal static class PlaceWords
                     "fair" => "fair skies", "heat" => "heat waves", "blizzard" => "blizzards", var name => name
                 });
         return names.Count == 0 ? "" : "in " + string.Join(" or ", names);
-    }
-
-    /// <summary>The tooltip of one place on the map: name, level, what to do and when, then what is odd about the place.</summary>
-    public static string Tooltip(string name, string level, CoveragePoint point, CoverageStatus status, bool standing)
-    {
-        var text = new StringBuilder(name);
-        foreach (var line in new[] { level, Line(status, point.Condition, standing), Extra(point) })
-            if (line.Length > 0)
-                text.Append('\n').Append(line);
-        return text.ToString();
     }
 
     /// <summary>What is odd about a place: a doubtful row, an area instead of a spot, a height nobody measured.</summary>

@@ -47,7 +47,7 @@ internal sealed record DropRollsFile(uint Territory, long ThroughMs, IReadOnlyDi
 }
 
 /// <summary>
-/// "212 of 300 rolls" per enemy: the file's count plus this player's roll for each own and party kill the file does not
+/// "212/300" per enemy, or that it is full: the file's count plus this player's roll for each own and party kill the file does not
 /// hold yet. A kill has the id its uploaded record carries, so it leaves this list as soon as the file has settled it,
 /// counted or not. Main thread.
 /// </summary>
@@ -62,7 +62,7 @@ internal sealed class DropRolls
     private readonly Dictionary<ulong, (uint Enemy, long AtMs)> own = new();
     private readonly List<ulong> gone = new();
     private readonly Dictionary<uint, string> texts = new();
-    private readonly Dictionary<(string Task, uint Enemy), string> lines = new();
+    private readonly HashSet<uint> full = new();
     private DropRollsFile? file;
     private bool changed;
     private bool usable;
@@ -97,7 +97,7 @@ internal sealed class DropRolls
         changed = false;
         usable = nowUsable;
         texts.Clear();
-        lines.Clear();
+        full.Clear();
         if (!usable)
             return;
         var extra = new Dictionary<uint, int>();
@@ -105,37 +105,18 @@ internal sealed class DropRolls
             extra[kill.Enemy] = extra.GetValueOrDefault(kill.Enemy) + 1;
         foreach (var (enemy, (rolls, target)) in file!.Enemies)
             if (rolls + extra.GetValueOrDefault(enemy) is var sum && sum < target)
-                texts[enemy] = string.Create(CultureInfo.InvariantCulture, $"{sum} of {target} rolls");
+                texts[enemy] = string.Create(CultureInfo.InvariantCulture, $"{sum}/{target}");
+            else
+                full.Add(enemy);
     }
 
     private static bool Fresh(DropRollsFile file, long nowMs) => nowMs - file.ThroughMs is >= -LateMs and <= MaxAgeMs;
 
-    /// <summary>"212 of 300 rolls", or "" when it is enough or nothing sure can be said.</summary>
+    /// <summary>"212/300", or "" when it is enough or nothing sure can be said.</summary>
     public string Text(uint enemy) => texts.GetValueOrDefault(enemy, "");
 
-    /// <summary>What to do at the enemy with its rolls below. At a known place only the rolls: there IS something to do.</summary>
-    public string Line(string task, CoverageStatus status, uint enemy)
-    {
-        var rolls = Text(enemy);
-        if (rolls.Length == 0)
-            return task;
-        if (status == CoverageStatus.Confirmed || task.Length == 0)
-            return rolls;
-        // The game labels ask every frame.
-        if (!lines.TryGetValue((task, enemy), out var line))
-            lines[(task, enemy)] = line = task + "\n" + rolls;
-        return line;
-    }
-
-    /// <summary>The map box: the same, but when the enemy is up stays.</summary>
-    public string Box(string text, uint enemy)
-    {
-        var rolls = Text(enemy);
-        if (rolls.Length == 0)
-            return text;
-        var rest = text.Replace(PlaceWords.Known + " ", "").Replace("\n" + PlaceWords.Known, "").Replace(PlaceWords.Known, "");
-        return rest.Length == 0 ? rolls : rest + "\n" + rolls;
-    }
+    /// <summary>A fresh count has this enemy and it is enough. Never true without a count or with an old one.</summary>
+    public bool Full(uint enemy) => full.Contains(enemy);
 
     /// <summary>The line under the switch in the settings.</summary>
     public string Age(long nowMs, uint territory)

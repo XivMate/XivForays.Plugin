@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Gathering.Fate;
@@ -94,8 +95,7 @@ internal class GeneralTab(
 #if XIVFORAYS_ROUTE
         changed |= Box("Show kills needed for drops##OverlayDropRolls", configuration.OverlayDropRolls,
             v => configuration.OverlayDropRolls = v,
-            "How much is still missing to know an enemy's drops, for example \"212 of 300 rolls\": at the enemy in the game, in the box " +
-            "on the map and in the window. One kill is one roll for each of us with the plugin. When it is enough the line is gone.");
+            "The number beside the yellow diamond, for example \"212/300\". Off, or with an old count, the diamond has no number and nothing gets a tick.");
         if (configuration.OverlayDropRolls)
             ImGui.TextDisabled(collectorOverlay.DropRollsAge);
 #endif
@@ -107,7 +107,7 @@ internal class GeneralTab(
             changed |= Box("Show respawn countdown##OverlayRespawn", configuration.OverlayRespawn,
                 v => configuration.OverlayRespawn = v, "Shows when a dead enemy is back. Where nobody has measured it yet, it shows how long ago it died.");
             changed |= Box("Show what to do at each enemy##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
-                v => configuration.OverlayEnemyMarkers = v, "One thing to do at each: nothing, or kill it once and stay until it comes back.");
+                v => configuration.OverlayEnemyMarkers = v, "The signs explained below.");
             changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
                 v => configuration.OverlayPackWatch = v, "Shows where to stand to watch as many of the pack's respawns as possible.");
             ImGui.Unindent();
@@ -120,20 +120,23 @@ internal class GeneralTab(
             ImGui.Indent();
             ImGui.TextUnformatted("Types to show");
             changed |= Box("Confirmed##OverlayMapConfirmed", configuration.OverlayMapConfirmed, v => configuration.OverlayMapConfirmed = v,
-                PlaceWords.Known);
+                "Places we know: a diamond or a tick.");
             ImGui.SameLine();
             changed |= Box("To confirm##OverlayMapToConfirm", configuration.OverlayMapToConfirm, v => configuration.OverlayMapToConfirm = v,
-                PlaceWords.Confirm);
+                "Blue X. " + PlaceWords.Confirm);
             ImGui.SameLine();
             changed |= Box("Walk-past only##OverlayMapWalkPast", configuration.OverlayMapWalkPast, v => configuration.OverlayMapWalkPast = v,
-                PlaceWords.WalkPast + " (hollow circles)");
+                "Blue X. " + PlaceWords.WalkPast);
             ImGui.SameLine();
             changed |= Box("Never seen##OverlayMapNeverSeen", configuration.OverlayMapNeverSeen, v => configuration.OverlayMapNeverSeen = v,
-                PlaceWords.WalkPast + " (question marks)");
+                "Blue X. Nobody has seen it stand here yet.");
             changed |= Box("Pending respawn only##OverlayMapPendingOnly", configuration.OverlayMapPendingOnly, v => configuration.OverlayMapPendingOnly = v,
                 "Only the points of enemies killed recently that are waiting to respawn (green ring; hover for the ~timer). The status boxes above still apply.");
             ImGui.Unindent();
         }
+
+        if (configuration.OverlayGameEnabled || configuration.OverlayMapEnabled)
+            DrawSigns(configuration.OverlayShowConfirmed);
 
         if (configuration.OverlayGameEnabled || configuration.OverlayMapEnabled || configuration.OverlayWindowEnabled)
             changed |= Box("FATE and engagement enemies##OverlayEventEnemies", configuration.OverlayEventEnemies,
@@ -155,6 +158,27 @@ internal class GeneralTab(
             configuration.Save();
             collectorOverlay.ApplyConfig(configuration);
         }
+    }
+
+    /// <summary>The only place that says what the signs in the game and on the map mean.</summary>
+    private static void DrawSigns(bool ticksShown)
+    {
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Signs");
+        var list = ImGui.GetWindowDrawList();
+        var line = ImGui.GetTextLineHeight();
+        foreach (var sign in new[] { Sign.PlaceUnknown, Sign.DropsMissing, Sign.Done })
+        {
+            CollectorOverlayService.DrawSign(list, ImGui.GetCursorScreenPos() + new Vector2(line * 0.6f, line * 0.5f), line * 0.4f, sign);
+            ImGui.Dummy(new Vector2(line * 1.2f, line));
+            ImGui.SameLine();
+            ImGui.TextUnformatted(Signs.Meaning(sign));
+        }
+#if XIVFORAYS_ROUTE
+        ImGui.TextDisabled("12/300: kills, one for each player recording.");
+#endif
+        ImGui.TextDisabled(ticksShown ? "No sign: no drops for you." : "No sign: done, or no drops for you.");
+        ImGui.Spacing();
     }
 
     internal const string OnlyUpNowHelp =

@@ -43,11 +43,11 @@ public class FriendsAssemblyTests
 #if XIVFORAYS_ROUTE
         Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
         Assert.True(drops);
-        foreach (var text in new[] { "Show kills needed for drops", " rolls", "drop-rolls" })
+        foreach (var text in new[] { "Show kills needed for drops", "12/300", "drop-rolls" })
             Assert.Contains(text, UserStrings(metadata));
 #else
         Assert.False(drops); // Settings, hooks of the kill, texts: none of it.
-        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "Show kills needed", " rolls", "drop-rolls" })
+        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "Show kills needed", " rolls", "12/300", "drop-rolls" })
             Assert.DoesNotContain(text, UserStrings(metadata));
         Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
 #endif

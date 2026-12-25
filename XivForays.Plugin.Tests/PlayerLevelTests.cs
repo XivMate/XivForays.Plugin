@@ -46,8 +46,8 @@ public class PlayerLevelTests
     }
 
     [Theory]
-    [InlineData(ForayZones.NorthHorn, "\"knowledgeLevel\":45", "Knowledge level: missing, walk past it")]
-    [InlineData(Pagos, "\"elementalLevel\":29", "Elemental level: missing, walk past it")]
+    [InlineData(ForayZones.NorthHorn, "\"knowledgeLevel\":45", "Knowledge level: missing")]
+    [InlineData(Pagos, "\"elementalLevel\":29", "Elemental level: missing")]
     [InlineData(ForayZones.Zadnor, "\"rank\":3", "Rank: missing")]
     public void MissingOnlyWhenTheFileCarriesLevelsAndNotThisOne(uint territory, string other, string missing)
     {
@@ -69,7 +69,7 @@ public class PlayerLevelTests
         var session = Session(ForayZones.NorthHorn, file);
         Assert.Equal("Enemy", Caption(session, 2, null));
         Assert.Equal("Enemy", Caption(session, 2, 1));
-        Assert.Equal("Knowledge level: missing, walk past it", session.LevelText(file.ByKey["b"]));
+        Assert.Equal("Knowledge level: missing", session.LevelText(file.ByKey["b"]));
         Assert.Equal("Enemy  Knowledge level 41", Caption(session, 2, 41));
         Assert.Equal("Knowledge level 41", session.LevelText(file.ByKey["b"]));
     }

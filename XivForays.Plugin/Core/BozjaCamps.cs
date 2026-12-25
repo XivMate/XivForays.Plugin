@@ -29,7 +29,6 @@ internal sealed class BozjaCamps
         public bool Greyed { get; private set; }
         public float Distance2 { get; private set; }
         public string Number { get; private set; } = "";
-        public string Action => PlaceWords.Do(Status);
 
         public void Reset(Vector2 seed, Camp? next)
         {
@@ -59,7 +58,8 @@ internal sealed class BozjaCamps
             Number = Count.ToString(CultureInfo.InvariantCulture);
         }
 
-        public string Tooltip(CollectorSession session, Func<CoveragePoint, string, string>? words = null)
+        /// <summary>Name and level of each place, nothing else: the sign says the rest.</summary>
+        public string Tooltip(CollectorSession session)
         {
             var text = new StringBuilder();
             for (var i = 0; i < Math.Min(Count, MaxLines); i++)
@@ -71,10 +71,6 @@ internal sealed class BozjaCamps
                 text.Append(point.Name.Length == 0 ? "Enemy" : point.Name);
                 if (level.Length > 0)
                     text.Append("  ").Append(level);
-                if (point.Area)
-                    text.Append(point.AreaSize is > 0 ? $"  ({point.AreaSize:0.#} y area)" : "  (area)");
-                var line = PlaceWords.Line(point.Status, point.Condition);
-                text.Append("  ").Append(words == null ? line : words(point, line));
             }
             if (Count > MaxLines)
                 text.AppendLine().Append("and ").Append(Count - MaxLines).Append(" more");

@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 87;
+    public const int CaptureRevision = 88;
+    // 88: no record or field changes. Signs instead of sentences in the game and on the map, and in Eureka the live count leaves out a kill
+    //     below the synced level or more than 7 above the own one, as the counter does.
     // 87: the line with EXP for the job's level (588, 589, 7300) names the engagement, duel or encounter that paid it, and also comes
     //     through a loading screen. What an engagement paid says when the job stood at the level cap (expAtCap).
     // 86: an enemy that gave up and was whole again starts a new fight (fightAgainMs): earlier hits count neither in the shares nor in the proof.

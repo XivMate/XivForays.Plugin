@@ -273,7 +273,8 @@ internal static class MapCalibration
 
 /// <summary>One marker from the most recent tick with a visible area map.</summary>
 internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus Status, bool Greyed, bool Pending,
-    bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false)
+    bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false,
+    Sign LiveSign = Sign.None, bool NotUp = false)
 {
     public float X => Point?.X ?? Observation.X;
     public float Z => Point?.Z ?? Observation.Z;
@@ -322,7 +323,7 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
             var dz = point.Z - player.Z;
             var group = bozja && !faint && !pending && !picked && !session.IsOccupied(point);
             var marker = new MapPoint(point, status, faint || condition == ConditionState.Unavailable, pending, picked,
-                dx * dx + dz * dz, CampMember: group);
+                dx * dx + dz * dz, CampMember: group, NotUp: condition == ConditionState.Unavailable);
             points[count++] = marker;
             if (group)
                 camps?.Add(marker);

@@ -41,6 +41,7 @@ internal sealed class OverlayDeath
     public string Caption { get; init; } = "";
     public Guid TrackId { get; init; }
     public uint BnpcId { get; init; }
+    public byte Level { get; init; }
     public uint LayoutId { get; init; }
     /// <summary>Where it respawns (<see cref="SpawnAnchor"/>): the matched row, else its home, else the death spot.</summary>
     public Vector3 Anchor { get; init; }
@@ -160,6 +161,18 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     /// <summary>The territory the player is in.</summary>
     public uint Territory { get; set; }
+
+    /// <summary>The player's own elemental level in Eureka, 0 elsewhere and while it is not known.</summary>
+    public uint OwnLevel { get; set; }
+
+    /// <summary>The level the player counts as in Eureka: the synced one, else the own one.</summary>
+    public uint SyncedLevel { get => field == 0 ? OwnLevel : field; set; }
+
+    /// <summary>False only in Eureka for an enemy below the player's level there. Not known counts as true.</summary>
+    public bool CanDrop(byte level) => !ForayZones.IsEureka(Territory) || level == 0 || level >= SyncedLevel;
+
+    /// <summary>The level of this enemy as seen this session, else from the file, else 0.</summary>
+    public byte LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var seen) ? seen : snapshot?.LevelOf(bnpcId) ?? 0;
 
     /// <summary>The keep-within radius of the pack watch (yalms).</summary>
     public float PackRadius { get; set; } = PackWatch.DefaultRadius;
@@ -325,6 +338,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             Caption = enemy?.Caption ?? "",
             TrackId = trackId,
             BnpcId = bnpcId,
+            Level = enemy?.Level ?? LevelOf(bnpcId),
             LayoutId = layoutId,
             Anchor = anchor,
             AnchorSource = resolved.Source,
@@ -342,7 +356,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         deaths.Add(death);
         AddToPack(death);
 #if XIVFORAYS_ROUTE
-        if (death.OwnOrParty)
+        if (death.OwnOrParty && Counts(death.Level))
             OwnKill?.Invoke(trackId, bnpcId);
 #endif
     }
@@ -410,6 +424,13 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 #if XIVFORAYS_ROUTE
     /// <summary>An own or party kill: the enemy's track, as its record carries it, and its id. Can come twice for one kill.</summary>
     internal Action<Guid, uint>? OwnKill { get; set; }
+
+    /// <summary>
+    /// The kill is one the count takes: in Eureka from the synced level to 7 above the real one, the rule of _pays in
+    /// tools/coverage/drop_rolls.py, and never with a level missing. Everywhere else always.
+    /// </summary>
+    internal bool Counts(byte level) => !ForayZones.IsEureka(Territory) ||
+        level != 0 && OwnLevel != 0 && level >= SyncedLevel && level <= OwnLevel + 7;
 #endif
 
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
@@ -419,7 +440,9 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             defeatBy = (byte)ObjectCategory.Self;
 #if XIVFORAYS_ROUTE
         if (LogNotices.IsOwnOrParty(defeatBy) &&
-            (deaths.Find(d => d.TrackId == trackId)?.BnpcId ?? live.GetValueOrDefault(trackId)?.BnpcId) is { } killed)
+            (deaths.Find(d => d.TrackId == trackId) is { } dead ? (dead.BnpcId, dead.Level) :
+                live.GetValueOrDefault(trackId) is { } enemy ? (enemy.BnpcId, enemy.Level) : ((uint, byte)?)null) is var (killed, level) &&
+            Counts(level))
             OwnKill?.Invoke(trackId, killed);
 #endif
         foreach (var death in deaths)

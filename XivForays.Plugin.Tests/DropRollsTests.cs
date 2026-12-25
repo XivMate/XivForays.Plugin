@@ -32,7 +32,7 @@ public class DropRollsTests
     [Fact]
     public void ItSaysHowManyAndIsGoneWhenItIsEnough()
     {
-        Assert.Equal("212 of 300 rolls", With(File(212)).Text(Wivre));
+        Assert.Equal("212/300", With(File(212)).Text(Wivre));
         Assert.Equal("", With(File(300)).Text(Wivre));
         Assert.Equal("", With(File(212)).Text(1));
         Assert.Equal("", With(File(212), on: false).Text(Wivre));
@@ -45,15 +45,15 @@ public class DropRollsTests
         drops.Own(Kill, Wivre, Now + 1000);
         drops.Own(Kill, Wivre, Now + 1000); // The notice and the scan both tell of it.
         drops.Refresh(Now + 1500, true);
-        Assert.Equal("299 of 300 rolls", drops.Text(Wivre));
+        Assert.Equal("299/300", drops.Text(Wivre));
 
         drops.Use(File(298, Now + 60_000)); // A newer file without it: the record is still on its way.
         drops.Refresh(Now + 61_000, true);
-        Assert.Equal("299 of 300 rolls", drops.Text(Wivre));
+        Assert.Equal("299/300", drops.Text(Wivre));
 
         drops.Use(File(299, Now + 120_000, "1d453370f725413a"));
         drops.Refresh(Now + 121_000, true);
-        Assert.Equal("299 of 300 rolls", drops.Text(Wivre));
+        Assert.Equal("299/300", drops.Text(Wivre));
 
         drops.Own(Guid.NewGuid(), Wivre, Now + 130_000);
         drops.Refresh(Now + 131_000, true);
@@ -67,12 +67,12 @@ public class DropRollsTests
         drops.Own(Kill, Wivre, Now);
         drops.Use(File(10, Now + 60_000, "1d453370f725413a")); // Settled, but a stranger touched it.
         drops.Refresh(Now + 60_000, true);
-        Assert.Equal("10 of 300 rolls", drops.Text(Wivre));
+        Assert.Equal("10/300", drops.Text(Wivre));
 
         drops.Own(Guid.NewGuid(), Wivre, Now + 70_000);
         drops.Use(File(10, Now + 70_000 + DropRolls.LateMs + 1));
         drops.Refresh(Now + 70_000 + DropRolls.LateMs + 2, true);
-        Assert.Equal("10 of 300 rolls", drops.Text(Wivre));
+        Assert.Equal("10/300", drops.Text(Wivre));
     }
 
     [Fact]
@@ -100,18 +100,32 @@ public class DropRollsTests
     public void ABrokenFileIsNoFile(string text) => Assert.Null(DropRollsFile.Read(Encoding.UTF8.GetBytes(text), 975));
 
     [Fact]
-    public void AKnownPlaceSaysOnlyTheRollsAnotherSaysBoth()
+    public void OnlyAFreshCountIsFull()
     {
-        var drops = With(File(10));
-        Assert.Equal("10 of 300 rolls", drops.Line(PlaceWords.Known, CoverageStatus.Confirmed, Wivre));
-        Assert.Equal(PlaceWords.Confirm + "\n10 of 300 rolls", drops.Line(PlaceWords.Confirm, CoverageStatus.ToConfirm, Wivre));
-        Assert.Equal(PlaceWords.Known, drops.Line(PlaceWords.Known, CoverageStatus.Confirmed, 1));
+        Assert.True(With(File(300)).Full(Wivre));
+        Assert.False(With(File(299)).Full(Wivre));
+        Assert.False(With(File(300)).Full(1)); // not in the count
+        Assert.False(With(null).Full(Wivre));
+        Assert.False(With(File(300), on: false).Full(Wivre));
+        var drops = With(File(300));
+        drops.Refresh(Now + DropRolls.MaxAgeMs + 1, true);
+        Assert.False(drops.Full(Wivre)); // it got old while he stands there
+        drops.Use(null);
+        drops.Refresh(Now, true);
+        Assert.False(drops.Full(Wivre));
+    }
 
-        Assert.Equal("Zadnor Wivre\nRank III\n10 of 300 rolls", drops.Box("Zadnor Wivre\nRank III\n" + PlaceWords.Known, Wivre));
-        Assert.Equal("Zadnor Wivre\nOnly at night.\n10 of 300 rolls",
-            drops.Box("Zadnor Wivre\n" + PlaceWords.Known + " Only at night.", Wivre));
-        Assert.Equal("10 of 300 rolls", drops.Box(PlaceWords.Known, Wivre));
-        Assert.Equal("Zadnor Wivre\n" + PlaceWords.Known, drops.Box("Zadnor Wivre\n" + PlaceWords.Known, 1));
+    [Fact]
+    public void TheWindowSaysBothAtAPlaceNotKnownAndOnlyWhatIsLeftAtAKnownOne()
+    {
+        var markers = new LiveFieldMarkers { Drops = With(File(10)) };
+        Assert.Equal(PlaceWords.Confirm + "\n10/300", markers.WindowText(PlaceWords.Confirm, Sign.PlaceUnknown, Wivre));
+        Assert.Equal("10/300", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, Wivre));
+        Assert.Equal("Place known, drops missing", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, 1));
+        Assert.Equal("Done", markers.WindowText(PlaceWords.Known, Sign.Done, 1));
+        Assert.Equal("No drops for you", markers.WindowText(PlaceWords.Known, Sign.None, Wivre));
+        Assert.Equal("", markers.NumberOf(Sign.PlaceUnknown, Wivre)); // never beside an X
+        Assert.Equal("10/300", markers.NumberOf(Sign.DropsMissing, Wivre));
     }
 
     [Theory]
@@ -144,8 +158,42 @@ public class DropRollsTests
         Assert.Equal(2, kills.Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(827u, 60u, 0u, 60, true)]
+    [InlineData(827u, 60u, 0u, 59, false)]
+    [InlineData(827u, 60u, 40u, 40, true)] // synced down: from the synced level on
+    [InlineData(827u, 60u, 40u, 39, false)]
+    [InlineData(827u, 50u, 50u, 57, true)]
+    [InlineData(827u, 50u, 50u, 58, false)] // the count leaves it out too, so the number would jump back
+    [InlineData(827u, 60u, 0u, 0, false)] // no level: the count leaves it out too
+    [InlineData(827u, 0u, 0u, 60, false)]
+    [InlineData(975u, 0u, 0u, 3, true)]
+    [InlineData(ForayZones.SouthHorn, 0u, 0u, 1, true)] // the rule there isn't known
+    [InlineData(ForayZones.NorthHorn, 0u, 0u, 0, true)]
+    public void InEurekaTheLiveCountLeavesOutKillsThatCantDrop(uint zone, uint own, uint synced, int level, bool counts)
+    {
+        var kills = 0;
+        var session = new CollectorSession { Territory = zone, OwnLevel = own, SyncedLevel = synced, OwnKill = (_, _) => kills++ };
+        foreach (var noticeFirst in new[] { true, false })
+        {
+            var track = Guid.NewGuid();
+            kills = 0;
+            session.BeginScan(1000, Vector3.Zero);
+            session.Seen(track, Wivre, 5, Vector3.One, Vector3.One, Vector3.One, true, 0, "", (byte)level);
+            session.EndScan();
+            if (noticeFirst)
+                session.DefeatLinked(track, 1);
+            session.BeginScan(1500, Vector3.Zero);
+            session.Died(track, Wivre, 5, Vector3.One, Vector3.One, 0);
+            session.EndScan();
+            if (!noticeFirst)
+                session.DefeatLinked(track, 1);
+            Assert.Equal(counts, kills > 0);
+        }
+    }
+
     [Fact]
-    public void WithoutACatalogueTheLabelTheListAndTheMapSayItToo()
+    public void WithoutACatalogueTheGameAndTheMapHaveTheSignAndTheListTheCount()
     {
         var config = new PluginConfiguration { OverlayWindowEnabled = true };
         Assert.True(config.OverlayDropRolls); // On from the start, in this build only.
@@ -156,9 +204,9 @@ public class DropRollsTests
         var markers = new LiveFieldMarkers { Drops = With(File(10)) };
         var map = new MapPoint[8];
         Assert.Equal(1, markers.Prepare(session, 975, 1000, Vector3.Zero, config.OverlayFeatures, true, map));
-        Assert.Equal("Zadnor Wivre  Rank III\n" + PlaceWords.Confirm + "\n10 of 300 rolls", Assert.Single(markers.World).Text);
-        Assert.EndsWith(PlaceWords.Confirm + "\n10 of 300 rolls", Assert.Single(markers.Nearby).Text);
-        Assert.EndsWith("\n10 of 300 rolls", map[0].LiveText);
+        Assert.Equal((Sign.PlaceUnknown, ""), (Assert.Single(markers.World).Sign, markers.World[0].Text));
+        Assert.EndsWith(PlaceWords.Confirm + "\n10/300", Assert.Single(markers.Nearby).Text);
+        Assert.Equal((Sign.PlaceUnknown, "Zadnor Wivre\nRank III"), (map[0].LiveSign, map[0].LiveText));
     }
 }
 #endif
