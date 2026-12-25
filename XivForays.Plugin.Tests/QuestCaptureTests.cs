@@ -226,10 +226,11 @@ public class QuestCaptureTests
         var ids = BozjaJournal.RelicQuests([
             (65537, 91, 50), (65538, 91, 152), (65539, 91, 252), (65540, 91, 355),
             (65541, 91, 101), (65542, 91, 212), (65543, 91, 312), (65544, 92, 50),
-            (65545, 91, 49), (65546, 91, 60), (65547, 91, 450)
+            (65545, 91, 49), (65546, 91, 60), (65547, 91, 450), (69565, 91, 213)
         ]);
         Assert.NotNull(ids);
-        Assert.Equal(new uint[] { 65537, 65538, 65539, 65540 }, ids.Order());
+        // 69565 is the holster quest: not a weapon's, but an item of the field needs it.
+        Assert.Equal(new uint[] { 65537, 65538, 65539, 65540, 69565 }, ids.Order());
         Assert.Null(BozjaJournal.RelicQuests([]));
         Assert.Null(BozjaJournal.RelicQuests([(65537, 91, 101)]));
     }

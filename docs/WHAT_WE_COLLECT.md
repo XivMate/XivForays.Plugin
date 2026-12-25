@@ -165,7 +165,8 @@ A request already on its way cannot be recalled.
   how many enemy deaths your game was told about, so that a lost record is noticed.
 - **Your party as one number** (with your pickups, kills and enemy deaths): In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 - **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
-  and defeat notices for you or your party include only the IDs of your open Resistance weapon quests.
+  and defeat notices for you or your party include only the IDs of your open Resistance weapon quests
+  and, from capture revision 87, of the holster quest (Let Me Holster That for You).
   These notices omit quest steps. The plugin uses the game's Quest sheet,
   taking the weapon progression groups (`SortKey` 50 to 59, 150 to 159, 250 to 259 and 350 to 359) in the
   Resistance Weapons genre (`JournalGenre` 91). This leaves out the field story and weekly quests. If the plugin
