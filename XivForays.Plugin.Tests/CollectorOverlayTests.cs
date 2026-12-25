@@ -1020,7 +1020,7 @@ public class CoverageFeedTests
         Assert.All(fetcher.Requests, request => Assert.Equal("1", request.ETag));
         Assert.Same(cached, feed.SnapshotForOverlay(16_001));
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(16_001)));
-        const long due = 16_001 + CoverageFeed.PollMs + CoverageFeed.PollJitterMs;
+        const long due = 16_001 + CoverageFeed.HornKeepMs;
         Assert.Same(cached, feed.SnapshotForOverlay(due));
         Assert.Null(feed.SnapshotForOverlay(due + 1));
     }
@@ -1351,10 +1351,11 @@ public class CoverageFeedTests
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(nextPoll + 1)));
         Assert.True(store.Files.ContainsKey(slug));
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(404, null, null, null)));
-        Run(feed, 400_000, zone);
+        const long late = nextPoll + CoverageFeed.HornKeepMs + 10;
+        Run(feed, late, zone);
         Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
         Assert.Single(feed.Snapshot.Points);
-        Assert.Equal(ForayZones.IsOccultCrescent(zone), LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(400_001)));
+        Assert.Equal(ForayZones.IsOccultCrescent(zone), LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(late + 1)));
         Assert.Empty(feed.LastError);
     }
 
@@ -1451,6 +1452,26 @@ public class CoverageFeedTests
         Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos, "new"), "\"v2\"", null));
         RequestTimes(feed, 45_500, (0, Anemos));
         Assert.True(feed.Snapshot!.ByKey.ContainsKey("new"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheDotsOfAHornNeverBlinkWhileTheChecksWork(bool everySecondFails)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(ForayZones.NorthHorn, "1"), "\"v1\"", null));
+        for (var i = 0; i < 400; i++)
+            Answer(fetcher, 1, everySecondFails && i % 2 == 0 ? () => new CoverageResponse(503, null, null, null)
+                : () => new CoverageResponse(304, null, "\"v1\"", null));
+        for (long t = 0; t <= 8 * 3_600_000; t += 500) // A long evening: the wait differs each time.
+        {
+            feed.Tick(t, ForayZones.NorthHorn);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (t >= 1000)
+                Assert.True(feed.SnapshotForOverlay(t) != null, $"gone at {t}");
+        }
     }
 
     [Theory]

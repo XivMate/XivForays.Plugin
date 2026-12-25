@@ -63,6 +63,12 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
     public const long PollMs = 180_000;
     public const long PollJitterMs = 15_000;
 
+    /// <summary>
+    /// How long the Occult Crescent shows a file after its last good check: the longest wait for the next one, one that fails
+    /// (15 s), its second try (15 s later) and time for the answer. Any shorter and the dots blink before a late check.
+    /// </summary>
+    public const long HornKeepMs = 240_000;
+
     /// <summary>Extra checks this long after entering a zone: a zone nobody played in gets its new file only then.</summary>
     internal static readonly long[] EarlyMs = [45_000, 90_000];
     private static readonly long[] RetryMs = [15_000, 30_000, 60_000, 120_000, 180_000];
@@ -89,7 +95,7 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         // The Occult Crescent shows live records rather than a catalogue that was not checked lately. One failed check
         // does not hide it, only its age does.
         if (ForayZones.IsOccultCrescent(territory) &&
-            (LastCheckedMs is not { } at || nowMs - at > PollMs + PollJitterMs))
+            (LastCheckedMs is not { } at || nowMs - at > HornKeepMs))
             return null;
         return Snapshot;
     }
