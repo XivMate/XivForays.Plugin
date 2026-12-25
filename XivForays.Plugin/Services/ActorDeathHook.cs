@@ -199,6 +199,8 @@ internal sealed unsafe class ActorDeathHook : IDisposable
         {
             discardFaultAtMs = Environment.TickCount64;
         }
+        if (category == FightBook.TickCategory)
+            damage.Tick(entity, a2, a3);
         // Who hit it, before the death enters any evidence.
         if (ActorDeath.Parse(category, entity, a1) != null)
             proof = damage.Death(seq, entity, a1, a2);

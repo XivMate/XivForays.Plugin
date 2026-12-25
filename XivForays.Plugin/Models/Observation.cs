@@ -615,6 +615,31 @@ internal sealed record Observation
     public byte? DmgPath { get; init; }
     public byte? DmgPathWhy { get; init; }
 
+    /// <summary>Kind 36: all damage on the enemy (attacks, what came back to it, over time) by side: own, party, alliance, other
+    /// players, NPCs, unknown.</summary>
+    public int[]? FightDamage { get; init; }
+    /// <summary>Kind 36: the same as parts of its full health. The last blow counts whole, so the sum can be above 1.</summary>
+    public double[]? FightShares { get; init; }
+    /// <summary>Kind 36: the part of fightDamage that was the enemy's own attack coming back (Reflect, thorns, counters). Absent: none.</summary>
+    public int[]? FightBack { get; init; }
+    /// <summary>Kind 36: the part of fightDamage that was damage over time. Absent: none.</summary>
+    public int[]? FightTicks { get; init; }
+    public int? FightMaxHp { get; init; }
+    /// <summary>Kind 36: its health right before the first damage we saw.</summary>
+    public int? FightHpFirst { get; init; }
+    /// <summary>Kind 36: health it got back since then.</summary>
+    public int? FightHealed { get; init; }
+    /// <summary>Kind 36: health it lost since then that no damage we read explains.</summary>
+    public int? FightMissing { get; init; }
+    /// <summary>Kind 36: how many different players outside the party damaged it, 48 at most.</summary>
+    public int? FightOthers { get; init; }
+    /// <summary>Kind 36: 0 no damage seen, 1 seen from full health, 2 first seen later.</summary>
+    public byte? FightSeen { get; init; }
+    /// <summary>Kind 36: 0 the party list could not be read whole, 1 read and unchanged during the fight, 2 somebody came or went.</summary>
+    public byte? FightRoster { get; init; }
+    /// <summary>Kind 9: milliseconds from the death message to the award message, for the kill in pktOwnerSeq, else in pktOrderDeathSeq.</summary>
+    public double? PktGapMs { get; init; }
+
     /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>
     public int? PktKettleYield { get; init; }
 

@@ -256,8 +256,8 @@ internal sealed partial class ForaySignalModule
     private Observation FieldShares(Observation record)
     {
         var result = record;
-        return ledger.Guard(() => result = DamageRecords.Field(record, ledger, damage.AtDeath,
-            record.VisitId == forayService.VisitId ? damage.Why : (byte)3)) ? result : record;
+        return ledger.Guard(() => result = DamageRecords.Gap(DamageRecords.Field(record, ledger, damage.AtDeath,
+            record.VisitId == forayService.VisitId ? damage.Why : (byte)3), ledger)) ? result : record;
     }
 
     private void SendBozjaRecord(Observation record)

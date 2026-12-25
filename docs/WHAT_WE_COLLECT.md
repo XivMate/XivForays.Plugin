@@ -43,7 +43,12 @@ A request already on its way cannot be recalled.
   there were, and a numeric capture-status code. Numbers only, never who dealt the damage.
   In the Southern Front and Zadnor these numbers are on a defeat only when the game's own death message for that very enemy was
   found, and on the enemy death record when you or your party damaged the enemy. In doubt they are left out.
-  Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
+- **The fight on every enemy death near you:** how much damage you, your party, your alliance, other players and NPCs did to it, as amounts and as parts of
+  its health, including damage over time and attacks that came back to it (such as Reflect). Also its health when we first saw it hurt, how much it healed,
+  how much nobody could be named for, how many different players outside your party damaged it, and whether your party list could be read. Numbers only:
+  no names, no ids, never who.
+- **The time between a kill and its reward**, in milliseconds, on your pickups.
+- **More on the damage of a defeat:** its damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
   Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
   first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
   remain unidentified; pet ownership is followed for at most eight links, including owners in your party who

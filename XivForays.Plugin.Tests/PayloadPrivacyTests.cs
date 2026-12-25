@@ -206,7 +206,7 @@ public partial class PayloadPrivacyTests
         {
             var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             if (type.IsArray) type = type.GetElementType()!;
-            Assert.Contains(type, new[] { typeof(long), typeof(uint), typeof(int), typeof(ushort), typeof(byte), typeof(bool) });
+            Assert.Contains(type, new[] { typeof(long), typeof(uint), typeof(int), typeof(ushort), typeof(byte), typeof(bool), typeof(double) });
         }
     }
 

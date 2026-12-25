@@ -59,7 +59,11 @@ internal static class PacketStamp
             : Clear(PacketFallback.Restore(record)) with { PacketPath = (byte)path, PacketPathWhy = (byte)why,
                 HitProof = record.HitProof };
         if (!ForayZones.IsBozjaField(record.TerritoryId)) return record;
-        if (record.Kind == ObservationKind.Loot) return BozjaPickups.AtEnqueue(record);
+        if (record.Kind == ObservationKind.Loot)
+        {
+            var loot = BozjaPickups.AtEnqueue(record);
+            return loot is { PktGapMs: not null, PktOwnerSeq: null, PktOrderDeathSeq: null } ? loot with { PktGapMs = null } : loot;
+        }
         if (path != PacketPath.On && record.Kind == ObservationKind.SelfDefeat &&
             record.EnemyMatch == (byte)EnemyMatch.ActorDeath)
             record = BozjaDefeats.Open(record, record.EnemyCandidates) with
@@ -86,7 +90,7 @@ internal static class PacketStamp
     {
         KillerInParty = null, KillerFromNotice = null, DropAnswer = null, LinkKind = null, LinkRule = null, LinkTable = null, FieldLootDeath = null,
         BundleStartSeq = null, FrontSeq = null, FrontCategory = null, FrontAgeUs = null, // They stand on the packet number.
-        HitProof = null, PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
+        HitProof = null, PktGapMs = null, PktSeq = null, PktTickUs = null, PktVerdict = null, PktOwnerSeq = null, PktOrderDeathSeq = null, PktCandidates = null,
         PktCandidateTicksUs = null, PktFateSeqs = null, PktAmbiguous = null,
         PktFateTicksUs = null, PktFateCategories = null, PktFateIds = null, PktFateStates = null,
         PktBalance = null, PktChainNumber = null, PktChainSecondsX100 = null,

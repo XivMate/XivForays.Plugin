@@ -70,6 +70,28 @@ internal static class DamageRecords
         totals is { } t && (t.Own > 0 || t.Party > 0) && SameKiller(death.DeathPacketDefeatBy, t.Killer)
             ? Stamp(death, t, why) : death;
 
+    /// <summary>The whole fight on the death record, every ticked zone and every enemy. Nothing when hits were not being read.</summary>
+    public static Observation Fight(Observation death, FightTotals? totals, byte why)
+    {
+        if (death.Kind != ObservationKind.DeathPacket || why != 0) return death;
+        if (totals is not { } t) return death with { FightSeen = 0 };
+        static int[]? Any(long[] sides) => Array.TrueForAll(sides, v => v == 0) ? null : Array.ConvertAll(sides, DamageTotals.Clamp);
+        return death with
+        {
+            FightDamage = Array.ConvertAll(t.Damage, DamageTotals.Clamp), FightBack = Any(t.Back), FightTicks = Any(t.Ticks),
+            FightShares = t.MaxHp == 0 ? null : Array.ConvertAll(t.Damage, v => Math.Round((double)v / t.MaxHp, 3)),
+            FightMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), FightHpFirst = DamageTotals.Clamp(t.HpFirst),
+            FightHealed = DamageTotals.Clamp(t.Healed), FightMissing = DamageTotals.Clamp(t.Missing), FightOthers = t.Others,
+            FightSeen = t.FromStart ? (byte)1 : (byte)2, FightRoster = t.Party
+        };
+    }
+
+    /// <summary>The measured time between the kill and its loot, whatever limit the link rule has. Also where the link stayed open.</summary>
+    public static Observation Gap(Observation loot, PacketLedger ledger) =>
+        loot is { Kind: ObservationKind.Loot, PktTickUs: { } tick } && (loot.PktOwnerSeq ?? loot.PktOrderDeathSeq) is { } seq &&
+        (ledger.DeathOf(seq)?.TickUs ?? (loot.FieldLootDeath is { } held && held.Seq == seq ? held.TickUs : null)) is { } died && tick >= died
+            ? loot with { PktGapMs = Math.Round((tick - died) / 1000d, 3) } : loot;
+
     private static bool? OutsiderTouched(Observation record, DamageTotals? totals, byte why)
     {
         var bozjaKill = record.Kind is ObservationKind.SelfDefeat or ObservationKind.DeathPacket && ForayZones.IsBozjaField(record.TerritoryId);

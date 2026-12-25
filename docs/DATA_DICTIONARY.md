@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 81.**
+**Up to date with capture revision 84.**
 
 ## Rules for every kind
 
@@ -201,9 +201,9 @@ One of your own rewards, and what the plugin thinks it came from.
 
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
-- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull`
+- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull` `pktGapMs`
 - **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. Up to 77 fragments of Zadnor Wivre, Golem and Gagana have no enemy, because the drop table was wrong (`dropAnswer` 3, the kill is in `pktOrderDeathSeq`). From 75 such a record carries `purseFull` (Southern Front and Zadnor from 76).
-- **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". `linkTable` 3 (from 78) is a certain link to an enemy the drop table lists with other fragments: the table may be wrong. In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
+- **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". `linkTable` 3 (from 78) is a certain link to an enemy the drop table lists with other fragments: the table may be wrong. In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows. `pktGapMs` (from 84) is the measured time from the kill's death message to the reward, in milliseconds, for `pktOwnerSeq`, or for `pktOrderDeathSeq` where the link stayed open: with it a tighter or wider limit can be tried on old records.
 
 ### 10 Chain: Kill chain
 
@@ -470,11 +470,11 @@ Began or ended.
 
 Every enemy death near you, whoever made it, as a category.
 
-- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only)
+- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only), the fight fields 84 (every ticked zone)
 - **Shared fields:** Basis, Zone
-- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy`
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy` `fightDamage` `fightShares` `fightBack` `fightTicks` `fightMaxHp` `fightHpFirst` `fightHealed` `fightMissing` `fightOthers` `fightSeen` `fightRoster`
 - **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
-- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it.
+- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it. For who did how much use the fight fields: the `dmg` fields count attacks only, not what an enemy got back from Reflect and not damage over time. `fightRoster` 1 and `fightSeen` 1 with `fightMissing` near 0 is a fight known whole.
 
 ### 37 GameFact: What the game said
 

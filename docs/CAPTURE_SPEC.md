@@ -100,6 +100,12 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 84. The death record (kind 36) of every enemy that dies in sight, in every ticked zone, says how the whole fight went
+([fight fields](#the-whole-fight-on-the-death-record)). A pickup (kind 9) keeps the measured time between the kill and its reward in `pktGapMs`:
+milliseconds with three decimals from the death message to the award message, for the kill in `pktOwnerSeq`, else for the one in
+`pktOrderDeathSeq`, so also when the link stayed open. `defeatAgeMs` stays as it was, rounded up. No hook is new, and no link or `dmg` field changes. 82 and 83 had a
+gap of 150 ms and were never used.
+
 Capture revision 81. Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it ([step 8](#bozja-field-attribution)), 2 ms before.
 With the damage by side of 79. No field, hook or reading is new.
 
@@ -838,6 +844,32 @@ that callback snapshot, 2 for tracker cache, or 3 for a read at resolution. `sta
 snapshot, cache age for 2, or time since the death packet for 3 (absent without packet timing).
 These fields describe state separately from `enemyMatch`. See [enemy state capture](DEATH_STATE_CAPTURE.md)
 for provider guards, failure isolation, coherent fallback state and validation boundaries.
+
+### The whole fight on the death record
+
+Kind 36, from revision 84. The arrays have six places: own, party, alliance outside the party, other players, NPCs, unknown. Pets, chocobos and
+other summons count for their owner.
+
+| Field | Meaning |
+| --- | --- |
+| `fightDamage` | All damage on the enemy by side: attacks, attacks that came back to it, damage over time |
+| `fightShares` | The same as parts of its full health (3 decimals). The last blow counts whole, so the sum is often a little above 1 |
+| `fightBack` | The part of `fightDamage` that came back: the enemy's own attack hurt the enemy (Reflect, thorns, counters). It belongs to the one the attack was meant for. Absent: none |
+| `fightTicks` | The part of `fightDamage` that was damage over time, for the one the game names as its maker. Absent: none |
+| `fightMaxHp`, `fightHpFirst` | Full health, and health right before the first damage we saw |
+| `fightHealed` | Health it got back since then, summed over every rise seen |
+| `fightMissing` | Health it lost since then that no damage explains: a fall, or a hit the game did not report to this PC. Nobody's |
+| `fightOthers` | Different players outside the party who damaged it, 48 at most |
+| `fightSeen` | 1 seen from full health, 2 first seen later, 0 no damage seen (then no other fight field). Absent: hits were not being read |
+| `fightRoster` | 1 the party list was whole and stayed the same, 2 somebody came or went during the fight, 0 it could not be read whole |
+
+- A returned attack is an effect with bit 7 of its flags set, inside the enemy's own action and in the group of the player it was meant for. The game does
+  not say whether Reflect or thorns did it.
+- One tick is control message 1541 on the enemy: status, amount, source. Several makers come as several messages.
+- When the party list can't be read whole, a player who is not on it is unknown, never "other". A member without an id who is in another zone is no gap.
+- An alliance member is told apart only while loaded and marked as such by the game. Else they are "other".
+- The `dmg` fields keep their meaning (attacks only) and also count the rare heal on an enemy as damage and leave out parried hits. The fight fields don't.
+- The numbers decide no link.
 
 ### Per-kill damage by side
 

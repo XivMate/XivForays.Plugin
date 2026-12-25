@@ -404,6 +404,7 @@ public sealed class Plugin : IDalamudPlugin
                 {
                     var packet = Core.DamageRecords.OnDeath(enemies.DeathPacket(seq, tick, target, killer, second, PartyList, proof),
                         damage.AtDeath(seq), damage.Why);
+                    packet = Core.DamageRecords.Fight(packet, damage.FightAt(seq), damage.Why);
                     observations.Record(packet);
                     return packet;
                 }, Zones)

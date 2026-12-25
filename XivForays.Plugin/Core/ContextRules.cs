@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 81;
+    public const int CaptureRevision = 84;
+    // 84: every enemy death in every ticked zone (kind 36) says how the whole fight went: damage by side, with what came back to the
+    //     enemy (Reflect, thorns) and what ticked, its health at first sight and healing. Loot (kind 9) keeps its gap in pktGapMs. No link changes.
     // 81: Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it, if no other death could have paid it
     //     (loot-gap.json; 2 ms before). With the damage by side of 79.
     // 79: Southern Front and Zadnor: a kill tied to its own death message says again who did how much damage, as sums per side;
