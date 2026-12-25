@@ -397,11 +397,13 @@ public sealed class Plugin : IDalamudPlugin
             // Resolve dependencies before installing the hook so a failed resolution cannot strand it.
             var enemies = sp.GetRequiredService<EnemyTrackingService>();
             var observations = sp.GetRequiredService<ObservationService>();
+            var damage = sp.GetRequiredService<ActionDamageHook>();
             return new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
-                () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), sp.GetRequiredService<ActionDamageHook>(),
+                () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), damage,
                 (seq, tick, target, killer, second, proof) =>
                 {
-                    var packet = enemies.DeathPacket(seq, tick, target, killer, second, PartyList, proof);
+                    var packet = Core.DamageRecords.OnDeath(enemies.DeathPacket(seq, tick, target, killer, second, PartyList, proof),
+                        damage.AtDeath(seq), damage.Why);
                     observations.Record(packet);
                     return packet;
                 }, Zones)

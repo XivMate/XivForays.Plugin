@@ -100,6 +100,12 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 79. In the Southern Front and Zadnor a kill (kind 13) carries the [damage by side](#per-kill-damage-by-side) again, which
+revisions 26 to 78 left out. Only a kill tied to its own death message (`enemyMatch` 6, `pktSeq`) has it, from the hits on that very enemy;
+when the tie is lost before the record leaves, the numbers go too. The death record (kind 36) carries the same fields there when the player or the
+party damaged the enemy (`hitProof` 1), so a kill that a stranger finished has them as well. When the killer's side in the hits is another one
+than in the record, because the party has just changed, both stay empty. No hook, reading, name or id is new, and the numbers decide no link.
+
 Capture revision 78. A Bozja or Zadnor fragment straight behind its kill is linked also when the drop table lists other fragments
 for that enemy, and says so with `linkTable` 3 ([step 7](#bozja-field-attribution)). The defeat notice of that kill is tied the same way.
 The table now holds Compassion for Zadnor Wivre, Golem and Gagana (12969 to 12971; it said Desperation) and Preparation for Zadnor
@@ -866,6 +872,10 @@ paired death sequence; rewards use a Linked owner death. Chain ends and FATE-sou
 even if they retain an earlier notice's packet fields. Kind 9 uses the
 same defeat ordinal mapping as kill-chain propagation, including a sole candidate. Multiple candidates do not
 choose an enemy. No defeat, loot, reward or chain link is changed by damage capture.
+In the [two Bozja fields](#bozja-field-attribution) only kind 13 tied to its own death message and, from revision 79, kind 36 with damage by the
+player or the party carry them. Every other record there has none of these fields, not even `dmgPath`. A tied kill without readable hits has
+`dmgPath` 0 and the reason. `outsiderTouched` there is absent when any action, the killer or the claim could not be put to a side, which is
+usual in a party: read `outsiderActions`, `firstTouch` and `dmgCoverage` with it.
 
 | Field | Meaning |
 | --- | --- |
@@ -1201,7 +1211,7 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   identify a shared kill. Enqueue the resolved defeat before linking its pickup. Without a match,
   release the original open notice once. Opting out drops held observations.
 - Rows 557 and 549 bypass ordered ledger pairing here. A chain row describes only the notice. Field notices
-  carry no damage, first touch, outsider flag or inferred kill chain. A missing hit or an outdated party snapshot cannot establish
+  carry no inferred kill chain, and damage, first touch and outsider flag only from revision 79 and only when tied to their death. A missing hit or an outdated party snapshot cannot establish
   a negative result. `syncWindow` is 1 for positive sync or party prompt evidence and otherwise absent.
   A live unsynced reading overrides an old sync row. The party prompt window remains 60 seconds.
 

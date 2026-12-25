@@ -103,7 +103,8 @@ public partial class PayloadPrivacyTests
             ObservationKind.Dialogue => "objectId dialogueSpeaker dialogueText dialogueChannel",
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
-            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId",
+            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId " +
+                "dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy",
             ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs payFront[] payouts[][] payBehind[] serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
             _ => throw new InvalidOperationException("Unreviewed kind")

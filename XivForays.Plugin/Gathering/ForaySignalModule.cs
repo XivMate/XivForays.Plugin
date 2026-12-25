@@ -935,6 +935,7 @@ internal sealed partial class ForaySignalModule(
     // Both routes end here, the general one and the pickups of the Southern Front and Zadnor.
     private void QueueSignal(Observation observation)
     {
+        observation = FieldShares(observation);
         observation = actorDeath.Bundles.Stamp(observation);
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);

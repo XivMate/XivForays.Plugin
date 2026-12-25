@@ -62,11 +62,11 @@ internal static class PacketStamp
         if (record.Kind == ObservationKind.Loot) return BozjaPickups.AtEnqueue(record);
         if (path != PacketPath.On && record.Kind == ObservationKind.SelfDefeat &&
             record.EnemyMatch == (byte)EnemyMatch.ActorDeath)
-            return BozjaDefeats.Open(record, record.EnemyCandidates) with
+            record = BozjaDefeats.Open(record, record.EnemyCandidates) with
             {
                 GameId = null, EnemyTrackId = null, DeathPacketDefeatBy = null
             };
-        return record;
+        return DamageRecords.AtEnqueue(record);
     }
 
     public static Balance? BalanceFor(Observation record, PacketLedger ledger, IReadOnlyDictionary<long, long> defeatPackets)

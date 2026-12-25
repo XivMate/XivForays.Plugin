@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 78.**
+**Up to date with capture revision 79.**
 
 ## Rules for every kind
 
@@ -242,8 +242,8 @@ Your kill, a party member's or another player's, as a category only.
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone, Recorder, Enemy, Notice, Burst, Packet
 - **Own fields:** `stateConfidence` `stateAgeMs` `form` `enemyMatch` `enemyCandidates` `defeatBy` `noticeDefeatBy` `deathPacketDefeatBy` `activeRelicQuests` `encounterId` `syncWindow` `killerInParty`
-- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields.
-- **Use:** Who made the kill. Count deaths with kind 36, not with this.
+- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields. From 26 to 78 no damage fields in the Bozjan Southern Front and Zadnor.
+- **Use:** Who made the kill. Count deaths with kind 36, not with this. In the Bozjan Southern Front and Zadnor the damage fields are there only when the kill is tied to its own death message (`enemyMatch` 6 with `pktSeq`).
 
 ### 14 RecordingActive: Recording is on
 
@@ -470,11 +470,11 @@ Began or ended.
 
 Every enemy death near you, whoever made it, as a category.
 
-- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56
+- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only)
 - **Shared fields:** Basis, Zone
-- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId`
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy`
 - **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
-- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known.
+- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it.
 
 ### 37 GameFact: What the game said
 

@@ -35,12 +35,14 @@ A request already on its way cannot be recalled.
 - **Your position at defeat and pickup notices** is recorded with your party size including you
   and how many other members the game shows within 30 yalms of you. People outside view count only
   toward the total. The plugin sends no party member positions.
-- **Damage outside the Southern Front and Zadnor** includes damage from you and your pets, your party and their pets,
+- **Damage on a defeated enemy** includes damage from you and your pets, your party and their pets,
   anyone else, and sources the plugin could not identify. Alliance members outside your party count as anyone
   else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
   an outsider acted on it (any action, including ones that do no damage, such as a taunt), whether an outsider hit
   or defeated it, who touched it first (you, your party or someone else, as a number), how many outsider actions
   there were, and a numeric capture-status code. Numbers only, never who dealt the damage.
+  In the Southern Front and Zadnor these numbers are on a defeat only when the game's own death message for that very enemy was
+  found, and on the enemy death record when you or your party damaged the enemy. In doubt they are left out.
   Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
   Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
   first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
@@ -136,8 +138,8 @@ A request already on its way cannot be recalled.
   enemy type and killer category. This works even without a pickup. If your own notice still
   leaves the enemy unclear, your next pickup can identify
   the exact death by packet order and enemy type, even when you shared the damage.
-  The death must credit you and the award must be yours. The notice leaves out damage, who
-  acted first and which engagement was active.
+  The death must credit you and the award must be yours. The notice leaves out which
+  engagement was active.
 - **Party numbers on defeats and pickups in these two areas** include your party size (1 solo, 2 in a duo)
   and whether the killer in the death packet appears on your party list (1 yes, 0 no).
   When a damage-over-time effect kills, the packet's main killer field is empty. We then record the side in its

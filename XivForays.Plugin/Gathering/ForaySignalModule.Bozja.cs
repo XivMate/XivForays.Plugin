@@ -252,6 +252,14 @@ internal sealed partial class ForaySignalModule
         }
     }
 
+    // Also for a kill that its pickup named: every kill of the two fields passes here.
+    private Observation FieldShares(Observation record)
+    {
+        var result = record;
+        return ledger.Guard(() => result = DamageRecords.Field(record, ledger, damage.AtDeath,
+            record.VisitId == forayService.VisitId ? damage.Why : (byte)3)) ? result : record;
+    }
+
     private void SendBozjaRecord(Observation record)
     {
         QueueSignal(record);
