@@ -100,6 +100,9 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 81. Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it ([step 8](#bozja-field-attribution)), 2 ms before.
+With the damage by side of 79. No field, hook or reading is new.
+
 Capture revision 79. In the Southern Front and Zadnor a kill (kind 13) carries the [damage by side](#per-kill-damage-by-side) again, which
 revisions 26 to 78 left out. Only a kill tied to its own death message (`enemyMatch` 6, `pktSeq`) has it, from the hits on that very enemy;
 when the tie is lost before the record leaves, the numbers go too. The death record (kind 36) carries the same fields there when the player or the
@@ -1303,7 +1306,7 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
      in step 6 (at most 2 ms, nothing between, hit by the player or the party): the order of the messages proves it and the table can be old.
      So the table only decides where the order leaves a doubt: two different items behind one death, and later awards. Measured on
      812 pickups of one evening whose kill was known from three plugins: 649 linked, none wrong, with the old and the new table alike.
-  8. How long "straight behind" in steps 6 and 7 lasts is one number, `directUs` in `Core/Resources/loot-gap.json` (microseconds, 2000 so far,
+  8. How long "straight behind" in steps 6 and 7 lasts is one number, `directUs` in `Core/Resources/loot-gap.json` (microseconds, 2000 up to revision 79, 20000 in revision 81,
      150000 at most; an unusable file counts as 0). A larger number links an award that comes later than 2 ms only when it stands right behind
      the death of an enemy that was hit, no other death of the last 100 ms (or of the number, if larger) still without such an award could have
      paid it, it is the only such award behind that death, and the drop table does not speak against it. Else it keeps the answer it had.
