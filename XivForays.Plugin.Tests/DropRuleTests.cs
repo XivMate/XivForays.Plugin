@@ -14,8 +14,11 @@ public sealed class DropRuleTests
     private static DropRule.Entry Death(long seq, long us, uint? enemy, bool own = true) => new(seq, us, own, enemy, 0);
     private static DropRule.Entry Reward(long seq, long us, uint item, bool own = true) => new(seq, us, own, null, item);
 
+    // The rule's own examples stand on this gap. LootGapTests has the longer ones and the number the plugin carries.
+    private const long Short = 2_000;
+
     private static void Check(DropRule.Answer answer, long? death, long award, bool away, params DropRule.Entry[] evidence) =>
-        Assert.Equal(new DropRule.Result(answer, death), DropRule.Evaluate(evidence, award, away, DropTable.Embedded));
+        Assert.Equal(new DropRule.Result(answer, death), DropRule.Evaluate(evidence, award, away, DropTable.Embedded, gap: Short));
 
     private static void Linked(long death, long award, params DropRule.Entry[] evidence) =>
         Check(DropRule.Answer.Linked, death, award, false, evidence);
@@ -127,7 +130,7 @@ public sealed class DropRuleTests
         Open(3, HitDeath(1, 0, Tormentor), Reward(2, 200, 12345), Reward(3, 300, Skill));
         Open(3, HitDeath(1, 0, Tormentor), HitDeath(2, 100, Tormentor), Reward(3, 300, Skill));
         Assert.Equal(new DropRule.Result(DropRule.Answer.Open, null), DropRule.Evaluate(
-            [HitDeath(1, 0, Tormentor), Reward(2, 300, Skill)], 2, false, DropTable.Embedded, eventBetween: true));
+            [HitDeath(1, 0, Tormentor), Reward(2, 300, Skill)], 2, false, DropTable.Embedded, eventBetween: true, gap: Short));
     }
 
     [Theory]
@@ -219,7 +222,7 @@ public sealed class DropRuleTests
         Check(DropRule.Answer.Linked, 1, 2, true, both);
         Check(DropRule.Answer.Likely, 1, 3, true, both);
         Assert.Equal(new DropRule.Result(DropRule.Answer.Likely, 1),
-            DropRule.Evaluate([HitDeath(1, 0, Legion), Reward(3, 300, Cluster)], 3, true, DropTable.Embedded, eventBetween: true));
+            DropRule.Evaluate([HitDeath(1, 0, Legion), Reward(3, 300, Cluster)], 3, true, DropTable.Embedded, eventBetween: true, gap: Short));
     }
 
     [Fact]
@@ -356,9 +359,13 @@ public sealed class DropRuleTests
         var loot = Pickup(Cluster, Legion, 0x40000777, owner: owner);
         Assert.Equal(10L, loot.PktOwnerSeq);
         Assert.Equal(kind, loot.LinkKind);
-        // The late step serves the recorder's own kill only.
-        Assert.Equal(owner == Local, Pickup(Skill, Matamata, 0x40000777, gap: 78_000, owner: owner).PktOwnerSeq == 10);
+        // The late step serves the recorder's own kill only. Within the plugin's own number any kill keeps its item.
+        Assert.Equal(owner == Local || 78_000 <= DropRule.DirectUs, Pickup(Skill, Matamata, 0x40000777, gap: 78_000, owner: owner).PktOwnerSeq == 10);
     }
+
+    // What a kill that need not have paid gets while a member is away, for an item later than the plugin's own number.
+    private static DropRule.Answer TooLate(long gap) => gap <= DropRule.StepUs ? DropRule.Answer.Likely :
+        gap <= DropRule.LateUs ? DropRule.Answer.Open : DropRule.Answer.OutOfSight;
 
     [Theory]
     [InlineData((byte)3, (byte)1)]
@@ -366,10 +373,14 @@ public sealed class DropRuleTests
     [InlineData(null, null)]
     public void LikelyIsNeverALinkButNamesItsDeath(byte? total, byte? near)
     {
-        var loot = Pickup(Cluster, Legion, gap: 2_001, total: total, near: near, proof: HitProof.Hit);
-        AssertNoLink(loot, DropRule.Answer.Likely);
-        Assert.Equal((byte?)HitProof.Hit, loot.HitProof);
-        Assert.Equal(10L, loot.PktOrderDeathSeq);
+        // One moment later than the plugin's own number. Behind a longer one no kill is near enough to be named.
+        var later = DropRule.DirectUs + 1;
+        var loot = Pickup(Cluster, Legion, gap: later, total: total, near: near, proof: HitProof.Hit);
+        var named = later <= DropRule.StepUs;
+        AssertNoLink(loot, TooLate(later));
+        Assert.Equal(named ? (byte?)HitProof.Hit : null, loot.HitProof);
+        Assert.Equal(later <= BozjaPickups.DeathUs ? 10L : null, loot.PktOrderDeathSeq);
+        Assert.Equal(10L, Pickup(Cluster, Legion, gap: DropRule.DirectUs, total: total, near: near, proof: HitProof.Hit).PktOwnerSeq);
     }
 
     // Six items of 23 Dec 2026, 17:17:59 to 17:18:12, party away: 0.29 to 0.48 ms behind own kills, only "likely" up to revision 48.
@@ -396,8 +407,8 @@ public sealed class DropRuleTests
     [Fact]
     public void OpenAndOutOfSightCarryTheAnswerOnly()
     {
-        AssertNoLink(Pickup(Awakening, Tormentor, gap: 78_000), DropRule.Answer.Open);
-        AssertNoLink(Pickup(Awakening, Tormentor, gap: 100_001), DropRule.Answer.OutOfSight);
+        foreach (var gap in new long[] { 78_000, 100_001 }.Select(us => Math.Max(us, DropRule.DirectUs + 1)))
+            AssertNoLink(Pickup(Awakening, Tormentor, gap: gap), TooLate(gap));
         AssertNoLink(Pickup(Cluster, Matamata), DropRule.Answer.OutOfSight);
     }
 
@@ -466,7 +477,7 @@ public sealed class DropRuleTests
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { DropAnswer = (byte)DropRule.Answer.Likely }), DropRule.Answer.Likely);
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkRule = LinkRule.V3 }), null);
         AssertNoLink(Pickup(Skill, Matamata, change: o => o with { LinkKind = (byte)LinkRule.Kind.Other }), null);
-        AssertNoLink(Pickup(Cluster, Legion, gap: 2_001, total: 3, change: o => o with { LootSource = (byte)LootSource.Enemy, LinkRule = LinkRule.V4 }),
-            DropRule.Answer.Likely);
+        AssertNoLink(Pickup(Cluster, Legion, gap: DropRule.DirectUs + 1, total: 3,
+            change: o => o with { LootSource = (byte)LootSource.Enemy, LinkRule = LinkRule.V4 }), TooLate(DropRule.DirectUs + 1));
     }
 }

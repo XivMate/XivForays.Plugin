@@ -108,7 +108,7 @@ internal sealed partial class PacketLedger
         if (death == null || !HitRule.Links(death.Proof)) return null;
         var awards = entries.Where(e => e.ByOrder && e.Seq < award.Seq).ToArray();
         var last = awards.Where(e => e.Seq > death.Seq).MaxBy(e => e.Seq);
-        var direct = Within((last ?? death).TickUs, award.TickUs, DropRule.DirectUs);
+        var direct = Within((last ?? death).TickUs, award.TickUs, DropRule.AtOnceUs);
         if (deaths.Length == 1) return last == null || direct ? death : null;
         if (!direct || entries.Any(e => PaysOut((ushort)e.Category, e.A2) && e.Seq > death.Seq && e.Seq < award.Seq)) return null;
         for (var i = 0; i < deaths.Length && deaths[i].Seq != death.Seq; i++)

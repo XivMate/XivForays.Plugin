@@ -1293,6 +1293,11 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
      in step 6 (at most 2 ms, nothing between, hit by the player or the party): the order of the messages proves it and the table can be old.
      So the table only decides where the order leaves a doubt: two different items behind one death, and later awards. Measured on
      812 pickups of one evening whose kill was known from three plugins: 649 linked, none wrong, with the old and the new table alike.
+  8. How long "straight behind" in steps 6 and 7 lasts is one number, `directUs` in `Core/Resources/loot-gap.json` (microseconds, 2000 so far,
+     150000 at most; an unusable file counts as 0). A larger number links an award that comes later than 2 ms only when it stands right behind
+     the death of an enemy that was hit, no other death of the last 100 ms (or of the number, if larger) still without such an award could have
+     paid it, it is the only such award behind that death, and the drop table does not speak against it. Else it keeps the answer it had.
+     The 2 ms of step 3 for two items of one kill stay, and so do those of Eureka and Delubrum: a longer gap was never measured there.
   - The plugin answers 3 instead of 1 or 2 when the enemy was never seen or has two identities. An engagement's own reward block (below) keeps its credit, with answer 5.
 - **Enemy** (`lootSource=1`) on cluster row 4576 requires no kind 12 end in that second on either side. On rows
   1232 and 1233 an end blocks it only when the item is in that engagement's reward block (below). Up to revision 40

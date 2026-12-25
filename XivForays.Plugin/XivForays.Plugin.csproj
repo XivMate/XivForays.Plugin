@@ -59,6 +59,7 @@
 
     <ItemGroup>
         <EmbeddedResource Include="Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
+        <EmbeddedResource Include="Core\Resources\loot-gap.json" LogicalName="loot-gap.json" />
         <Folder Include="Gathering\System\"/>
     </ItemGroup>
 </Project>

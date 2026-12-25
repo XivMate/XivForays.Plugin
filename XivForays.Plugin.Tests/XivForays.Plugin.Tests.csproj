@@ -30,6 +30,7 @@
         <Content Include="BozjaDefeatReplay.txt" CopyToOutputDirectory="PreserveNewest" />
         <Compile Include="..\XivForays.Plugin\Core\*.cs" Link="Plugin\Core\%(Filename)%(Extension)" />
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
+        <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\loot-gap.json" LogicalName="loot-gap.json" />
         <Compile Include="..\XivForays.Plugin\Services\CoverageHttp.cs" Link="Plugin\Services\CoverageHttp.cs" />
         <Compile Include="..\XivForays.Plugin\Services\DropRollsFolder.cs" Link="Plugin\Services\DropRollsFolder.cs" Condition="'$(RouteOnMap)' == 'true'" />
         <Compile Include="..\XivForays.Plugin\Services\GameLinesReader.cs" Link="Plugin\Services\GameLinesReader.cs" Condition="$(DefineConstants.Contains('HAS_LUMINA'))" />

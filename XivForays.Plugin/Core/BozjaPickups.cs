@@ -570,9 +570,9 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             return clean;
         var table = record.LinkRule == LinkRule.V4 ? RuledTable(death.Base, item, record.ActiveRelicQuests) :
             DropTable.Embedded.Check(death.Base, item, record.ActiveRelicQuests);
-        // The drop rule links against the list only straight behind the death. The record says so with linkTable 3.
+        // The drop rule links against the list only at once behind the death. The record says so with linkTable 3.
         if (table == LinkRule.TableVerdict.Disagrees &&
-                (record.LinkRule != LinkRule.V4 || tick - death.TickUs > DropRule.DirectUs) ||
+                (record.LinkRule != LinkRule.V4 || tick - death.TickUs > DropRule.AtOnceUs) ||
             record.LinkTable != (byte)table)
             return clean;
         return Linked(clean, track, death.Seq, table, death.Kind, tick - death.TickUs) with
@@ -836,7 +836,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             pickup.Defeat = null;
             emit(BozjaDefeats.ByPickup(pending, seq, ordered.TickUs, ordered.Killer, paired.Recipient, paired.Item,
                 reserveDeath, record.ActiveRelicQuests,
-                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.DirectUs));
+                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.AtOnceUs));
         }
         if (ruled)
             return Ruled(result, row, paired, died);
