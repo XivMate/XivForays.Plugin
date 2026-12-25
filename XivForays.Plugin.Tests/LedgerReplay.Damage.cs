@@ -68,7 +68,7 @@ internal static partial class LedgerReplay
                     {
                         var parts = effect.Split(':');
                         if (parts.Length < 2 || !byte.TryParse(parts[0], out var type) || !uint.TryParse(parts[1], out var amount) ||
-                            type is not (3 or 4 or 5)) continue;
+                            type is not (3 or 5)) continue;
                         accumulator.Hit(id, side, amount, hp, false);
                     }
                 }

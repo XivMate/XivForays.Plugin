@@ -416,7 +416,7 @@ public sealed class UnsentQueueTests(ITestOutputHelper output)
             client.Add(i);
         client.Run(30);
         Assert.Equal([1u, 2u, 3u, 4u, 6u, 7u, 8u, 9u, 10u], server.Ids);
-        Assert.Equal((1, 0, 0L), (client.Queue.Status.RefusedRecords, client.Queue.Status.Records, client.Queue.Status.Bytes));
+        Assert.Equal((0, 1, 0, 0L), (client.Queue.Status.RefusedRecords, client.Queue.Status.TooLargeRecords, client.Queue.Status.Records, client.Queue.Status.Bytes));
     }
 
     // ---- consent ----

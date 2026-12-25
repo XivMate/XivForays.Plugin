@@ -83,7 +83,7 @@ internal static class DamageRecords
             FightMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), FightHpFirst = DamageTotals.Clamp(t.HpFirst),
             FightHealed = DamageTotals.Clamp(t.Healed), FightMissing = DamageTotals.Clamp(t.Missing), FightOthers = t.Others,
             FightSeen = t.FromStart ? (byte)1 : (byte)2, FightRoster = t.Party,
-            FightHits = t.Hits, FightHitsCut = t.HitsCut == 0 ? null : t.HitsCut, FightEndMs = t.EndMs,
+            FightHits = t.Hits, FightHitsCut = t.HitsCut == 0 ? null : t.HitsCut, FightEndMs = t.EndMs, FightAgainMs = t.AgainMs,
             FightHeals = t.Heals.Length == 0 ? null : t.Heals, FightHealsCut = t.HealsCut == 0 ? null : t.HealsCut
         };
     }
@@ -91,8 +91,13 @@ internal static class DamageRecords
     /// <summary>The measured time between the kill and its loot, whatever limit the link rule has. Also where the link stayed open.</summary>
     public static Observation Gap(Observation loot, PacketLedger ledger) =>
         loot is { Kind: ObservationKind.Loot, PktTickUs: { } tick } && (loot.PktOwnerSeq ?? loot.PktOrderDeathSeq) is { } seq &&
-        (ledger.DeathOf(seq)?.TickUs ?? (loot.FieldLootDeath is { } held && held.Seq == seq ? held.TickUs : null)) is { } died && tick >= died
+        (ledger.DeathOf(seq)?.TickUs ?? (loot.FieldLootDeath is { } held && held.Seq == seq ? held.TickUs : Listed(loot, seq))) is { } died && tick >= died
             ? loot with { PktGapMs = Math.Round((tick - died) / 1000d, 3) } : loot;
+
+    // The kill's time on the record itself, for when the journal was cleared before the record left.
+    private static long? Listed(Observation loot, long seq) =>
+        loot is { PktCandidates: { } kills, PktCandidateTicksUs: { } ticks } && Array.IndexOf(kills, seq) is >= 0 and var place && place < ticks.Length
+            ? ticks[place] : null;
 
     private static bool? OutsiderTouched(Observation record, DamageTotals? totals, byte why)
     {

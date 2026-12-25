@@ -49,7 +49,8 @@ A request already on its way cannot be recalled.
   no names, no ids, never who.
 - **The single hits of that fight:** for each hit the time since the first one, the amount, the side (you, party, alliance, other player, NPC, unknown),
   whether it was an attack, over time, reflected or by a pet, and a number that tells the attackers of this one enemy apart (1, 2, 3 in the order they
-  came). The numbers start again with every enemy, so nobody can be followed from one to the next. 600 hits per enemy at most. Healing of the enemy is listed the same way.
+  came). The numbers start again with every enemy, so nobody can be followed from one to the next. 600 hits per enemy at most. Healing of the enemy is listed the same way,
+  60 heals at most. When the enemy gave up in between and was whole again, the time of that too.
 - **Your own position at each enemy death near you.**
 - **The time between a kill and its reward**, in milliseconds, on your pickups.
 - **More on the damage of a defeat:** its damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.

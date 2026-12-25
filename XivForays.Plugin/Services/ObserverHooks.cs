@@ -175,10 +175,7 @@ internal sealed unsafe class ObserverHooks : IDisposable
                 for (var j = 0; j < effectsPerTarget; j++)
                 {
                     var effect = group[j];
-                    var amount = effect.Type is 3 or 4 or 5
-                        ? DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4) : effect.Value;
-                    values[i * effectsPerTarget + j] = (effect.Param4 & 0x80) != 0 && effect.Type is 3 or 4 or 5
-                        ? new ObserverEffect(0, 0) : new ObserverEffect(effect.Type, amount);
+                    values[i * effectsPerTarget + j] = ObserverEffect.Read(effect.Type, effect.Value, effect.Param3, effect.Param4);
                 }
             }
             output.Enqueue(ObserverLine.Action(entry, source, header->ActionId, count, header->GlobalSequence,

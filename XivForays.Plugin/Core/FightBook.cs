@@ -22,16 +22,34 @@ internal sealed record FightTotals(long[] Damage, long[] Back, long[] Ticks, uin
     public int HealsCut { get; init; }
     /// <summary>From the first hit to the death message.</summary>
     public int EndMs { get; init; }
+    /// <summary>When it was whole again after giving up, from the first hit: the sums hold only what came later, the lists everything.</summary>
+    public int? AgainMs { get; init; }
+    /// <summary>The part of a last blow that was more than the health left.</summary>
+    public long Over { get; init; }
 
     /// <summary>Health the enemy lost while being watched that no damage we read explains.</summary>
     public long Missing
     {
         get
         {
-            var left = HpFirst + Healed;
+            var left = HpFirst + Healed + Over;
             foreach (var amount in Damage) left -= amount;
             return Math.Max(0, left);
         }
+    }
+}
+
+/// <summary>One action's effects on one target: what hurts or heals the target, and what comes back to the one who acted.</summary>
+internal struct EffectSums
+{
+    public uint Hurt, Healed, BackHurt, BackHealed;
+
+    public void Add(byte type, ushort value, byte param3, byte param4)
+    {
+        var hurt = FightBook.Amount(type, value, param3, param4);
+        var healed = FightBook.Healing(type, value, param3, param4);
+        if (FightBook.ComesBack(param4)) { BackHurt += hurt; BackHealed += healed; }
+        else { Hurt += hurt; Healed += healed; }
     }
 }
 
@@ -48,15 +66,18 @@ internal sealed class FightBook(int capacity = 256)
     internal const int PetHow = 3, HealHow = 6, RiseHow = 7;
     /// <summary>The control message of one damage-over-time tick: status, amount, source.</summary>
     internal const uint TickCategory = 1541;
+    /// <summary>So long after the last damage a whole enemy without a target has given up. A hit just before may not show in its health yet.</summary>
+    internal const long QuietUs = 3_000_000;
 
     private struct Entry
     {
         public uint Entity, BaseId, MaxHp, HpFirst, Hp;
         public ulong Address;
-        public long Order, Healed;
-        public bool FromStart, Dead, PartyUnread;
+        public long Order, Healed, Over;
+        public bool FromStart, Dead, PartyUnread, Below, Again;
         public int PartyVersion, Others, Hits, HitsCut, Heals, HealsCut, People;
-        public long FirstUs;
+        public long FirstUs, LastUs;
+        public int AgainMs;
     }
 
     private readonly Entry[] entries = new Entry[capacity > 0 ? capacity : throw new ArgumentOutOfRangeException(nameof(capacity))];
@@ -123,6 +144,9 @@ internal sealed class FightBook(int capacity = 256)
         Observe(entity, address, baseId, hp, atUs);
         var index = Slot(entity, address, baseId, hp, maxHp, partyVersion, atUs);
         ref var entry = ref entries[index];
+        if (entry.Again) { entry.Again = false; entry.PartyVersion = partyVersion; }
+        entry.LastUs = atUs;
+        if (amount > hp) entry.Over += amount - hp;
         Note(hits, MaxHits, index, ref entry.Hits, ref entry.HitsCut, Ms(entry.FirstUs, atUs),
             Who(Person(index, root), side, (int)blow + (pet ? PetHow : 0)), amount);
         if (maxHp != 0 && maxHp != entry.MaxHp) { entry.MaxHp = maxHp; entry.FromStart = false; }
@@ -135,10 +159,13 @@ internal sealed class FightBook(int capacity = 256)
         known[entry.Others++] = root;
     }
 
-    /// <summary>A heal on an enemy that was hit before, as the game reports it. What it gave shows as a rise of health.</summary>
-    public void Heal(uint entity, ulong address, uint baseId, uint hp, FightSide side, uint root, uint amount, uint sequence, long atUs)
+    /// <summary>
+    /// A heal on an enemy that was hit before, as the game reports it. What it gave shows as a rise of health. <paramref name="from"/>:
+    /// whom the enemy drained, one attack can drain several.
+    /// </summary>
+    public void Heal(uint entity, ulong address, uint baseId, uint hp, FightSide side, uint root, uint amount, uint sequence, long atUs, uint from = 0)
     {
-        if (amount == 0 || !indices.ContainsKey(entity) || Repeated(sequence, entity, uint.MaxValue)) return;
+        if (amount == 0 || !indices.ContainsKey(entity) || Repeated(sequence, entity, ~from)) return;
         Observe(entity, address, baseId, hp, atUs);
         if (!indices.TryGetValue(entity, out var index)) return;
         ref var entry = ref entries[index];
@@ -185,10 +212,39 @@ internal sealed class FightBook(int capacity = 256)
         if (hp > entry.Hp)
         {
             entry.Healed += hp - entry.Hp;
+            entry.Over = 0;
             Note(heals, MaxHeals, index, ref entry.Heals, ref entry.HealsCut, Ms(entry.FirstUs, atUs), Who(0, FightSide.Unknown, RiseHow), hp - entry.Hp);
         }
+        else if (hp > 0 && hp < entry.Hp) entry.Over = 0; // That blow was not the last.
         entry.Hp = hp;
         entry.Dead = hp == 0;
+        entry.Below |= hp > 0 && hp < entry.MaxHp;
+    }
+
+    /// <summary>
+    /// The enemy gave up: it was hurt, is whole again, has no target and nobody hurt it for a while. Its earlier attackers have no part in
+    /// a later death, so the sums start again. The single hits stay listed. True once for each time.
+    /// </summary>
+    public bool GaveUp(uint entity, uint maxHp, bool hasTarget, long atUs)
+    {
+        if (!indices.TryGetValue(entity, out var index)) return false;
+        ref var entry = ref entries[index];
+        if (!entry.Below || hasTarget || maxHp == 0 || entry.Hp != maxHp || atUs - entry.LastUs < QuietUs) return false;
+        entry.MaxHp = entry.HpFirst = maxHp;
+        entry.FromStart = entry.Again = true;
+        entry.Below = entry.PartyUnread = false;
+        entry.Healed = entry.Over = entry.Others = 0;
+        entry.AgainMs = Ms(entry.FirstUs, atUs);
+        Array.Clear(sums, index * 3 * Sides, 3 * Sides);
+        Array.Clear(others, index * MaxOthers, MaxOthers);
+        return true;
+    }
+
+    /// <summary>The party could not be read whole while these fights went on.</summary>
+    public void PartyUnread()
+    {
+        for (var i = 0; i < entries.Length; i++)
+            if (entries[i].Entity != 0 && !entries[i].Again) entries[i].PartyUnread = true;
     }
 
     /// <summary>Closes the fight of a dead enemy. Null when no damage on it was seen.</summary>
@@ -205,12 +261,12 @@ internal sealed class FightBook(int capacity = 256)
             ticks[side] = sums[(index * 3 + (int)FightBlow.Tick) * Sides + side];
             damage[side] = sums[(index * 3 + (int)FightBlow.Hit) * Sides + side] + back[side] + ticks[side];
         }
-        var party = entry.PartyUnread || !partyRead ? (byte)0 : entry.PartyVersion != partyVersion ? (byte)2 : (byte)1;
+        var party = entry.PartyUnread || !partyRead ? (byte)0 : entry.PartyVersion != partyVersion && !entry.Again ? (byte)2 : (byte)1;
         var totals = new FightTotals(damage, back, ticks, entry.MaxHp, entry.HpFirst, entry.Healed, entry.Others, entry.FromStart, party)
         {
             Hits = hits.AsSpan(index * MaxHits * 3, entry.Hits * 3).ToArray(), HitsCut = entry.HitsCut,
             Heals = heals.AsSpan(index * MaxHeals * 3, entry.Heals * 3).ToArray(), HealsCut = entry.HealsCut,
-            EndMs = Ms(entry.FirstUs, atUs)
+            EndMs = Ms(entry.FirstUs, atUs), AgainMs = entry.AgainMs == 0 ? null : entry.AgainMs, Over = entry.Over
         };
         Drop(entity);
         return totals;
@@ -239,7 +295,8 @@ internal sealed class FightBook(int capacity = 256)
         if (entries[index].Entity != 0) Drop(entries[index].Entity);
         indices.Add(entity, index);
         entries[index] = new Entry { Entity = entity, Address = address, BaseId = baseId, MaxHp = maxHp, HpFirst = hp, Hp = hp,
-            FromStart = maxHp > 0 && hp == maxHp, PartyVersion = partyVersion, Order = ++order, FirstUs = atUs };
+            FromStart = maxHp > 0 && hp == maxHp, PartyVersion = partyVersion, Order = ++order,
+            FirstUs = atUs, LastUs = atUs, Below = hp < maxHp };
         return index;
     }
 
@@ -285,10 +342,21 @@ internal sealed class FightParty
     public bool Same(ReadOnlySpan<uint> members)
     {
         if (members.Length != count) return false;
+        // Several members in other zones all have no id, so each has to be there as often as before.
         foreach (var member in members)
-            if (!Ids.Contains(member)) return false;
+            if (Times(Ids, member) != Times(members, member)) return false;
         return true;
     }
+
+    private static int Times(ReadOnlySpan<uint> list, uint id)
+    {
+        var times = 0;
+        foreach (var one in list) if (one == id) times++;
+        return times;
+    }
+
+    /// <summary>Read the party again: every second, and at once when somebody came or went.</summary>
+    public static bool Due(long now, long next, int size, int known) => now >= next || size != known;
 
     public void Set(ReadOnlySpan<uint> members, bool read)
     {

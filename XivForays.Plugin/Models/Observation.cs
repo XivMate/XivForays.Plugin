@@ -656,6 +656,9 @@ internal sealed record Observation
     public int? FightHealsCut { get; init; }
     /// <summary>Kind 36: ms from the first hit to the death message.</summary>
     public int? FightEndMs { get; init; }
+    /// <summary>Kind 36: ms from the first hit to when the enemy, having given up, was whole again. The sums hold only what came later.
+    /// fightHits and fightHeals keep the earlier ones too. Absent: it never gave up.</summary>
+    public int? FightAgainMs { get; init; }
     /// <summary>Kind 9: milliseconds from the death message to the award message, for the kill in pktOwnerSeq, else in pktOrderDeathSeq.</summary>
     public double? PktGapMs { get; init; }
 

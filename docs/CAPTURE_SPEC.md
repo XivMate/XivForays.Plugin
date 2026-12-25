@@ -100,6 +100,12 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 86. An enemy that gives up and is whole again starts a new fight, in the sums of the death record, in the `dmg` fields and in `hitProof`:
+who hit it only before that has no part in a later death. So it can leave a pickup open that 85 would have linked by an earlier attempt; every other link stays. `fightAgainMs` says when.
+`fightMissing` no longer hides behind a last blow that was bigger than the health left. `fightRoster` is 0 whenever the party could not be read during the fight,
+and notices a member who leaves while others are in another zone. A member who joins counts as party at once, not after up to a second. A drain by the enemy's own attack is in
+`fightHeals`. `recordsLost` counts a record that is too large as too large, not as refused. `pktGapMs` stays on an open pickup when the journal was cleared. No hook is new.
+
 Capture revision 85. The death record (kind 36) also has [every single hit](#the-single-hits), healing apart, and the player's own place
 (`playerX`, `playerY`, `playerZ`). Kind 14 has `partyKey`, `partyTotal` (1 solo) and `serverOffsetMs` every 30 seconds, and `recordsLost`: records the plugin had
 to drop since it was started, `[memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the
@@ -863,8 +869,9 @@ other summons count for their owner.
 | `fightBack` | The part of `fightDamage` that came back: the enemy's own attack hurt the enemy (Reflect, thorns, counters). It belongs to the one the attack was meant for. Absent: none |
 | `fightTicks` | The part of `fightDamage` that was damage over time, for the one the game names as its maker. Absent: none |
 | `fightMaxHp`, `fightHpFirst` | Full health, and health right before the first damage we saw |
-| `fightHealed` | Health it got back since then, summed over every rise seen |
-| `fightMissing` | Health it lost since then that no damage explains: a fall, or a hit the game did not report to this PC. Nobody's |
+| `fightHealed` | Health it got back since then, summed over every rise seen. From 86 without what it got back by giving up |
+| `fightMissing` | Health it lost since then that no damage explains: a fall, or a hit the game did not report to this PC. Nobody's. Up to revision 85 it was too low by what the last blow was too big |
+| `fightAgainMs` | From 86: the enemy gave up, and was whole again this many ms after the first hit in `fightHits`. The fields above and `fightOthers` hold only what came later. Absent: it never gave up |
 | `fightOthers` | Different players outside the party who damaged it, 48 at most |
 | `fightSeen` | 1 seen from full health, 2 first seen later, 0 no damage seen (then no other fight field). Absent: hits were not being read |
 | `fightRoster` | 1 the party list was whole and stayed the same, 2 somebody came or went during the fight, 0 it could not be read whole |
@@ -876,7 +883,9 @@ other summons count for their owner.
 - An alliance member is told apart only while loaded and marked as such by the game. Else they are "other".
 - The `dmg` fields keep their meaning (attacks only) and leave out parried hits. Up to revision 84 they also counted the rare heal on an enemy as
   damage, and `hitProof` 2 could come from an enemy that drained health. The fight fields never did.
-- The numbers decide no link.
+- **Given up** means: it was below full health, is full again, has no target, and nobody hurt it for 3 seconds. In doubt (a target, a hit just before) the fight goes on.
+  In 14 ACT logs of December (18,168 deaths) that ended the proof "we hit it" on 4 enemies. Two of them our side killed, which is proof by itself; the other two were a stranger's kill of a fresh enemy.
+- The fight fields decide no link.
 
 ### The single hits
 
@@ -886,15 +895,16 @@ Kind 36, from revision 85. Every hit behind the sums, so that a rule about damag
 | --- | --- |
 | `fightHits` | One flat list, three numbers a hit, in order: milliseconds since the first hit, who and how, amount |
 | `fightHitsCut` | Hits after the last one listed: 600 are kept. The sums in `fightDamage`, `fightBack` and `fightTicks` hold them all. Absent: none |
-| `fightHeals`, `fightHealsCut` | Healing in the same form, 60 are kept. `fightHealed` is the whole sum of the rises. Absent: none |
+| `fightHeals`, `fightHealsCut` | Healing in the same form, 60 are kept. `fightHealed` is the whole sum of the rises (since `fightAgainMs`). Absent: none |
 | `fightEndMs` | Milliseconds from the first hit to the death message. The first hit was at `captureTickUs` / 1000 - `fightEndMs` |
 
+- With `fightAgainMs` the lists also hold the hits and heals before the enemy gave up: those with a smaller time. The sums don't.
 - Who and how is attacker * 100 + side * 10 + how. 231 is attacker 2, another player, came back.
 - **Attacker:** 1, 2, 3 in the order they came, for this one enemy only. The same number on another enemy is somebody else. A pet has its owner's number. 0:
   nobody named, or more than 100 attackers. Never an id.
 - **Side:** the place in `fightDamage`: 0 own, 1 party, 2 alliance, 3 other players, 4 NPCs, 5 unknown. It is the side at the moment of the hit.
 - **How:** 0 attack, 1 came back (Reflect, thorns), 2 over time, 3 to 5 the same three by a pet or chocobo. In `fightHeals` 6 is a heal the game
-  reported, with its maker, and 7 a rise of the enemy's health. One heal can be there as both, so never add 6 and 7.
+  reported, with its maker (the enemy itself when it drained somebody, from 86), and 7 a rise of the enemy's health. One heal can be there as both, so never add 6 and 7.
 - Several effects of one action on one enemy are one hit. An action without damage (a miss, a debuff) is no hit.
 - Memory: 2 MB, taken once when the plugin starts. Adding a hit allocates nothing.
 
@@ -1124,7 +1134,7 @@ The treasure spawn hook was removed: it recorded zero calls in field use and no 
 Each line is `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id> key=value ...`. Sort by `seq` to recover entry order, including nested callbacks that publish after the original returns. `tick` is monotonic and `wall` is UTC. Neither is packet time.
 
 - `ac` retains the category, eight raw arguments and target from the shared hook for local diagnostics.
-- `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage types 3, 4 and 5 expand the high amount byte; source-applied damage is represented as `0:0` so replay does not charge it to the listed target. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
+- `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage (3, 5, 6) and heals (4) have their whole amount. What comes back to the one who acted (Reflect, thorns, a drain) has 128 added to its type, `131:500`, so replay does not charge it to the listed target. Up to revision 85 it was `0:0`, and a heal was `4:0` in 85. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
 - `inv` and `invu` check main bags 0 to 3 before both reads. They log context, slot, item, quantity, flags, condition, bond or collectability, glamour, materia, grades and stains, omitting the routing target and crafter account identifier. Quantity is the reported slot quantity.
 - `npc` logs numeric NPC spawn fields. There is no active treasure spawn hook. `evp` logs event and scene fields with up to 32 numeric scene parameters. Capped lists report `trunc=1`.
 - `pkt` stays off while the installed packet binding lacks a verified header exposing opcode, size and sequence.
