@@ -11,6 +11,12 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal sealed class OccultRewards
 {
+    /// <summary>
+    /// The game names one engagement as the player's own (Bozja and the Occult Crescent keep it in the same place). It counts while
+    /// that one is being fought: registering for it is not taking part.
+    /// </summary>
+    public static bool TookPart(byte state, uint own, uint id) => state == 3 && id != 0 && own == id;
+
     public const long SpanMs = PacketLootRecords.FateSpanUs / 1000;
     /// <summary>
     /// An engagement's end is read from memory about once a second, so it can be seen well before or after its payout.

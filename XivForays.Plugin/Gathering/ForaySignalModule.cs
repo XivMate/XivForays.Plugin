@@ -1717,8 +1717,7 @@ internal sealed partial class ForaySignalModule(
                 Radius = marker.Radius > 0 ? marker.Radius : null
             };
             current[id] = sample;
-            if (ForayZones.IsOccultCrescent(context.TerritoryId) && encounter.State == DynamicEventState.Battle &&
-                container->CurrentEventId == id)
+            if (OccultRewards.TookPart((byte)encounter.State, container->CurrentEventId, id))
                 joinedEncounters.Add(id);
             if (!encounters.TryGetValue(id, out var previous) || previous.State != sample.State ||
                 previous.Progress != sample.Progress || previous.StartedAt != sample.StartedAt ||

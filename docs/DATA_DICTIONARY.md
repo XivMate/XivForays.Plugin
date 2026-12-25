@@ -233,7 +233,7 @@ State, place and time of an engagement.
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** `secondsLeft` `joinedEncounter` `activeRelicQuests`
 - **Known faults:** None known.
-- **Use:** Start, end, and whether you took part.
+- **Use:** Start, end, and whether you took part (`joinedEncounter`; in Bozja and Zadnor from 87, not seen in the game there yet). Absent is "not known".
 
 ### 13 SelfDefeat: A kill the game told you about
 

@@ -631,7 +631,8 @@ Untested in game: the South Horn records up to 22 Dec 2026 hold no coffer notice
   started in one of the two in all 37 logged hunts. Before, North Horn hunts were never linked. Notice 10996 (carrot bunny) and Eureka notices are never linked.
 - **Carrots.** Event object 2010139 is treasure kind 4. The game names it only "destination"; the id comes from the
   third-party BOCCHI plugin and its model path is in the Occult Crescent asset folder.
-- **Joined engagements (`joinedEncounter`, kind 12).** True on the end record of a South or North Horn critical
+- **Joined engagements (`joinedEncounter`, kind 12).** From capture revision 87 also in the Southern Front and Zadnor, from the
+  same field of the game, but not seen there yet: a payout without the mark says so. True on the end record of a South or North Horn critical
   engagement when the game named it as the player's own event while it was being fought. Absent otherwise.
 - **Listed quests (`activeRelicQuests`).** On Occult Crescent item receipts (kind 9), FATE rewards (kind 24) and
   joined engagement ends, the open quests from the list below. Empty when none is open, absent when the journal is

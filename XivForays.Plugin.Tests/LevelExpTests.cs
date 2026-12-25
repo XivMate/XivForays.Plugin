@@ -211,6 +211,15 @@ public sealed class LevelExpTests
     public void TheCapIsTheHighestLevelOfTheAccount(int level, int highest, long sinceExp, bool cap) =>
         Assert.Equal(cap, LogNotices.AtLevelCap(level, highest, sinceExp));
 
+    [Theory]
+    [InlineData(3, 12u, 12u, true)]
+    [InlineData(1, 12u, 12u, false)] // registered, not begun
+    [InlineData(3, 11u, 12u, false)]
+    [InlineData(3, 0u, 12u, false)]
+    [InlineData(3, 0u, 0u, false)]
+    public void TakingPartIsTheOwnEngagementWhileItIsFought(byte state, uint own, uint id, bool took) =>
+        Assert.Equal(took, OccultRewards.TookPart(state, own, id));
+
     [Fact]
     public void TheNewFieldIsAbsentFromEveryRecordThatDoesNotSayIt()
     {

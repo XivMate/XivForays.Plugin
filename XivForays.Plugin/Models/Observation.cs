@@ -150,7 +150,7 @@ internal sealed record Observation
     public uint? PotFateId { get; init; }
     /// <summary>Kinds 29 and 30: true after the pot offered a second coffer (notice 10994) in the same hunt.</summary>
     public bool? PotContinuation { get; init; }
-    /// <summary>Kind 12 end record in the Occult Crescent: true when the game named this engagement as the player's own
+    /// <summary>Kind 12 end record in the Occult Crescent, from capture revision 87 also in Bozja and Zadnor: true when the game named this engagement as the player's own
     /// while it was being fought.</summary>
     public bool? JoinedEncounter { get; init; }
     public uint? QuestId { get; init; }
