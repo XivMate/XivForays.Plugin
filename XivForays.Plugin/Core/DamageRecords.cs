@@ -82,7 +82,9 @@ internal static class DamageRecords
             FightShares = t.MaxHp == 0 ? null : Array.ConvertAll(t.Damage, v => Math.Round((double)v / t.MaxHp, 3)),
             FightMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), FightHpFirst = DamageTotals.Clamp(t.HpFirst),
             FightHealed = DamageTotals.Clamp(t.Healed), FightMissing = DamageTotals.Clamp(t.Missing), FightOthers = t.Others,
-            FightSeen = t.FromStart ? (byte)1 : (byte)2, FightRoster = t.Party
+            FightSeen = t.FromStart ? (byte)1 : (byte)2, FightRoster = t.Party,
+            FightHits = t.Hits, FightHitsCut = t.HitsCut == 0 ? null : t.HitsCut, FightEndMs = t.EndMs,
+            FightHeals = t.Heals.Length == 0 ? null : t.Heals, FightHealsCut = t.HealsCut == 0 ? null : t.HealsCut
         };
     }
 

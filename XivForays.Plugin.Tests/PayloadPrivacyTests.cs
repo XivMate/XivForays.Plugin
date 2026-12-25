@@ -22,7 +22,7 @@ public partial class PayloadPrivacyTests
         Assert.All(wire.EnumerateObject().Where(p => p.Name != "visitId"),
             property => Assert.Equal(JsonValueKind.Number, property.Value.ValueKind));
         Assert.Equal(Names("kind visitId territoryId mapId observedAtMs captureSession captureSeq captureTickUs " +
-            "gameId pktSeq pktTickUs deathPacketDefeatBy deathDistance").Order(), Paths(wire).Order());
+            "gameId pktSeq pktTickUs deathPacketDefeatBy deathDistance playerX playerY playerZ").Order(), Paths(wire).Order());
     }
 
     [Fact]

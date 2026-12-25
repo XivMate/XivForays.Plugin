@@ -19,7 +19,10 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 84;
+    public const int CaptureRevision = 85;
+    // 85: the death record also has every single hit (fightHits: ms, attacker number for this fight only, side, how, amount), healing apart,
+    //     and the own place. Kind 14 has the party's number and size and how many records the plugin had to drop. The dmg fields and
+    //     hitProof no longer take a heal on an enemy for damage.
     // 84: every enemy death in every ticked zone (kind 36) says how the whole fight went: damage by side, with what came back to the
     //     enemy (Reflect, thorns) and what ticked, its health at first sight and healing. Loot (kind 9) keeps its gap in pktGapMs. No link changes.
     // 81: Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it, if no other death could have paid it

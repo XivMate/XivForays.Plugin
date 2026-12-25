@@ -98,6 +98,18 @@ internal sealed class ObservationService(
         }
     }
 
+    /// <summary>Records dropped since the plugin was started, by cause (Observation.RecordsLost).</summary>
+    internal int[] Lost()
+    {
+        lock (gate)
+        {
+            var kept = queue.Status;
+            static int Of(long n) => (int)Math.Min(n, int.MaxValue);
+            return [Of(batcher.DroppedQueueFull + kept.LostFull), batcher.DroppedBulkFull, Of(batcher.DroppedRefused + kept.RefusedRecords),
+                batcher.DroppedTooLarge, batcher.DroppedInvalid, batcher.DroppedDeathLimit];
+        }
+    }
+
     internal void RefreshConsent()
     {
         lock (gate)

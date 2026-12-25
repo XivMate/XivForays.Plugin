@@ -170,13 +170,14 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                     obj->OwnerId is not (0 or 0xE0000000)) damage.Drop(entity);
                 else damage.Observe(entity, (ulong)obj, obj->BaseId, ((BattleChara*)obj)->Health);
             }
+            var at = fights.Count > 0 ? CaptureKey.TickUs() : 0;
             for (var i = 0; i < fights.Capacity && fights.Count > 0; i++)
             {
                 var entity = fights.EntityAt(i);
                 if (entity == 0) continue;
                 var obj = Enemy(entity);
                 if (obj == null) fights.Drop(entity);
-                else fights.Observe(entity, (ulong)obj, obj->BaseId, obj->Health);
+                else fights.Observe(entity, (ulong)obj, obj->BaseId, obj->Health, at);
             }
         }
         catch (Exception) { Fault(); }
@@ -250,7 +251,14 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         if (amount == 0) return;
         var side = FightBook.Side(by, player, fightParty.Ids, fightParty.Read, new NativeWorld(), out var root);
         fights.Add(enemy->EntityId, (ulong)enemy, enemy->BaseId, enemy->Health, enemy->MaxHealth, side, root, blow, amount,
-            fightParty.Version, fightParty.Read, sequence, from);
+            fightParty.Version, fightParty.Read, sequence, from, CaptureKey.TickUs(), root != by && root >> 28 == 1);
+    }
+
+    private void Heal(BattleChara* enemy, uint by, uint amount, uint sequence)
+    {
+        if (amount == 0) return;
+        var side = FightBook.Side(by, player, fightParty.Ids, fightParty.Read, new NativeWorld(), out var root);
+        fights.Heal(enemy->EntityId, (ulong)enemy, enemy->BaseId, enemy->Health, side, root, amount, sequence, CaptureKey.TickUs());
     }
 
     /// <summary>One tick of damage over time on an enemy, from the control messages that are read anyway.</summary>
@@ -278,7 +286,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         var read = Members(members, out var size);
         // Somebody came or went since the last look, up to a second ago.
         var version = fightParty.Same(members[..size]) ? fightParty.Version : fightParty.Version + 1;
-        fightDeaths[nextFight] = (seq, fights.Close(entity, (ulong)obj, obj == null ? 0 : obj->BaseId, version, read));
+        fightDeaths[nextFight] = (seq, fights.Close(entity, (ulong)obj, obj == null ? 0 : obj->BaseId, version, read, CaptureKey.TickUs()));
         nextFight = (nextFight + 1) % fightDeaths.Length;
     }
 
@@ -353,15 +361,17 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                     damage.Observe(obj->EntityId, (ulong)obj, obj->BaseId, enemy->Health);
                     var first = enemy->MaxHealth > 0 && enemy->Health == enemy->MaxHealth;
                     var group = effects[i].Effects;
-                    uint amount = 0, hurt = 0;
+                    uint amount = 0, hurt = 0, healed = 0;
                     foreach (ref var effect in group)
                     {
                         // Effects applied to the source (retaliation) are not damage to this target.
                         if ((effect.Param4 & 0x80) != 0) continue;
                         amount += DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
                         hurt += FightBook.Amount(effect.Type, effect.Value, effect.Param3, effect.Param4);
+                        healed += FightBook.Healing(effect.Type, effect.Value, effect.Param3, effect.Param4);
                     }
                     Blow(enemy, source, FightBlow.Hit, hurt, header->GlobalSequence, 0);
+                    Heal(enemy, source, healed, header->GlobalSequence);
                     damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first, header->GlobalSequence,
                         (ulong)obj, obj->BaseId, touchSide);
                 }

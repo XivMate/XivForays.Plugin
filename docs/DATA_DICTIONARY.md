@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 84.**
+**Up to date with capture revision 85.**
 
 ## Rules for every kind
 
@@ -18,7 +18,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 - Not collected, by decision: rewards to other players, and bag changes other than an opened lockbox and an appraised fragment.
 - Party size, jobs, levels and sync are facts about the party. No record says who somebody is.
 
-## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72)
+## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72, and 14 from 85)
 
 In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 
@@ -249,11 +249,11 @@ Your kill, a party member's or another player's, as a category only.
 
 Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused. From revision 74 `awards` counts as recorded only the pickups that an award message came for (a coffer's item can come without one), so equal numbers mean that no award was lost.
 
-- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
+- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67, `recordsLost`, `partyKey`, `partyTotal` and `serverOffsetMs` 85
 - **Shared fields:** Basis, Zone
-- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
+- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs` `recordsLost` `partyKey` `partyTotal` `serverOffsetMs`
 - **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you. The counts can start again within a visit. None is sent when the plugin closes.
-- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server.
+- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server. What the plugin itself had to drop is in `recordsLost`, counted since it was started: memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the limit of a visit.
 
 ### 15 EnemySpawnPose: How an enemy stands
 
@@ -470,11 +470,11 @@ Began or ended.
 
 Every enemy death near you, whoever made it, as a category.
 
-- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only), the fight fields 84 (every ticked zone)
+- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only), the fight fields 84 (every ticked zone), the single hits and the own place 85
 - **Shared fields:** Basis, Zone
-- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy` `fightDamage` `fightShares` `fightBack` `fightTicks` `fightMaxHp` `fightHpFirst` `fightHealed` `fightMissing` `fightOthers` `fightSeen` `fightRoster`
-- **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
-- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it. For who did how much use the fight fields: the `dmg` fields count attacks only, not what an enemy got back from Reflect and not damage over time. `fightRoster` 1 and `fightSeen` 1 with `fightMissing` near 0 is a fight known whole.
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy` `fightDamage` `fightShares` `fightBack` `fightTicks` `fightMaxHp` `fightHpFirst` `fightHealed` `fightMissing` `fightOthers` `fightSeen` `fightRoster` `fightHits` `fightHitsCut` `fightHeals` `fightHealsCut` `fightEndMs` `playerX` `playerY` `playerZ`
+- **Known faults:** Up to 84 a heal on an enemy counted as damage in the `dmg` fields. Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
+- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it. For who did how much use the fight fields: the `dmg` fields count attacks only, not what an enemy got back from Reflect and not damage over time. `fightRoster` 1 and `fightSeen` 1 with `fightMissing` near 0 is a fight known whole. `fightHits` holds each hit as three numbers (ms since the first, attacker * 100 + side * 10 + how, amount): use it when a sum has the wrong rule in it, for example with or without reflected damage. With `fightHitsCut` the list is not whole and only the sums are. Attacker numbers hold within one record.
 
 ### 37 GameFact: What the game said
 

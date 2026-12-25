@@ -61,7 +61,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
             ObservationKind.SelfDefeat => Recorder + Enemy + Notice + Burst + Packet + "stateConfidence stateAgeMs form enemyMatch enemyCandidates defeatBy " +
                 "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty",
-            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs",
+            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs partyKey partyTotal serverOffsetMs recordsLost[]",
             ObservationKind.EnemySpawnPose => Model + "fateId " + Under("pose", Pose),
             ObservationKind.EnemyFormChange => Model + "beforeTrackId " +
                 Under("formChange", "poseVersion captureRevision changed beforeAgeMs changeMs drawHeightDelta drawOffsetDelta afterSettled") +
@@ -105,7 +105,8 @@ public partial class PayloadPrivacyTests
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
             ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId " +
                 "dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy " +
-                "fightDamage[] fightShares[] fightBack[] fightTicks[] fightMaxHp fightHpFirst fightHealed fightMissing fightOthers fightSeen fightRoster",
+                "fightDamage[] fightShares[] fightBack[] fightTicks[] fightMaxHp fightHpFirst fightHealed fightMissing fightOthers fightSeen fightRoster " +
+                "fightHits[] fightHitsCut fightHeals[] fightHealsCut fightEndMs playerX playerY playerZ",
             ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs payFront[] payouts[][] payBehind[] serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
             _ => throw new InvalidOperationException("Unreviewed kind")

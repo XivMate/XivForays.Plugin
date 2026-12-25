@@ -432,6 +432,12 @@ internal sealed record Observation
     /// </summary>
     public int[]? Appraisals { get; init; }
 
+    /// <summary>
+    /// Kind 14: records the plugin had to drop since it was started: [memory full, enemy samples for the same reason, refused by the
+    /// server, too large, unreadable, deaths over the limit of a visit]. All 0: none.
+    /// </summary>
+    public int[]? RecordsLost { get; init; }
+
     /// <summary>Kind 38: the fragment handed in. Absent when only the result was seen.</summary>
     public uint? FragmentId { get; init; }
 
@@ -637,6 +643,19 @@ internal sealed record Observation
     public byte? FightSeen { get; init; }
     /// <summary>Kind 36: 0 the party list could not be read whole, 1 read and unchanged during the fight, 2 somebody came or went.</summary>
     public byte? FightRoster { get; init; }
+    /// <summary>Kind 36: every hit in order, three numbers each: ms since the first one, who and how, amount. Who and how is
+    /// attacker * 100 + side * 10 + how. The attacker is a number for this one fight, 0 unknown; the side is the place in
+    /// fightDamage; how is 0 attack, 1 came back, 2 over time, 3 to 5 the same by a pet or chocobo.</summary>
+    public int[]? FightHits { get; init; }
+    /// <summary>Kind 36: hits after the last one listed, 600 are kept. The sums hold them all. Absent: none.</summary>
+    public int? FightHitsCut { get; init; }
+    /// <summary>Kind 36: healing of the enemy in the form of fightHits, how 6 a heal the game reported, 7 a rise of its health. One
+    /// heal can be both. Absent: none.</summary>
+    public int[]? FightHeals { get; init; }
+    /// <summary>Kind 36: heals after the last one listed, 60 are kept. Absent: none.</summary>
+    public int? FightHealsCut { get; init; }
+    /// <summary>Kind 36: ms from the first hit to the death message.</summary>
+    public int? FightEndMs { get; init; }
     /// <summary>Kind 9: milliseconds from the death message to the award message, for the kill in pktOwnerSeq, else in pktOrderDeathSeq.</summary>
     public double? PktGapMs { get; init; }
 
@@ -1027,7 +1046,7 @@ internal sealed record Observation
     public float? PlayerZ { get; init; }
     /// <summary>Kinds 9 and 13: other party members visible within 30 yalms.</summary>
     public byte? PartyWithin30 { get; init; }
-    /// <summary>Kinds 9 and 13: total members including the recorder (1 solo), including unloaded members.</summary>
+    /// <summary>Kinds 9, 13 and 14: total members including the recorder (1 solo), including unloaded members.</summary>
     public byte? PartyTotal { get; init; }
     /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
     public int? PartyFarthest { get; init; }
@@ -1037,7 +1056,7 @@ internal sealed record Observation
     public long? FightEndAgeMs { get; init; }
     /// <summary>Kinds 9, 13, 36 and 37: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
     public int? ServerOffsetMs { get; init; }
-    /// <summary>Kinds 9, 13 and 36: one number for the own party that day, the same for every member (Core.PartyKey). Absent when solo or unknown.</summary>
+    /// <summary>Kinds 9, 13, 14 and 36: one number for the own party that day, the same for every member (Core.PartyKey). Absent when solo or unknown.</summary>
     public long? PartyKey { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }

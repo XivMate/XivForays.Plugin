@@ -47,6 +47,10 @@ A request already on its way cannot be recalled.
   its health, including damage over time and attacks that came back to it (such as Reflect). Also its health when we first saw it hurt, how much it healed,
   how much nobody could be named for, how many different players outside your party damaged it, and whether your party list could be read. Numbers only:
   no names, no ids, never who.
+- **The single hits of that fight:** for each hit the time since the first one, the amount, the side (you, party, alliance, other player, NPC, unknown),
+  whether it was an attack, over time, reflected or by a pet, and a number that tells the attackers of this one enemy apart (1, 2, 3 in the order they
+  came). The numbers start again with every enemy, so nobody can be followed from one to the next. 600 hits per enemy at most. Healing of the enemy is listed the same way.
+- **Your own position at each enemy death near you.**
 - **The time between a kill and its reward**, in milliseconds, on your pickups.
 - **More on the damage of a defeat:** its damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
   Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
@@ -276,6 +280,8 @@ A request already on its way cannot be recalled.
   `defeatSilent`. Each is 1 when the warning is on after three seconds of silence or 0 when a
   notice has arrived. Unknown values are left out. No chat text, names or filter settings are sent.
   A missed notice can have other causes. Check Log Filters in Character Configuration.
+- **Every 30 seconds also:** the number of your party (the same daily number as on defeats, made without names), its size, the difference between your clock and
+  the server's, and how many records the plugin had to throw away since it was started.
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,
   the chain timer, whether you are dead or mounted, and a short list of foray buffs (sprint, sneak, logos/lost/phantom
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,

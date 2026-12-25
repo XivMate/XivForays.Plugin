@@ -1467,11 +1467,13 @@ internal sealed partial class ForaySignalModule(
             if (Heartbeat.IsDue(now, lastHeartbeat))
             {
                 lastHeartbeat = now;
+                var offset = GameClock.ServerOffsetMs();
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
                     forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
                     actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now),
-                    actorDeath.Appraisals.Counts(context.VisitId)));
+                    actorDeath.Appraisals.Counts(context.VisitId), GameClock.PartyKey(partyList, offset),
+                    (byte)Math.Clamp(partyList.Length, 1, 8), offset, observations.Lost()));
             }
             lastSeen = (context, player.Position, ServerNumber.For(context.VisitId), now - lastHeartbeat);
             forayService.Own();

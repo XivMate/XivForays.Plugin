@@ -46,9 +46,10 @@ public class DamageTests
     }
 
     [Theory]
-    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    [InlineData(3)] [InlineData(5)]
     public void LargeDamageAndClamp(int type)
     {
+        Assert.Equal(0u, DamageAccumulator.Decode(4, 0xFFFF, 0x12, 0x40)); // A heal on the enemy is no hit.
         Assert.Equal(0x12FFFFu, DamageAccumulator.Decode((byte)type, 0xFFFF, 0x12, 0x40));
         Assert.Equal(0xFFFFu, DamageAccumulator.Decode((byte)type, 0xFFFF, 0x12, 0));
         Assert.Equal(0u, DamageAccumulator.Decode(6, 0xFFFF, 0x12, 0x40));

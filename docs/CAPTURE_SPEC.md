@@ -100,6 +100,11 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 85. The death record (kind 36) also has [every single hit](#the-single-hits), healing apart, and the player's own place
+(`playerX`, `playerY`, `playerZ`). Kind 14 has `partyKey`, `partyTotal` (1 solo) and `serverOffsetMs` every 30 seconds, and `recordsLost`: records the plugin had
+to drop since it was started, `[memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the
+limit of a visit]`. The `dmg` fields and `hitProof` no longer take a heal on an enemy, or an enemy that drains health, for damage. No hook is new, and nothing here decides a link.
+
 Capture revision 84. The death record (kind 36) of every enemy that dies in sight, in every ticked zone, says how the whole fight went
 ([fight fields](#the-whole-fight-on-the-death-record)). A pickup (kind 9) keeps the measured time between the kill and its reward in `pktGapMs`:
 milliseconds with three decimals from the death message to the award message, for the kill in `pktOwnerSeq`, else for the one in
@@ -236,6 +241,7 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   It is meant to be the same for all members; this and what `PartyId` does when members change are not yet checked in game.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
+- `recordsLost`, `partyKey`, `partyTotal`, `serverOffsetMs` (kind 14): see capture revision 85. The extra one of a visit that ended has none of them.
 - `sinceHeartbeatMs` (kind 14): only on the extra one of a visit that ended, see capture revision 64.
 - `gains` (kind 14): the same for own mettle and elemental EXP gains, see capture revision 63.
 - `appraisals` (kind 14): forgotten fragments of this visit, `[gone from the bags, results shown, stored, record not taken]`, see [kind 38](#appraisal-of-a-forgotten-fragment-kind-38). Absent before the first one.
@@ -868,8 +874,29 @@ other summons count for their owner.
 - One tick is control message 1541 on the enemy: status, amount, source. Several makers come as several messages.
 - When the party list can't be read whole, a player who is not on it is unknown, never "other". A member without an id who is in another zone is no gap.
 - An alliance member is told apart only while loaded and marked as such by the game. Else they are "other".
-- The `dmg` fields keep their meaning (attacks only) and also count the rare heal on an enemy as damage and leave out parried hits. The fight fields don't.
+- The `dmg` fields keep their meaning (attacks only) and leave out parried hits. Up to revision 84 they also counted the rare heal on an enemy as
+  damage, and `hitProof` 2 could come from an enemy that drained health. The fight fields never did.
 - The numbers decide no link.
+
+### The single hits
+
+Kind 36, from revision 85. Every hit behind the sums, so that a rule about damage can be worked out again from old records.
+
+| Field | Meaning |
+| --- | --- |
+| `fightHits` | One flat list, three numbers a hit, in order: milliseconds since the first hit, who and how, amount |
+| `fightHitsCut` | Hits after the last one listed: 600 are kept. The sums in `fightDamage`, `fightBack` and `fightTicks` hold them all. Absent: none |
+| `fightHeals`, `fightHealsCut` | Healing in the same form, 60 are kept. `fightHealed` is the whole sum of the rises. Absent: none |
+| `fightEndMs` | Milliseconds from the first hit to the death message. The first hit was at `captureTickUs` / 1000 - `fightEndMs` |
+
+- Who and how is attacker * 100 + side * 10 + how. 231 is attacker 2, another player, came back.
+- **Attacker:** 1, 2, 3 in the order they came, for this one enemy only. The same number on another enemy is somebody else. A pet has its owner's number. 0:
+  nobody named, or more than 100 attackers. Never an id.
+- **Side:** the place in `fightDamage`: 0 own, 1 party, 2 alliance, 3 other players, 4 NPCs, 5 unknown. It is the side at the moment of the hit.
+- **How:** 0 attack, 1 came back (Reflect, thorns), 2 over time, 3 to 5 the same three by a pet or chocobo. In `fightHeals` 6 is a heal the game
+  reported, with its maker, and 7 a rise of the enemy's health. One heal can be there as both, so never add 6 and 7.
+- Several effects of one action on one enemy are one hit. An action without damage (a miss, a debuff) is no hit.
+- Memory: 2 MB, taken once when the plugin starts. Adding a hit allocates nothing.
 
 ### Per-kill damage by side
 
