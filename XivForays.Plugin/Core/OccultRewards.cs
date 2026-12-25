@@ -135,11 +135,12 @@ internal sealed class OccultRewards
         return only;
     }
 
-    // Phantom job EXP awarded with an event payout, no death and no paying FATE near (PacketLedger.EventJobExp).
+    // Phantom job EXP awarded with an event payout, no death and no paying FATE near (PacketLedger.EventJobExp). EXP for the job's
+    // level has no known message: it goes by its line, and PacketLootRecords.LevelExp checks the packets when the wait is over.
     private Observation DecideNotice(Observation open)
     {
         var at = open.ObservedAtMs;
-        if (visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.PktSeq == null ||
+        if (visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.PktSeq == null && open.LootRowTickUs == null ||
             fates.Exists(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs))
             return open;
         return encounters.FindAll(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs) is [{ Id: > 0, WasBattle: true } battle]

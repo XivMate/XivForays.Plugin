@@ -80,6 +80,8 @@ A request already on its way cannot be recalled.
 - **Your own drops, EXP chains and kills** come from the game's numbered notices.
   A reward notice of yours that the plugin does not know yet is kept as its number and its values, without text. From
   capture revision 56 this includes lines about mettle you lose, ranks, levels and experience.
+  From capture revision 87 the experience for your job's level names the engagement, duel or encounter that paid it. When your
+  job is at the highest level there is none, and the record says that instead.
   From capture revision 31, the plugin reads pickup numbers in Occult Crescent and Delubrum
   Reginae as well as Eureka and the Bozja fields. These numbers work in every client language.
   A local loot line can fill in a missing pickup. The plugin uses the item link and reads the

@@ -351,7 +351,7 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
-                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), WithExpCap(observations.GetContext()));
                 return;
             }
 
@@ -409,6 +409,9 @@ internal sealed partial class ForaySignalModule(
                 RecordOccultNotice(row, NoticeParameters(message), tick);
                 return;
             }
+
+            if (RecordLevelExp(message, row, field && !raid, tick))
+                return;
 
             if (RecordUnlistedReward(message, row, unknownExchange, tick))
                 return;
@@ -523,10 +526,12 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
-                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), WithExpCap(observations.GetContext()));
             }
             else if (field && BozjaPickups.Loot(row, Int) is { } pickup)
                 RecordBozjaRow(row, pickup.ItemId, pickup.Quantity, now, tick);
+            else if (RecordLevelExp(message, row, field && !raid, tick))
+                return;
             else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { } loot)
             {
                 if (!loot.Record)
@@ -560,6 +565,8 @@ internal sealed partial class ForaySignalModule(
         };
         if (ForayZones.IsBozjaField(chainRecord.TerritoryId))
         {
+            bozja.Follow(forayService.VisitId, forayService.RecordingVersion, packetTick);
+            bozja.NoteChain(packetTick);
             Emit(chainRecord);
             return;
         }
@@ -608,7 +615,7 @@ internal sealed partial class ForaySignalModule(
     private Observation WithNoticeSnapshot(Observation notice)
     {
         var offset = GameClock.ServerOffsetMs();
-        return WithParty(notice with { ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(partyList, offset) });
+        return WithParty(notice with { ExpAtCap = ExpAtCapNow(notice.TerritoryId), ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(partyList, offset) });
     }
 
     private Observation WithParty(Observation notice)
@@ -910,6 +917,12 @@ internal sealed partial class ForaySignalModule(
         if (!ForayZones.IsBozjaField(observation.TerritoryId) ||
             observation.Kind is not (ObservationKind.SelfDefeat or ObservationKind.Chain))
             observation = PacketBeforeEmit(observation);
+        if (observation.Kind == ObservationKind.Notice && ForayZones.IsOccultCrescent(observation.TerritoryId))
+        {
+            var line = observation;
+            if (!ledger.Guard(() => observation = PacketLootRecords.LevelExp(line, ledger)))
+                observation = line with { LootSource = null, EncounterId = null };
+        }
         // The FATE id of an item row is final only now (job 1508P); the kill identity was resolved at the row. One Core step
         // sets the packet values and tells the FATE reward tracker of the loot (a loot notice that follows no kill can be a
         // FATE reward item), so the tracker never sees a provisional receipt.

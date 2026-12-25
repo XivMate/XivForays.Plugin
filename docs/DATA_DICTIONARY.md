@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 86.**
+**Up to date with capture revision 87.**
 
 ## Rules for every kind
 
@@ -201,7 +201,7 @@ One of your own rewards, and what the plugin thinks it came from.
 
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
-- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull` `pktGapMs`
+- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `expAtCap` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull` `pktGapMs`
 - **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. Up to 77 fragments of Zadnor Wivre, Golem and Gagana have no enemy, because the drop table was wrong (`dropAnswer` 3, the kill is in `pktOrderDeathSeq`). From 75 such a record carries `purseFull` (Southern Front and Zadnor from 76).
 - **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". `linkTable` 3 (from 78) is a certain link to an enemy the drop table lists with other fragments: the table may be wrong. In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows. `pktGapMs` (from 84) is the measured time from the kill's death message to the reward, in milliseconds, for `pktOwnerSeq`, or for `pktOrderDeathSeq` where the link stayed open: with it a tighter or wider limit can be tried on old records.
 
@@ -341,9 +341,10 @@ A line number with its numbers, where no other kind holds it.
 
 - **Since:** 5; counter lines raw from 56
 - **Shared fields:** Basis, Zone
-- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs`
+- **Own fields:** `noticeRow` `noticeParams` `encounterId` `expAtCap` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs`
 - **Known faults:** In Eureka the same line comes once a minute at most, and 12 lines a minute in all. Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
 - **Use:** To learn lines. Not for rates. In the Occult Crescent a job EXP line and a repeated payout line also carry `pktSeq` and `pktTickUs`: the same `pktSeq` as a kind 9 record is the same payout.
+- **EXP for the job's level (lines 588, 589 and 7300):** `noticeParams` is job, amount and bonus percent. The amount is stored since 56. From 87, `lootSource` 3 and `encounterId` name the engagement, duel or encounter that paid it. Without them it is a kill's, a FATE's (the same EXP is in kind 24, count one) or could not be told. At the level cap no line comes: then `expAtCap` is true on what the engagement did pay (kinds 9 and 23). Absent is "not known", never "below the cap".
 - **Not received (from 75):** a reward the player could not take, in every recorded zone, never thinned out. `noticeRow` says why and `noticeParams[0]` is the item (absent or 0: the line names none, so it is no drop by itself). Bag full: 460 1288 1289 1872 2075 4406 4658 7970 10755 10823 11596 11597. Unique item already owned: 461 1235 1241 1255 1268 1269 7002. At its cap: 1958 2173 2175 3539 4512 4575 4577. It is a drop that happened and counts in a chance, never in what was received. No amount is named. `pktSeq` and the bundle numbers link it like a pickup, when the game sent an award message.
 
 ### 24 FateReward: Reward of a FATE

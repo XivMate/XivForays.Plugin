@@ -48,11 +48,19 @@ internal static class PacketStamp
     /// <summary>Called under the ledger guard at the final enqueue boundary so a gap cannot split the decision.</summary>
     public static Observation AtEnqueue(Observation record, PacketPath path, PacketPathWhy why)
     {
+        record = Enqueued(record, path, why);
+        // Only what an engagement paid can say it, and never the EXP line itself: at the cap there is none.
+        return record.ExpAtCap == null || record.LootSource == (byte)LootSource.CriticalEngagement &&
+            !(record.NoticeRow is { } row && LogNotices.IsLevelExpRow(row)) ? record : record with { ExpAtCap = null };
+    }
+
+    private static Observation Enqueued(Observation record, PacketPath path, PacketPathWhy why)
+    {
         // The packet itself is direct evidence even when the notice linker has a gap.
         if (record.Kind is ObservationKind.DeathPacket or ObservationKind.GameFact or ObservationKind.Appraisal)
             return record;
         record = GameFacts.Masked(record);
-        if (path != PacketPath.On && record.Kind == ObservationKind.Notice && record.PktSeq != null)
+        if (path != PacketPath.On && record.Kind == ObservationKind.Notice && (record.PktSeq ?? record.LootRowTickUs) != null)
             record = record with { LootSource = null, EncounterId = null };
         record = path == PacketPath.On
             ? record with { PacketFallback = null, ChainFromPacket = false, ChainBeforePacket = null, LootTierBeforePacket = null }

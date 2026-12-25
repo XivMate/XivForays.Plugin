@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 86;
+    public const int CaptureRevision = 87;
+    // 87: the line with EXP for the job's level (588, 589, 7300) names the engagement, duel or encounter that paid it, and also comes
+    //     through a loading screen. What an engagement paid says when the job stood at the level cap (expAtCap).
     // 86: an enemy that gave up and was whole again starts a new fight (fightAgainMs): earlier hits count neither in the shares nor in the proof.
     //     fightMissing leaves out what the last blow was too big. recordsLost keeps too large apart from refused. A drain is in fightHeals.
     // 85: the death record also has every single hit (fightHits: ms, attacker number for this fight only, side, how, amount), healing apart,

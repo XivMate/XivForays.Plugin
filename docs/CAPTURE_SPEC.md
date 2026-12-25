@@ -100,6 +100,18 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 87. The game's line "You gain N experience points" (LogMessage rows 588, 589 and 7300, `noticeParams` = job, amount, bonus percent, kind 23)
+names the engagement, duel or encounter that paid it, with `lootSource=3` and `encounterId`. The amount itself was already kept since revision 56, but without its event, and
+it was lost during a loading screen. The line is held for 1.25 s in the Bozja fields and 1.5 s in the Occult Crescent. A kill and a FATE print the same line, so it
+stays open unless all of this holds:
+
+- Southern Front and Zadnor: its mettle line, lockbox or coin is within 20 ms, exactly one engagement ended within 1 s after battle, no skirmish ended in that time.
+- Occult Crescent: silver or tomestones were awarded within 50 ms, exactly one engagement ended within 1.5 s after battle, no paying FATE within 150 ms and no FATE end within 1.5 s.
+- Both: no enemy died in the 150 ms before it, and no second such line, or in the Bozja fields a chain line, stands in the same 20 ms (50 ms in the Occult Crescent).
+
+At the level cap the game prints no line. Then everything the engagement paid (kinds 9 and 23, `lootSource=3`) has `expAtCap` true: the job stood at the highest level the
+account can reach and no such line had come in the last 5 s. Absent means not known. The server message behind the line is not known, because nobody below the cap was recorded yet. No hook is new.
+
 Capture revision 86. An enemy that gives up and is whole again starts a new fight, in the sums of the death record, in the `dmg` fields and in `hitProof`:
 who hit it only before that has no part in a later death. So it can leave a pickup open that 85 would have linked by an earlier attempt; every other link stays. `fightAgainMs` says when.
 `fightMissing` no longer hides behind a last blow that was bigger than the health left. `fightRoster` is 0 whenever the party could not be read during the fight,

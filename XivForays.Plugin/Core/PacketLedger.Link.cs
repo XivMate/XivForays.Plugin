@@ -404,6 +404,35 @@ internal sealed partial class PacketLedger
         }
     }
 
+    /// <summary>The lines of one event payout come this close to its award messages (recorded for row 10953: 27 ms).</summary>
+    internal const long LevelExpUs = 50_000;
+
+    private readonly List<long> levelExp = [];
+
+    /// <summary>A line with EXP for the job's level in the Occult Crescent: its message is not known, so only its time counts.</summary>
+    public void NoteLevelExp(long tickUs) => Guard(() =>
+    {
+        levelExp.RemoveAll(t => OlderThan(tickUs, t, KeepUs));
+        if (levelExp.Count == 64) levelExp.RemoveAt(0);
+        levelExp.Add(tickUs);
+    });
+
+    /// <summary>
+    /// Whether an event paid the EXP line read at this tick, on the terms of <see cref="EventJobExp"/>: silver or tomestones beside
+    /// it, no death just before it, no paying FATE near and no second EXP line. A kill prints the same line and gives neither.
+    /// </summary>
+    internal bool IsEventLevelExp(long tickUs)
+    {
+        lock (gate)
+        {
+            bool Near(long other, long span) => Math.Abs((decimal)other - tickUs) <= span;
+            return path == PacketPath.On && levelExp.Count(t => Near(t, LevelExpUs)) == 1 &&
+                entries.Any(e => e.OccultPay && !OccultRewards.IsGold(e.A3) && Near(e.TickUs, LevelExpUs)) &&
+                !entries.Any(e => e.Category == 6 && Within(e.TickUs, tickUs, OwnershipUs) ||
+                    PaysOut((ushort)e.Category, e.A2) && Near(e.TickUs, OwnershipUs));
+        }
+    }
+
     /// <summary>A kill's award follows its death packet this closely (recorded: 0.3 to 0.8 ms).</summary>
     private const long KillAwardUs = 5_000;
 

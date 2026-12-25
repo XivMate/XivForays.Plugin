@@ -259,6 +259,12 @@ internal static class PacketLootRecords
         notice.NoticeParams is { } p && ledger.EventJobExp(p, tickUs) is { } exp
             ? notice with { PacketPath = (byte)PacketPath.On, PktSeq = exp.Seq, PktTickUs = exp.TickUs } : notice;
 
+    /// <summary>EXP for the job's level keeps its engagement only when the packets around its line are those of an event payout.</summary>
+    public static Observation LevelExp(Observation notice, PacketLedger ledger) =>
+        notice is { Kind: ObservationKind.Notice, NoticeRow: { } row, EncounterId: not null, LootRowTickUs: { } tick } &&
+        LogNotices.IsLevelExpRow(row) && !ledger.IsEventLevelExp(tick)
+            ? notice with { LootSource = null, EncounterId = null } : notice;
+
     /// <summary>A line for a reward that did not fit takes the number of its award message, so it links like a pickup.</summary>
     public static Observation StampNotReceived(Observation notice, long tickUs, PacketLedger ledger) =>
         notice.NoticeRow is { } row && notice.NoticeParams is { } p && ledger.NotReceivedAward(row, p, tickUs) is { } award

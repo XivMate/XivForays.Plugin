@@ -885,6 +885,12 @@ internal sealed record Observation
     public uint? MettleGain { get; init; }
 
     /// <summary>
+    /// Kinds 9 and 23, paid by an engagement, duel or encounter (<see cref="LootSource"/> 3): true when the job stood at the highest
+    /// level the account can reach, so the game sent no EXP. Absent means not known, never "below the cap".
+    /// </summary>
+    public bool? ExpAtCap { get; init; }
+
+    /// <summary>
     /// Kinds 9 (Bozja skirmish or critical engagement credit, lootSource 2 or 3) and 24 (Bozja FATE reward): the player's own
     /// mettle buffs when the reward arrived, [[statusId, param, timeLeftDs]]. The only one known is High Morale (status 2365,
     /// "Mettle earned is increased"). An empty array means the buffs were read and none was active. Absent means unknown
