@@ -467,7 +467,7 @@ first). Click a row in the list and look for it on the map. With Pack watch on, 
 
 What you should see:
 
-- Small map signs: blue X for a place not known, yellow diamond or green tick for a known one. With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
+- Small map signs: blue X for a place not known, yellow diamond or green tick for a known one (Bozja and Zadnor only; in Eureka and the Occult Crescent a known place has no sign). With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
   on (the default) they are hidden.
 - A small magenta cross where the overlay's maths puts you. It sits on the game's own player arrow.
 - The markers stay glued to their spots while you: resize the map window (small and large), zoom in and out (buttons,

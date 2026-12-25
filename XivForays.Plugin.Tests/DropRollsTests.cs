@@ -115,15 +115,35 @@ public class DropRollsTests
         Assert.False(drops.Full(Wivre));
     }
 
+    [Theory]
+    [InlineData(732u)] // Anemos
+    [InlineData(763u)] // Pagos
+    [InlineData(795u)] // Pyros
+    [InlineData(827u)] // Hydatos
+    [InlineData(ForayZones.SouthHorn)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void OutsideBozjaAFileGivesNoNumberNoTickAndNoLiveAdding(uint zone)
+    {
+        var file = File(212) with { Territory = zone };
+        var drops = With(file);
+        drops.Own(Kill, Wivre, Now + 1000);
+        drops.Refresh(Now + 1500, true);
+        Assert.Equal("", drops.Text(Wivre));
+        Assert.False(With(File(300) with { Territory = zone }).Full(Wivre));
+        Assert.Equal("No count for this zone.", drops.Age(Now, zone));
+        var markers = new LiveFieldMarkers { Drops = drops };
+        Assert.Equal(PlaceWords.Confirm, markers.WindowText(PlaceWords.Confirm, Sign.PlaceUnknown, Wivre, zone));
+    }
+
     [Fact]
     public void TheWindowSaysBothAtAPlaceNotKnownAndOnlyWhatIsLeftAtAKnownOne()
     {
         var markers = new LiveFieldMarkers { Drops = With(File(10)) };
-        Assert.Equal(PlaceWords.Confirm + "\n10/300", markers.WindowText(PlaceWords.Confirm, Sign.PlaceUnknown, Wivre));
-        Assert.Equal("10/300", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, Wivre));
-        Assert.Equal("Place known, drops missing", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, 1));
-        Assert.Equal("Done", markers.WindowText(PlaceWords.Known, Sign.Done, 1));
-        Assert.Equal("No drops for you", markers.WindowText(PlaceWords.Known, Sign.None, Wivre));
+        Assert.Equal(PlaceWords.Confirm + "\n10/300", markers.WindowText(PlaceWords.Confirm, Sign.PlaceUnknown, Wivre, 975));
+        Assert.Equal("10/300", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, Wivre, 975));
+        Assert.Equal("Place known, drops missing", markers.WindowText(PlaceWords.Known, Sign.DropsMissing, 1, 975));
+        Assert.Equal("Done", markers.WindowText(PlaceWords.Known, Sign.Done, 1, 975));
+        Assert.Equal("No drops for you", markers.WindowText(PlaceWords.Known, Sign.None, Wivre, 975));
         Assert.Equal("", markers.NumberOf(Sign.PlaceUnknown, Wivre)); // never beside an X
         Assert.Equal("10/300", markers.NumberOf(Sign.DropsMissing, Wivre));
     }

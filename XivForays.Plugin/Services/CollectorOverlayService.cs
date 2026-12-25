@@ -589,7 +589,7 @@ internal sealed class CollectorOverlayService : IDisposable
         var extra = PlaceWords.Extra(point);
         var sign = SignOf(live ? need : status, point);
         row.Status = liveMarkers.WindowText(PlaceWords.Do(live ? need : status, live || session.IsOccupied(point)) + (extra.Length > 0 ? " (" + extra + ")" : ""),
-            sign, point.BnpcId);
+            sign, point.BnpcId, territory);
         row.Colour = Signs.Colour(sign);
         row.Distance = distance.ToString("0", CultureInfo.InvariantCulture) + " y " + Compass.Direction(point.X - player.X, point.Z - player.Z);
         row.Condition = PlaceWords.When(point.Condition);
@@ -676,7 +676,7 @@ internal sealed class CollectorOverlayService : IDisposable
         }
         var sign = point != null ? SignOf(status, point) : Sign.None;
         if (point != null)
-            label = liveMarkers.WindowText(label, sign, point.BnpcId);
+            label = liveMarkers.WindowText(label, sign, point.BnpcId, territory);
         selected = new Target(true, point?.Key, anchor, heightKnown,
             NameOf(point?.Name ?? death?.Name ?? "", point?.BnpcId ?? 0) + (pinnedKey != null && point?.Key == pinnedKey ? " (pinned)" : ""),
             label,

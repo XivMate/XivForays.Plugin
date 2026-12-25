@@ -91,7 +91,7 @@ internal sealed class DropRolls
                 gone.Add(id);
         foreach (var id in gone)
             own.Remove(id);
-        var nowUsable = on && file != null && Fresh(file, nowMs);
+        var nowUsable = on && file != null && Signs.Counted(file.Territory) && Fresh(file, nowMs);
         if (!changed && gone.Count == 0 && nowUsable == usable)
             return;
         changed = false;
@@ -123,7 +123,7 @@ internal sealed class DropRolls
     {
         if (territory == 0 || CoverageFeed.ZoneName(territory) == null)
             return "In a zone, this says how old the count is.";
-        if (file == null || file.Territory != territory)
+        if (file == null || file.Territory != territory || !Signs.Counted(territory))
             return "No count for this zone.";
         var at = DateTimeOffset.FromUnixTimeMilliseconds(file.ThroughMs).ToLocalTime().ToString("HH:mm, d MMM", CultureInfo.InvariantCulture);
         var minutes = Math.Max(0, nowMs - file.ThroughMs) / 60_000;

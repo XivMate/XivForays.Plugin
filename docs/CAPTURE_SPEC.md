@@ -103,6 +103,8 @@ Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE
 Capture revision 87 also adds quest 69565 (Let Me Holster That for You) to the open quests of the Bozja fields (`activeRelicQuests`): Garlean Synthetic Fabric
 (32201) only drops with it, so without it a clear could not count. An older record without it does not say that it was closed.
 
+Capture revision 89 is 88 with no sign and no count at a known place in Eureka and the Occult Crescent. No record or field changes.
+
 Capture revision 88 is 87 with other signs in the game and on the map. No record or field changes.
 
 Capture revision 87. The game's line "You gain N experience points" (LogMessage rows 588, 589 and 7300, `noticeParams` = job, amount, bonus percent, kind 23)

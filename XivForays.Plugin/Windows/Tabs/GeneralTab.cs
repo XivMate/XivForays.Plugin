@@ -176,6 +176,9 @@ internal class GeneralTab(
         }
 #if XIVFORAYS_ROUTE
         ImGui.TextDisabled("12/300: kills, one for each player recording.");
+        ImGui.TextDisabled("Diamond, tick and number: Bozja and Zadnor only.");
+#else
+        ImGui.TextDisabled("Diamond: Bozja and Zadnor only.");
 #endif
         ImGui.TextDisabled(ticksShown ? "No sign: no drops for you." : "No sign: done, or no drops for you.");
         ImGui.Spacing();

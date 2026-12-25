@@ -19,14 +19,16 @@ internal sealed class LiveFieldMarkers
 
     /// <summary>The sign of an enemy or a place. Without a count it is never a tick.</summary>
     internal Sign SignOf(CollectorSession session, CoverageStatus status, uint enemy, byte level) =>
-        Signs.Of(status, session.CanDrop(level), Full(enemy));
+        Signs.Of(status, session.CanDrop(level), Full(enemy), Signs.Counted(session.Territory));
 
     /// <summary>"12/300" beside a diamond, else "".</summary>
     internal string NumberOf(Sign sign, uint enemy) => sign == Sign.DropsMissing ? RollsLeft(enemy) : "";
 
     /// <summary>For the collector window: at a place not known what to do there, at a known one what is left.</summary>
-    internal string WindowText(string task, Sign sign, uint enemy)
+    internal string WindowText(string task, Sign sign, uint enemy, uint territory)
     {
+        if (sign == Sign.None && !Signs.Counted(territory))
+            return "";
         var rolls = RollsLeft(enemy);
         return sign == Sign.PlaceUnknown ? rolls.Length == 0 ? task : task.Length == 0 ? rolls : task + "\n" + rolls :
             sign == Sign.DropsMissing && rolls.Length > 0 ? rolls : Signs.Meaning(sign);
@@ -143,7 +145,7 @@ internal sealed class LiveFieldMarkers
                 if (at < features.ListRows)
                 {
                     var caption = enemy.Caption.Length == 0 ? "Enemy" : enemy.Caption;
-                    Nearby.Insert(at, new($"{caption} ({MathF.Sqrt(distance2):0} y)  {WindowText(PlaceWords.Do(status, true), sign, enemy.BnpcId)}", status, sign, distance2));
+                    Nearby.Insert(at, new($"{caption} ({MathF.Sqrt(distance2):0} y)  {WindowText(PlaceWords.Do(status, true), sign, enemy.BnpcId, territory)}", status, sign, distance2));
                     if (Nearby.Count > features.ListRows)
                         Nearby.RemoveAt(features.ListRows);
                 }

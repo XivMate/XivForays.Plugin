@@ -19,11 +19,17 @@ internal enum Sign : byte
 /// <summary>The one rule behind every sign. The place comes first, and only a fresh, full count makes a tick.</summary>
 internal static class Signs
 {
+    /// <summary>
+    /// Whether drops are counted here. In Eureka and the Occult Crescent they aren't yet, so a known place has no sign
+    /// there: no diamond, no tick and no number.
+    /// </summary>
+    public static bool Counted(uint territory) => !ForayZones.IsEureka(territory) && !ForayZones.IsOccultCrescent(territory);
+
     /// <param name="canDrop">False only when it is known that the enemy can't drop anything for the player now.</param>
     /// <param name="full">There is a fresh count of this enemy and it is full. A missing or old count is not.</param>
-    public static Sign Of(CoverageStatus status, bool canDrop, bool full) =>
+    public static Sign Of(CoverageStatus status, bool canDrop, bool full, bool counted = true) =>
         status != CoverageStatus.Confirmed ? Sign.PlaceUnknown :
-        !canDrop ? Sign.None :
+        !canDrop || !counted ? Sign.None :
         full ? Sign.Done : Sign.DropsMissing;
 
     /// <summary>

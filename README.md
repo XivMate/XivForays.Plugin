@@ -88,7 +88,7 @@ updated separately, so a confirmation there can stay local for the visit.
 The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading, unavailable or empty, an active scan
 still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
 Every place has one sign, on the map and in the game: a blue X (place not known), a yellow diamond (place known, drops missing) or a
-green tick (done). An enemy in Eureka below your level has no sign when its place is known. General says what the signs mean. The box on
+green tick (done). The diamond and the tick are for the Bozjan Southern Front and Zadnor: in Eureka and the Occult Crescent a known place has no sign. General says what the signs mean. The box on
 the map has only the name and the level. The window says what to do and when the enemy is up, where we know it: **Only at night.** or
 **Only in rain.** In the game the tick shows only with **Show confirmed enemies too** on in Advanced. Without a catalogue, window rows show observations only and cannot be picked.
 In the Bozjan Southern Front, Zadnor and the Occult Crescent a dead enemy says when it returns, for example **back in 1:40**, also at

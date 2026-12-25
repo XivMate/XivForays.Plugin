@@ -19,6 +19,27 @@ public class SignsTests
         Assert.Equal((Sign)sign, Signs.Of((CoverageStatus)status, canDrop, full));
 
     [Theory]
+    [InlineData(732u, false)] // Anemos
+    [InlineData(763u, false)] // Pagos
+    [InlineData(795u, false)] // Pyros
+    [InlineData(827u, false)] // Hydatos
+    [InlineData(920u, true)] // Bozjan Southern Front
+    [InlineData(975u, true)] // Zadnor
+    [InlineData(ForayZones.SouthHorn, false)]
+    [InlineData(ForayZones.NorthHorn, false)]
+    public void OnlyBozjaAndZadnorSayThatDropsAreMissing(uint zone, bool counted)
+    {
+        var markers = new LiveFieldMarkers();
+        var session = new CollectorSession { Territory = zone };
+        Assert.Equal(counted, Signs.Counted(zone));
+        var known = markers.SignOf(session, CoverageStatus.Confirmed, 1, 0);
+        Assert.Equal(counted ? Sign.DropsMissing : Sign.None, known);
+        Assert.Equal(Sign.PlaceUnknown, markers.SignOf(session, CoverageStatus.NeverSeen, 1, 0));
+        Assert.Equal(counted ? "Place known, drops missing" : "", markers.WindowText(PlaceWords.Known, known, 1, zone));
+        Assert.Equal(PlaceWords.Confirm, markers.WindowText(PlaceWords.Confirm, Sign.PlaceUnknown, 1, zone));
+    }
+
+    [Theory]
     [InlineData(732u, 20u, 0u, 19, false)]
     [InlineData(732u, 20u, 0u, 20, true)]
     [InlineData(827u, 60u, 40u, 40, true)]
