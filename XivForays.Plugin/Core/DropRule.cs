@@ -10,6 +10,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// party member was away. The item gives the sort only and never chooses between kills.
 /// Capture revision 49 adds one certainty to step 6 and changes no other answer: an award straight behind its death.
 /// Capture revision 58 lets one death pay two different items straight behind it if the table lists both for that enemy.
+/// Capture revision 78: which fragments an enemy is listed with no longer speaks against an award straight behind its death.
 /// </summary>
 internal static class DropRule
 {
@@ -168,6 +169,10 @@ internal static class DropRule
             return !eventBetween && at > 0 && all[at - 1] is { IsDeath: true, Hit: true } death && death.Seq == events[owner].Seq &&
                    all[end].TickUs - death.TickUs is >= 0 and <= DirectUs;
         }
+        // 7. The list of fragments can be old or wrong, so it speaks only where the order of the messages leaves a doubt.
+        if (Of(target) == Sort.Fragment && !Direct() &&
+            table.Check(events[owner].Enemy, events[target].Item) == LinkRule.TableVerdict.Disagrees)
+            return new(Answer.Open, null);
         var sure = !memberAway || Proof(target) || Direct() ||
             Of(target) == Sort.Memory && Enumerable.Range(owner, target - owner).Any(Proof);
         return new(sure ? Answer.Linked : Answer.Likely, events[owner].Seq);

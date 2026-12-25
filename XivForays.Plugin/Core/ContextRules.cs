@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 77;
+    public const int CaptureRevision = 78;
+    // 78: a Bozja or Zadnor fragment straight behind its kill is linked also when the drop table lists other ones (linkTable 3).
+    //     Table: Zadnor Wivre, Golem and Gagana pay Compassion, Zadnor Bhoot and Dullahan Preparation.
     // 77: the numbers, kinds and arrival of the messages of every payout run, of the one in front and the one behind (kind 37, fact 8).
     // 76: Bozja and Zadnor pickups carry the message order and the full purse mark of 75 too. Nothing is on in Delubrum Reginae (Savage).
     // 75: rewards that were not received (kind 23), purseFull, and the order of the messages around a payout.

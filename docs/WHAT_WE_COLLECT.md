@@ -114,7 +114,7 @@ A request already on its way cannot be recalled.
   list, an unidentified enemy or a kill outside your party cannot establish party credit.
   Each death can supply one pickup. An intervening unused death blocks earlier kills. Pickups without an
   enemy link omit `linkKind`. A linked pickup includes the rule version and whether the drop table lists the item for that
-  enemy or lacks a matching entry. A missing cluster entry leaves the link intact. A reward can carry
+  enemy, lists something else or lacks a matching entry. A missing cluster entry leaves the link intact. A reward can carry
   the engagement number when a single battle ends
   within one second of both the award and the item notice and the battle's own lockbox, coin or mettle came with it. Competing sources stay unknown.
   Each numbered pickup counts once, even for repeated stacks of the same size. When repeated

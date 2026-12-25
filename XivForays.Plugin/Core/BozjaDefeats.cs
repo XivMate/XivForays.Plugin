@@ -175,13 +175,13 @@ internal static class BozjaDefeats
     }
 
     internal static Observation ByPickup(Pending pending, long orderDeathSeq, long tickUs, uint killer,
-        uint recipient, uint item, Func<long, bool> reserve, uint[]? activeRelicQuests = null)
+        uint recipient, uint item, Func<long, bool> reserve, uint[]? activeRelicQuests = null, bool straight = false)
     {
         var notice = pending.Notice;
         if (killer != pending.Local || recipient != pending.Local) return notice;
         foreach (var death in pending.Deaths)
             if (death.Seq == orderDeathSeq && death.TickUs == tickUs && death.Track != Guid.Empty &&
-                DropTable.Embedded.Check(death.GameId, item, activeRelicQuests) != LinkRule.TableVerdict.Disagrees &&
+                (straight || DropTable.Embedded.Check(death.GameId, item, activeRelicQuests) != LinkRule.TableVerdict.Disagrees) &&
                 reserve(orderDeathSeq))
                 return Bound(notice, death.Track, death.GameId, death.Seq, death.TickUs) with
                     { KillerInParty = pending.Membership };

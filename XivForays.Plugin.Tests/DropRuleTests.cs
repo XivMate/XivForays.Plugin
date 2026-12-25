@@ -115,6 +115,35 @@ public sealed class DropRuleTests
         Both(Death(1, 0, Sprite), Death(2, 50_000, Payer), Reward(3, 50_100, One), Reward(4, 50_150, Two));
     }
 
+    // Capture revision 78. The table said Desperation for three enemies that pay Compassion, and 52 pickups of one evening stayed open.
+    [Fact]
+    public void Step7TheListOfFragmentsNeverSpeaksAgainstAnAwardStraightBehindItsDeath()
+    {
+        Linked(1, 2, HitDeath(1, 0, Tormentor), Reward(2, 2_000, Skill));
+        Check(DropRule.Answer.Linked, 1, 2, true, HitDeath(1, 0, Tormentor), Reward(2, 2_000, Skill));
+        // A moment later, not hit by us, or with something between, the order alone is no proof: the list has its say.
+        Open(2, HitDeath(1, 0, Tormentor), Reward(2, 2_001, Skill));
+        Open(2, Death(1, 0, Tormentor), Reward(2, 300, Skill));
+        Open(3, HitDeath(1, 0, Tormentor), Reward(2, 200, 12345), Reward(3, 300, Skill));
+        Open(3, HitDeath(1, 0, Tormentor), HitDeath(2, 100, Tormentor), Reward(3, 300, Skill));
+        Assert.Equal(new DropRule.Result(DropRule.Answer.Open, null), DropRule.Evaluate(
+            [HitDeath(1, 0, Tormentor), Reward(2, 300, Skill)], 2, false, DropTable.Embedded, eventBetween: true));
+    }
+
+    [Theory]
+    [InlineData(12969u, 30893u)] // Zadnor Wivre
+    [InlineData(12970u, 30893u)] // Zadnor Golem
+    [InlineData(12971u, 30893u)] // Zadnor Gagana
+    [InlineData(12925u, 30885u)] // Zadnor Bhoot
+    [InlineData(12928u, 30885u)] // Zadnor Dullahan
+    public void TheTableListsWhatRecordingsShow(uint enemy, uint item)
+    {
+        Assert.Equal(LinkRule.TableVerdict.Agrees, DropTable.Embedded.Check(enemy, item));
+        Assert.Equal(LinkRule.TableVerdict.Disagrees, DropTable.Embedded.Check(enemy, 33774));
+        // A little late, so that the table counts.
+        Assert.Equal((byte)1, Pickup(item, enemy, gap: 5_000, zone: 975, proof: HitProof.Hit).LinkTable);
+    }
+
     [Fact]
     public void Step3bTwoDeathsTogetherStayOpenUnlessARewardOrSortSeparatesThem()
     {
@@ -374,12 +403,24 @@ public sealed class DropRuleTests
 
     // The plugin's own checks only take a link away.
     [Fact]
-    public void AnUnseenEnemyOrAFragmentItCannotPayStaysOpen()
+    public void AnUnseenEnemyOrALateFragmentItIsNotListedWithStaysOpen()
     {
         AssertNoLink(Pickup(Skill, Matamata, seen: false), DropRule.Answer.Open);
-        AssertNoLink(Pickup(Care, Matamata), DropRule.Answer.Open);
+        AssertNoLink(Pickup(Care, Matamata, gap: 2_001), DropRule.Answer.Open);
         // A memory needs no quest list: the table never speaks against it.
         Assert.Equal((byte)LinkRule.TableVerdict.TableUnknown, Pickup(Memory, Matamata).LinkTable);
+    }
+
+    [Fact]
+    public void AnUnlistedFragmentStraightBehindItsKillIsLinkedAndSaysSo()
+    {
+        var loot = Pickup(Care, Matamata, proof: HitProof.Hit);
+        Assert.Equal(((byte?)DropRule.Answer.Linked, (long?)10, LinkRule.V4, (byte?)LinkRule.TableVerdict.Disagrees),
+            (loot.DropAnswer, loot.PktOwnerSeq, loot.LinkRule, loot.LinkTable));
+        Assert.Equal(3, JsonSerializer.SerializeToElement(loot, ObservationJson.Options).GetProperty("linkTable").GetInt32());
+        AssertNoLink(Pickup(Care, Matamata, Outsider, proof: HitProof.NotOurs), DropRule.Answer.Open);
+        // The final check knows it too: the record can't call the list a match.
+        AssertNoLink(Pickup(Care, Matamata, proof: HitProof.Hit, change: o => o with { LinkTable = 1 }), null);
     }
 
     [Fact]

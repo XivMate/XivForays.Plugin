@@ -100,6 +100,12 @@ without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
 
+Capture revision 78. A Bozja or Zadnor fragment straight behind its kill is linked also when the drop table lists other fragments
+for that enemy, and says so with `linkTable` 3 ([step 7](#bozja-field-attribution)). The defeat notice of that kill is tied the same way.
+The table now holds Compassion for Zadnor Wivre, Golem and Gagana (12969 to 12971; it said Desperation) and Preparation for Zadnor
+Bhoot and Dullahan (12925, 12928; they were missing). Up to revision 77 the pickups of the first three were answer 3 with their
+death in `pktOrderDeathSeq`, so processing can restore them. No field, hook or reading is new.
+
 Capture revision 77. Kind 37 has a [fact 8](#what-the-game-said-kind-37): the number, category and arrival of every message of a
 payout run, of the one in front and of the one right behind (`Core/PayoutOrder.cs`). No other record changes and none waits for it. No new hook
 and no new reading.
@@ -1283,8 +1289,11 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
     the kill that fits is in `pktOrderDeathSeq`. Never count answers 2 to 4 as "no drop".
   - `linkKind`: 1 own, 2 party, 3 another player's, 4 not named. An empty killer field takes 1 or 2 from the single defeat
     notice under the conditions below (`killerFromNotice=1`), else 4. The notice never moves or removes the link.
-  - The plugin answers 3 instead of 1 or 2 when the enemy was never seen, has two identities, or the drop table lists other
-    fragments for it. An engagement's own reward block (below) keeps its credit, with answer 5.
+  7. The drop table lists other fragments for that enemy: answer 3. From revision 78 not for an award straight behind its death as
+     in step 6 (at most 2 ms, nothing between, hit by the player or the party): the order of the messages proves it and the table can be old.
+     So the table only decides where the order leaves a doubt: two different items behind one death, and later awards. Measured on
+     812 pickups of one evening whose kill was known from three plugins: 649 linked, none wrong, with the old and the new table alike.
+  - The plugin answers 3 instead of 1 or 2 when the enemy was never seen or has two identities. An engagement's own reward block (below) keeps its credit, with answer 5.
 - **Enemy** (`lootSource=1`) on cluster row 4576 requires no kind 12 end in that second on either side. On rows
   1232 and 1233 an end blocks it only when the item is in that engagement's reward block (below). Up to revision 40
   any end in the zone blocked it.
@@ -1324,7 +1333,8 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
     gives `linkTable=1`. An unknown or unlisted enemy base or unavailable table gives `linkTable=2`.
     For an unlisted item on a listed base, Bozjan Clusters (31135) and key items get `linkTable=2`.
     So do the three items of quest 69506 (31573, 31574 and 31575, arguments RITEM0 to RITEM2 in its Quest
-    row) while it is in `activeRelicQuests`. Before revision 36 that quest excused every item. Other mismatches leave the reward open.
+    row) while it is in `activeRelicQuests`. Before revision 36 that quest excused every item. Other mismatches leave the reward open,
+    except under step 7 above, which gives `linkTable=3` (revision 78).
   - Set `defeatAgeMs` to the time from the death packet to the award packet, in ms, rounded up (from
     revision 36). The 2 s limit admits rewards whose own death was never seen, so consumers should leave
     links above 150 ms out of drop rates. Earlier records: `pktTickUs` minus the owner's kind 36 tick.
@@ -1409,7 +1419,7 @@ New nullable fields, omitted when absent:
 | `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds, plus ambiguity at pairing. Kind 13 can reference a death. Kind 36 carries the death itself and omits pairing ambiguity. |
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first. In Eureka from revision 50, verdict 1 can come with several candidates. |
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
-| `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
+| `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown, from revision 78 also 3: lists other fragments, but the award came straight behind the kill). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
 | `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. From revision 58 two different items right behind one death can both be 1. |
 | `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
 | `cofferProof`, `cofferCandidates` | Kind 9, Occult Crescent, from revision 48: why a coffer was named (1, 2) or not (3 to 8), and the coffers it can have been when the source stays open. |

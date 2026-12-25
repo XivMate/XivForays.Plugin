@@ -570,7 +570,10 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             return clean;
         var table = record.LinkRule == LinkRule.V4 ? RuledTable(death.Base, item, record.ActiveRelicQuests) :
             DropTable.Embedded.Check(death.Base, item, record.ActiveRelicQuests);
-        if (table == LinkRule.TableVerdict.Disagrees || record.LinkTable != (byte)table)
+        // The drop rule links against the list only straight behind the death. The record says so with linkTable 3.
+        if (table == LinkRule.TableVerdict.Disagrees &&
+                (record.LinkRule != LinkRule.V4 || tick - death.TickUs > DropRule.DirectUs) ||
+            record.LinkTable != (byte)table)
             return clean;
         return Linked(clean, track, death.Seq, table, death.Kind, tick - death.TickUs) with
         {
@@ -832,7 +835,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         {
             pickup.Defeat = null;
             emit(BozjaDefeats.ByPickup(pending, seq, ordered.TickUs, ordered.Killer, paired.Recipient, paired.Item,
-                reserveDeath, record.ActiveRelicQuests));
+                reserveDeath, record.ActiveRelicQuests,
+                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.DirectUs));
         }
         if (ruled)
             return Ruled(result, row, paired, died);
@@ -879,9 +883,9 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             return result with { DropAnswer = (byte)rule.Answer };
         var death = history.First(d => d.Seq == owner);
         var table = RuledTable(death.Enemy?.GameId ?? death.Base, row.Item, result.ActiveRelicQuests);
-        // What the rule does not ask, and can only take a link away: the enemy was seen, one identity, the reward is the
-        // recorder's, and the enemy can pay this fragment.
-        if (table == LinkRule.TableVerdict.Disagrees || death.TickUs <= lostUs ||
+        // What the rule does not ask, and can only take a link away: the enemy was seen, one identity, and the reward is the
+        // recorder's.
+        if (death.TickUs <= lostUs ||
             (death.Enemy?.Track ?? death.LinkedTrack) is not { } track ||
             death.LinkedTrack is { } linked && linked != track || death.Local is { } local && award.Recipient != local)
             return open;
