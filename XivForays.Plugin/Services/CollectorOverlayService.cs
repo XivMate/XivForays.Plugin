@@ -25,7 +25,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 /// on the ImGui background draw list. Read-only and passive: no targeting, movement, input, packets, camera, VFX or
 /// waymarks. Nothing is sent. With all three displays off it holds no timer, no scan hook and no download.
 /// </summary>
-internal sealed class CollectorOverlayService : IDisposable
+internal sealed partial class CollectorOverlayService : IDisposable
 {
     private const int TickMs = 500;
     private const uint NeedsDataColour = 0xFF7FE07Fu;
@@ -198,6 +198,7 @@ internal sealed class CollectorOverlayService : IDisposable
         features = configuration.OverlayFeatures;
 #if XIVFORAYS_ROUTE
         dropsOn = configuration.OverlayDropRolls;
+        tetherOn = configuration.OverlayResetTether;
 #endif
         if (features.Enabled && !ticking)
         {
@@ -355,6 +356,9 @@ internal sealed class CollectorOverlayService : IDisposable
         BuildConfirmations(now);
         BuildPack(now);
         BuildMarkers(prepareMap);
+#if XIVFORAYS_ROUTE
+        BuildTether();
+#endif
     }
 
     private bool LiveOnly => LiveFieldMarkers.Applies(territory, session.Snapshot);
@@ -794,7 +798,12 @@ internal sealed class CollectorOverlayService : IDisposable
         try
         {
             if (ready && features.DrawsWorld)
+            {
                 DrawWorld(Environment.TickCount64);
+#if XIVFORAYS_ROUTE
+                DrawTether();
+#endif
+            }
         }
         catch (Exception ex)
         {

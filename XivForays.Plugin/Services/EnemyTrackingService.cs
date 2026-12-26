@@ -179,6 +179,10 @@ public sealed class EnemyTrackingService(
                     current.FirstPosition, new Vector3(current.Position.X, current.Position.Y, current.Position.Z),
                     current.Position.IsInCombat, current.FateId, current.Position.MobName,
                     current.ForayLevel));
+#if XIVFORAYS_ROUTE
+            if (Overlay != null)
+                OverlaySafe(() => overlay!.Identify(current.Id, id));
+#endif
             poseCapture.Observe(enemy, current.Id, replacedTrackId, current.Position.IsMutated, current.Position.IsAdapted,
                 current.LayoutId, context, record);
 

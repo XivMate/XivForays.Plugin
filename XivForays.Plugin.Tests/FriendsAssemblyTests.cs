@@ -32,6 +32,7 @@ public class FriendsAssemblyTests
 #if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
             Assert.DoesNotContain("DropRolls", name); // the count of loot rolls
+            Assert.DoesNotContain("Tether", name); // the reset warning
 #endif
         }
         // Nothing in a release build sets the note text of a record, so no typed text can leave.
@@ -40,6 +41,15 @@ public class FriendsAssemblyTests
         var drops = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) is var m &&
             (m.Contains("DropRolls", StringComparison.Ordinal) || m.Contains("OwnKill", StringComparison.Ordinal)));
         Assert.DoesNotContain("/xivforays quest", UserStrings(metadata));
+        var tether = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name)
+            .Contains("Tether", StringComparison.Ordinal));
+#if XIVFORAYS_ROUTE
+        Assert.True(tether);
+        Assert.Contains("Reset line in fights", UserStrings(metadata));
+#else
+        Assert.False(tether);
+        Assert.DoesNotContain("Reset line", UserStrings(metadata));
+#endif
 #if XIVFORAYS_ROUTE
         Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
         Assert.True(drops);

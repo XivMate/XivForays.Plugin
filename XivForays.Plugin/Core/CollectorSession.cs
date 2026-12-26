@@ -31,6 +31,10 @@ internal sealed class OverlayEnemy
     public long SeenScan { get; set; }
     public long FirstSeenAtMs { get; init; }
     public bool ResolvedPackPoint { get; set; }
+#if XIVFORAYS_ROUTE
+    /// <summary>The client's object id, for the reset warning.</summary>
+    public ulong ObjectId { get; set; }
+#endif
 }
 
 /// <summary>A death the overlay counts down for (feature 2).</summary>
@@ -237,6 +241,14 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             }
     }
 
+#if XIVFORAYS_ROUTE
+    public void Identify(Guid trackId, ulong objectId)
+    {
+        if (live.TryGetValue(trackId, out var enemy))
+            enemy.ObjectId = objectId;
+    }
+
+#endif
     public void BeginScan(long nowMs, Vector3? player)
     {
         NowMs = nowMs;
