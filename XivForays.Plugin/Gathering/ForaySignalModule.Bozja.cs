@@ -127,36 +127,11 @@ internal sealed partial class ForaySignalModule
     private byte BozjaCategory(ILogMessageEntity source, OwnCharacter player)
     {
         // SourceEntity is structured data, independent of how a chat tab prints the line.
-        var name = source.Name.ExtractText();
-        var home = source.HomeWorldId;
-        if (home == 0 || player.World == 0 || string.IsNullOrWhiteSpace(player.Name) ||
-            string.IsNullOrWhiteSpace(name))
-            return 0;
-        if (home == player.World && name == player.Name)
-            return BozjaDefeats.Category(true, true, false, false);
-
-        var size = partyList.Length;
-        var members = new HashSet<uint>();
-        var inParty = false;
-        foreach (var member in partyList)
-        {
-            if (member.EntityId is 0 or 0xE0000000 || member.World.RowId == 0 ||
-                string.IsNullOrWhiteSpace(member.Name.TextValue) || !members.Add(member.EntityId))
-                return 0;
-            inParty |= member.World.RowId == home && member.Name.TextValue == name;
-        }
-        var complete = size == partyList.Length && size == members.Count && (size == 0 || members.Contains(player.Entity));
-        var other = false;
-        if (complete && !inParty && !forayService.IsLoading)
-            foreach (var actor in objects)
-                if (actor is IPlayerCharacter seen && seen.EntityId is not (0 or 0xE0000000) &&
-                    seen.EntityId != player.Entity && !members.Contains(seen.EntityId) &&
-                    seen.HomeWorld.RowId == home && seen.Name.TextValue == name)
-                {
-                    other = true;
-                    break;
-                }
-        return BozjaDefeats.Category(false, complete, inParty, other);
+        return SignalRecords.FieldBy(source.Name.ExtractText(), source.HomeWorldId,
+            new(player.Entity, player.World, player.Name), () => partyList.Length,
+            partyList.Select(m => new SignalRecords.Actor(m.EntityId, m.World.RowId, m.Name.TextValue)),
+            () => forayService.IsLoading, objects.OfType<IPlayerCharacter>()
+                .Select(p => new SignalRecords.Actor(p.EntityId, p.HomeWorld.RowId, p.Name.TextValue)));
     }
 
     private BozjaPickups? bozjaRoute;
@@ -205,10 +180,7 @@ internal sealed partial class ForaySignalModule
     private Observation BozjaRecord(uint itemId, uint? quantity, uint? row, long mono)
     {
         var context = BeginNotice(observations.GetContext(), mono);
-        var record = context with
-        {
-            Kind = ObservationKind.Loot, GameId = itemId, Quantity = quantity, NoticeRow = row
-        };
+        var record = SignalRecords.Loot(context, itemId, quantity, row);
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Loot, row != null ? "logmessage" : "chat", row, itemId, quantity,
             ordinal: record.NoticeOrdinal);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game;
@@ -137,7 +136,7 @@ public sealed partial class EnemyTrackingService(
             Guid? replacedTrackId = null;
             if (previous != null && previous.Position.MobIngameId != enemy.BaseId)
             {
-                record(ToObservation(previous, context, ObservationKind.EnemyDisappeared));
+                record(EnemyRecords.ToObservation(previous, context, ObservationKind.EnemyDisappeared));
                 // A live bnpcId change on the same object: pose capture records it as a form change.
                 if (!previous.IsDead)
                     replacedTrackId = previous.Id;
@@ -146,7 +145,7 @@ public sealed partial class EnemyTrackingService(
 
             if (enemy.CurrentHp > 0 && previous is { IsDead: true })
             {
-                record(ToObservation(previous, context, ObservationKind.EnemyDisappeared));
+                record(EnemyRecords.ToObservation(previous, context, ObservationKind.EnemyDisappeared));
                 previous = null;
             }
 
@@ -170,14 +169,7 @@ public sealed partial class EnemyTrackingService(
                     var (claim, claimType, lastTarget) = poseCapture.Died(enemy, current.Id, current.LayoutId,
                         current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted));
                     next[id] = current with { DeathClaim = claim, DeathClaimType = claimType };
-                    var died = ToObservation(current, context, ObservationKind.EnemyDied) with
-                    {
-                        Claim = claim,
-                        ClaimType = claimType,
-                        LastTargetCategory = lastTarget,
-                        ChainNumber = chain.Number,
-                        ChainAgeMs = chain.AgeMs
-                    };
+                    var died = EnemyRecords.Died(current, context, claim, claimType, lastTarget, chain);
                     forayService.Attribution.RememberEnemy(context.VisitId, current.Id, current.Position.MobName);
                     record(died);
                     poseCapture.Note(died);
@@ -222,14 +214,7 @@ public sealed partial class EnemyTrackingService(
                 var flags = poseCapture.SpawnFlags(id, current.Id);
                 var (respawn, arrival) = poseCapture.Appeared(current.Position.MobIngameId, current.LayoutId,
                     current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted));
-                var appeared = ToObservation(current, context, ObservationKind.EnemyAppeared) with
-                {
-                    Respawn = respawn,
-                    Arrival = arrival,
-                    SeenSpawning = flags?.SeenSpawning,
-                    PresentAtStart = flags?.PresentAtStart,
-                    FirstSeenDistance = flags?.FirstSeenDistance
-                };
+                var appeared = EnemyRecords.Appeared(current, context, respawn, arrival, flags);
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                 appeared = appeared with { Weakness = weakness };
 #endif
@@ -248,7 +233,7 @@ public sealed partial class EnemyTrackingService(
 #endif
                     )
             {
-                var sample = ToObservation(current, context, ObservationKind.EnemySample);
+                var sample = EnemyRecords.ToObservation(current, context, ObservationKind.EnemySample);
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                 sample = sample with { Weakness = weakness };
 #endif
@@ -260,7 +245,7 @@ public sealed partial class EnemyTrackingService(
         foreach (var (id, enemy) in tracked)
         {
             if (!next.ContainsKey(id))
-                record(ToObservation(enemy, context, ObservationKind.EnemyDisappeared));
+                record(EnemyRecords.ToObservation(enemy, context, ObservationKind.EnemyDisappeared));
         }
 
         letGo.EndScan(context.ObservedAtMs);
@@ -545,14 +530,8 @@ public sealed partial class EnemyTrackingService(
     private ObjectCategory KillerCategory(uint entity, IPartyList party)
     {
         entity = SummonOwner(entity) ?? entity;
-        if (entity is 0 or 0xE0000000)
-            return ObjectCategory.None;
-        if (forayService.OwnEntity() == entity)
-            return ObjectCategory.Self;
-        foreach (var member in party)
-            if (member.EntityId == entity)
-                return ObjectCategory.Party;
-        return objectTable.SearchByEntityId(entity) is IPlayerCharacter ? ObjectCategory.OtherPlayer : ObjectCategory.None;
+        return EnemyRecords.Killer(entity, () => forayService.OwnEntity(), party.Select(member => member.EntityId),
+            id => objectTable.SearchByEntityId(id) is IPlayerCharacter);
     }
 
     private bool ClaimDefeat(Guid track, byte? by)
@@ -659,30 +638,12 @@ public sealed partial class EnemyTrackingService(
             name = dataManager.GetExcelSheet<BNpcName>().TryGetRow(enemy.NameId, out var row)
                 ? row.Singular.ExtractText()
                 : string.Empty;
-            var displayName = enemy.Name.TextValue;
-            if (name.Equals(displayName, StringComparison.OrdinalIgnoreCase))
-                name = displayName;
+            name = EnemyRecords.Name(name, enemy.Name.TextValue);
             names[enemy.NameId] = name;
         }
         byte? level = forayLevel > 0 ? forayLevel : dead ? previous?.ForayLevel : null;
-        var position = new EnemyPosition
-        {
-            MobIngameId = enemy.BaseId,
-            MobName = name,
-            Level = level ?? 0,
-            X = enemy.Position.X,
-            Y = enemy.Position.Y,
-            Z = enemy.Position.Z,
-            IsAdapted = adapted,
-            IsMutated = mutated,
-            TimeStamp = now,
-            Element = element.ToString(CultureInfo.InvariantCulture),
-            IsInCombat = inCombat,
-            HasBeenInCombat = inCombat || previous?.Position.HasBeenInCombat == true,
-            TerritoryId = (int)territory,
-            MapId = (int)map,
-            InstanceId = visit
-        };
+        var position = EnemyRecords.Position(enemy.BaseId, name, level, enemy.Position, adapted, mutated, now,
+            element, inCombat, previous?.Position.HasBeenInCombat == true, territory, map, visit);
 
         // Pose capture v2 raw ids on kinds 1-4. Keep the last live values on death.
         var layoutId = dead && previous != null ? previous.LayoutId : character->GameObject.LayoutId;
@@ -704,48 +665,8 @@ public sealed partial class EnemyTrackingService(
         };
     }
 
-    private static Observation ToObservation(TrackedEnemy enemy, Observation context, ObservationKind kind) =>
-        context with
-        {
-            Kind = kind,
-            GameId = enemy.Position.MobIngameId,
-            EnemyTrackId = enemy.Id,
-            X = enemy.Position.X,
-            Y = enemy.Position.Y,
-            Z = enemy.Position.Z,
-            EnemyElementalLevel = ForayService.IsEureka(context.TerritoryId) ? enemy.ForayLevel : null,
-            EnemyKnowledgeLevel = ForayService.IsOccultCrescent(context.TerritoryId) ? enemy.ForayLevel : null,
-            EnemyCombatLevel = enemy.CombatLevel,
-            ElementId = ForayService.IsEureka(context.TerritoryId) ? enemy.ElementId : null,
-            IsAdapted = enemy.Position.IsAdapted,
-            IsMutated = enemy.Position.IsMutated,
-            IsInCombat = enemy.Position.IsInCombat,
-            ModelCharaId = enemy.ModelCharaId,
-            ModelScale = enemy.ModelScale,
-            LayoutId = enemy.LayoutId == 0 ? null : enemy.LayoutId,
-            FateId = enemy.FateId == 0 ? null : enemy.FateId,
-            HomePosition = enemy.Home is { } home ? PoseMath.Vec(home) : null
-        };
-
     private static HashSet<uint> FindStatuses(IDataManager dataManager, params string[] names) =>
         dataManager.GetExcelSheet<Status>(ClientLanguage.English)
             .Where(row => names.Contains(row.Name.ExtractText(), StringComparer.OrdinalIgnoreCase))
             .Select(row => row.RowId).ToHashSet();
-
-    private sealed record TrackedEnemy(Guid Id, EnemyPosition Position, bool IsDead, byte CombatLevel,
-        byte? ForayLevel, byte ElementId, int? ModelCharaId, float? ModelScale, uint LayoutId, ushort FateId,
-        Vector3? Home, Vector3 FirstPosition, uint EntityId, uint NameId)
-    {
-        /// <summary>Monotonic tick of the cached state read, independent of the coarse position timestamp.</summary>
-        public long ReadTickUs { get; init; }
-        /// <summary>The scan time (Unix ms) at which the tracker first saw this enemy dead.</summary>
-        public long? DiedAtMs { get; init; }
-        public byte? DeathClaim { get; init; }
-        public byte? DeathClaimType { get; init; }
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        /// <summary>The weakness statuses the enemy carries at this read, as Core.WeaknessNotes.Bit.</summary>
-        public byte Weakness { get; init; }
-        public bool Foe { get; init; }
-#endif
-    }
 }
