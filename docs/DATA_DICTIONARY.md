@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 91.**
+**Up to date with capture revision 92.**
 
 ## Rules for every kind
 
@@ -89,7 +89,7 @@ From 76 nothing is recorded in Delubrum Reginae (Savage) (937). No records from 
 
 **Basis.** On every record: time, visit, zone and order: `kind` `observedAtMs` `visitId` `territoryId` `mapId` `captureSession` `captureSeq` `captureTickUs` `packetPath` `packetPathWhy` `playerElementalLevel` `playerEffectiveElementalLevel` `playerElementalSynced`
 
-**Zone.** On every record but the quest kinds: weather and Occult levels: `weatherId` `shownWeatherId` `playerKnowledgeLevel` `playerEffectiveKnowledgeLevel`
+**Zone.** On every record but the quest kinds: weather, Occult levels and, from 92, the own resistance rank in Bozja, Zadnor and Delubrum Reginae: `weatherId` `shownWeatherId` `playerKnowledgeLevel` `playerEffectiveKnowledgeLevel` `playerResistanceRank`
 
 **Quest.** On the quest kinds: `playerX` `playerY` `playerZ` `activeQuests`
 

@@ -32,6 +32,7 @@ internal static class Heartbeat
         PlayerElementalSynced = context.PlayerElementalSynced,
         PlayerKnowledgeLevel = context.PlayerKnowledgeLevel,
         PlayerEffectiveKnowledgeLevel = context.PlayerEffectiveKnowledgeLevel,
+        PlayerResistanceRank = context.PlayerResistanceRank,
         X = position.X,
         Y = position.Y,
         Z = position.Z,

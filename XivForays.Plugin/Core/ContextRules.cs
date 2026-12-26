@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 91;
+    public const int CaptureRevision = 92;
+    // 92: Bozja and Zadnor: the own resistance rank (playerResistanceRank). A reward whose kill had another killer's kill within
+    //     20 ms is linked to nothing and says so (dropMixed, dropAnswer 3).
     // 91: the extra records of Core.ExtraRecording (enemy casts and own effects, letting go, empty chest places, Libra without a
     //     result, Bozja stars coming back). On in every build.
     // 90: the maintainer's own builds only: in the Occult Crescent kinds 1 and 2 carry the weakness statuses on an enemy (weakness).
@@ -149,7 +151,8 @@ internal static class ContextRules
             aTop?.PlayerEffectiveElementalLevel != bTop?.PlayerEffectiveElementalLevel ||
             aTop?.PlayerElementalSynced != bTop?.PlayerElementalSynced ||
             aTop?.PlayerKnowledgeLevel != bTop?.PlayerKnowledgeLevel ||
-            aTop?.PlayerEffectiveKnowledgeLevel != bTop?.PlayerEffectiveKnowledgeLevel)
+            aTop?.PlayerEffectiveKnowledgeLevel != bTop?.PlayerEffectiveKnowledgeLevel ||
+            aTop?.PlayerResistanceRank != bTop?.PlayerResistanceRank)
             bits |= LevelBit;
         if (a.ClassJobId != b.ClassJobId)
             bits |= JobBit;

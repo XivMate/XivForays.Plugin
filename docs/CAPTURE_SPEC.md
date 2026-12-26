@@ -1777,6 +1777,11 @@ Alarm, quiet and unmatched-notice audit lists are independently capped at 2048 a
 their session counters. Replay feeds raw recorded inventory updates, without synthesizing deltas or loot notices,
 and appends `quiet_packets` as the last statistics TSV column. No disk queue, game operation or record delay is added.
 
+### Capture revision 92
+
+- `playerResistanceRank`: the player's own resistance rank in Bozja, Zadnor and Delubrum Reginae, content value 5, the key a party member's rank already comes from. On every record but the quest kinds; left out when the game has no value. A new rank is a level change of kind 19. A plain read, no hook.
+- `dropMixed` and `dropAnswer` 3 on kind 9 in the Southern Front and Zadnor: see the field table.
+
 ### Extra records (capture revision 91)
 
 Each has its own switch in `Core/ExtraRecording.cs`, on in every build. A switch that is off adds no record and no field. All are read from what the client already holds; no new hook. "Once per visit" also starts again when a Record in box is changed. Only enemies that are hostile, targetable and belong to nobody count.

@@ -12,7 +12,7 @@ public partial class PayloadPrivacyTests
     // Wire names, including array depth. Keep this independent of model reflection.
     private const string Basis = "kind observedAtMs visitId territoryId mapId captureSession captureSeq captureTickUs " +
         "packetPath packetPathWhy playerElementalLevel playerEffectiveElementalLevel playerElementalSynced ";
-    private const string Zone = "weatherId shownWeatherId playerKnowledgeLevel playerEffectiveKnowledgeLevel ";
+    private const string Zone = "weatherId shownWeatherId playerKnowledgeLevel playerEffectiveKnowledgeLevel playerResistanceRank ";
     private const string Quest = "playerX playerY playerZ activeQuests[][] ";
     private const string Target = "targetKind objectId gameId x y z ";
     private const string Model = "gameId enemyTrackId layoutId x y z isMutated isAdapted modelCharaId modelScale ";

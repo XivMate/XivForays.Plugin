@@ -177,6 +177,10 @@ internal sealed class ObservationService(
             };
         }
 
+        // The same key as a party member's rank (ContextRules.MemberRow).
+        if (ForayZones.IsBozja(territory))
+            return result with { PlayerResistanceRank = Nonzero(player->GetContentValue(5)) };
+
         return result;
     }
 

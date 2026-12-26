@@ -38,6 +38,7 @@ public class PlayerContextTests
     public void EachPartIsItsOwnChangeBit()
     {
         var a = Sample();
+        Assert.Equal(ContextRules.LevelBit, ContextRules.Diff(a, a, new Observation { PlayerResistanceRank = 14 }, new Observation { PlayerResistanceRank = 15 }));
         Assert.Equal(ContextRules.BoardBit, ContextRules.Diff(a, a with { Eureka = a.Eureka! with { Board = [0, 1, 2, 0, 3, 0] } }));
         Assert.Equal(ContextRules.ChainBit, ContextRules.Diff(a, a with { Chain = [59f, 60f] })); // a new kill extends it
         Assert.Equal(ContextRules.ChainBit, ContextRules.Diff(a, a with { Chain = null })); // chain broke

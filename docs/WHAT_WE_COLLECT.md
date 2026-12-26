@@ -289,7 +289,7 @@ data center. The published build does not contain it.
   A missed notice can have other causes. Check Log Filters in Character Configuration.
 - **Every 30 seconds also:** the number of your party (the same daily number as on defeats, made without names), its size, the difference between your clock and
   the server's, and how many records the plugin had to throw away since it was started.
-- **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,
+- **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, resistance rank in Bozja and Zadnor (from capture revision 92), the magia board,
   the chain timer, whether you are dead or mounted, and a short list of foray buffs (sprint, sneak, logos/lost/phantom
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
   Elemental Blessing, Elemental Harmony). The plugin also sends your level sync, HP and MP percentages, combat
@@ -468,6 +468,10 @@ and quantity checks. Award packets also support the item links above. Inventory 
 upload queue, release inventory hook or release diagnostic file.
 The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
 for field codes, fallback behavior and validation limits.
+
+## Rewards from kills at the same moment (from capture revision 92)
+
+In the Southern Front and Zadnor, when two different players kill an enemy within 20 milliseconds, the plugin does not guess which kill gave you the reward. The record says so with a plain yes. It does not say who the other player was.
 
 ## Extra records (from capture revision 91)
 

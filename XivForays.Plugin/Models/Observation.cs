@@ -141,6 +141,8 @@ internal sealed record Observation
     public bool? PlayerElementalSynced { get; init; }
     public uint? PlayerKnowledgeLevel { get; init; }
     public uint? PlayerEffectiveKnowledgeLevel { get; init; }
+    /// <summary>The own resistance rank in Bozja, Zadnor and Delubrum Reginae (since capture revision 92).</summary>
+    public uint? PlayerResistanceRank { get; init; }
     public uint? GameId { get; init; }
     /// <summary>Kind 11 and paired kind 29: treasure ID. Kind 9 with <see cref="LootSource"/> 4: the coffer's kind 11 ID. Kinds 32 and 33: a confirmed NPC or event object ID.</summary>
     public ulong? ObjectId { get; init; }
