@@ -12,5 +12,8 @@ internal static class ExtraRecording
     private static readonly bool Mine = false;
 #endif
 
+    /// <summary>Kind 39: a skill an enemy was seen casting.</summary>
+    public static readonly bool EnemyCasts = Mine;
+
     // switches end
 }

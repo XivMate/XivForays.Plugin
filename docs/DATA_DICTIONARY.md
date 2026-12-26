@@ -496,3 +496,13 @@ The fragment, the result, kept or thrown away, and how many are left.
 - **Own fields:** `fragmentId` `appraisalResultId` `quantity` `appraisalDiscarded` `fragmentsLeft` `appraisalNumber`
 - **Known faults:** In 67 the numbers start again when a tick changes. Up to 70 `appraisalDiscarded` can be false when it was not known. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost. All revisions: a record without `quantity` need not be a finished appraisal.
 - **Use:** Rates from records with `quantity` only, and per fragment only where the fragment is there. Never together with kind 23 or 37.
+
+### 39 EnemyCast: A skill an enemy casts
+
+Which skill, and how long the cast is. Never at whom.
+
+- **Since:** 91 (the maintainer's own builds only)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `actionId` `actionType` `castMs`
+- **Known faults:** Skills without a cast bar are missed, short casts can be. A missing skill proves nothing.
+- **Use:** Which skills an enemy type has.

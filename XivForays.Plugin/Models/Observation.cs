@@ -84,7 +84,10 @@ internal enum ObservationKind
     GameFact = 37,
 
     /// <summary>One appraisal of a forgotten fragment (<see cref="Core.Appraisals"/>).</summary>
-    Appraisal = 38
+    Appraisal = 38,
+
+    /// <summary>A skill an enemy casts, once per visit (<see cref="Core.EnemyCastNotes"/>).</summary>
+    EnemyCast = 39
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -188,6 +191,11 @@ internal sealed record Observation
     public byte? TreasureKind { get; init; }
     public byte? TreasureGrade { get; init; }
     public uint? SecondsLeft { get; init; }
+
+    /// <summary>Kind 39: the skill being cast and its whole cast time.</summary>
+    public uint? ActionId { get; init; }
+    public byte? ActionType { get; init; }
+    public uint? CastMs { get; init; }
 
     /// <summary>Enemy ModelChara row ID (Character.ModelContainer.ModelCharaId).</summary>
     public int? ModelCharaId { get; init; }

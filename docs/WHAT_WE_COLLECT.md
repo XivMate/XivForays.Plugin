@@ -469,3 +469,7 @@ for field codes, fallback behavior and validation limits.
 ## Prepared: extra records (not in the published build)
 
 These are off in every published build. Each can be switched on or left out on its own, and its paragraph goes with it. None of them holds a name, a number or a place of another player.
+
+### Skills enemies cast
+
+When an enemy near you casts a skill, the plugin notes the enemy type, the skill and how long the cast takes, once per visit for each. It never notes who the skill is aimed at or what it does to anyone.

@@ -114,6 +114,7 @@ public partial class PayloadPrivacyTests
                 "fightHits[] fightHitsCut fightHeals[] fightHealsCut fightEndMs fightAgainMs playerX playerY playerZ",
             ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs payFront[] payouts[][] payBehind[] serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
+            ObservationKind.EnemyCast => "gameId actionId actionType castMs",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 
