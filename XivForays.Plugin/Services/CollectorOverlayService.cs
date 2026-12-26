@@ -557,6 +557,8 @@ internal sealed partial class CollectorOverlayService : IDisposable
         row.Name = NameOf(point.Name, point.BnpcId);
         row.PinnedName = "> " + row.Name;
         var extra = PlaceWords.Extra(point);
+        if (session.IsWorkedOut(point))
+            extra = extra.Length > 0 ? extra + ", worked out" : "worked out";
         var (words, sign) = ListWords(point);
         row.Status = words + (extra.Length > 0 ? " (" + extra + ")" : "");
         row.Colour = ListColour(sign);
@@ -636,6 +638,8 @@ internal sealed partial class CollectorOverlayService : IDisposable
         if (point != null)
         {
             (label, sign) = ListWords(point);
+            if (session.IsWorkedOut(point))
+                label += " " + PlaceWords.WorkedOut;
             if (board.Rules.Settings.Times && PlaceWords.When(point.Condition) is { Length: > 0 } when)
                 label += " " + when;
         }

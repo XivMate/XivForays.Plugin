@@ -14,6 +14,9 @@ internal static class PlaceWords
     public const string Confirm = "Kill it once and stay until it respawns.";
     public const string WalkPast = "Walk by and look if it stands here.";
 
+    /// <summary>How a place is known whose spawn nobody has seen: said in the list and under the pointer on the map.</summary>
+    public const string WorkedOut = "Place worked out.";
+
     /// <param name="standing">The enemy stands here right now, so there is nothing left to look for.</param>
     public static string Do(CoverageStatus status, bool standing = false) => status switch
     {

@@ -414,6 +414,8 @@ internal sealed class HudBoard
     {
         foreach (var item in items)
             yield return item.Words;
+        if (session.IsWorkedOut(point))
+            yield return PlaceWords.WorkedOut;
         if (!Rules.Settings.Times)
             yield break;
         if (PlaceWords.When(ConditionOf(point.BnpcId, point)) is { Length: > 0 } when)

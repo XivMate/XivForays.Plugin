@@ -14,7 +14,8 @@ internal enum CoverageStatus : byte
     /// <summary>A combination the overlay does not know. Never guessed into Confirmed.</summary>
     Unknown = 0,
 
-    /// <summary>rank Confirmed (normally exactBy plugin-spawn): a plugin player saw it spawn.</summary>
+    /// <summary>A known place: rank Confirmed (a plugin player saw it spawn, or an event's enemy stood there while the
+    /// event was waiting), or a place worked out from where its enemy idles (<see cref="CoveragePoint.WorkedOut"/>).</summary>
     Confirmed = 1,
 
     /// <summary>spawn exact, rank Seen nearby (exactBy act-nearby): exact point, the plugin only saw it nearby.</summary>
@@ -64,6 +65,12 @@ internal sealed class CoveragePoint
     public bool HeightKnown { get; init; }
 
     public CoverageStatus Status { get; init; }
+
+    /// <summary>
+    /// From the file's "workedOut" list: nobody has seen this spawn, its position was worked out from where the enemy idles.
+    /// Nothing is missing here, but it is never a confirmation: a real spawn recorded here goes first.
+    /// </summary>
+    public bool WorkedOut { get; init; }
     public CoverageQualifier Qualifier { get; init; }
 
     /// <summary>From the file's "events" list: it belongs to a FATE, a skirmish or a critical engagement.</summary>
@@ -214,8 +221,9 @@ internal static class CoverageStatusMap
 
         if (rank == "Confirmed")
         {
-            // A Confirmed row is a spawn sighting by definition; anything but an exact spawn is not trusted.
-            status = spawn == "exact" && exactBy is null or "plugin-spawn" ? CoverageStatus.Confirmed : CoverageStatus.Unknown;
+            // A Confirmed row is a known spawn by definition; anything but an exact spawn is not trusted. How it got
+            // known (exactBy: plugin-spawn, event-start, a way a newer file may add) does not take that away.
+            status = spawn == "exact" ? CoverageStatus.Confirmed : CoverageStatus.Unknown;
             return true;
         }
 
@@ -321,6 +329,7 @@ internal static class CoverageParser
                     if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var id))
                         notShown.Add(id);
 
+            var workedOut = WorkedOutPlaces(root);
             var keys = new HashSet<string>(StringComparer.Ordinal);
             var points = new List<CoveragePoint>(count);
             foreach (var (row, fromAreas, fromEvents) in EnumerateRows(rows, areas, events))
@@ -348,6 +357,11 @@ internal static class CoverageParser
                 if (notShown.Contains(bnpc))
                     continue;
                 var rowStatus = Str(row, "status");
+                // Only a row that is not known yet takes the worked-out position: a spawn that was seen goes first.
+                var worked = false;
+                if (!area && !unplaced && status != CoverageStatus.Confirmed && workedOut.TryGetValue(key, out var place) &&
+                    place.BnpcId == bnpc)
+                    (x, z, status, worked) = (place.X, place.Z, CoverageStatus.Confirmed, true);
                 points.Add(new CoveragePoint
                 {
                     Key = key,
@@ -361,6 +375,7 @@ internal static class CoverageParser
                     AreaSize = areaSize,
                     HeightKnown = !area && !unplaced && HeightKnown(Str(row, "ySource")),
                     Status = area ? CoverageStatus.WalkPast : status,
+                    WorkedOut = worked,
                     Qualifier = qualifier,
                     Event = fromEvents,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",
@@ -376,6 +391,19 @@ internal static class CoverageParser
         {
             return Fail("not JSON", out error);
         }
+    }
+
+    // The root's "workedOut" list, by row key. An entry that is not whole is left out, the row then stays as it is.
+    private static Dictionary<string, (uint BnpcId, float X, float Z)> WorkedOutPlaces(JsonElement root)
+    {
+        var places = new Dictionary<string, (uint, float, float)>(StringComparer.Ordinal);
+        if (root.TryGetProperty("workedOut", out var list) && list.ValueKind == JsonValueKind.Array &&
+            list.GetArrayLength() <= MaxRows)
+            foreach (var entry in list.EnumerateArray())
+                if (entry.ValueKind == JsonValueKind.Object && Str(entry, "key") is { Length: > 0 } key &&
+                    UInt(entry, "bnpcId") is { } bnpc && Num(entry, "x") is { } x && Num(entry, "z") is { } z)
+                    places[key] = (bnpc, x, z);
+        return places;
     }
 
     // The file's own "level" is for older versions of the plugin and was the engine's combat level before: not read.

@@ -549,7 +549,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         var key = point?.Key ?? LocalKey(trackId);
         if (confirmations.TryGetValue(key, out var existing))
             return existing;
-        if (point is { Status: CoverageStatus.Confirmed })
+        if (point is { Status: CoverageStatus.Confirmed, WorkedOut: false })
             return null; // already public: nothing new to show
         if (confirmations.Count >= MaxConfirmations)
             return null;
@@ -591,12 +591,17 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// <summary>The status the overlay shows for a row, with the local override; <paramref name="local"/> = awaiting public coverage.</summary>
     public CoverageStatus StatusOf(CoveragePoint point, out OverlayConfirmation? local)
     {
-        if (LocalOverrides && point.Status != CoverageStatus.Confirmed && confirmations.TryGetValue(point.Key, out local))
+        if (LocalOverrides && (point.Status != CoverageStatus.Confirmed || point.WorkedOut) &&
+            confirmations.TryGetValue(point.Key, out local))
             // The server drops a sighting without a layout id: the site would never call this place known.
             return local.NoLayout ? point.Status : CoverageStatus.Confirmed;
         local = null;
         return point.Status;
     }
+
+    /// <summary>The place is to be called worked out: the file says so and no real spawn was watched here since.</summary>
+    public bool IsWorkedOut(CoveragePoint point) =>
+        point.WorkedOut && !(StatusOf(point, out var local) == CoverageStatus.Confirmed && local is { NoLayout: false });
 
     public bool IsOccupied(CoveragePoint point) => claimed.Contains(point.Key);
 
@@ -660,11 +665,11 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     private static bool ServerConfirms(CoverageSnapshot next, OverlayConfirmation confirmation)
     {
-        if (next.ByKey.TryGetValue(confirmation.Key, out var row) && row.Status == CoverageStatus.Confirmed)
+        if (next.ByKey.TryGetValue(confirmation.Key, out var row) && row is { Status: CoverageStatus.Confirmed, WorkedOut: false })
             return true;
         // The row key can change when aggregation replaces an approximate row: reconcile by layout and position too.
         foreach (var candidate in next.WithBnpc(confirmation.BnpcId))
-            if (candidate.Status == CoverageStatus.Confirmed &&
+            if (candidate is { Status: CoverageStatus.Confirmed, WorkedOut: false } &&
                 (confirmation.LayoutId == 0 || candidate.LayoutId == 0 || candidate.LayoutId == confirmation.LayoutId) &&
                 CoverageMatcher.DistanceXz(candidate.X, candidate.Z, confirmation.Anchor.X, confirmation.Anchor.Z) <=
                 OverlayRates.MatchYalms)

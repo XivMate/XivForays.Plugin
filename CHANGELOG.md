@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- **Spawn places we worked out have no blue X any more.** In South Horn and North Horn many places have a spawn nobody has seen, worked out from where the enemy stands around. Once our data file lists them, they look like known places and say **Place worked out.** A spawn you watch there yourself goes first.
+- **Three event places in the Horns no longer show a blue X.** They were known from the start of the critical engagement.
+
 ## 0.0.0.28 (capture revision 77)
 
 What changes for you:
