@@ -9,15 +9,10 @@ namespace XivForays.Plugin.Tests;
 public class ExtraRecordingTests
 {
     [Fact]
-    public void OnInTheMaintainersBuildsOnly()
+    public void SixSwitchesAllOnInEveryBuild()
     {
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        const bool mine = true;
-#else
-        const bool mine = false;
-#endif
         var switches = typeof(ExtraRecording).GetFields().Where(f => f.FieldType == typeof(bool)).ToArray();
         Assert.Equal(6, switches.Length);
-        Assert.All(switches, s => Assert.Equal(mine, s.GetValue(null)));
+        Assert.All(switches, s => Assert.Equal(true, s.GetValue(null)));
     }
 }

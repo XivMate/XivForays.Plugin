@@ -1771,7 +1771,7 @@ and appends `quiet_packets` as the last statistics TSV column. No disk queue, ga
 
 ### Extra records (capture revision 91)
 
-Each has its own switch in `Core/ExtraRecording.cs`: on in the maintainer's own builds (developer or walk-on-map), off in a published build. A switch that is off adds no record and no field. All are read from what the client already holds; no new hook. "Once per visit" also starts again when a Record in box is changed. Only enemies that are hostile, targetable and belong to nobody count.
+Each has its own switch in `Core/ExtraRecording.cs`, on in every build. A switch that is off adds no record and no field. All are read from what the client already holds; no new hook. "Once per visit" also starts again when a Record in box is changed. Only enemies that are hostile, targetable and belong to nobody count.
 
 #### 39 EnemyCast
 

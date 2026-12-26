@@ -501,7 +501,7 @@ The fragment, the result, kept or thrown away, and how many are left.
 
 Which skill, and how long the cast is. Never at whom.
 
-- **Since:** 91 (the maintainer's own builds only)
+- **Since:** 91
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `actionId` `actionType` `castMs`
 - **Known faults:** Skills without a cast bar are missed, short casts can be. A missing skill proves nothing.
@@ -511,7 +511,7 @@ Which skill, and how long the cast is. Never at whom.
 
 A buff or state an enemy gave itself.
 
-- **Since:** 91 (the maintainer's own builds only)
+- **Since:** 91
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `statusId`
 - **Known faults:** Effects shorter than the scan can be missed. An effect the game gives no source is left out.
@@ -521,7 +521,7 @@ A buff or state an enemy gave itself.
 
 Where an enemy stopped being after someone, how far that is from its place and how long it took.
 
-- **Since:** 91 (the maintainer's own builds only)
+- **Since:** 91
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `homePosition` `homeDistance` `pullDistance` `chaseMs`
 - **Known faults:** It also gives up when the one it was after falls or jumps down a ledge: a short chase is not its limit. A chase first seen halfway measures `pullDistance` and `chaseMs` short.
@@ -531,7 +531,7 @@ Where an enemy stopped being after someone, how far that is from its place and h
 
 The player passed a known chest place and no chest stood there.
 
-- **Since:** 91 (the maintainer's own builds only)
+- **Since:** 91
 - **Shared fields:** Basis, Zone
 - **Own fields:** `chestPlace`
 - **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
@@ -541,10 +541,10 @@ The player passed a known chest place and no chest stood there.
 
 The player's own Occult Libra left no weakness on an enemy.
 
-- **Since:** 91 (the maintainer's own builds only)
+- **Since:** 91
 - **Shared fields:** Basis, Zone
 - **Own fields:** `gameId` `enemyKnowledgeLevel`
 - **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
 - **Use:** Which enemy types to stop asking about.
 
-From 91 (the maintainer's own builds only) `respawn` of kind 1 can also tell a Bozja or Zadnor star coming back after more than 30 minutes; a star's death waits 35.
+From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star coming back after more than 30 minutes; a star's death waits 35.
