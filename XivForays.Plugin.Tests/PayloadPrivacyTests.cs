@@ -396,6 +396,20 @@ public partial class PayloadPrivacyTests
         Assert.False(document.RootElement.TryGetProperty("x", out _));
     }
 
+    // The extra records of revision 91: beyond what every record carries, only these, and none of them about another player.
+    [Theory]
+    [InlineData(39, "gameId actionId actionType castMs")]
+    [InlineData(40, "gameId statusId")]
+    [InlineData(41, "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs")]
+    [InlineData(42, "chestPlace")]
+    [InlineData(43, "gameId enemyKnowledgeLevel")]
+    public void ExtraRecordsNameAndNumberNoOtherPlayer(int kind, string own)
+    {
+        var shared = Names(Basis + Zone);
+        Assert.Equal(Names(own).Order(), Names(Reviewed((ObservationKind)kind)).Except(shared).Order());
+        Assert.DoesNotContain(shared, field => field.StartsWith("party") || field.StartsWith("target") || field.Contains("name", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void KindNumbersMatchTheIngestContract()
     {
