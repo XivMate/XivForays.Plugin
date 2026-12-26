@@ -330,13 +330,38 @@ internal sealed class HudBoard
     }
 
     /// <summary>The one sign of a place on the map. What is only known never makes a sign there: that is for the hover.</summary>
-    public static HudItem Top(IReadOnlyList<HudItem> items)
+    /// <param name="libra">False at a place that isn't the one for Occult Libra, see <see cref="LibraPlaces"/>.</param>
+    public static HudItem Top(IReadOnlyList<HudItem> items, bool libra = true)
     {
         foreach (var item in items)
-            if (item.Asks || item.Sign >= HudSign.Back)
+            if ((libra || item.Sign != HudSign.Weakness) && item.Asks || item.Sign >= HudSign.Back)
                 return item;
         return default;
     }
+
+    /// <summary>
+    /// One Occult Libra is enough for all enemies of a name. So the map has their question mark once: at the nearest place where one
+    /// can stand now, else at the nearest. At all their places it would cover everything else that is missing there.
+    /// </summary>
+    public void LibraPlaces(ReadOnlySpan<MapPoint> points, IReadOnlyList<HudItem[]> items, ICollection<int> places)
+    {
+        places.Clear();
+        nearestLibra.Clear();
+        for (var i = 0; i < points.Length; i++)
+        {
+            if (points[i].Point is not { } point || Top(items[i]).Sign != HudSign.Weakness)
+                continue;
+            var name = Rules.Entry(point.BnpcId)?.NameId ?? 0;
+            if (!nearestLibra.TryGetValue(name, out var best) ||
+                (points[i].NotUp, points[i].Distance2).CompareTo((points[best].NotUp, points[best].Distance2)) < 0)
+                nearestLibra[name] = i;
+        }
+
+        foreach (var i in nearestLibra.Values)
+            places.Add(i);
+    }
+
+    private readonly Dictionary<uint, int> nearestLibra = new();
 
     /// <summary>What is missing, in whole sentences, and the sign of the first one.</summary>
     public static (string Words, HudSign Sign) Missing(IReadOnlyList<HudItem> items)

@@ -65,7 +65,7 @@ a ring means something is missing here, go and get it. Without a ring it is some
   or a cloud says how long until the next one, instead of a countdown.
 - **Where**: in the game, on the map, in a list. The map has the most important sign of each place. Point at it for the rest.
 - **Only what's up now** leaves out what can't be there right now, by day or night, the weather and the FATEs that are up. Off, it is
-  fainter. Places where the time or weather isn't known yet always show.
+  smaller and paler. Places where the time or weather isn't known yet always show.
 - **Where to stand to see a pack come back** follows your kills and your party's kills by default. The best spot disappears when the
   last point clears, even without a spawn map.
 

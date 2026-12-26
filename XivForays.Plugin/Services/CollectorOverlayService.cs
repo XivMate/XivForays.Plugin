@@ -1425,7 +1425,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
                     continue;
                 drawn++;
                 pickedDrawn |= marker.Picked;
-                DrawHudSign(list, screen, size, top.Sign, marker.NotUp && top.Asks ? alpha * 0.4f : alpha, top.Left);
+                DrawHudSign(list, screen, size, top.Sign, alpha, top.Left, marker.NotUp && top.Asks);
                 var d2 = Vector2.DistanceSquared(mouse, screen);
                 if (d2 < hoveredDistance)
                 {
@@ -1500,10 +1500,9 @@ internal sealed partial class CollectorOverlayService : IDisposable
         {
             var camp = visibleCamps[i];
             var at = view.ToScreen(camp.Centre.X, camp.Centre.Y);
-            var opacity = camp.Greyed ? alpha * 0.4f : alpha;
             if (camp.Sign == HudSign.None || !spots.Take(at, camp.Sign))
                 continue;
-            DrawHudSign(list, at, size, camp.Sign, opacity);
+            DrawHudSign(list, at, size, camp.Sign, alpha, faint: camp.Greyed);
             var d2 = Vector2.DistanceSquared(mouse, at);
             if (d2 < hoverDistance)
             {

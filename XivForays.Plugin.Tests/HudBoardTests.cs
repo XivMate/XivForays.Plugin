@@ -307,4 +307,23 @@ public class HudBoardTests
         Assert.Equal("dead,done,drops,new", Map(confirmed: true));
         Assert.Equal("dead", Map(pendingOnly: true));
     }
+
+    [Fact]
+    public void TheMapHasTheQuestionMarkOfANameOnceAtTheNearestPlaceThatIsUp()
+    {
+        session.Territory = ForayZones.SouthHorn;
+        board.Rules.WeaknessOf = _ => 0;
+        board.Rules.Pack = Good("""{"id":1,"nameId":100,"known":{},"want":[{"kind":"weakness"}]},{"id":2,"nameId":100,"known":{},"want":[{"kind":"weakness"}]},{"id":3,"nameId":300,"known":{},"want":[{"kind":"weakness"}]}""",
+            ForayZones.SouthHorn);
+        Prepare(1000);
+        MapPoint At(string key, uint enemy, float distance, bool notUp = false, CoverageStatus status = CoverageStatus.Confirmed) =>
+            new(Point(key, enemy, 1, Vector3.One, status), status, false, false, false, distance, NotUp: notUp);
+        MapPoint[] points = [At("far", 1, 50, status: CoverageStatus.NeverSeen), At("not up", 2, 5, true), At("near", 2, 20), At("other", 3, 90, true)];
+        var items = points.Select(p => board.AtPlace(p.Point!, p.Status, p.Status == CoverageStatus.NeverSeen).ToArray()).ToArray();
+        var places = new HashSet<int>();
+        board.LibraPlaces(points, items, places);
+        Assert.Equal([HudSign.Place, HudSign.None, HudSign.Weakness, HudSign.Weakness],
+            points.Select((_, i) => HudBoard.Top(items[i], places.Contains(i)).Sign));
+        Assert.Contains("Libra", string.Join(" ", board.Lines(points[0].Point!, items[0])));
+    }
 }

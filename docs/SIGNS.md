@@ -22,6 +22,8 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 - Further away than 40 yalms a sign has no text, and a white square isn't there.
 - A dead enemy has one sign: its clock. It never covers the signs of a living one.
 - On the map each place has its most important sign. Where nothing is missing there is nothing. Point at it for the rest.
+- One Occult Libra is enough for all enemies of a name, so the map has their question mark once, at the place nearest to you.
+- What isn't up now is smaller and paler, unless "Only what's up now" leaves it out.
 - "Show me what's known" off: no known time, no weakness, no forecast, in the game, on the map, in the list and in the helper for packs.
 - The signs have no part in what is recorded or sent.
 

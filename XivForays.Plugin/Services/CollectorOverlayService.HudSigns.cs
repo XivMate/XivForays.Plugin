@@ -65,10 +65,13 @@ internal sealed partial class CollectorOverlayService
     private static float TextWidth(string text, float font) =>
         text.Length == 0 ? 0 : ImGui.CalcTextSize(text).X * (font / ImGui.GetFontSize()) + 8;
 
-    internal static void DrawHudSign(ImDrawListPtr list, Vector2 at, float size, HudSign sign, float alpha, float left = 0f)
+    internal static void DrawHudSign(ImDrawListPtr list, Vector2 at, float size, HudSign sign, float alpha, float left = 0f,
+        bool faint = false)
     {
         if (sign == HudSign.None)
             return;
+        if (faint) // Smaller too: on the light map a pale sign alone is a grey spot.
+            (size, alpha) = (size * 0.7f, alpha * 0.75f);
         if (sign is >= HudSign.Fire and <= HudSign.Wind)
         {
             DrawElement(list, at, size - 1, sign, alpha);
@@ -151,6 +154,10 @@ internal sealed partial class CollectorOverlayService
     {
         const int steps = 12;
         Vector2 outerWas = default, innerWas = default;
+        Span<Vector2> outline = stackalloc Vector2[2 * steps];
+        // Thin pieces with soft edges would get spikes: the pieces are hard, one soft line goes round them.
+        var flags = list.Flags;
+        list.Flags = flags & ~ImDrawListFlags.AntiAliasedFill;
         for (var i = 0; i <= steps; i++)
         {
             // Both arcs run from the upper tip to the lower one, the outer one the long way round.
@@ -166,7 +173,15 @@ internal sealed partial class CollectorOverlayService
             }
 
             (outerWas, innerWas) = (outer, inner);
+            outline[i] = outer;
+            if (i > 0 && i < steps)
+                outline[2 * steps - i] = inner;
         }
+
+        list.Flags = flags;
+        for (var i = 0; i < outline.Length; i++)
+            list.PathLineTo(outline[i]);
+        list.PathStroke(colour, ImDrawFlags.Closed, 1f);
     }
 
     /// <summary>Own shapes, so the colour isn't needed: fire a flame, ice a six-armed star, lightning a bolt, wind three gusts.</summary>

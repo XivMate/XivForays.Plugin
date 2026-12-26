@@ -149,13 +149,15 @@ internal sealed partial class CollectorOverlayService
             if (!diagnostics.TryLabel(front, inView, front && inView && labels.TryClaim(marker.Key, marker.Position)))
                 continue;
             DrawHudSign(list, at, HudSize * features.MarkerScale * (marker.Pinned ? 1.2f : 1f), HudSign.Place,
-                marker.Greyed ? features.Opacity * 0.4f : features.Opacity);
+                features.Opacity, faint: marker.Greyed);
             diagnostics.Drawn++;
             budget--;
         }
     }
 
     // ---- On the map ----
+
+    private readonly HashSet<int> libraPlaces = new();
 
     /// <summary>The signs of the prepared map points, and the order they take their room in.</summary>
     private void PrepareMapSigns()
@@ -169,10 +171,12 @@ internal sealed partial class CollectorOverlayService
         }
 
         for (var i = 0; i < mapPointCount; i++)
-        {
             mapItems[i] = ItemsAt(mapPoints[i]);
-            mapTops[i] = HudBoard.Top(mapItems[i]);
-            if (mapTops[i].Sign == HudSign.None && features.MapFilter.Confirmed)
+        board.LibraPlaces(mapPoints.AsSpan(0, mapPointCount), mapItems, libraPlaces);
+        for (var i = 0; i < mapPointCount; i++)
+        {
+            mapTops[i] = HudBoard.Top(mapItems[i], mapPoints[i].Point == null || libraPlaces.Contains(i));
+            if (features.MapFilter.Confirmed && HudBoard.Top(mapItems[i]).Sign == HudSign.None)
                 mapTops[i] = Finished;
             // The points come nearest first. By the row's key instead, the same ones stay while the player walks.
             mapRanks[i] = Math.Min(mapTops[i].Order, 999) << 20 |
