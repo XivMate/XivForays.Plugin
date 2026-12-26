@@ -58,7 +58,7 @@ Plugin: XivMate Foray Data Gathering (`XivForays.Plugin`), Dalamud API 15.
 2. Paste `https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json` (option A) or
    `https://web.xivforays.com/plugin/repo.json` (option B), click **+**, tick **Enabled**, Save and Close.
 3. `/xlplugins` -> search "XivMate Foray Data Gathering" -> Install.
-4. `/xivforays config`: paste the personal API key, tick **Crowdsource data**.
+4. `/xivforays config`: paste the personal API key, tick **Share what I see**.
 5. Updates arrive through Dalamud as usual.
 
 ## 5. After release

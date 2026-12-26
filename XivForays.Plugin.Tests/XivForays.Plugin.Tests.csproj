@@ -28,12 +28,13 @@
 
     <ItemGroup>
         <Content Include="BozjaDefeatReplay.txt" CopyToOutputDirectory="PreserveNewest" />
+        <Content Include="ForecastWindows.txt" CopyToOutputDirectory="PreserveNewest" />
         <Compile Include="..\XivForays.Plugin\Core\*.cs" Link="Plugin\Core\%(Filename)%(Extension)" />
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\loot-gap.json" LogicalName="loot-gap.json" />
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\weakness-known.csv" LogicalName="weakness-known.csv" />
         <Compile Include="..\XivForays.Plugin\Services\CoverageHttp.cs" Link="Plugin\Services\CoverageHttp.cs" />
-        <Compile Include="..\XivForays.Plugin\Services\DropRollsFolder.cs" Link="Plugin\Services\DropRollsFolder.cs" Condition="'$(RouteOnMap)' == 'true'" />
+        <Compile Include="..\XivForays.Plugin\Services\PackFolder.cs" Link="Plugin\Services\PackFolder.cs" Condition="'$(RouteOnMap)' == 'true'" />
         <Compile Include="..\XivForays.Plugin\Services\GameLinesReader.cs" Link="Plugin\Services\GameLinesReader.cs" Condition="$(DefineConstants.Contains('HAS_LUMINA'))" />
         <Compile Include="..\XivForays.Plugin\Gathering\NoticeGate.cs" Link="Plugin\Gathering\NoticeGate.cs" />
         <Compile Include="..\XivForays.Plugin\Models\EnemyPosition.cs" Link="Plugin\Models\EnemyPosition.cs" />
@@ -45,6 +46,7 @@
         <Compile Include="..\XivForays.Plugin\Configuration\Configuration.Recording.cs" Link="Plugin\Configuration\Configuration.Recording.cs" />
         <!-- The collector overlay settings (0.0.0.16), dependency-free like the recording toggles. -->
         <Compile Include="..\XivForays.Plugin\Configuration\Configuration.Overlay.cs" Link="Plugin\Configuration\Configuration.Overlay.cs" />
+        <Compile Include="..\XivForays.Plugin\Configuration\Configuration.Hud.cs" Link="Plugin\Configuration\Configuration.Hud.cs" />
     </ItemGroup>
 
     <!-- Developer-only scanner: its pure logic is tested only with -p:DevScanner=true (never part of the release build). -->

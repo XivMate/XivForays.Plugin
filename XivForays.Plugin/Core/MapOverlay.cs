@@ -274,7 +274,7 @@ internal static class MapCalibration
 /// <summary>One marker from the most recent tick with a visible area map.</summary>
 internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus Status, bool Greyed, bool Pending,
     bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false,
-    Sign LiveSign = Sign.None, bool NotUp = false)
+    bool NotUp = false, Guid Track = default)
 {
     public float X => Point?.X ?? Observation.X;
     public float Z => Point?.Z ?? Observation.Z;
@@ -287,7 +287,8 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
 
     public static int Prepare(bool visible, CollectorSession session, MapFilter filter, string? pinnedKey,
         Vector3 player, Dictionary<string, string> pendingTimers, SpawnConditions conditions, MapPoint[] points,
-        IComparer<MapPoint>? order = null, BozjaCamps? camps = null, int observations = 0)
+        IComparer<MapPoint>? order = null, BozjaCamps? camps = null, int observations = 0,
+        Func<CoveragePoint, bool>? lacks = null)
     {
         camps?.Clear();
         if (!visible || session.Snapshot is not { } snapshot)
@@ -312,12 +313,14 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
             if (!picked && session.Hides(point))
                 continue;
             var faint = bozja && status == CoverageStatus.Confirmed;
-            if (faint && !filter.Confirmed)
+            // A place that lacks something else, or has a clock, is there whatever the boxes for the places say.
+            var other = !picked && (pending || !filter.PendingOnly) && lacks?.Invoke(point) == true;
+            if (faint && !filter.Confirmed && !other)
                 continue;
-            if (!picked && (!filter.ShowsStatus(status) || filter.PendingOnly && !pending))
+            if (!picked && !other && (!filter.ShowsStatus(status) || filter.PendingOnly && !pending))
                 continue;
             var condition = conditions.Evaluate(point);
-            if (!filter.Shows(status, condition, pending, picked))
+            if (other ? !pending && !SpawnsNow.Shows(filter.SpawnsNowOnly, condition, false) : !filter.Shows(status, condition, pending, picked))
                 continue;
             var dx = point.X - player.X;
             var dz = point.Z - player.Z;

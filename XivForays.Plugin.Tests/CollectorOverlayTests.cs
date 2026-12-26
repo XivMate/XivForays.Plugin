@@ -667,7 +667,8 @@ public class CollectorOverlayTests
         Assert.True(features.DrawsWorld && features.Map && features.LocalConfirm);
         Assert.False(features.DrawWindow);
         Assert.True(features.Respawn && features.EnemyMarkers && features.EmptyPoints);
-        Assert.False(features.PackWatch || features.PackRings || features.Rings || features.ShowConfirmed || features.HideInCombat);
+        Assert.True(features.PackWatch);
+        Assert.False(features.PackRings || features.Rings || features.HideInCombat);
         Assert.Equal(100f, features.DisplayYalms);
         Assert.Equal(1f, features.MarkerScale);
         Assert.Equal(0.9f, features.Opacity);
@@ -699,7 +700,7 @@ public class CollectorOverlayTests
         Assert.False(config.OverlayHidden);
         var f = config.OverlayFeatures;
         Assert.True(f.DrawsWorld && f.Map && f.DrawWindow);
-        Assert.True(f.ShowConfirmed && f.PackRings && f.Pointer && f.Respawn && f.EmptyPoints);
+        Assert.True(config.OverlayShowConfirmed && f.PackRings && f.Pointer && f.Respawn && f.EmptyPoints);
         Assert.True(f.MapFilter.PendingOnly);
         Assert.False(f.MapFilter.Shows(CoverageStatus.Confirmed, ConditionState.Available, false, false));
         Assert.True(f.HideInCombat && f.MapFilter.ShowsStatus(CoverageStatus.Confirmed));

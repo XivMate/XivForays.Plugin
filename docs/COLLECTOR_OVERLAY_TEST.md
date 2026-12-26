@@ -3,9 +3,12 @@
 These are manual checks for the release candidate. Pure-logic tests cannot establish that the game draws
 the window, reads the area map correctly or projects a marker to the right place.
 
+What each sign means, and where each setting is, stands in [SIGNS.md](SIGNS.md). Where a check below speaks of a tick, a diamond
+without a number or a green ring on the map, SIGNS.md is right.
+
 ## 0. Settings and upgrades
 
-Open `/xivforays config` and check that **General** appears before **Advanced**. Hover a collector checkbox
+Open `/xivforays config` and check that **General**, **Recording** and **Advanced** appear in this order. Hover a collector checkbox
 on each tab. Check that the help appears and disappears when you move away. Return to **General**.
 Use an ordinary Anemos or Pagos camp with several needed points.
 The section numbers below refer to checks, not numbered options.
@@ -13,8 +16,8 @@ The section numbers below refer to checks, not numbered options.
 Drag an Advanced slider and check the live display. Release it and check the value survives a reload.
 Repeat while leaving the tab or closing settings during a drag. Checkboxes should still save immediately.
 
-1. On a fresh install, **Enable Collector Game Overlay** and **Enable Collector Map Overlay** start on.
-   **Enable Collector Window** and sharing start off. Check that the three **Record in** choices are on,
+1. On a fresh install, **In the game** and **On the map** start on.
+   **In a list** and sharing start off. Check that the three **Record in** choices are on,
    with Kugane lockboxes and outside-Eureka quest activity off. Changing displays must never change recording.
 2. Turn off all three displays. Expect no drawing, public downloads or extra scan work. Enable each by itself.
    Game draws only in the scene. Map draws only on the current area map. Window shows nearby points, range,
@@ -22,7 +25,7 @@ Repeat while leaving the tab or closing settings during a drag. Checkboxes shoul
 3. Enable all three. **Close window** must turn off just the window and stay closed through reload.
    Check the map and game markers remain. Reopen the window in General. Collapse and expand it and repeat
    while toggling Pack watch between updates. No pass should interrupt another.
-4. For live checks use an opted-in recording client with **Crowdsource data** and the matching area on.
+4. For live checks use an opted-in recording client with **Share what I see** and the matching area on.
    Check that a paused scan leaves downloaded points available and the window explains the recording requirement.
    Confirmations are automatic whenever at least one display is on.
 5. On upgrade from overlay settings version 0 or 1, an old master switch set to off leaves all displays off.
@@ -30,14 +33,14 @@ Repeat while leaving the tab or closing settings during a drag. Checkboxes shoul
    Map follows the old map box. Window follows list, range, respawn, local feedback, pack or map panels.
    The two needs-data choices combine into one if either was on. The old **Hide overlay** is cleared once.
    With all old boxes ticked expect all three displays outside combat. Combat hiding, sliders and filters
-   survive. This includes **Pending respawn only**, so turn it off to see points before a death.
+   survive. This includes **Only places with a clock**, so turn it off to see points before a death.
    Only version 0 gets the earlier one-time repair that hides what is not up on the map. Change a switch and
    reload to check that version 3 keeps the choice.
 6. Upgrade from version 2 with the single-point rings enabled. Verify that the three display choices,
    filters, Pack watch and its ring setting survive. In versions 0 to 2 the upgrade turns off the
    single-point rings once. Check that Advanced has no checkbox for them on upgrade or fresh install.
 
-**Only show what's up now** is one switch at the top of **Collector overlay** for the map, the game and the window. It starts
+**Only what's up now** is one switch at the top of **Collector overlay** for the map, the game and the window. It starts
 on. A known unmet time, weather or FATE excludes a point. Off, such a point shows fainter. A profile where the three were set
 apart shows the mixed mark and a line saying which is on; nothing changes until the switch is pressed, which turns on all three.
 Unknown conditions and the picked point pass the filter. For checks 1 to 9 enable Game and Window together.
@@ -80,7 +83,7 @@ displays off. Both places share the same readings, refreshed at most twice a sec
    recording key. Live feedback needs an active recording scan in this area. If feedback stopped after an
    error, turn all three off, then re-enable the displays you want.
 4. Check the display distance and the enemy marker box. Try a camp with unconfirmed points, turn off
-   **Only show what's up now** and **Pending respawn only**, and check the map types. Open the current area map,
+   **Only what's up now** and **Only places with a clock**, and check the map types. Open the current area map,
    centre on yourself and look for the magenta cross. An unreadable map should retry without a zone change.
 5. Repeated draw errors should log the failing stage and exception type once, then at most one summary
    per 10 seconds with the suppressed count. Check that no exception message appears.
@@ -92,13 +95,13 @@ displays off. Both places share the same readings, refreshed at most twice a sec
    Repeat in Pyros and Anemos. Browsing another field must hide the layer. In Hydatos, check that entering
    the Arsenal clears it. A closed map must never stop game labels.
 2. On a test profile without cached coverage, check a failed download and an empty catalogue. With an
-   active Eureka recording scan, **Show what to do at each enemy** on and **Pending respawn only** off,
+   active Eureka recording scan, **Show what to do at each enemy** on and **Only places with a clock** off,
    expect the signs as in the Bozja checks below. Check that the
    window reports the coverage problem and lists only observed nearby enemies, nearest first.
    There should be no invented empty points or global status. Pause recording and expect the live dots,
    rows and labels to clear. Repeat with only Game, only Map and only Window enabled.
 3. With the scan active again, pull an ordinary enemy away from home and kill it. Check the countdown at
-   home and the ring at the observed death spot on the map. Turn on **Pending respawn only** and check
+   home and the ring at the observed death spot on the map. Turn on **Only places with a clock** and check
    that the ring remains and live dots disappear. FATE enemies have no countdown or pending ring.
 4. Let a populated catalogue load. Check that status labels and filters return without duplicate dots.
    A later failed download should keep the good cached points, including when recording is paused.
@@ -112,7 +115,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
    and no network request for that field. The preview must leave the public cache alone. A missing,
    invalid, oversized or wrong-zone file should allow the normal download. With the same file in place,
    a friends build must use the normal feed and never show the development line.
-2. Open the field map with **Pending respawn only** off. At zoom 0.25 or lower, pan away from nearby
+2. Open the field map with **Only places with a clock** off. At zoom 0.25 or lower, pan away from nearby
    enemies. Check for up to 60 visible camps nearest to you, within **Max map markers**. Points within
    60 y of a camp's first point share a marker at their average position. Check the blue X
    and the count of places beside it.
@@ -122,12 +125,12 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 4. Toggle each type and check that the centre and count reflect only the remaining points.
    **Confirmed** starts off. Turn it on and look for yellow diamonds, and faint green ticks
    only where the count is fresh and full.
-   **Only show what's up now** keeps rows without conditions. Zoom above 0.25 and check that camps split into
+   **Only what's up now** keeps rows without conditions. Zoom above 0.25 and check that camps split into
    single markers. Zoom out to restore camps. Repeat in Eureka and check
    that its individual markers stay at every zoom.
 5. Check that nearby live enemies, pending rings, the picked point and Pack watch stay separate from
    camps. Verify matched live labels against the catalogue and check that unlisted enemies and their
-   death spots remain visible. Try **Pending respawn only**. Confirm that the field overlay clears
+   death spots remain visible. Try **Only places with a clock**. Confirm that the field overlay clears
    in Castrum and the Dalriada.
 
 ## Southern Front and Zadnor without a catalogue
@@ -142,12 +145,12 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   the window row says **Kill it once and stay until it comes back.**
   Check a tight group and a moving enemy. Separate enemies keep separate markers up to the chosen cap.
   Check the display distance. Turn the camera away and check that off-screen enemies leave room for visible ones.
-- Open the field map with **Pending respawn only** off. Check the magenta cross and the nearby markers.
+- Open the field map with **Only places with a clock** off. Check the magenta cross and the nearby markers.
   Hover a dot, move and zoom the map and check the image edges as in section 9. Repeat with only Map enabled.
   The catalogue status boxes and spawn conditions do not classify live observations.
 - Pull an enemy away from home and kill it. Check the ring at the observed death spot on the map. The
   world clock uses the known home, falling back to the death spot. Both clock and hover text say
-  **back in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Pending respawn only** on, expect death spots alone.
+  **back in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Only places with a clock** on, expect death spots alone.
   Watch a qualifying respawn. Check the clock and ring clear, the X turns into a diamond, larger for a moment,
   and the window says **Confirmed locally**. A tick may appear only with a fresh, full count and **Show confirmed enemies too** on. Repeat with enemy markers off. Only the flash
   should appear in the world. Check that unrelated enemies keep their own labels.
@@ -177,7 +180,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
 What to do: enable **Collector Window** (its sub-option **Point to the picked row** is on
 by default). Stand in a camp, then walk 100 y or so in one direction. Click a row, turn the camera away from that
 point, then walk to it. By day near night-only enemies (or a sprite spot outside its weather), untick and tick
-**Only show what's up now**.
+**Only what's up now**.
 
 What you should see:
 
@@ -193,7 +196,7 @@ What you should see:
   compass direction ("42 y NE", north is up on the map). Confirmed points are not in the list.
 - Clicking a row picks it: the row is highlighted and starts with ">", and the line under the list says "Picked: the
   game points to it". Clicking it again lets go (Unpin in section 3 does the same).
-- **Only show what's up now** on: no rows for points whose condition is unmet now (night-only by day, sprites outside their
+- **Only what's up now** on: no rows for points whose condition is unmet now (night-only by day, sprites outside their
   weather, FATE-only points while the FATE is not up); "any time" and unknown conditions stay. Off: those rows come
   back greyed. A picked row stays in the list even when its condition goes unmet.
 - For the picked point, in the game view: a cyan beacon (vertical line) over the spot with a small ring at its foot
@@ -218,7 +221,7 @@ Fail if:
 
 ## 2. Respawn countdown
 
-What to do: tick **Show respawn countdown** under Game. Kill one ordinary enemy at a needed point and stay near it. Then kill a
+What to do: tick **Show me what's known** and **Time until it's back** in General. Kill one ordinary enemy at a needed point and stay near it. Then kill a
 night-only enemy (an Ashkin or another night enemy) at night, and a sprite in its weather. If you can, be there when
 the night or the weather ends.
 
@@ -327,7 +330,7 @@ What you should see:
   "Ambiguous" when two rows tie. The respawn panel of an unmatched kill shows the same reason.
 - A pulled enemy keeps its marker and status while it walks away.
 - Markers only within the display distance (default 100 y) and at most 64 in total.
-- **Only show what's up now** on: no marker over an enemy tied to a point whose condition is known to be unmet now
+- **Only what's up now** on: no marker over an enemy tied to a point whose condition is known to be unmet now
   (the picked point and the 3 s Confirmed locally flash still show). Unmatched enemies keep their marker.
 
 Fail if:
@@ -347,7 +350,7 @@ What you should see:
 - Points with an uncertain height get no marker (they stay in the list with ", height uncertain"). Nothing is drawn
   far under the ground.
 - When the enemy respawns, the empty marker goes and the enemy marker takes its place.
-- **Only show what's up now** on: no empty marker on points whose condition is unmet now (night-only by day, sprites
+- **Only what's up now** on: no empty marker on points whose condition is unmet now (night-only by day, sprites
   outside their weather, FATE-only outside their FATE); the picked point keeps its marker. Off: they come back faded.
 
 Fail if:
@@ -358,7 +361,7 @@ Fail if:
 
 ## 7. Pack watch
 
-1. Tick **Pack watch helper** in General. In Advanced check that **Count kills from** starts at **Me and my party**
+1. Tick **Where to stand to see a pack come back** in General. In Advanced check that **Count kills from** starts at **Me and my party**
    on a new install and on upgrade. Keep within defaults to 60 y and allows 50 to 80 y.
 2. Kill 4 or 5 enemies at needed points, including a party kill. Walk away and follow the advice until all have
    respawned. Check that another player's kill and a death with no known killer leave the best spot alone.
@@ -460,14 +463,14 @@ the nearest to you are drawn first, at most **Max map markers** (400 by default,
 covered yet: it draws from a rotating render texture whose scale needs its own check in game, so it comes later.
 
 What to do: enable **Collector Map Overlay**. Its status boxes start as To confirm, Walk-past only and Never seen
-on, Confirmed off, and **Only show what's up now** on. Open the area map (default M) in Anemos or Pagos. Zoom in and out, drag the map, move and resize
-the map window. Hover a few markers. Then try each status box, **Only show what's up now** off and on again (at night or in a weather some
-enemies need, use the window to compare) and **Pending respawn only** (kill two or three enemies at needed points
+on, Confirmed off, and **Only what's up now** on. Open the area map (default M) in Anemos or Pagos. Zoom in and out, drag the map, move and resize
+the map window. Hover a few markers. Then try each status box, **Only what's up now** off and on again (at night or in a weather some
+enemies need, use the window to compare) and **Only places with a clock** (kill two or three enemies at needed points
 first). Click a row in the list and look for it on the map. With Pack watch on, kill a pack.
 
 What you should see:
 
-- Small map signs: blue X for a place not known, yellow diamond or green tick for a known one (Bozja and Zadnor only; in Eureka and the Occult Crescent a known place has no sign). With **Only show what's up now** off, points whose condition is unmet now are drawn faded; with it
+- Small map signs: blue X for a place not known, yellow diamond or green tick for a known one (Bozja and Zadnor only; in Eureka and the Occult Crescent a known place has no sign). With **Only what's up now** off, points whose condition is unmet now are drawn faded; with it
   on (the default) they are hidden.
 - A small magenta cross where the overlay's maths puts you. It sits on the game's own player arrow.
 - The markers stay glued to their spots while you: resize the map window (small and large), zoom in and out (buttons,
@@ -488,9 +491,9 @@ What you should see:
   or "Lv 100" must never show, on the map, on a camp's tooltip, in the game or in the window.
 - Persistent Pots, freed Happy Bunnies and Striking Dummies: no mark anywhere, also with **FATE and engagement enemies**
   ticked. Their records go on.
-- **Only show what's up now**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
+- **Only what's up now**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
   the FATE is not up; "any time" and unknown conditions stay.
-- **Pending respawn only**: only the points of enemies that died recently and are waiting to respawn, each with a green
+- **Only places with a clock**: only the points of enemies that died recently and are waiting to respawn, each with a green
   ring; a point leaves as soon as its enemy is back. FATE enemies are not included.
 - The picked row: a large cyan ring with a cross, shown even when its status box is off or the cap is reached.
 - Pack watch: the same ONE area as on the ground (faint fill and outline, amber outside, green inside; that of the

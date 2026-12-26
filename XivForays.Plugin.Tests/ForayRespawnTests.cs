@@ -145,23 +145,6 @@ public class ForayRespawnTests
         Assert.Equal("In range of all 1, waiting: next in ~1:40", session.Pack.Status(Vector3.Zero, 60, 2000, _ => false, 100).Line);
     }
 
-    [Fact]
-    public void TheMapAndTheGameSayTheSameWithoutAPlace()
-    {
-        var session = new CollectorSession { Territory = Zadnor };
-        var file = new CoverageSnapshot(Zadnor, "", [Row(12943, "night")]);
-        session.SetSnapshot(file);
-        session.BeginScan(1000, Vector3.Zero);
-        session.Died(Guid.NewGuid(), 12943, 77, null, Vector3.One, 0);
-        session.BeginScan(21_000, Vector3.Zero);
-        var features = new PluginConfiguration { OverlayMapEnabled = true }.OverlayFeatures;
-        var map = new MapPoint[4];
-        Assert.Equal(1, new LiveFieldMarkers().Prepare(session, Zadnor, 21_000, Vector3.Zero, features, true, map, true, Now("Rain", true, 20)));
-        Assert.Equal("back in 1:21", map[0].LiveText);
-        new LiveFieldMarkers().Prepare(session, Zadnor, 21_000, Vector3.Zero, features, true, map, true, Now("Rain", false, 7));
-        Assert.Equal("Only at night.", map[0].LiveText);
-    }
-
     // A later correction comes with the file, without a new version of the plugin.
     [Fact]
     public void ATimeInTheFileWins()

@@ -132,7 +132,7 @@ public sealed class EventEnemyTests
         var map = new MapPoint[20];
         var features = new PluginConfiguration().OverlayFeatures;
         Assert.Equal(shown, markers.Prepare(session, Zadnor, 1000, Vector3.Zero, features, true, map));
-        Assert.Equal(shown, markers.World.Count);
+        Assert.Equal(shown, HudBoardTests.Count(session, Zadnor, 1000, new PluginConfiguration()));
 
         session.Died(raider.TrackId, Event, 12, raider.Home, raider.Position, 9);
         Assert.Single(session.Deaths); // Kept, only not shown.

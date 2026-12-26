@@ -1,7 +1,7 @@
 # Kettle light (kind 20)
 
 Records the light the Eurekan kettle gets in Pagos and Pyros ("frosted" and "smoldering" protean crystals), tied to the
-kill or FATE that caused it. Only while Crowdsource data is on and the Eureka recording toggle is ticked. Read only.
+kill or FATE that caused it. Only while Share what I see is on and the Eureka recording toggle is ticked. Read only.
 
 ## Where the numbers come from
 
@@ -116,7 +116,7 @@ values. Already uploaded records are not revised. Release builds write none of t
 In a build made with `-p:DevScanner=true` (never in Release): one Dalamud log line per record, prefixed `[kettle]`, with
 tier, notice row, yield/bar before and after, delta and link; and the `/xfkettle` command, which prints the last 5 records to
 your own chat log (local echo only, nothing is sent). Both live in `Dev/KettleDevLog.cs` and the `DEV_SCANNER` guards in
-`Gathering/ForaySignalModule.cs`. The log lines and the command appear only while Crowdsource data is on (records are only
+`Gathering/ForaySignalModule.cs`. The log lines and the command appear only while Share what I see is on (records are only
 built then).
 
 ## Linking
@@ -136,7 +136,7 @@ fields. When usable, the packet owner supplies the light's kill identity and a g
 
 Needs a build installed by the maintainer; nothing here is done by the plugin for you.
 
-1. Enter Pagos with Crowdsource data on and Eureka ticked. Open Debug tab; confirm no errors in the log.
+1. Enter Pagos with Share what I see on and Eureka ticked. Open Debug tab; confirm no errors in the log.
 2. Kill one level-appropriate mob alone with a chain. If the kettle gets light, expect one kind 20 record: `noticeRow`
    9020 to 9022, packet verdict Linked with one eligible death and no FATE packet, the mob's `gameId`, `chainNumber` at the kill, `groupSize` 1.
 3. Kill a mutated or adapted mob: `isMutated` or `isAdapted` true and `form` 1 or 2 on the linked record.

@@ -30,6 +30,12 @@ internal sealed class BozjaCamps
         public float Distance2 { get; private set; }
         public string Number { get; private set; } = "";
 
+        /// <summary>The most important sign of its places, set by whoever draws them.</summary>
+        public HudSign Sign { get; set; }
+
+        /// <summary>The first places of the camp, as many as the hover names.</summary>
+        public ReadOnlySpan<CoveragePoint> Lines => lines.AsSpan(0, Math.Min(Count, MaxLines));
+
         public void Reset(Vector2 seed, Camp? next)
         {
             Seed = seed;
@@ -58,8 +64,8 @@ internal sealed class BozjaCamps
             Number = Count.ToString(CultureInfo.InvariantCulture);
         }
 
-        /// <summary>Name and level of each place, nothing else: the sign says the rest.</summary>
-        public string Tooltip(CollectorSession session)
+        /// <summary>Name and level of each place, or the caller's own line for it.</summary>
+        public string Tooltip(CollectorSession session, Func<CoveragePoint, string>? line = null)
         {
             var text = new StringBuilder();
             for (var i = 0; i < Math.Min(Count, MaxLines); i++)
@@ -67,6 +73,12 @@ internal sealed class BozjaCamps
                 var point = lines[i];
                 if (i > 0)
                     text.AppendLine();
+                if (line != null)
+                {
+                    text.Append(line(point));
+                    continue;
+                }
+
                 var level = session.LevelText(point);
                 text.Append(point.Name.Length == 0 ? "Enemy" : point.Name);
                 if (level.Length > 0)
@@ -85,6 +97,16 @@ internal sealed class BozjaCamps
     private readonly List<int> priority = new();
     private readonly List<int> confirmed = new();
     private int count;
+
+    /// <summary>All camps of the last tick.</summary>
+    public IEnumerable<Camp> All
+    {
+        get
+        {
+            for (var i = 0; i < count; i++)
+                yield return camps[i];
+        }
+    }
 
     public void Clear()
     {

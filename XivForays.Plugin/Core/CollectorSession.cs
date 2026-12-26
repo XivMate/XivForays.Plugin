@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -83,8 +84,8 @@ internal sealed class OverlayDeath
 
     public float MaxPlayerDistance { get; set; }
 
-    /// <summary>How long it stays in the list: 10 minutes, for a star until it was due.</summary>
-    public long KeepMs { get; init; } = OverlayRates.DeathKeepMs;
+    /// <summary>How long it stays in the list: 10 minutes, for a star until it was due, for a night or weather enemy until the next one.</summary>
+    public long KeepMs { get; set; } = OverlayRates.DeathKeepMs;
 }
 
 /// <summary>A local, server-equivalent confirmation (feature 4), kept until the coverage row says Confirmed.</summary>
@@ -489,13 +490,14 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     }
 
     /// <summary>Deaths for the list: your kills first, then party kills, then other observed deaths; newest first.</summary>
-    public int SortedDeaths(OverlayDeath[] buffer)
+    /// <param name="only">Just these.</param>
+    public int SortedDeaths(OverlayDeath[] buffer, IReadOnlyList<OverlayDeath>? only = null)
     {
         var n = Math.Min(buffer.Length, deaths.Count);
         var count = 0;
         foreach (var rank in DefeatOrder)
             for (var i = deaths.Count - 1; i >= 0 && count < n; i--)
-                if ((deaths[i].OwnOrParty ? deaths[i].DefeatBy : 0) == rank)
+                if ((deaths[i].OwnOrParty ? deaths[i].DefeatBy : 0) == rank && (only == null || only.Contains(deaths[i])))
                     buffer[count++] = deaths[i];
         return count;
     }

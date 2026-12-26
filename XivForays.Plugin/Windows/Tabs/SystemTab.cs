@@ -37,7 +37,7 @@ internal sealed class SystemTab(Plugin plugin, ObservationService observations) 
                 system.ApiKey = key;
                 configuration.Save();
                 message = configuration.CanCrowdsourceData ? "Saved. The new key is being tried now."
-                    : "Saved. Enable crowdsourcing in General to use it.";
+                    : "Saved. Tick \"Share what I see\" in General to use it.";
             }
             else if (url != system.ApiUrl)
             {
@@ -46,7 +46,7 @@ internal sealed class SystemTab(Plugin plugin, ObservationService observations) 
                 system.ApiKey = key;
                 configuration.Save();
                 plugin.ReloadModules();
-                message = "Saved. Enable crowdsourcing again in General to use these settings.";
+                message = "Saved. Tick \"Share what I see\" in General again to use these settings.";
             }
         }
 

@@ -4,7 +4,7 @@
 
 Source audited at plugin `864a94d` and ingest `5658449`. This describes the checked-in code, not production records. The data flow is plugin → `web.xivforays.com/api/forays/` → MongoDB → BestiaryGeneration.
 
-Both uploads require **Allow crowdsourcing** (off on a fresh config) and game collection requires a loaded local player in a matching territory and map. The baseline uses localized place-name substring checks for Eureka, Zadnor, Bozjan Southern Front and South Horn. The base URL is configurable. Every POST uses JSON (camelCase on the wire), `X-Api-Key` and `User-Agent: XivForays/<assembly version>`. No durable upload spool exists.
+Both uploads require **Share what I see** (off on a fresh config) and game collection requires a loaded local player in a matching territory and map. The baseline uses localized place-name substring checks for Eureka, Zadnor, Bozjan Southern Front and South Horn. The base URL is configurable. Every POST uses JSON (camelCase on the wire), `X-Api-Key` and `User-Agent: XivForays/<assembly version>`. No durable upload spool exists.
 
 | Endpoint and shape | Trigger and frequency | JSON fields |
 | --- | --- | --- |

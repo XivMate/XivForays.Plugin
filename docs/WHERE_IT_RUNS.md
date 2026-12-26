@@ -2,7 +2,7 @@
 
 From capture revision 68. One switch (`Core/ZoneSwitch.cs`) turns every hook, listener and timer on and off.
 
-**On:** when you enter a zone you ticked under **Record in**, with **Crowdsource data** ticked.
+**On:** when you enter a zone you ticked under **Record in**, with **Share what I see** ticked.
 
 **Off:** when you go to another zone, untick the zone, turn sharing off or log out, and when the plugin closes.
 A teleport inside the zone is not leaving: the zone stays the same, and rewards that arrive during its loading screen are kept.
@@ -36,7 +36,7 @@ The timers run 15 seconds longer after you leave, to finish rewards that were wa
 - three notices from Dalamud: zone changed, logged in, logged out. This is how the plugin knows that you entered a ticked zone;
 - drawing of the plugin's own windows, with one look at the ticks;
 - the `/xivforays` command;
-- sending what is still waiting, while **Crowdsource data** is ticked, and one line about memory in the log every ten minutes. Neither runs on the game's thread;
+- sending what is still waiting, while **Share what I see** is ticked, and one line about memory in the log every ten minutes. Neither runs on the game's thread;
 - the "Data capturing" window reads your level once a second while it is open.
 
 **How a hook stays out of the way.** No hook is made before your first visit to a ticked zone. A hook that was made once cannot be taken

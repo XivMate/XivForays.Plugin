@@ -15,7 +15,7 @@ Settings, **Debug**, **Route on the map**:
   folder in `route-folder.txt` in the plugin's configuration folder on this PC; the code holds no folder.
 - **Walk** chooses one when there are several. **Back one** and **Next one** move the next number by hand. **Clear** takes the walk away.
 
-The map display (**Enable Collector Map Overlay** under **General**) has to be on, and the zone ticked under **Record in**.
+The map display (**On the map** under **General**) has to be on, and the zone ticked under **Record in**.
 
 ## Format
 

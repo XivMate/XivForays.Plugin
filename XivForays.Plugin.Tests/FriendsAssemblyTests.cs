@@ -31,7 +31,7 @@ public class FriendsAssemblyTests
             Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
 #if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
-            Assert.DoesNotContain("DropRolls", name); // the count of loot rolls
+            Assert.DoesNotContain("PackFolder", name); // the list from the folder
             Assert.DoesNotContain("Tether", name); // the reset warning
 #endif
         }
@@ -39,7 +39,7 @@ public class FriendsAssemblyTests
         foreach (var handle in metadata.MethodDefinitions)
             Assert.DoesNotContain("QuestNote", metadata.GetString(metadata.GetMethodDefinition(handle).Name));
         var drops = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) is var m &&
-            (m.Contains("DropRolls", StringComparison.Ordinal) || m.Contains("OwnKill", StringComparison.Ordinal)));
+            (m.Contains("DropRolls", StringComparison.Ordinal) || m.Contains("ListAge", StringComparison.Ordinal) || m.Contains("OwnKill", StringComparison.Ordinal)));
         Assert.DoesNotContain("/xivforays quest", UserStrings(metadata));
         var tether = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name)
             .Contains("Tether", StringComparison.Ordinal));
@@ -53,11 +53,11 @@ public class FriendsAssemblyTests
 #if XIVFORAYS_ROUTE
         Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
         Assert.True(drops);
-        foreach (var text in new[] { "Show kills needed for drops", "12/300", "drop-rolls" })
+        foreach (var text in new[] { "Drops that need more kills", "118/300", "drop-rolls", "Use the test list" })
             Assert.Contains(text, UserStrings(metadata));
 #else
         Assert.False(drops); // Settings, hooks of the kill, texts: none of it.
-        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "Show kills needed", " rolls", "12/300", "drop-rolls" })
+        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "Drops that need more kills", "118/300", "drop-rolls", "pack-test", "Use the test list" })
             Assert.DoesNotContain(text, UserStrings(metadata));
         Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
 #endif

@@ -825,10 +825,10 @@ public class OverlayRoundOneFixTests
     // ---- settings and the edge arrow ----
 
     [Fact]
-    public void PackWatchIsOffByDefaultWithASixtyYalmRadius()
+    public void PackWatchHasASixtyYalmRadius()
     {
         var configuration = new PluginConfiguration();
-        Assert.False(configuration.OverlayPackWatch);
+        Assert.True(configuration.OverlayPackWatch);
         Assert.False(configuration.OverlayPackEveryoneNearby);
         Assert.False(configuration.OverlayRings);
         Assert.Equal(60f, configuration.OverlayPackRadius);

@@ -63,7 +63,8 @@ public class WeaknessSignTests
 #else
         Assert.False(settings.OverlayWeaknessMissing);
 #endif
-        Assert.False(settings.OverlayWeaknessKnown);
+        Assert.True(settings.OverlayWeaknessKnown); // Under "Show me what's known", which starts off.
+        Assert.False(settings.Hud.KnownWeakness);
     }
 }
 #endif

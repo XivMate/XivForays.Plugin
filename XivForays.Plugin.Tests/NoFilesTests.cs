@@ -13,9 +13,9 @@ namespace XivForays.Plugin.Tests;
 public class NoFilesTests
 {
 #if XIVFORAYS_ROUTE
-    // The maintainer's walk on the map: reads the walks, keeps the name of their folder. DropRollsFolder only reads.
+    // The maintainer's walk on the map: reads the walks, keeps the name of their folder. PackFolder only reads.
     // Not in the friends build.
-    private static string[] Route => ["DropRollsFolder", "RouteOnMap"];
+    private static string[] Route => ["PackFolder", "RouteOnMap"];
 #else
     private static string[] Route => [];
 #endif

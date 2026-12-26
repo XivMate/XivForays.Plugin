@@ -1,10 +1,10 @@
 # What the plugin collects
 
-XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, in Eureka, Bozja,
+XivMate Foray Data Gathering only records while **Share what I see** is ticked, in Eureka, Bozja,
 Zadnor, Delubrum and Occult Crescent, plus the separate opt-in activities below.
 In Gangos it records your forgotten fragment appraisals and nothing else, while Bozja is ticked.
 In Delubrum Reginae (Savage) it records nothing.
-Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
+In **Recording**, under **Record in**, you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.
 
@@ -385,7 +385,7 @@ wait are only in the game's memory.
 
 ## Collector overlay (optional; on in the game and on the map unless you switch it off)
 
-The collector overlay in General downloads public coverage. It sends no recording data of its own.
+The signs (General) download public coverage. They send no recording data of their own.
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
   Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then every three minutes.
@@ -430,7 +430,7 @@ If two copies of this plugin are loaded in the same game, only one of them recor
 
 ## Turning it off
 
-Untick **Crowdsource data** in `/xivforays config`. New collection and sending stop at once, and all unsent
+Untick **Share what I see** in `/xivforays config`. New collection and sending stop at once, and all unsent
 records are deleted. Ticking it again does not bring them back.
 This cannot recall a request that has already started or erase records the server has received.
 

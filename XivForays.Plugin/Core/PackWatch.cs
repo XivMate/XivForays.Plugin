@@ -250,6 +250,9 @@ internal sealed class PackWatch
 
     public const int MaxPoints = 16;
     public const float DefaultRadius = 60f;
+
+    /// <summary>In place of the seconds until the next one is back: the player doesn't want to be told times.</summary>
+    public const int NotTold = -2;
     public const float MinRadius = 50f;
     public const float MaxRadius = 80f;
 
@@ -426,7 +429,7 @@ internal sealed class PackWatch
 
     /// <summary>
     /// The status lines. <paramref name="confirmed"/> says whether a respawned point is Confirmed now (locally or in
-    /// the coverage); <paramref name="nextSeconds"/> is the soonest estimated respawn of the waiting points (-1 unknown).
+    /// the coverage); <paramref name="nextSeconds"/> is the soonest estimated respawn of the waiting points (-1 unknown, <see cref="NotTold"/>: the player wants no times).
     /// </summary>
     public PackStatus Status(Vector3 player, float radius, long nowMs, Func<PackPoint, bool> confirmed, int nextSeconds)
     {
@@ -508,7 +511,7 @@ internal sealed class PackWatch
         var playerXz = new Vector2(player.X, player.Z);
         Plan(radius, playerXz);
         var centre = plan.FirstSpot;
-        var wait = nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next in ~" + RespawnText.Clock(nextSeconds);
+        var wait = nextSeconds == NotTold ? "" : nextSeconds < 0 ? "next unknown" : nextSeconds == 0 ? "next due now" : "next in ~" + RespawnText.Clock(nextSeconds);
         if (plan.Stops > 1)
         {
             var inArea = true;
@@ -520,7 +523,7 @@ internal sealed class PackWatch
                 }
 
             var tag = StopText(1, plan.First);
-            var line = tag + ", waiting: " + wait;
+            var line = tag + Waiting(wait);
             if (!inArea)
             {
                 line = tag + MoveText(areaXz, centre, radius, playerXz);
@@ -538,9 +541,11 @@ internal sealed class PackWatch
             return new PackStatus(line, missedText, pending, true, centre, false, false, Tag: "Best spot");
         }
 
-        return new PackStatus("In range of all " + pending.ToString(CultureInfo.InvariantCulture) + ", waiting: " + wait, missedText,
+        return new PackStatus("In range of all " + pending.ToString(CultureInfo.InvariantCulture) + Waiting(wait), missedText,
             pending, true, centre, true, false, true, Tag: "Best spot");
     }
+
+    private static string Waiting(string wait) => wait.Length == 0 ? ", waiting" : ", waiting: " + wait;
 
     // The plan is flat, in range counts height: at the best spot no step helps with a point far above or below.
     private static string MoveText(IReadOnlyList<Vector2> area, Vector2 centre, float radius, Vector2 player)

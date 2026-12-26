@@ -129,7 +129,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             Configuration = PluginInterface.GetPluginConfig() as Configuration.Configuration ??
                             new Configuration.Configuration();
-            if (Configuration.MigrateOverlay())
+            if (Configuration.MigrateOverlay() | Configuration.MigrateHud())
                 PluginInterface.SavePluginConfig(Configuration);
 
             lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, () => Framework.Update -= TickRecorderLease, jobs: 1));

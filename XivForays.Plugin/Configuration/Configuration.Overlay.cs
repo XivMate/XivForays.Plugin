@@ -48,10 +48,17 @@ public partial class Configuration
         set => enemyMarkers = value;
     }
 
+    /// <summary>No box any more: what is finished has no sign. Kept for whoever goes back to an older version.</summary>
     public bool OverlayShowConfirmed { get; set; } = false;
 
     /// <summary>Pack watch: the spawn points of a killed pack, the spot that keeps all of them in range.</summary>
-    public bool OverlayPackWatch { get; set; } = false;
+    public bool OverlayPackWatch
+    {
+        get => packWatch ?? HudSettingsVersion >= 1; // On for new installs, off where an older version never asked.
+        set => packWatch = value;
+    }
+
+    private bool? packWatch;
 
     /// <summary>Missing from older profiles, so they also start with just own and party kills.</summary>
     public bool OverlayPackEveryoneNearby { get; set; } = false;
@@ -111,18 +118,22 @@ public partial class Configuration
 #endif
 
     /// <summary>The element's sign over an enemy whose weakness is known.</summary>
-    public bool OverlayWeaknessKnown { get; set; }
+    public bool OverlayWeaknessKnown { get => weaknessKnown ?? true; set => weaknessKnown = value; }
+
+    private bool? weaknessKnown;
 
     /// <summary>Enemy name id to the weakness seen on that kind on this PC (bits, Core/WeaknessBook.cs).</summary>
     public System.Collections.Generic.Dictionary<uint, byte> WeaknessSeen { get; set; } = new();
 #endif
 
 #if XIVFORAYS_ROUTE
-    /// <summary>"212 of 300 rolls" at an enemy whose drops need more kills (docs/DROP_ROLLS.md). Not in a published build.</summary>
+    /// <summary>"Drops that need more kills" (docs/SIGNS.md). Not in a published build.</summary>
     public bool OverlayDropRolls { get; set; } = true;
 
     /// <summary>A line to the spawn place with the yalms, for enemies in a fight (Core/Tether.cs). Not in a published build.</summary>
-    public bool OverlayResetTether { get; set; }
+    public bool OverlayResetTether { get => resetLine ?? true; set => resetLine = value; }
+
+    private bool? resetLine;
 #endif
 
     /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
@@ -148,7 +159,7 @@ public partial class Configuration
 
     // A new object uses today's defaults. A saved profile without a version predates version 1.
     [OnDeserializing]
-    private void BeforeOverlayLoad(StreamingContext context) => OverlaySettingsVersion = 0;
+    private void BeforeOverlayLoad(StreamingContext context) => OverlaySettingsVersion = HudSettingsVersion = 0;
 
     public bool MigrateOverlay()
     {
@@ -184,7 +195,6 @@ public partial class Configuration
         OverlayWindowEnabled && OverlayGameEnabled && OverlayPointer,
         OverlayGameEnabled && OverlayRespawn,
         OverlayGameEnabled && OverlayEnemyMarkers,
-        OverlayGameEnabled && OverlayEnemyMarkers && OverlayShowConfirmed,
         OverlayGameEnabled && OverlayPackWatch,
         Math.Clamp(float.IsFinite(OverlayPackRadius) ? OverlayPackRadius : PackWatch.DefaultRadius, PackWatch.MinRadius, PackWatch.MaxRadius),
         OverlayGameEnabled && OverlayRings,
@@ -212,7 +222,6 @@ internal readonly record struct OverlayFeatures(
     bool Pointer,
     bool Respawn,
     bool EnemyMarkers,
-    bool ShowConfirmed,
     bool PackWatch,
     float PackRadius,
     bool Rings,
