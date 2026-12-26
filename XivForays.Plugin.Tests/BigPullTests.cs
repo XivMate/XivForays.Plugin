@@ -233,28 +233,66 @@ public sealed class BigPullTests(ITestOutputHelper output)
         }
     }
 
+    private static uint TwoKillers(int enemy) => Killer + (uint)(enemy % 2);
+
     /// <summary>
-    /// A KNOWN FAULT, kept here as it is today: if each drop stood behind the death after its own, the plugin would tie most of
-    /// them to a wrong enemy and call it sure. No recorded kill came like that. The rule stands in the processing too and must
-    /// change in both together (TRIAL.md of the job). When it does, Wrong must become 0 here.
+    /// With two killers at once a drop behind the death after its own is never linked, and neither is any other drop of the
+    /// pile: the plugin cannot tell that order from clean pairs, so every kill there is 'mixed' (job 1450-C).
     /// </summary>
     [Theory]
-    [InlineData(18, Order.OneBehind, 15)]
-    [InlineData(36, Order.OneBehind, 33)]
-    [InlineData(18, Order.Mixed, null)]
-    [InlineData(36, Order.Mixed, null)]
-    public void DropsBehindTheNextDeathAreTiedWrongToday(int count, Order order, int? wrong)
+    [InlineData(18, Order.Pairs)]
+    [InlineData(36, Order.Pairs)]
+    [InlineData(18, Order.OneBehind)]
+    [InlineData(36, Order.OneBehind)]
+    [InlineData(18, Order.Mixed)]
+    [InlineData(36, Order.Mixed)]
+    public void WithTwoKillersAtOnceNothingIsLinkedAndNothingIsSure(int count, Order order)
     {
-        var all = 0;
         for (var p = 0; p < 8; p++)
         {
-            var o = Play(new Player(Killer + (uint)p), Kinds(count), Arrival(count, order, p));
+            var o = Play(new Player(Killer + (uint)p), Kinds(count), Arrival(count, order, p), killerOf: TwoKillers);
             output.WriteLine($"{count} {order} player {(char)('A' + p)}: {o.Text}");
             NothingLostOrDoubled(o, count);
-            if (wrong is { } w) Assert.Equal(w, o.Wrong);
-            all += o.Wrong;
+            Assert.Equal((0, 0, count), (o.Right, o.Wrong, o.Open));
+            var loot = o.Sent.Where(r => r.Kind == ObservationKind.Loot).ToArray();
+            Assert.DoesNotContain(loot, r => r.DropAnswer is (byte)DropRule.Answer.Linked or (byte)DropRule.Answer.Likely);
+            Assert.DoesNotContain(loot, r => r.LinkRule != null || r.DefeatTrackId != null);
+            // What would have been linked says why it is not.
+            if (order == Order.Pairs)
+                Assert.All(loot, r => Assert.Equal((byte)1, r.DropMixed));
         }
-        Assert.NotEqual(0, all);
+    }
+
+    /// <summary>
+    /// STILL OPEN: with ONE killer the deaths cannot give it away. If each drop stood behind the death after its own, most
+    /// would be linked to a wrong enemy and called sure. No recorded kill came like that.
+    /// </summary>
+    [Theory]
+    [InlineData(18, 15)]
+    [InlineData(36, 33)]
+    public void WithOneKillerDropsBehindTheNextDeathStillFoolIt(int count, int wrong)
+    {
+        var o = Play(new Player(Killer), Kinds(count), Arrival(count, Order.OneBehind, 0));
+        Assert.Equal(wrong, o.Wrong);
+        Assert.All(o.Sent, r => Assert.Null(r.DropMixed));
+    }
+
+    /// <summary>Another killer's kill 20 ms away mixes, 21 ms away does not. Before or behind the same, and so does a kill
+    /// whose killer the game does not name.</summary>
+    [Theory]
+    [InlineData(20_000, Killer + 1, true)]
+    [InlineData(21_000, Killer + 1, false)]
+    [InlineData(100, Killer, false)]
+    [InlineData(100, 0u, true)]
+    public void TheEdgeIsTwentyMillisecondsAndAnUnknownKillerIsAnotherOne(int apart, uint second, bool mixed)
+    {
+        // Death, its drop, then the second death: it comes behind the award and still counts.
+        var o = Play(new Player(Killer), Two, Arrival(2, Order.Pairs, 0), n => Start + n / 2 * apart + n % 2 * 50,
+            i => i == 0 ? Killer : second);
+        var first = o.Sent.Single(r => r.Kind == ObservationKind.Loot && r.NoticeOrdinal == 0);
+        Assert.Equal(mixed ? (byte?)1 : null, first.DropMixed);
+        Assert.Equal(!mixed, first.PktOwnerSeq != null);
+        if (mixed) Assert.NotNull(first.PktOrderDeathSeq);
     }
 
     /// <summary>Whatever becomes of the ties, the raw order goes out: with it the ties can be worked out again later.</summary>
@@ -319,7 +357,7 @@ public sealed class BigPullTests(ITestOutputHelper output)
         Assert.Equal(18, loading.Sent.Count(r => r.Kind == ObservationKind.DeathPacket));
     }
 
-    /// <summary>The same known fault by time: each drop later than the next death.</summary>
+    /// <summary>STILL OPEN, the same by time, one killer: each drop later than the next death.</summary>
     [Fact]
     public void DropsLaterThanTheNextDeathAreTiedWrongToday()
     {
@@ -375,14 +413,11 @@ public sealed class BigPullTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>
-    /// The same KNOWN FAULT with two nukers. A tie the plugin calls sure can be wrong here, so a rate may not use kills of two
-    /// killers that close together, whatever they gave (SEVERAL-NUKERS in TRIAL.md of the job).
-    /// </summary>
+    /// <summary>Two nukers at one moment, every way their rows can mix: nothing lost, and no drop is linked to any kill.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TwoNukersInEveryOrderLoseNothingButSomeTiesAreWrongToday(bool otherItem)
+    public void TwoNukersInEveryOrderLoseNothingAndNothingIsLinked(bool otherItem)
     {
         uint[] kinds = otherItem ? Two : [11870, 11871];
         int ways = 0, clean = 0, withWrong = 0, right = 0, wrong = 0, open = 0;
@@ -391,7 +426,6 @@ public sealed class BigPullTests(ITestOutputHelper output)
             var o = Play(new Player(Killer + 2), kinds, arrival, killerOf: i => Killer + (uint)(i % 2));
             NothingLostOrDoubled(o, 6);
             var pairs = Enumerable.Range(0, 6).All(n => arrival[2 * n].Death && arrival[2 * n + 1] == (false, arrival[2 * n].Enemy));
-            if (pairs) Assert.Equal(6, o.Right);
             ways++;
             clean += pairs ? 1 : 0;
             withWrong += o.Wrong > 0 ? 1 : 0;
@@ -401,7 +435,7 @@ public sealed class BigPullTests(ITestOutputHelper output)
         }
         output.WriteLine($"other item {otherItem}: {ways} ways, {clean} clean, {withWrong} with a wrong tie; right {right}, wrong {wrong}, open {open}");
         Assert.Equal(924, ways);
-        Assert.NotEqual(0, wrong);
+        Assert.Equal((0, 0), (right, wrong));
     }
 
     /// <summary>Made-up pulls as records, for the counter on the PC (counter-trial.py of the job). Does nothing without the variable.</summary>

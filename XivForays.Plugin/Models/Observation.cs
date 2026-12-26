@@ -547,6 +547,12 @@ internal sealed record Observation
     /// </summary>
     public byte? DropAnswer { get; init; }
 
+    /// <summary>
+    /// Kind 9, Bozja fields: 1 when the kill this drop would have gone to had a kill of another killer within 20 ms, so the two
+    /// can be mixed up. Never linked; <see cref="DropAnswer"/> is 3 then and <see cref="PktOrderDeathSeq"/> names that kill.
+    /// </summary>
+    public byte? DropMixed { get; init; }
+
     /// <summary>Runtime only. Recheck the selected death at enqueue even if the candidate list was capped.</summary>
     [JsonIgnore] internal (long Seq, long TickUs, uint? Base, Core.LinkRule.Kind Kind)? FieldLootDeath { get; init; }
 

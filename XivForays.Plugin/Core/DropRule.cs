@@ -52,7 +52,16 @@ internal static class DropRule
     /// Eureka and the raids use this span too: a longer <see cref="DirectUs"/> was measured in the Bozja fields only.</summary>
     public const long AtOnceUs = 2_000;
     public const long PayoutUs = 20_000;
+    /// <summary>
+    /// A kill of another killer this close, before or behind, and a drop of this kill is 'mixed': never linked, never likely
+    /// (job 1450-C). The drop message names no enemy, so with two killers at once the order can mislead. The counter on the PC
+    /// (tools/far-rolls, MIXED_US) has the same rule: change neither alone.
+    /// </summary>
+    public const long MixedUs = 20_000;
     private const int LookBack = 60;
+
+    /// <summary>Did the two kills have one killer? An unknown one (0 or none named) is always another one.</summary>
+    public static bool OneKiller(uint a, uint b) => a == b && a is not (0 or 0xE0000000);
 
     // Paid a fragment on every own kill up to 22 Dec 2026, 21:20 UTC. The list may only shrink.
     private static readonly HashSet<uint> alwaysPays =
