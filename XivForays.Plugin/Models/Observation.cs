@@ -87,7 +87,10 @@ internal enum ObservationKind
     Appraisal = 38,
 
     /// <summary>A skill an enemy casts, once per visit (<see cref="Core.EnemyCastNotes"/>).</summary>
-    EnemyCast = 39
+    EnemyCast = 39,
+
+    /// <summary>An effect an enemy puts on itself, once per visit (<see cref="Core.EnemyEffectNotes"/>).</summary>
+    EnemyEffect = 40
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -191,6 +194,9 @@ internal sealed record Observation
     public byte? TreasureKind { get; init; }
     public byte? TreasureGrade { get; init; }
     public uint? SecondsLeft { get; init; }
+
+    /// <summary>Kind 40: the Status row of an effect the enemy put on itself.</summary>
+    public uint? StatusId { get; init; }
 
     /// <summary>Kind 39: the skill being cast and its whole cast time.</summary>
     public uint? ActionId { get; init; }

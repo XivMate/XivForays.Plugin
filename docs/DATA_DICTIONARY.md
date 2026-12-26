@@ -506,3 +506,13 @@ Which skill, and how long the cast is. Never at whom.
 - **Own fields:** `gameId` `actionId` `actionType` `castMs`
 - **Known faults:** Skills without a cast bar are missed, short casts can be. A missing skill proves nothing.
 - **Use:** Which skills an enemy type has.
+
+### 40 EnemyEffect: An effect an enemy puts on itself
+
+A buff or state an enemy gave itself.
+
+- **Since:** 91 (the maintainer's own builds only)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `statusId`
+- **Known faults:** Effects shorter than the scan can be missed. An effect the game gives no source is left out.
+- **Use:** Which effects an enemy type gives itself.

@@ -473,3 +473,7 @@ These are off in every published build. Each can be switched on or left out on i
 ### Skills enemies cast
 
 When an enemy near you casts a skill, the plugin notes the enemy type, the skill and how long the cast takes, once per visit for each. It never notes who the skill is aimed at or what it does to anyone.
+
+### Effects enemies put on themselves
+
+When an enemy near you has an effect it put on itself, the plugin notes the enemy type and the effect, once per visit for each. Effects that players put on enemies, or whose origin is not known, are left out completely.

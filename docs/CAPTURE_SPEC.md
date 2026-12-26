@@ -1776,3 +1776,7 @@ Each has its own switch in `Core/ExtraRecording.cs`: on in the maintainer's own 
 #### 39 EnemyCast
 
 Switch `EnemyCasts`. When a scan (every 500 ms) sees an enemy casting: `gameId` (enemy type), `actionId`, `actionType`, `castMs` (the whole cast time). Once per visit for each enemy type and skill, at most 600 a visit. The target is not read. No place, no enemy instance. Skills without a cast bar, and casts shorter than the scan, are missed.
+
+#### 40 EnemyEffect
+
+Switch `EnemyEffects`. When a scan sees an effect on an enemy whose source is that same enemy: `gameId` (enemy type) and `statusId`. Once per visit for each enemy type and effect, at most 600 a visit. An effect from a player, from another enemy or from no known source is not recorded and not counted. No place, no enemy instance, no strength or time left.

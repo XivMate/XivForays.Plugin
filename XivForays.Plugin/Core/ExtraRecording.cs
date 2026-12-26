@@ -15,5 +15,8 @@ internal static class ExtraRecording
     /// <summary>Kind 39: a skill an enemy was seen casting.</summary>
     public static readonly bool EnemyCasts = Mine;
 
+    /// <summary>Kind 40: an effect an enemy put on itself.</summary>
+    public static readonly bool EnemyEffects = Mine;
+
     // switches end
 }
