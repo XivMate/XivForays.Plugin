@@ -526,3 +526,13 @@ Where an enemy stopped being after someone, how far that is from its place and h
 - **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `homePosition` `homeDistance` `pullDistance` `chaseMs`
 - **Known faults:** It also gives up when the one it was after falls or jumps down a ledge: a short chase is not its limit. A chase first seen halfway measures `pullDistance` and `chaseMs` short.
 - **Use:** How far each enemy type can be pulled.
+
+### 42 ChestPlaceEmpty: A chest place with no chest
+
+The player passed a known chest place and no chest stood there.
+
+- **Since:** 91 (the maintainer's own builds only)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `chestPlace`
+- **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
+- **Use:** With kind 11, how often a place holds a chest and how soon it is back.

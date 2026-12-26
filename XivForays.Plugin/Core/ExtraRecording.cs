@@ -21,5 +21,8 @@ internal static class ExtraRecording
     /// <summary>Kind 41: where an enemy gave up its chase.</summary>
     public static readonly bool LetGo = Mine;
 
+    /// <summary>Kind 42: a known chest place of a Horn passed with no chest there.</summary>
+    public static readonly bool EmptyChestPlaces = Mine;
+
     // switches end
 }

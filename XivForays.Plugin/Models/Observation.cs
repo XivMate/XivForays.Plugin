@@ -93,7 +93,10 @@ internal enum ObservationKind
     EnemyEffect = 40,
 
     /// <summary>An enemy gave up a chase (<see cref="Core.LetGoNotes"/>).</summary>
-    EnemyLetGo = 41
+    EnemyLetGo = 41,
+
+    /// <summary>A known chest place passed with no chest there (<see cref="Core.ChestPlaceNotes"/>).</summary>
+    ChestPlaceEmpty = 42
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -197,6 +200,9 @@ internal sealed record Observation
     public byte? TreasureKind { get; init; }
     public byte? TreasureGrade { get; init; }
     public uint? SecondsLeft { get; init; }
+
+    /// <summary>Kind 42: the number of the place in the list shipped with the plugin (per zone).</summary>
+    public ushort? ChestPlace { get; init; }
 
     /// <summary>Kind 41: flat yalms from the game's spawn place and from where the fight began, and how long it was after someone.</summary>
     public float? HomeDistance { get; init; }

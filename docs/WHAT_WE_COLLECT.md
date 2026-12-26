@@ -481,3 +481,7 @@ When an enemy near you has an effect it put on itself, the plugin notes the enem
 ### Where an enemy gives up
 
 When an enemy stops chasing, the plugin notes the enemy type, where it gave up, how far that is from its own place and how long the chase took. It never notes who it was chasing or why it stopped.
+
+### Empty chest places
+
+When you pass a known chest place in South or North Horn and no chest is there, the plugin notes the number of that place, once per visit. It records no route and does not send your position any more often than it already does.

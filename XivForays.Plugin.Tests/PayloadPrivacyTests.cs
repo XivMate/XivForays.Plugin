@@ -429,6 +429,7 @@ public partial class PayloadPrivacyTests
         Assert.Equal(39, (int)ObservationKind.EnemyCast);
         Assert.Equal(40, (int)ObservationKind.EnemyEffect);
         Assert.Equal(41, (int)ObservationKind.EnemyLetGo);
-        Assert.Equal(Enumerable.Range(1, 41), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(42, (int)ObservationKind.ChestPlaceEmpty);
+        Assert.Equal(Enumerable.Range(1, 42), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

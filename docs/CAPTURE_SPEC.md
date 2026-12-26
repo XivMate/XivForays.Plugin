@@ -1784,3 +1784,7 @@ Switch `EnemyEffects`. When a scan sees an effect on an enemy whose source is th
 #### 41 EnemyLetGo
 
 Switch `LetGo`. A field enemy (no FATE) that had a target, got at least 10 yalms (flat) from where it stood when the fight was first seen, and then had no target in two scans while alive: `gameId`, `enemyTrackId`, `layoutId`, `x` `y` `z` (where it gave up, the first scan without a target), `homePosition` and `homeDistance` when the game gives a spawn place, `pullDistance` (from where the fight was first seen), `chaseMs`. One per chase, at most 300 a visit. Whether there is a target is read; who it is, is not. Why it gave up is not recorded. An enemy that dies or leaves view gives none.
+
+#### 42 ChestPlaceEmpty
+
+Switch `EmptyChestPlaces`. South and North Horn, on the field map. When the player stayed 3 seconds within 30 yalms (flat) of one of the 68 chest places of the zone and no coffer was within 6 yalms of it: `chestPlace`, the place's number in `Core/Resources/occult-chest-places.csv` (numbers are never given to another place). Once per place and visit. A coffer seen on an approach silences that place until the player has been 45 yalms away. No player position, no path; the list is part of the build, without it nothing is recorded.
