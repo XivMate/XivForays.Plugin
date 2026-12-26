@@ -187,7 +187,7 @@ internal sealed partial class CollectorOverlayService
     internal static void DrawElement(ImDrawListPtr list, Vector2 at, float size, uint icon, float alpha)
     {
         list.AddCircleFilled(at, size + 1, Colour(0xFF000000u, alpha * 0.7f), 24);
-        var half = new Vector2(size);
+        var half = new Vector2(size * 1.25f); // The icon has room around its shape.
         list.AddImage(Plugin.TextureProvider.GetFromGameIcon(new GameIconLookup(icon)).GetWrapOrEmpty().Handle, at - half, at + half,
             Vector2.Zero, Vector2.One, Colour(0xFFFFFFFFu, alpha));
     }
