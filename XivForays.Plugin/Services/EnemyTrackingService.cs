@@ -15,7 +15,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
-public sealed class EnemyTrackingService(
+public sealed partial class EnemyTrackingService(
     IObjectTable objectTable, IDataManager dataManager, ForayService forayService, IClientState clientState,
     PoseCaptureService poseCapture, PlayerContextSampler playerContext, IFramework framework, IPluginLog log)
 {

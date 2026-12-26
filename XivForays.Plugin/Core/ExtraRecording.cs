@@ -1,0 +1,16 @@
+namespace XivMate.DataGathering.Forays.Dalamud.Core;
+
+/// <summary>
+/// The extra records of capture revision 91, each with its own switch here and nowhere else. A switch that is off makes the
+/// plugin send what it sent before. On in the maintainer's own builds (developer or walk-on-map), off in a published one.
+/// </summary>
+internal static class ExtraRecording
+{
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+    private static readonly bool Mine = true;
+#else
+    private static readonly bool Mine = false;
+#endif
+
+    // switches end
+}

@@ -465,3 +465,7 @@ and quantity checks. Award packets also support the item links above. Inventory 
 upload queue, release inventory hook or release diagnostic file.
 The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
 for field codes, fallback behavior and validation limits.
+
+## Prepared: extra records (not in the published build)
+
+These are off in every published build. Each can be switched on or left out on its own, and its paragraph goes with it. None of them holds a name, a number or a place of another player.
