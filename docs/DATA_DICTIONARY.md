@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 90.**
+**Up to date with capture revision 91.**
 
 ## Rules for every kind
 
@@ -496,3 +496,55 @@ The fragment, the result, kept or thrown away, and how many are left.
 - **Own fields:** `fragmentId` `appraisalResultId` `quantity` `appraisalDiscarded` `fragmentsLeft` `appraisalNumber`
 - **Known faults:** In 67 the numbers start again when a tick changes. Up to 70 `appraisalDiscarded` can be false when it was not known. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost. All revisions: a record without `quantity` need not be a finished appraisal.
 - **Use:** Rates from records with `quantity` only, and per fragment only where the fragment is there. Never together with kind 23 or 37.
+
+### 39 EnemyCast: A skill an enemy casts
+
+Which skill, and how long the cast is. Never at whom.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `actionId` `actionType` `castMs`
+- **Known faults:** Skills without a cast bar are missed, short casts can be. A missing skill proves nothing.
+- **Use:** Which skills an enemy type has.
+
+### 40 EnemyEffect: An effect an enemy puts on itself
+
+A buff or state an enemy gave itself.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `statusId`
+- **Known faults:** Effects shorter than the scan can be missed. An effect the game gives no source is left out.
+- **Use:** Which effects an enemy type gives itself.
+
+### 41 EnemyLetGo: An enemy gave up a chase
+
+Where an enemy stopped being after someone, how far that is from its place and how long it took.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `homePosition` `homeDistance` `pullDistance` `chaseMs`
+- **Known faults:** It also gives up when the one it was after falls or jumps down a ledge: a short chase is not its limit. A chase first seen halfway measures `pullDistance` and `chaseMs` short.
+- **Use:** How far each enemy type can be pulled.
+
+### 42 ChestPlaceEmpty: A chest place with no chest
+
+The player passed a known chest place and no chest stood there.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `chestPlace`
+- **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
+- **Use:** With kind 11, how often a place holds a chest and how soon it is back.
+
+### 43 LibraNothing: Libra cast and no weakness came
+
+The player's own Occult Libra left no weakness on an enemy.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyKnowledgeLevel`
+- **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
+- **Use:** Which enemy types to stop asking about.
+
+From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star coming back after more than 30 minutes; a star's death waits 35.

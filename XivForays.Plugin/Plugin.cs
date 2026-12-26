@@ -398,6 +398,7 @@ public sealed class Plugin : IDalamudPlugin
             var enemies = sp.GetRequiredService<EnemyTrackingService>();
             var observations = sp.GetRequiredService<ObservationService>();
             var damage = sp.GetRequiredService<ActionDamageHook>();
+            damage.OwnLibra = enemies.LibraCast;
             return new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
                 () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), damage,
                 (seq, tick, target, killer, second, proof) =>

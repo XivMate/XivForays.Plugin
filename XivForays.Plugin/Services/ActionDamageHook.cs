@@ -43,6 +43,8 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private readonly ActorDeathHookGuard guard = new();
     private readonly Action takeOut;
     public bool Installed { get; private set; }
+    /// <summary>The entity the player's own Occult Libra hit (switch LibraNothing). No new hook: read in this one.</summary>
+    internal Action<uint>? OwnLibra { get; set; }
     internal bool Missing => guard is { Attempted: true, Installed: false };
     public byte Why => autoOff ? (byte)2 : !Installed ? (byte)1 : !active ? (byte)4 : (byte)0;
 #if XIVFORAYS_DEV
@@ -335,6 +337,9 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 if (ServerNumber.InSamePage((nuint)header) && ServerNumber.Wanted(visit))
                     ServerNumber.Note(visit, new ReadOnlySpan<byte>((byte*)header - ServerNumber.HeaderBytes, ServerNumber.HeaderBytes),
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                if (ExtraRecording.LibraNothing && source == player && header->ActionId == LibraNotes.ActionId &&
+                    header->NumTargets > 0 && targets[0].Type == 0)
+                    OwnLibra?.Invoke(targets[0].ObjectId);
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
                 var touchSide = TouchSide(source, side);
                 // Only a player's side takes the damage back to an enemy: the enemy is the caster, the player or party member its target.

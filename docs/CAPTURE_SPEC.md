@@ -1768,3 +1768,31 @@ resets; raw history, links and baselines reset. Overflow forces settlement befor
 Alarm, quiet and unmatched-notice audit lists are independently capped at 2048 and survive visit resets with
 their session counters. Replay feeds raw recorded inventory updates, without synthesizing deltas or loot notices,
 and appends `quiet_packets` as the last statistics TSV column. No disk queue, game operation or record delay is added.
+
+### Extra records (capture revision 91)
+
+Each has its own switch in `Core/ExtraRecording.cs`, on in every build. A switch that is off adds no record and no field. All are read from what the client already holds; no new hook. "Once per visit" also starts again when a Record in box is changed. Only enemies that are hostile, targetable and belong to nobody count.
+
+#### 39 EnemyCast
+
+Switch `EnemyCasts`. When a scan (every 500 ms) sees an enemy casting: `gameId` (enemy type), `actionId`, `actionType`, `castMs` (the whole cast time). Once per visit for each enemy type and skill, at most 600 a visit. The target is not read. No place, no enemy instance. Skills without a cast bar, and casts shorter than the scan, are missed.
+
+#### 40 EnemyEffect
+
+Switch `EnemyEffects`. When a scan sees an effect on an enemy whose source is that same enemy: `gameId` (enemy type) and `statusId`. Once per visit for each enemy type and effect, at most 600 a visit. An effect from a player, from another enemy or from no known source is not recorded and not counted. No place, no enemy instance, no strength or time left.
+
+#### 41 EnemyLetGo
+
+Switch `LetGo`. A field enemy (no FATE) that had a target, got at least 10 yalms (flat) from where it stood when the fight was first seen, and then had no target in two scans while alive: `gameId`, `enemyTrackId`, `layoutId`, `x` `y` `z` (where it gave up, the first scan without a target), `homePosition` and `homeDistance` when the game gives a spawn place, `pullDistance` (from where the fight was first seen), `chaseMs`. One per chase, at most 300 a visit. Whether there is a target is read; who it is, is not. Why it gave up is not recorded. An enemy that dies or leaves view gives none.
+
+#### 42 ChestPlaceEmpty
+
+Switch `EmptyChestPlaces`. South and North Horn, on the field map. When the player stayed 3 seconds within 30 yalms (flat) of one of the 68 chest places of the zone and no coffer was within 6 yalms of it: `chestPlace`, the place's number in `Core/Resources/occult-chest-places.csv` (numbers are never given to another place). Once per place and visit. A coffer seen on an approach silences that place until the player has been 45 yalms away. No player position, no path; the list is part of the build, without it nothing is recorded.
+
+#### 43 LibraNothing
+
+Switch `LibraNothing`. In the Horns, when the player's own Occult Libra (action 49094, seen in the action hook the plugin already has) hit an enemy that 3 seconds later is alive, in view and carries none of the statuses 5322 to 5325: `gameId` and `enemyKnowledgeLevel`. A weakness at any scan in between, a death or the enemy leaving view gives nothing. Other players' casts are not looked at. Once per visit for each type and level, at most 100 a visit. Which entity was hit stays in memory.
+
+#### Stars coming back
+
+Switch `StarsComingBack`. No new record or field. A death of one of the 18 Bozja and Zadnor stars waits 35 minutes, not 30, for its `respawn` (they take 30:10); a full list of 512 deaths drops another death before a star's. `maxPlayerDistance` is kept up over the whole wait. Everything else waits 30 minutes as before. The waiting deaths are forgotten on leaving, as before.

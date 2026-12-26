@@ -60,6 +60,7 @@
     <ItemGroup>
         <EmbeddedResource Include="Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
         <EmbeddedResource Include="Core\Resources\loot-gap.json" LogicalName="loot-gap.json" />
+        <EmbeddedResource Include="Core\Resources\occult-chest-places.csv" LogicalName="occult-chest-places.csv" />
         <EmbeddedResource Include="Core\Resources\weakness-known.csv" LogicalName="weakness-known.csv"
                           Condition="'$(XivForaysDev)' == 'true' Or '$(RouteOnMap)' == 'true'" />
         <Folder Include="Gathering\System\"/>

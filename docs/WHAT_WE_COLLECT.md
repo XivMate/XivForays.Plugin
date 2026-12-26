@@ -465,3 +465,31 @@ and quantity checks. Award packets also support the item links above. Inventory 
 upload queue, release inventory hook or release diagnostic file.
 The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
 for field codes, fallback behavior and validation limits.
+
+## Extra records (from capture revision 91)
+
+Each of these can be left out on its own, and its paragraph goes with it. None of them holds a name, a number or a place of another player, and none holds anything from chat.
+
+### Skills enemies cast
+
+When an enemy near you casts a skill, the plugin notes the enemy type, the skill and how long the cast takes, once per visit for each. It never notes who the skill is aimed at or what it does to anyone.
+
+### Effects enemies put on themselves
+
+When an enemy near you has an effect it put on itself, the plugin notes the enemy type and the effect, once per visit for each. Effects that players put on enemies, or whose origin is not known, are left out completely.
+
+### Where an enemy gives up
+
+When an enemy stops chasing, the plugin notes the enemy type, where it gave up, how far that is from its own place and how long the chase took. It never notes who it was chasing or why it stopped.
+
+### Empty chest places
+
+When you pass a known chest place in South or North Horn and no chest is there, the plugin notes the number of that place, once per visit. It records no route and does not send your position any more often than it already does.
+
+### Libra without a result
+
+When you cast Occult Libra on an enemy and no weakness appears, the plugin notes the enemy type and its level, once per visit, so nobody keeps being asked to try it. Casts by other players are not looked at.
+
+### Stars coming back
+
+Stars in Bozja and Zadnor take a little over 30 minutes to return. The plugin waits 35 minutes for them instead of 30, so the return is noted. It records nothing new.

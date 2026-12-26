@@ -1615,6 +1615,7 @@ internal sealed partial class ForaySignalModule(
 
         treasureSpare = treasures;
         treasures = current;
+        NoteEmptyChestPlaces(context, playerPosition, current);
     }
 
     private (byte Kind, byte? Grade) ClassifyTreasure(IGameObject obj)

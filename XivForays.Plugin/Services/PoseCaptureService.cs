@@ -39,7 +39,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
     private readonly PoseDedupe dedupe = new();
     private readonly LayoutPoseRegistry layoutPoses = new();
     private readonly AggroCorrelator aggro = new();
-    private readonly RespawnMatcher respawns = new();
+    private readonly RespawnMatcher respawns = new(ExtraRecording.StarsComingBack);
     private readonly PlayerHistory playerHistory = new();
     private readonly Queue<string> recent = new();
     private readonly int[] countsByKind = new int[20];

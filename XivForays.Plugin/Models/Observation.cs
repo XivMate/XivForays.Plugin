@@ -84,7 +84,22 @@ internal enum ObservationKind
     GameFact = 37,
 
     /// <summary>One appraisal of a forgotten fragment (<see cref="Core.Appraisals"/>).</summary>
-    Appraisal = 38
+    Appraisal = 38,
+
+    /// <summary>A skill an enemy casts, once per visit (<see cref="Core.EnemyCastNotes"/>).</summary>
+    EnemyCast = 39,
+
+    /// <summary>An effect an enemy puts on itself, once per visit (<see cref="Core.EnemyEffectNotes"/>).</summary>
+    EnemyEffect = 40,
+
+    /// <summary>An enemy gave up a chase (<see cref="Core.LetGoNotes"/>).</summary>
+    EnemyLetGo = 41,
+
+    /// <summary>A known chest place passed with no chest there (<see cref="Core.ChestPlaceNotes"/>).</summary>
+    ChestPlaceEmpty = 42,
+
+    /// <summary>The own Occult Libra left no weakness on an enemy (<see cref="Core.LibraNotes"/>).</summary>
+    LibraNothing = 43
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -188,6 +203,22 @@ internal sealed record Observation
     public byte? TreasureKind { get; init; }
     public byte? TreasureGrade { get; init; }
     public uint? SecondsLeft { get; init; }
+
+    /// <summary>Kind 42: the number of the place in the list shipped with the plugin (per zone).</summary>
+    public ushort? ChestPlace { get; init; }
+
+    /// <summary>Kind 41: flat yalms from the game's spawn place and from where the fight began, and how long it was after someone.</summary>
+    public float? HomeDistance { get; init; }
+    public float? PullDistance { get; init; }
+    public uint? ChaseMs { get; init; }
+
+    /// <summary>Kind 40: the Status row of an effect the enemy put on itself.</summary>
+    public uint? StatusId { get; init; }
+
+    /// <summary>Kind 39: the skill being cast and its whole cast time.</summary>
+    public uint? ActionId { get; init; }
+    public byte? ActionType { get; init; }
+    public uint? CastMs { get; init; }
 
     /// <summary>Enemy ModelChara row ID (Character.ModelContainer.ModelCharaId).</summary>
     public int? ModelCharaId { get; init; }

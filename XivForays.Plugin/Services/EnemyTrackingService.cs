@@ -15,7 +15,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
-public sealed class EnemyTrackingService(
+public sealed partial class EnemyTrackingService(
     IObjectTable objectTable, IDataManager dataManager, ForayService forayService, IClientState clientState,
     PoseCaptureService poseCapture, PlayerContextSampler playerContext, IFramework framework, IPluginLog log)
 {
@@ -82,6 +82,10 @@ public sealed class EnemyTrackingService(
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         weaknesses.Clear();
 #endif
+        casts.Clear();
+        effects.Clear();
+        letGo.Clear();
+        libra.Clear();
     }
 
     /// <summary>
@@ -183,6 +187,10 @@ public sealed class EnemyTrackingService(
             }
 
             seen.Remember(current.EntityId, current.Position.MobIngameId, current.NameId, current.Id);
+            NoteCast(enemy, context, record);
+            NoteEffects(enemy, context, record);
+            NoteLetGo(enemy, current, context, record);
+            CheckLibra(enemy, current, context, record);
             if (Overlay != null)
                 OverlaySafe(() => overlay!.Seen(current.Id, current.Position.MobIngameId, current.LayoutId, current.Home,
                     current.FirstPosition, new Vector3(current.Position.X, current.Position.Y, current.Position.Z),
@@ -255,6 +263,7 @@ public sealed class EnemyTrackingService(
                 record(ToObservation(enemy, context, ObservationKind.EnemyDisappeared));
         }
 
+        letGo.EndScan(context.ObservedAtMs);
         poseCapture.EndScan(context, record);
         if (Overlay != null)
             OverlaySafe(() => overlay!.EndScan());
