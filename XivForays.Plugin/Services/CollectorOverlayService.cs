@@ -158,9 +158,6 @@ internal sealed partial class CollectorOverlayService : IDisposable
         this.scheduler = scheduler;
         this.log = log;
         this.pluginInterface = pluginInterface;
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        StartWeaknessBook();
-#endif
         for (var i = 0; i < rows.Length; i++)
             rows[i] = new ListRow();
         for (var i = 0; i < deathRows.Length; i++)
@@ -200,8 +197,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
     {
         features = configuration.OverlayFeatures;
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        weaknessMissing = configuration.OverlayWeaknessMissing;
-        weaknessKnown = configuration.OverlayWeaknessKnown;
+        UseWeaknessSettings(configuration);
 #endif
 #if XIVFORAYS_ROUTE
         dropsOn = configuration.OverlayDropRolls;

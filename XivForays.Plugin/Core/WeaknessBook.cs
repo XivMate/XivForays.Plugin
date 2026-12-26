@@ -4,35 +4,30 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 /// <summary>
 /// Which enemy kinds (enemy name id) have a known Occult Libra weakness: the list shipped with the plugin, plus every
-/// weakness status seen on an enemy, whoever cast it, kept in one small file on this PC. Name ids and elements only.
+/// weakness status seen on an enemy, whoever cast it, kept in the settings. Name ids and elements only.
 /// </summary>
 internal sealed class WeaknessBook
 {
-    public const string FileName = "weakness-seen.csv";
     public const string Resource = "weakness-known.csv";
     private static readonly (byte Bit, string Name)[] Elements = [(1, "fire"), (2, "ice"), (4, "lightning"), (8, "wind")];
 
     private readonly Dictionary<uint, byte> shipped;
     private readonly Dictionary<uint, byte> seen;
-    private readonly string? file;
+    private readonly Action? save;
 
-    public WeaknessBook(IEnumerable<string> shippedLines, string? file)
+    /// <param name="seen">What has been seen on this PC, a part of the settings.</param>
+    /// <param name="save">Saves the settings.</param>
+    public WeaknessBook(IEnumerable<string> shippedLines, Dictionary<uint, byte> seen, Action? save = null)
     {
-        this.file = file;
         shipped = Read(shippedLines);
-        try
-        {
-            seen = Read(file != null && File.Exists(file) ? File.ReadAllLines(file) : []);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            seen = new();
-        }
+        this.seen = seen;
+        this.save = save;
     }
 
     public static IEnumerable<string> ShippedLines()
@@ -40,9 +35,10 @@ internal sealed class WeaknessBook
         using var stream = typeof(WeaknessBook).Assembly.GetManifestResourceStream(Resource);
         if (stream == null)
             yield break;
-        using var reader = new StreamReader(stream);
-        while (reader.ReadLine() is { } line)
-            yield return line;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        foreach (var line in Encoding.UTF8.GetString(copy.ToArray()).Split('\n'))
+            yield return line.Trim();
     }
 
     /// <summary>"14505,lightning" or "14717,fire+wind"; any other line is left out.</summary>
@@ -67,24 +63,19 @@ internal sealed class WeaknessBook
     /// <summary>Bits 1 fire, 2 ice, 4 lightning, 8 wind; 0 is not known.</summary>
     public byte Known(uint nameId) => (byte)(shipped.GetValueOrDefault(nameId) | seen.GetValueOrDefault(nameId));
 
-    /// <summary>A weakness read from an enemy's statuses. The file is written only when it says something new.</summary>
+    /// <summary>A weakness read from an enemy's statuses. The settings are saved only when it says something new.</summary>
     public void Note(uint nameId, byte bits)
     {
         if (nameId == 0 || (bits & ~Known(nameId)) == 0)
             return;
         seen[nameId] = (byte)(seen.GetValueOrDefault(nameId) | bits);
-        if (file == null)
-            return;
         try
         {
-            var lines = seen.OrderBy(p => p.Key).Select(p => p.Key.ToString(CultureInfo.InvariantCulture) + "," +
-                string.Join('+', Elements.Where(e => (p.Value & e.Bit) != 0).Select(e => e.Name)));
-            File.WriteAllLines(file + ".tmp", lines);
-            File.Move(file + ".tmp", file, true);
+            save?.Invoke();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Kept for this session; the next new one writes all of them again.
+            // Kept for this session; the next save writes it.
         }
     }
 

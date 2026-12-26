@@ -1,6 +1,5 @@
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using System;
-using System.IO;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using XivMate.DataGathering.Forays.Dalamud.Core;
@@ -14,10 +13,11 @@ internal sealed partial class CollectorOverlayService
     private bool weaknessMissing;
     private bool weaknessKnown;
 
-    private void StartWeaknessBook()
+    private void UseWeaknessSettings(Configuration.Configuration configuration)
     {
-        weaknessBook = new WeaknessBook(WeaknessBook.ShippedLines(),
-            Path.Combine(pluginInterface.GetPluginConfigDirectory(), WeaknessBook.FileName));
+        weaknessMissing = configuration.OverlayWeaknessMissing;
+        weaknessKnown = configuration.OverlayWeaknessKnown;
+        weaknessBook = new WeaknessBook(WeaknessBook.ShippedLines(), configuration.WeaknessSeen, configuration.Save);
         enemies.Weaknesses = weaknessBook;
     }
 

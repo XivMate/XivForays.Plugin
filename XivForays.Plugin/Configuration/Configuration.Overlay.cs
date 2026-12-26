@@ -112,6 +112,9 @@ public partial class Configuration
 
     /// <summary>The element's sign over an enemy whose weakness is known.</summary>
     public bool OverlayWeaknessKnown { get; set; }
+
+    /// <summary>Enemy name id to the weakness seen on that kind on this PC (bits, Core/WeaknessBook.cs).</summary>
+    public System.Collections.Generic.Dictionary<uint, byte> WeaknessSeen { get; set; } = new();
 #endif
 
 #if XIVFORAYS_ROUTE
