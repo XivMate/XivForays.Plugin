@@ -5,7 +5,7 @@ using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Gathering;
 
-public sealed partial class ForaySignalModule
+internal sealed partial class ForaySignalModule
 {
     private readonly ChestPlaceNotes chestPlaces = new(ExtraRecording.EmptyChestPlaces, ChestPlaceNotes.Shipped());
     private readonly List<Vector3> chestsInView = new();
