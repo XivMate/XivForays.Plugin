@@ -188,7 +188,9 @@ internal readonly record struct HudClock(long DiedAtMs, long BackAtMs, long Clos
             return left > 0
                 ? new HudClockView(HudClockKind.Down, HudSign.Back, "back " + RespawnText.Clock((int)((left + 999) / 1000)),
                     Math.Clamp(left / (float)(BackAtMs - DiedAtMs), 0f, 1f))
-                : new HudClockView(HudClockKind.Due, HudSign.Back, "back now", 0f);
+                // Its night or weather ended within that minute: then nothing says it is back.
+                : When == null || forecast == null || HudForecast.HoursHold(When, nowMs) && forecast.WeatherHolds(When, nowMs)
+                    ? new HudClockView(HudClockKind.Due, HudSign.Back, "back now", 0f) : default;
         }
 
         // Also ten minutes at most when its night goes on for longer.
@@ -200,7 +202,8 @@ internal readonly record struct HudClock(long DiedAtMs, long BackAtMs, long Clos
     {
         // When both are missing, the weather is the rarer one and the reason for most of the wait.
         var weather = When!.HasWeather && !(When.HasHours && forecast?.WeatherHolds(When, nowMs) == true);
-        var what = weather ? forecast?.NameOf(When) is { Length: > 0 } name ? name : "weather" : When.Night ? "at night" : "by day";
+        // Where more than one weather does, the one the next window opens with.
+        var what = weather ? forecast?.At(OpensAtMs)?.Name is { Length: > 0 } name ? name : "weather" : When.Night ? "at night" : "by day";
         return new HudClockView(HudClockKind.Wait, weather ? HudSign.Weather : When.Night ? HudSign.Night : HudSign.Day,
             what + ", " + Until(OpensAtMs - nowMs), 0f);
     }

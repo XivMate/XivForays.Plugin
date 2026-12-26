@@ -182,7 +182,7 @@ internal sealed class HudPack
             {
                 byte bits = 0;
                 foreach (var element in elements.EnumerateArray())
-                    bits |= element.GetString() switch { "fire" => (byte)1, "ice" => (byte)2, "lightning" => (byte)4, "wind" => (byte)8, _ => (byte)0 };
+                    bits |= element.GetString() switch { "fire" => (byte)1, "ice" => (byte)2, "lightning" => (byte)4, "wind" => (byte)8, _ => throw new FormatException("weak") };
                 weak = bits;
             }
         }

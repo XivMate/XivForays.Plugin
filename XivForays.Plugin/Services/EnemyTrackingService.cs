@@ -325,6 +325,13 @@ public sealed partial class EnemyTrackingService(
     internal bool ClaimFieldDefeat(Guid track) => ClaimFieldDefeat(track, (byte)ObjectCategory.Self);
     internal bool ClaimFieldDefeat(Guid track, byte by) => ClaimDefeat(track, by);
 
+    /// <summary>For the overlay only: nothing recorded changes. The same kill twice counts once.</summary>
+    internal void ShowOwnKill(Guid track)
+    {
+        if (Overlay is { } session)
+            OverlaySafe(() => session.DefeatLinked(track, (byte)ObjectCategory.Self));
+    }
+
     private IEnumerable<VisibleDeath<IBattleNpc>> VisibleDeaths()
     {
         var player = objectTable.LocalPlayer;

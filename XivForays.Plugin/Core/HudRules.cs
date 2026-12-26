@@ -62,23 +62,40 @@ internal readonly record struct HudSubject(uint Enemy, uint NameId, bool Foe, bo
 internal sealed class HudKills
 {
     private readonly Dictionary<Guid, (uint Enemy, long AtMs)> kills = new();
+    // Asked for every place on the map twice a second: a day of kills isn't walked through each time.
+    private readonly Dictionary<uint, List<long>> byEnemy = new();
 
     /// <summary>The same kill can be told twice, by the notice and by the scan.</summary>
     public void Add(Guid track, uint enemy, long atMs)
     {
         if (enemy == 0 || !kills.TryAdd(track, (enemy, atMs)))
             return;
-        foreach (var old in kills.Where(k => atMs - k.Value.AtMs > HudRules.NumberKeepsMs).Select(k => k.Key).ToArray())
+        Of(enemy).Add(atMs);
+        var gone = kills.Where(k => atMs - k.Value.AtMs > HudRules.NumberKeepsMs).Select(k => k.Key).ToArray();
+        if (gone.Length == 0)
+            return;
+        foreach (var old in gone)
             kills.Remove(old);
+        byEnemy.Clear();
+        foreach (var kill in kills.Values)
+            Of(kill.Enemy).Add(kill.AtMs);
+    }
+
+    private List<long> Of(uint enemy)
+    {
+        if (!byEnemy.TryGetValue(enemy, out var times))
+            byEnemy[enemy] = times = new List<long>();
+        return times;
     }
 
     /// <summary>Kills after the file was counted. The ones before it are in the file's number.</summary>
     public int After(uint enemy, long asOfMs)
     {
         var count = 0;
-        foreach (var kill in kills.Values)
-            if (kill.Enemy == enemy && kill.AtMs > asOfMs)
-                count++;
+        if (byEnemy.TryGetValue(enemy, out var times))
+            foreach (var at in times)
+                if (at > asOfMs)
+                    count++;
         return count;
     }
 }

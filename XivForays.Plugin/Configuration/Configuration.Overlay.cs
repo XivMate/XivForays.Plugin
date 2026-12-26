@@ -195,7 +195,8 @@ public partial class Configuration
         OverlayWindowEnabled && OverlayGameEnabled && OverlayPointer,
         OverlayGameEnabled && OverlayRespawn,
         OverlayGameEnabled && OverlayEnemyMarkers,
-        OverlayGameEnabled && OverlayPackWatch,
+        // It shows where to watch for what we lack, so "Help us collect" off hides it too.
+        OverlayGameEnabled && OverlayPackWatch && HudCollect,
         Math.Clamp(float.IsFinite(OverlayPackRadius) ? OverlayPackRadius : PackWatch.DefaultRadius, PackWatch.MinRadius, PackWatch.MaxRadius),
         OverlayGameEnabled && OverlayRings,
         Math.Clamp(float.IsFinite(OverlayDisplayYalms) ? OverlayDisplayYalms : OverlayRates.DefaultDisplayYalms, 20f, OverlayRates.MaxDisplayYalms),
@@ -210,8 +211,8 @@ public partial class Configuration
         Math.Clamp(OverlayMapMaxMarkers, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers),
         OverlayWindowEnabled && OverlayListSpawnsNow,
         OverlayGameEnabled && OverlayWorldSpawnsNow,
-        OverlayGameEnabled && OverlayPackWatch && OverlayPackRings,
-        OverlayGameEnabled && OverlayPackWatch && OverlayPackEveryoneNearby,
+        OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackRings,
+        OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackEveryoneNearby,
         OverlayEventEnemies);
 }
 

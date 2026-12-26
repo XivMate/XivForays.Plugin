@@ -125,6 +125,14 @@ public class HudBoardTests
     }
 
     [Fact]
+    public void TheSameLayoutFarAwayIsAnotherEnemy()
+    {
+        Kill(1000, 1, new Vector3(10, 0, 0));
+        Assert.Equal(2, Tick(50_000, default, (Guid.NewGuid(), 1, 5, new Vector3(10 + PackWatch.SameLayoutYalms + 1, 0, 0))).Count);
+        Assert.Equal(["Place"], Tick(60_000, default, (Guid.NewGuid(), 1, 5, new Vector3(20, 0, 0))).Select(One));
+    }
+
+    [Fact]
     public void WithoutARowTheClockEndsWhenTheSameKindStandsThereAgain()
     {
         Kill(1000, 1, new Vector3(10, 0, 0), 0);

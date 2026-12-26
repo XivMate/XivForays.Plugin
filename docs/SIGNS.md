@@ -24,6 +24,7 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 - On the map each place has its most important sign. Where nothing is missing there is nothing. Point at it for the rest.
 - One Occult Libra is enough for all enemies of a name, so the map has their question mark once, at the place nearest to you.
 - What isn't up now is smaller and paler, unless "Only what's up now" leaves it out.
+- "Help us collect" off hides the pack helper too. Its own tick stays saved.
 - "Show me what's known" off: no known time, no weakness, no forecast, in the game, on the map, in the list and in the helper for packs.
 - The signs have no part in what is recorded or sent.
 
@@ -34,8 +35,8 @@ The time comes from the list, else from the times built in (`Core/RespawnTable.c
 - Its night or weather lasts until it is back: a countdown.
 - It is over by then: at once the time until the next one, no countdown.
 - The next one has begun: `back soon` for four minutes. The first ones came after 44 to 228 seconds.
-- Time not known: it counts up for ten minutes at most, and only while you stayed within 80 yalms.
-- It ends when the enemy stands there again, or a minute after `back now`. Who killed it makes no difference.
+- Time not known: it counts up for ten minutes at most, and only while you stayed within 100 yalms.
+- It ends when the enemy stands there again, or a minute after `back now`, and at once when its night or weather ends. Who killed it makes no difference.
 - Enemies of FATEs have no clock.
 
 ## The list

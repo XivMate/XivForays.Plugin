@@ -106,10 +106,14 @@ internal sealed class HudBoard
         if (death.PointKey != null)
             return false;
         foreach (var enemy in session.LiveValues)
-            if (enemy.BnpcId == death.BnpcId && enemy.FirstSeenAtMs > death.DiedAtMs &&
-                (death.LayoutId != 0 && enemy.LayoutId == death.LayoutId ||
-                 CoverageMatcher.DistanceXz(enemy.Anchor.X, enemy.Anchor.Z, death.Anchor.X, death.Anchor.Z) <= SameSpotYalms))
+        {
+            if (enemy.BnpcId != death.BnpcId || enemy.FirstSeenAtMs <= death.DiedAtMs)
+                continue;
+            var away = CoverageMatcher.DistanceXz(enemy.Anchor.X, enemy.Anchor.Z, death.Anchor.X, death.Anchor.Z);
+            // Places far apart can share a layout, so the layout alone says nothing.
+            if (away <= SameSpotYalms || death.LayoutId != 0 && enemy.LayoutId == death.LayoutId && away <= PackWatch.SameLayoutYalms)
                 return true;
+        }
         return false;
     }
 
@@ -228,8 +232,12 @@ internal sealed class HudBoard
         var settings = Rules.Settings;
         var range2 = features.DisplayYalms * features.DisplayYalms;
         var flashed = false;
+        // A scan that stopped leaves its enemies behind: they aren't drawn where they stood.
+        var scanning = session.ScanActive(nowTick);
         foreach (var enemy in session.LiveValues)
         {
+            if (!scanning)
+                break;
             var distance2 = Vector3.DistanceSquared(enemy.Position, player);
             var point = enemy.Match.Point;
             var picked = point != null && point.Key == pinnedKey;

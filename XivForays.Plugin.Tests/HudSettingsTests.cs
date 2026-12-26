@@ -139,6 +139,16 @@ public class HudSettingsTests
     }
 
     [Fact]
+    public void ThePackHelperIsPartOfHelpUsCollect()
+    {
+        var config = new PluginConfiguration { OverlayPackWatch = true, OverlayPackRings = true, HudCollect = false };
+        Assert.False(config.OverlayFeatures.PackWatch);
+        Assert.True(config.OverlayPackWatch);
+        config.HudCollect = true;
+        Assert.True(config.OverlayFeatures.PackWatch);
+    }
+
+    [Fact]
     public void SignsOffIsNeverRecordingOff()
     {
         var config = new PluginConfiguration();

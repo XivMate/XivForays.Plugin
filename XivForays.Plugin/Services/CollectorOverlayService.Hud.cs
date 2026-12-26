@@ -176,7 +176,9 @@ internal sealed partial class CollectorOverlayService
         for (var i = 0; i < mapPointCount; i++)
         {
             mapTops[i] = HudBoard.Top(mapItems[i], mapPoints[i].Point == null || libraPlaces.Contains(i));
-            if (features.MapFilter.Confirmed && HudBoard.Top(mapItems[i]).Sign == HudSign.None)
+            // Only a place that is confirmed: no sign can also mean that a box hides it.
+            if (features.MapFilter.Confirmed && board.Rules.Settings.Places && mapPoints[i].Point is { } done &&
+                StatusNow(done) == CoverageStatus.Confirmed && HudBoard.Top(mapItems[i]).Sign == HudSign.None)
                 mapTops[i] = Finished;
             // The points come nearest first. By the row's key instead, the same ones stay while the player walks.
             mapRanks[i] = Math.Min(mapTops[i].Order, 999) << 20 |

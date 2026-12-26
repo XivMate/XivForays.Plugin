@@ -109,6 +109,34 @@ public class HudClockTests
     }
 
     [Fact]
+    public void BackNowEndsWithItsNight()
+    {
+        var died = Day + 6 * Hour - 111_000; // back 10 s before the night ends
+        var clock = HudClock.Of(died, 101, Night, Plain);
+        Assert.Equal(HudClockKind.Due, At(clock, died + 101_000, Plain).Item1);
+        Assert.Equal(HudClockKind.None, At(clock, Day + 6 * Hour, Plain).Item1);
+    }
+
+    [Fact]
+    public void TheWaitNamesTheWeatherTheNextWindowOpensWith()
+    {
+        var either = new HudWhen(-1, -1, [15, 7], []);
+        var named = new HashSet<string>();
+        var at = Day;
+        for (var i = 0; i < 40; i++)
+        {
+            var window = Zadnor.Window(either, at)!.Value;
+            var next = Zadnor.Window(either, window.End)!.Value;
+            var opens = Zadnor.At(next.Start)!.Value.Name;
+            Assert.StartsWith(opens + ", ", At(HudClock.Of(window.End - 1000, 131, either, Zadnor), window.End - 1000, Zadnor).Item3);
+            named.Add(opens);
+            at = window.End;
+        }
+
+        Assert.Equal(["Rain", "Snow"], named.Order());
+    }
+
+    [Fact]
     public void AStarTakesHalfAnHour()
     {
         var clock = HudClock.Of(Day, 1810, HudWhen.AnyTime, Plain);

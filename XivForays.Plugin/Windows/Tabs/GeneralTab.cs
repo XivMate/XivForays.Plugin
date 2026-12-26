@@ -114,8 +114,10 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         changed |= Box("In a list##OverlayWindowEnabled", configuration.OverlayWindowEnabled, v => configuration.OverlayWindowEnabled = v,
             "A window with what is missing nearby.");
         changed |= DrawOnlyUpNow(configuration);
+        ImGui.BeginDisabled(!configuration.HudCollect);
         changed |= Box("Where to stand to see a pack come back##OverlayPackWatch", configuration.OverlayPackWatch, v => configuration.OverlayPackWatch = v,
-            "After you kill a pack: the place from which you see as many of them come back as possible.");
+            "After you kill a pack: the place from which you see as many of them come back as possible. Part of \"Help us collect\".");
+        ImGui.EndDisabled();
         ImGui.Unindent();
         return changed;
     }

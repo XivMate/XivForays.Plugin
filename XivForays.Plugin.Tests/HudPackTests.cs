@@ -68,6 +68,7 @@ public class HudPackTests
         { "", "empty" },
         { "{", "broken" },
         { "[]", "not an object" },
+        { Json("{\"id\":1,\"known\":{\"weak\":[\"fir\"]}}"), "weak" },
         { Json("").Replace("\"format\":1", "\"format\":2"), "format" },
         { Json("", zone: 975), "wrong zone" },
         { Json("", asOf: "yesterday"), "broken" },
