@@ -116,6 +116,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
             ObservationKind.EnemyCast => "gameId actionId actionType castMs",
             ObservationKind.EnemyEffect => "gameId statusId",
+            ObservationKind.EnemyLetGo => "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 

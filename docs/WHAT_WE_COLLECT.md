@@ -477,3 +477,7 @@ When an enemy near you casts a skill, the plugin notes the enemy type, the skill
 ### Effects enemies put on themselves
 
 When an enemy near you has an effect it put on itself, the plugin notes the enemy type and the effect, once per visit for each. Effects that players put on enemies, or whose origin is not known, are left out completely.
+
+### Where an enemy gives up
+
+When an enemy stops chasing, the plugin notes the enemy type, where it gave up, how far that is from its own place and how long the chase took. It never notes who it was chasing or why it stopped.

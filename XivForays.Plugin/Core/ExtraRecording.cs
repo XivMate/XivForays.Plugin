@@ -18,5 +18,8 @@ internal static class ExtraRecording
     /// <summary>Kind 40: an effect an enemy put on itself.</summary>
     public static readonly bool EnemyEffects = Mine;
 
+    /// <summary>Kind 41: where an enemy gave up its chase.</summary>
+    public static readonly bool LetGo = Mine;
+
     // switches end
 }

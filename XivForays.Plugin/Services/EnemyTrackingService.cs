@@ -84,6 +84,7 @@ public sealed partial class EnemyTrackingService(
 #endif
         casts.Clear();
         effects.Clear();
+        letGo.Clear();
     }
 
     /// <summary>
@@ -187,6 +188,7 @@ public sealed partial class EnemyTrackingService(
             seen.Remember(current.EntityId, current.Position.MobIngameId, current.NameId, current.Id);
             NoteCast(enemy, context, record);
             NoteEffects(enemy, context, record);
+            NoteLetGo(enemy, current, context, record);
             if (Overlay != null)
                 OverlaySafe(() => overlay!.Seen(current.Id, current.Position.MobIngameId, current.LayoutId, current.Home,
                     current.FirstPosition, new Vector3(current.Position.X, current.Position.Y, current.Position.Z),
@@ -259,6 +261,7 @@ public sealed partial class EnemyTrackingService(
                 record(ToObservation(enemy, context, ObservationKind.EnemyDisappeared));
         }
 
+        letGo.EndScan(context.ObservedAtMs);
         poseCapture.EndScan(context, record);
         if (Overlay != null)
             OverlaySafe(() => overlay!.EndScan());

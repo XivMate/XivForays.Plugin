@@ -516,3 +516,13 @@ A buff or state an enemy gave itself.
 - **Own fields:** `gameId` `statusId`
 - **Known faults:** Effects shorter than the scan can be missed. An effect the game gives no source is left out.
 - **Use:** Which effects an enemy type gives itself.
+
+### 41 EnemyLetGo: An enemy gave up a chase
+
+Where an enemy stopped being after someone, how far that is from its place and how long it took.
+
+- **Since:** 91 (the maintainer's own builds only)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `homePosition` `homeDistance` `pullDistance` `chaseMs`
+- **Known faults:** It also gives up when the one it was after falls or jumps down a ledge: a short chase is not its limit. A chase first seen halfway measures `pullDistance` and `chaseMs` short.
+- **Use:** How far each enemy type can be pulled.

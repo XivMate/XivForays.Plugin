@@ -1780,3 +1780,7 @@ Switch `EnemyCasts`. When a scan (every 500 ms) sees an enemy casting: `gameId` 
 #### 40 EnemyEffect
 
 Switch `EnemyEffects`. When a scan sees an effect on an enemy whose source is that same enemy: `gameId` (enemy type) and `statusId`. Once per visit for each enemy type and effect, at most 600 a visit. An effect from a player, from another enemy or from no known source is not recorded and not counted. No place, no enemy instance, no strength or time left.
+
+#### 41 EnemyLetGo
+
+Switch `LetGo`. A field enemy (no FATE) that had a target, got at least 10 yalms (flat) from where it stood when the fight was first seen, and then had no target in two scans while alive: `gameId`, `enemyTrackId`, `layoutId`, `x` `y` `z` (where it gave up, the first scan without a target), `homePosition` and `homeDistance` when the game gives a spawn place, `pullDistance` (from where the fight was first seen), `chaseMs`. One per chase, at most 300 a visit. Whether there is a target is read; who it is, is not. Why it gave up is not recorded. An enemy that dies or leaves view gives none.
