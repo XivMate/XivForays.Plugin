@@ -137,6 +137,12 @@ internal sealed class HudRules
     /// <summary>The weakness bits this plugin knows for an enemy name id (1 fire, 2 ice, 4 lightning, 8 wind). Null: this build has no such list.</summary>
     public Func<uint, byte>? WeaknessOf { get; set; }
 
+    /// <summary>What other levels of a name showed (name id, enemy id), as <c>WeaknessBook.Elsewhere</c>.</summary>
+    public Func<uint, uint, int>? WeaknessElsewhere { get; set; }
+
+    private HudPack? levelsOf;
+    private readonly Dictionary<uint, List<HudEnemy>> levels = new();
+
     public HudEnemy? Entry(uint enemy) => Pack != null && Pack.Enemies.TryGetValue(enemy, out var entry) ? entry : null;
 
     private int OrderOf(string kind, int fallback) => Pack != null && Pack.Kinds.TryGetValue(kind, out var known) ? known.Order : fallback;
@@ -171,15 +177,22 @@ internal sealed class HudRules
     {
         if (WeaknessOf == null || !ForayZones.IsOccultCrescent(Territory) || !subject.Foe)
             return;
-        var nameId = subject.NameId != 0 ? subject.NameId : entry?.NameId ?? 0;
-        if (nameId == 0)
+        if (subject.Enemy == 0)
             return;
-        var bits = (byte)(WeaknessOf(nameId) | (entry?.Weak ?? 0));
+        var bits = (byte)(WeaknessOf(subject.Enemy) | (entry?.Weak ?? 0));
         if (bits == 0)
         {
+            // Another level of the name is weak to something: said as "probably", and this level still asks for its cast.
+            var probably = entry?.Weak == null ? Probably(subject.NameId != 0 ? subject.NameId : entry?.NameId ?? 0, subject.Enemy) : 0;
             // What was just seen here counts before the file does. "weak: []" in the file: cast, and it has none.
             if (Settings.Weakness && entry?.Weak == null && (Pack == null || entry?.Asks(HudSign.Weakness, out _) == true))
-                all.Add(new HudItem(HudSign.Weakness, "", "Weakness not known. Cast Occult Libra.", OrderOf(HudPack.Weakness, WeaknessOrder)));
+                all.Add(new HudItem(HudSign.Weakness, "",
+                    probably == 0 ? "Weakness not known. Cast Occult Libra." : "Probably weak to " + Names(probably) + ". Cast Occult Libra to be sure.",
+                    OrderOf(HudPack.Weakness, WeaknessOrder)));
+            if (Settings.KnownWeakness)
+                for (var i = 0; i < 4; i++)
+                    if ((probably & (1 << i)) != 0)
+                        all.Add(new HudItem((HudSign)((int)HudSign.Fire + i), "probably", Capital(ElementNames[i]) + ", probably.", KnownOrder));
             return;
         }
 
@@ -188,6 +201,42 @@ internal sealed class HudRules
         for (var i = 0; i < 4; i++)
             if ((bits & (1 << i)) != 0)
                 all.Add(new HudItem((HudSign)((int)HudSign.Fire + i), "", "Weak to " + ElementNames[i] + ".", KnownOrder));
+    }
+
+    /// <summary>Two weaknesses seen on other levels of a name can't agree.</summary>
+    internal const int Disagree = -1;
+
+    /// <summary>One more of them: 0 is none yet; once different, <see cref="Disagree"/> for good.</summary>
+    internal static int Agree(int so, int next) => next == 0 ? so : so == 0 || so == next ? next : Disagree;
+
+    private static string Capital(string word) => char.ToUpperInvariant(word[0]) + word[1..];
+
+    private static string Names(int bits) => string.Join(" and ", ElementNames.Where((_, i) => (bits & (1 << i)) != 0));
+
+    /// <summary>The weakness other levels of the name agree on, from the plugin's own notes and the list; else 0.</summary>
+    private int Probably(uint nameId, uint enemy)
+    {
+        if (nameId == 0)
+            return 0;
+        if (!ReferenceEquals(levelsOf, Pack))
+        {
+            levelsOf = Pack;
+            levels.Clear();
+            foreach (var other in Pack?.Enemies.Values ?? Enumerable.Empty<HudEnemy>())
+                if (other.NameId != 0 && other.Weak > 0)
+                {
+                    if (!levels.TryGetValue(other.NameId, out var same))
+                        levels[other.NameId] = same = new();
+                    same.Add(other);
+                }
+        }
+
+        var found = WeaknessElsewhere?.Invoke(nameId, enemy) ?? 0;
+        if (levels.TryGetValue(nameId, out var listed))
+            foreach (var other in listed)
+                if (other.Id != enemy)
+                    found = Agree(found, other.Weak ?? 0);
+        return Math.Max(found, 0);
     }
 
     internal static readonly string[] ElementNames = ["fire", "ice", "lightning", "wind"];
@@ -234,7 +283,7 @@ internal sealed class HudRules
         var things = 0;
         foreach (var item in items)
         {
-            if (yalms > TextYalms && item.Sign == HudSign.Asked)
+            if (yalms > TextYalms && (item.Sign == HudSign.Asked || item.IsElement && item.Text.Length > 0)) // "probably" is its word
                 continue;
             if (!(item.IsElement && row.Count > 0 && row[^1].IsElement) && ++things > MaxThings)
                 return;

@@ -205,7 +205,7 @@ public sealed partial class EnemyTrackingService(
             var weakness = ForayService.IsOccultCrescent(context.TerritoryId)
                 ? weaknesses.Note(current.Position.MobIngameId, current.ForayLevel ?? 0, current.Weakness) : null;
             if (ForayService.IsOccultCrescent(context.TerritoryId) && current.Weakness != 0)
-                Weaknesses?.Note(current.NameId, current.Weakness);
+                Weaknesses?.Note(current.Position.MobIngameId, current.Weakness, current.NameId);
             if (Overlay != null)
                 OverlaySafe(() => overlay!.IdentifyFoe(current.Id, current.NameId, current.Foe));
 #endif

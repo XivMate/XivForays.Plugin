@@ -13,7 +13,7 @@ public class WeaknessSignTests
     {
         var settings = new Configuration();
         var saves = 0;
-        var book = new WeaknessBook([], settings.WeaknessSeen, () => saves++);
+        var book = new WeaknessBook([], settings.WeaknessSeenByEnemy, () => saves++);
         Assert.Equal((true, (byte)0), book.SignOf(100, true, true, true));
 
         book.Note(100, 1);
@@ -22,7 +22,7 @@ public class WeaknessSignTests
         book.Note(100, 1);
         book.Note(100, 8);
         Assert.Equal(2, saves);
-        Assert.Equal((byte)9, new WeaknessBook([], settings.WeaknessSeen).Known(100));
+        Assert.Equal((byte)9, new WeaknessBook([], settings.WeaknessSeenByEnemy).Known(100));
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public class WeaknessSignTests
 
     [Theory]
     [InlineData(100u, false, true)]  // friendly, helper, part that can't be targeted
-    [InlineData(0u, true, true)]     // no name id
+    [InlineData(0u, true, true)]     // no enemy id
     [InlineData(100u, true, false)]  // the switch is off
     public void Nothing_over_others(uint nameId, bool foe, bool missingOn) =>
         Assert.Equal((false, (byte)0), new WeaknessBook([], new()).SignOf(nameId, foe, missingOn, false));
@@ -50,8 +50,63 @@ public class WeaknessSignTests
     {
         var book = new WeaknessBook(WeaknessBook.ShippedLines(), new());
         Assert.True(WeaknessBook.ShippedLines().Count() >= 50);
-        Assert.Equal((byte)4, book.Known(14505)); // Abductor, lightning
-        Assert.Equal((byte)9, book.Known(14717)); // Index, fire and wind
+        Assert.Equal((byte)4, book.Known(19425)); // Abductor, lightning
+        Assert.Equal((byte)0, book.Known(14505)); // its name id: the list goes by base id
+    }
+
+    [Fact]
+    public void Two_levels_of_a_name_one_Libra_only_that_level_has_it()
+    {
+        var settings = new Configuration();
+        var book = new WeaknessBook([], settings.WeaknessSeenByEnemy);
+        book.Note(18418, 2); // Bomb, level 5
+        Assert.Equal((byte)2, book.Known(18418));
+        Assert.Equal((byte)0, book.Known(18419)); // Bomb, level 10
+    }
+
+    [Fact]
+    public void Another_level_is_only_probable_until_two_disagree_or_this_one_is_cast()
+    {
+        var names = new System.Collections.Generic.Dictionary<uint, uint>();
+        var seen = new System.Collections.Generic.Dictionary<uint, byte>();
+        var book = new WeaknessBook(["18418,fire,900"], seen, seenNames: names);
+        Assert.Equal(1, book.Elsewhere(900, 18419));
+        Assert.Equal(0, book.Elsewhere(900, 18418));
+        Assert.Equal((byte)0, book.Known(18419));
+        book.Note(18420, 2, 900);
+        Assert.Equal(WeaknessBook.Disagree, book.Elsewhere(900, 18419));
+        Assert.Equal(WeaknessBook.Disagree, new WeaknessBook(["18418,fire,900"], seen, seenNames: names).Elsewhere(900, 18419));
+
+        var rules = new HudRules
+        {
+            Territory = ForayZones.SouthHorn, WeaknessOf = book.Known, WeaknessElsewhere = book.Elsewhere,
+            Settings = new HudSettings(false, false, true, false, false, false, true)
+        };
+        string[] Words(uint enemy) => rules.All(new HudSubject(enemy, 901, true, false, false)).Select(i => i.Sign + " " + i.Text).ToArray();
+        book.Note(30, 1, 901);
+        Assert.Equal(["Weakness ", "Fire probably"], Words(31));
+        Assert.Equal(["Fire "], Words(30));
+        var row = new System.Collections.Generic.List<HudItem>();
+        HudRules.Row(rules.All(new HudSubject(31, 901, true, false, false)), HudRules.TextYalms + 1, row);
+        Assert.Equal(HudSign.Weakness, Assert.Single(row).Sign); // without its word it would look known
+        book.Note(31, 2, 901);
+        Assert.Equal(["Ice "], Words(31));
+        Assert.Equal(["Weakness "], Words(32)); // 30 and 31 disagree
+    }
+
+    [Fact]
+    public void Notes_saved_by_name_are_kept_and_shown_on_the_ids_they_were_seen_on()
+    {
+        var settings = Newtonsoft.Json.JsonConvert.DeserializeObject<Configuration>("""{"WeaknessSeen":{"13877":1,"14871":1}}""")!;
+        var book = new WeaknessBook(WeaknessBook.ShippedLines(), settings.WeaknessSeenByEnemy);
+        Assert.Equal((byte)1, book.Known(17857)); // Crescent Bandersnatch, the id it was seen on
+        Assert.Equal((byte)1, book.Known(19990)); // Crescent Melia, the same
+        Assert.Equal((byte)0, book.Known(13877));
+        Assert.Equal(2, settings.WeaknessSeen.Count);
+        Assert.Empty(settings.WeaknessSeenByEnemy); // nothing is put on a level by guess
+        var old = new WeaknessBook([], new(), byName: settings.WeaknessSeen);
+        Assert.Equal((byte)0, old.Known(17857));
+        Assert.Equal(1, old.Elsewhere(13877, 17857)); // which level it was is not known
     }
 
     [Fact]
