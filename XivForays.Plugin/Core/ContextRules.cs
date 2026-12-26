@@ -24,7 +24,7 @@ internal static class ContextRules
     //     20 ms is linked to nothing and says so (dropMixed, dropAnswer 3).
     // 91: the extra records of Core.ExtraRecording (enemy casts and own effects, letting go, empty chest places, Libra without a
     //     result, Bozja stars coming back). On in every build.
-    // 90: the maintainer's own builds only: in the Occult Crescent kinds 1 and 2 carry the weakness statuses on an enemy (weakness).
+    // 90: the maintainer's own builds only, every build from 0.0.0.31: in the Occult Crescent kinds 1 and 2 carry the weakness statuses on an enemy (weakness).
     //     Other builds send what 89 sent.
     // 89: no record or field changes. In Eureka and the Occult Crescent a known place has no sign and no count.
     // 88: no record or field changes. Signs instead of sentences in the game and on the map, and in Eureka the live count leaves out a kill

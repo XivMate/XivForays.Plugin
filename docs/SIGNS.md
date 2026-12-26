@@ -42,7 +42,7 @@ The time comes from the list, else from the times built in (`Core/RespawnTable.c
 
 ## The list
 
-`pack-<zone>.json` in `%LOCALAPPDATA%\XivForays\drop-rolls`, read when it is new, looked for every 20 seconds. Not in a published build. The same file from the server is prepared (`Core/PackFeed.cs`) and used by nothing.
+`https://beta.xivforays.com/live/pack-<zone>.json`, beside the coverage files, for every build (`Core/PackFeed.cs`). Asked for on entering the zone and then every three minutes, with the last file's tag. After a failure again after 15, 30, 60, 120 and 180 seconds; the last good list stays. Without a list no weakness and no kill is asked for. No key, name or position is in the request.
 
 ```json
 {"format":1,"zone":"bozja","territoryId":920,"asOf":"2026-12-26T05:41:00Z",
@@ -58,7 +58,8 @@ The time comes from the list, else from the times built in (`Core/RespawnTable.c
 - A number older than 24 hours is left out. The sign stays.
 - Limits: 256 KB, 1,000 enemies, 16 kinds, 4 wants for each enemy, 500 places, respawn 1 to 7200 seconds, order 0 to 999, 8 weathers.
 - One broken entry: the whole file is refused and the last good one stays. An enemy that is left out would look finished.
-- `pack-test-<zone>.json` is read instead when "Use the test list" is ticked.
+- No number is shown in the Occult Crescent, whatever the list says.
+- The maintainer's own build can read `pack-test-<zone>.json`, else `pack-<zone>.json`, from `%LOCALAPPDATA%\XivForays\drop-rolls` instead: "Use the lists on this PC", off.
 
 ## Every setting, and where it is
 
@@ -109,7 +110,7 @@ Saved names never change, so an older version finds its settings as they were.
 | `OverlayPackEveryoneNearby` | Advanced: Count kills from | Advanced, the same |
 | `OverlayPackRadius` | Advanced: Pack watch: keep within | Advanced: Keep within |
 | `OverlayPackRings` | Advanced: Pack watch: ring at each spawn point | Advanced: Ring at each spawn point |
-| `HudTestList` | new | Advanced: Use the test list |
+| `HudTestList` | new | Advanced: Use the lists on this PC. Not in a published build |
 | `OverlayShowConfirmed` | Advanced: Show confirmed enemies too | Gone: what is finished has no sign. The saved value stays |
 
 Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `WeaknessSeenByEnemy`, `WeaknessNameOfEnemy`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.

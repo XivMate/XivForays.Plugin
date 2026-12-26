@@ -1,4 +1,3 @@
-#if XIVFORAYS_ROUTE
 using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
@@ -75,4 +74,3 @@ public class OwnKillTests
         }
     }
 }
-#endif

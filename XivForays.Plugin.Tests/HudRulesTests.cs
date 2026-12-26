@@ -29,7 +29,6 @@ public class HudRulesTests
 
     private const string Drops = """{"id":1,"want":[{"kind":"drops","have":118,"need":300}]}""";
 
-#if XIVFORAYS_ROUTE
     [Theory]
     [InlineData(920u, true)]
     [InlineData(975u, true)]
@@ -39,10 +38,6 @@ public class HudRulesTests
     [InlineData(ForayZones.EurekaHydatos, false)]
     public void DropsAreCountedInBozjaAndZadnorOnly(uint zone, bool counted) =>
         Assert.Equal(counted ? [(HudSign.Drops, "118/300")] : [], Signs(Rules(Drops, zone), Enemy()));
-#else
-    [Fact]
-    public void KillsAreNotCountedInThisBuild() => Assert.Empty(Signs(Rules(Drops), Enemy()));
-#endif
 
     [Fact]
     public void WhatIsFinishedHasNoSign()
@@ -53,7 +48,6 @@ public class HudRulesTests
         Assert.Empty(Signs(Rules(Drops), Enemy(canDrop: false)));
     }
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void AtMostTwoThingsInTheOrderOfTheList()
     {
@@ -65,7 +59,6 @@ public class HudRulesTests
         Assert.Equal([(HudSign.Weakness, ""), (HudSign.Place, "")], Row(horn, Enemy(placeMissing: true)));
         Assert.Equal([(HudSign.Weakness, ""), (HudSign.Asked, "kill at night")], Row(horn, Enemy()));
     }
-#endif
 
     [Fact]
     public void TheListDecidesTheOrder()
@@ -82,7 +75,6 @@ public class HudRulesTests
         Assert.Equal([(HudSign.Asked, "kill at night"), (HudSign.Fire, ""), (HudSign.Wind, "")], Row(rules, Enemy()));
     }
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void FarAwayThereIsNoTextAndNoWhiteSquare()
     {
@@ -90,7 +82,6 @@ public class HudRulesTests
         Assert.Equal([(HudSign.Drops, "1/3"), (HudSign.Asked, "kill at night")], Row(rules, Enemy(), HudRules.TextYalms));
         Assert.Equal([(HudSign.Drops, "")], Row(rules, Enemy(), HudRules.TextYalms + 1));
     }
-#endif
 
     [Fact]
     public void NoWordNoSign() => Assert.Empty(Signs(Rules("""{"id":1,"want":[{"kind":"nameless"}]}"""), Enemy()));
@@ -125,7 +116,6 @@ public class HudRulesTests
         Assert.Empty(rules.All(Enemy(placeMissing: true)));
     }
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void AnOwnKillCountsAtOnceAndNeverTwice()
     {
@@ -142,9 +132,7 @@ public class HudRulesTests
         rules.Kills.Add(Guid.NewGuid(), 2, rules.Pack.AsOfMs + 1); // another enemy
         Assert.Equal((HudSign.Drops, "119/300"), Assert.Single(Signs(rules, Enemy())));
     }
-#endif
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void TheLastKillTakesTheSignAway()
     {
@@ -152,9 +140,7 @@ public class HudRulesTests
         rules.Kills.Add(Guid.NewGuid(), 1, rules.Pack!.AsOfMs + 1000);
         Assert.Empty(Signs(rules, Enemy()));
     }
-#endif
 
-#if XIVFORAYS_ROUTE
     [Theory]
     [InlineData(HudRules.NumberKeepsMs, "118/300")]
     [InlineData(HudRules.NumberKeepsMs + 1, "")]
@@ -165,15 +151,24 @@ public class HudRulesTests
         rules.NowMs = rules.Pack!.AsOfMs + age;
         Assert.Equal((HudSign.Drops, number), Assert.Single(Signs(rules, Enemy())));
     }
-#endif
 
     [Fact]
-    public void WithoutAListNothingIsAskedButPlacesAndWeaknesses()
+    public void WithoutAListNothingIsAskedButPlaces()
     {
         var rules = new HudRules { Territory = 920, Settings = Everything, WeaknessOf = _ => 0 };
         Assert.Equal([(HudSign.Place, "")], Signs(rules, Enemy(placeMissing: true)));
         rules.Territory = ForayZones.SouthHorn;
-        Assert.Equal([(HudSign.Weakness, "")], Signs(rules, Enemy()));
+        Assert.Empty(Signs(rules, Enemy())); // Somebody may have cast on it: only the list can say.
+        rules.WeaknessOf = _ => 1;
+        Assert.Equal([(HudSign.Fire, "")], Signs(rules, Enemy()));
+    }
+
+    [Fact]
+    public void NoNumberInTheOccultCrescent()
+    {
+        const string counted = """{"id":1,"want":[{"kind":"night","have":3,"need":10}]}""";
+        Assert.Equal([(HudSign.Asked, "kill at night 3/10")], Signs(Rules(counted), Enemy()));
+        Assert.Equal([(HudSign.Asked, "kill at night")], Signs(Rules(counted, ForayZones.NorthHorn), Enemy()));
     }
 
     [Fact]

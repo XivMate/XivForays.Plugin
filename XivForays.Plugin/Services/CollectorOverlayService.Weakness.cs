@@ -1,4 +1,3 @@
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
@@ -17,4 +16,3 @@ internal sealed partial class CollectorOverlayService
         board.Rules.WeaknessElsewhere = weaknessBook.Elsewhere;
     }
 }
-#endif

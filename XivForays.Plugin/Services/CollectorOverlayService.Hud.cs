@@ -27,9 +27,17 @@ internal sealed partial class CollectorOverlayService
     private HudItem[] mapTops = [];
     private int[] mapOrder = [];
     private int[] mapRanks = [];
+    private PackFeed? packFeed;
 #if XIVFORAYS_ROUTE
     private readonly PackFolder packFolder = new();
     private bool testList;
+#endif
+
+    private string ListError =>
+#if XIVFORAYS_ROUTE
+        testList ? packFolder.Error :
+#endif
+        packFeed?.Error ?? "";
 
     /// <summary>How fresh the list of this zone is, for the settings.</summary>
     internal string ListAge
@@ -39,17 +47,16 @@ internal sealed partial class CollectorOverlayService
             if (!ticking || support != ZoneSupport.Supported)
                 return "In a zone, this says how old the count is.";
             if (board.Rules.Pack is not { } list)
-                return packFolder.Error.Length > 0 ? "The list for this zone can't be read (" + packFolder.Error + ")." : "No list for this zone.";
+                return ListError.Length > 0 ? "No list for this zone (" + ListError + ")." : "Getting the list for this zone.";
             var minutes = Math.Max(0, (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - list.AsOfMs) / 60_000);
             var age = minutes < 1 ? "just now" : minutes < 120 ? minutes.ToString(CultureInfo.InvariantCulture) + " min ago"
                 : (minutes / 60).ToString(CultureInfo.InvariantCulture) + " hours ago";
             return (!Signs.Counted(territory) ? "List made " + age + "." :
                 minutes * 60_000 > HudRules.NumberKeepsMs ? "Counted " + age + ". Too old, so no number is shown."
                     : "Counted " + age + ". Your kills since then are added.") +
-                (packFolder.Error.Length > 0 ? " A newer list can't be read (" + packFolder.Error + ")." : "");
+                (ListError.Length > 0 ? " The last check failed (" + ListError + ")." : "");
         }
     }
-#endif
 
     private void UseHudSettings(Configuration.Configuration configuration)
     {
@@ -63,11 +70,24 @@ internal sealed partial class CollectorOverlayService
     /// <summary>First on every tick in a zone: the list, the forecast and the clocks.</summary>
     private void PrepareHud(long now)
     {
-#if XIVFORAYS_ROUTE
-        board.Rules.Pack = support == ZoneSupport.Supported ? packFolder.Newest(territory, testList, now) : null;
-#endif
+        board.Rules.Pack = ListNow(now);
         board.Forecast = ForecastOf(territory);
         board.PrepareClocks(session, now, unixNow, pinnedKey);
+    }
+
+    // From the server, for every build. A maintainer's build can be told to read this PC's own files instead.
+    private HudPack? ListNow(long now)
+    {
+        var zone = support == ZoneSupport.Supported ? territory : 0u;
+#if XIVFORAYS_ROUTE
+        if (testList)
+        {
+            packFeed?.Stop();
+            return packFolder.Newest(zone, true, now);
+        }
+#endif
+        packFeed?.Tick(now, zone);
+        return packFeed?.Pack;
     }
 
     // The zone's weather table from the game's own sheets, read once.

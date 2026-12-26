@@ -98,7 +98,6 @@ public class HudBoardTests
         Assert.Empty(board.Dead);
     }
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void ADeadEnemyOnlyHasItsClockAndALivingOneNever()
     {
@@ -111,7 +110,6 @@ public class HudBoardTests
             .Select(r => string.Join("+", r.Split('+').Order(StringComparer.Ordinal).Reverse())));
         Assert.Empty(board.Dead);
     }
-#endif
 
     [Theory]
     [InlineData(0)]
@@ -193,13 +191,13 @@ public class HudBoardTests
         Assert.Empty(Tick(1000 + OverlayRates.ConfirmFlashMs, default, (track, 1, 2, Vector3.One)));
     }
 
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     [Fact]
     public void AWeaknessJustReadIsTickedThenGoneWithTheHelpOff()
     {
         byte book = 0;
         session.Territory = ForayZones.SouthHorn;
         board.Rules.WeaknessOf = _ => book;
+        board.Rules.Pack = Good("""{"id":1,"want":[{"kind":"weakness"}]}""", ForayZones.SouthHorn);
         board.Rules.Settings = new HudSettings(false, false, true, false, false, false, false);
         var track = Guid.NewGuid();
         void Scan(long now)
@@ -220,7 +218,6 @@ public class HudBoardTests
         Known(true);
         Assert.Contains("Ice", One(Assert.Single(Prepare(6000))));
     }
-#endif
 
     [Fact]
     public void APlaceTheListAsksForHasItsWords()
@@ -231,7 +228,6 @@ public class HudBoardTests
         Assert.Single(Prepare(1000));
     }
 
-#if XIVFORAYS_ROUTE
     [Fact]
     public void OnTheMapEachPlaceHasItsMostImportantSignAndTheRestInTheHover()
     {
@@ -253,7 +249,6 @@ public class HudBoardTests
         Assert.Equal(HudSign.None, HudBoard.Top(board.AtPlace(done, CoverageStatus.Confirmed, false)).Sign);
         Assert.Equal(("Nothing missing here.", HudSign.None), HudBoard.Missing(board.AtPlace(done, CoverageStatus.Confirmed, false)));
     }
-#endif
 
     [Theory]
     [InlineData(ForayZones.SouthHorn)]

@@ -21,11 +21,9 @@ public class HudSettingsTests
         ["OverlayMapConfirmed"] = true, ["OverlayMapToConfirm"] = false, ["OverlayMapWalkPast"] = false, ["OverlayMapNeverSeen"] = false,
         ["OverlayMapSpawnsNow"] = false, ["OverlayListSpawnsNow"] = false, ["OverlayWorldSpawnsNow"] = false,
 #if XIVFORAYS_ROUTE
-        ["OverlayWeaknessMissing"] = false, ["OverlayDropRolls"] = false, ["OverlayResetTether"] = false,
+        ["OverlayResetTether"] = false,
 #endif
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        ["OverlayWeaknessKnown"] = false,
-#endif
+        ["OverlayWeaknessMissing"] = false, ["OverlayDropRolls"] = false, ["OverlayWeaknessKnown"] = false,
         ["OverlayEventEnemies"] = true, ["OverlayMapPendingOnly"] = true, ["OverlayMapMaxMarkers"] = 1500, ["OverlayDisplayYalms"] = 150f,
         ["OverlayMarkerScale"] = 1.2f, ["OverlayOpacity"] = 0.58f, ["OverlayMaxMarkers"] = 40, ["OverlayListRows"] = 6,
         ["OverlayHideInCombat"] = true
@@ -94,14 +92,15 @@ public class HudSettingsTests
     {
         var config = new PluginConfiguration();
         Assert.False(config.MigrateHud());
-        Assert.True(config is { HudCollect: true, HudPlaces: true, HudAskRespawn: true, HudAskedNew: true, HudKnown: false, HudTestList: false, OverlayPackWatch: true });
-        Assert.True(config.Hud is { Places: true, RespawnAsked: true, Asked: true, Times: false, KnownWeakness: false, Clocks: true });
+        Assert.True(config is { HudCollect: true, HudPlaces: true, HudAskRespawn: true, HudAskedNew: true, HudKnown: false, OverlayPackWatch: true });
+        Assert.True(config.Hud is { Places: true, Drops: true, Weakness: true, RespawnAsked: true, Asked: true, Times: false, KnownWeakness: false, Clocks: true });
         Assert.False(config.HudResetLine);
         // The boxes under the switch are ticked already, so one tick brings everything.
         config.HudKnown = true;
-        Assert.True(config.Hud.Times);
+        Assert.True(config.Hud is { Times: true, KnownWeakness: true });
 #if XIVFORAYS_ROUTE
-        Assert.True(config.HudResetLine && config.Hud.KnownWeakness);
+        Assert.False(config.HudTestList);
+        Assert.True(config.HudResetLine);
 #endif
     }
 
@@ -128,6 +127,24 @@ public class HudSettingsTests
     public void ATickedHelpKeepsTheSwitchOn(string name) =>
         Assert.True(Load(Profile(("OverlayRespawn", false), (name, true))).HudKnown);
 #endif
+
+    /// <summary>As 0.0.0.30 saved it: it knew neither the drop count nor the weakness signs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProfileOf30KeepsItsSwitchesAndGetsTheNewSigns(bool chosen)
+    {
+        var saved = JObject.FromObject(new PluginConfiguration { HudCollect = chosen, HudKnown = chosen, OverlayRespawn = !chosen, HudPlaces = !chosen, OverlayOpacity = 0.58f });
+        foreach (var name in new[] { "OverlayWeaknessMissing", "OverlayWeaknessKnown", "OverlayDropRolls", "OverlayResetTether", "WeaknessSeen", "WeaknessSeenByEnemy", "WeaknessNameOfEnemy" })
+            saved.Remove(name);
+        saved["HudTestList"] = false; // 0.0.0.30 saved it without a box for it.
+        var config = Load(saved);
+        Assert.True(config.HudCollect == chosen && config.HudKnown == chosen && config.OverlayRespawn == !chosen && config.HudPlaces == !chosen);
+        Assert.Equal(0.58f, config.OverlayOpacity);
+        Assert.True(config is { OverlayWeaknessMissing: true, OverlayWeaknessKnown: true, OverlayDropRolls: true });
+        Assert.Equal((chosen, chosen, chosen), (config.Hud.Weakness, config.Hud.Drops, config.Hud.KnownWeakness));
+        Assert.Empty(config.WeaknessSeenByEnemy);
+    }
 
     [Fact]
     public void TheSwitchesStandAboveTheBoxesAndChangeNoneOfThem()

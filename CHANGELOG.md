@@ -1,11 +1,24 @@
 # Changelog
 
-## Not released yet
+## 0.0.0.31 (capture revision 92)
 
-- **Your own resistance rank is recorded** in Bozja, Zadnor and Delubrum Reginae, as your elemental or knowledge level already is elsewhere.
-- **Two kills by different players at the same moment** in the Southern Front and Zadnor: the plugin no longer guesses which one gave you the reward.
+What changes for you:
+
+- **What we know and what is still missing comes from our server.** What you all send is counted there, and the plugin gets the result when you enter a zone and every three minutes.
+- **Weaknesses in South Horn and North Horn.** A **question mark** means that nobody has cast Occult Libra on that enemy yet: cast it, the plugin sees the answer. It is on, under **Help us collect**. Tick **Show me what's known** and each known weakness shows as the game's own element icon. With **probably** beside it, only another level of that enemy has been seen.
+- **How many kills we still need in Bozja and Zadnor.** A **yellow diamond** with **118/300** means 118 kills counted, 300 needed. Your own and your party's kills count at once.
+- **Anything new we ask for** is a white square with its words, for example **kill at night**.
 - **Spawn places we worked out have no blue X any more.** In South Horn and North Horn many places have a spawn nobody has seen, worked out from where the enemy stands around. Once our data file lists them, they look like known places and say **Place worked out.** A spawn you watch there yourself goes first.
 - **Three event places in the Horns no longer show a blue X.** They were known from the start of the critical engagement.
+- **Two kills by different players at the same moment** in the Southern Front and Zadnor: the plugin no longer guesses which one gave you the reward.
+
+Your settings stay as they are.
+
+**What it sends that 0.0.0.30 did not** (only while **Share what I see** is ticked):
+
+- **The weakness on an enemy near you in the Occult Crescent** (fire, ice, lightning or wind), once per visit for each enemy type and level, also when another player cast Occult Libra. Never who cast it.
+- **Your own resistance rank** in Bozja, Zadnor and Delubrum Reginae, as your elemental or knowledge level already is elsewhere.
+- **With a reward in the Southern Front or Zadnor:** that two kills by different players came at the same moment.
 
 ## 0.0.0.30 (capture revision 91)
 

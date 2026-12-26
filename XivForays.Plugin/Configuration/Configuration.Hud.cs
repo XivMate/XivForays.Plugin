@@ -23,8 +23,10 @@ public partial class Configuration
     /// <summary>"Show me what's known"</summary>
     public bool HudKnown { get; set; }
 
-    /// <summary>Reads pack-test-&lt;zone&gt;.json where there is one.</summary>
+#if XIVFORAYS_ROUTE
+    /// <summary>Reads the list from this PC instead of the server (Services/PackFolder.cs). Not in a published build.</summary>
     public bool HudTestList { get; set; }
+#endif
 
     /// <summary>Once, after <see cref="MigrateOverlay"/>. It only fills the new names and changes none of the old ones.</summary>
     public bool MigrateHud()
@@ -45,24 +47,12 @@ public partial class Configuration
 
     internal HudSettings Hud => new(
         HudCollect && HudPlaces,
-#if XIVFORAYS_ROUTE
         HudCollect && OverlayDropRolls,
-#else
-        HudCollect,
-#endif
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         HudCollect && OverlayWeaknessMissing,
-#else
-        HudCollect,
-#endif
         HudCollect && HudAskRespawn,
         HudCollect && HudAskedNew,
         HudKnown && OverlayRespawn,
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         HudKnown && OverlayWeaknessKnown);
-#else
-        false);
-#endif
 
     /// <summary>The reset line belongs to what is known.</summary>
     internal bool HudResetLine =>

@@ -16,11 +16,9 @@ internal sealed record TrackedEnemy(Guid Id, EnemyPosition Position, bool IsDead
     public long? DiedAtMs { get; init; }
     public byte? DeathClaim { get; init; }
     public byte? DeathClaimType { get; init; }
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     /// <summary>The weakness statuses the enemy carries at this read, as Core.WeaknessNotes.Bit.</summary>
     public byte Weakness { get; init; }
     public bool Foe { get; init; }
-#endif
 }
 
 internal static class EnemyRecords

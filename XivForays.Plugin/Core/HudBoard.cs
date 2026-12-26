@@ -211,11 +211,7 @@ internal sealed class HudBoard
 
     private static HudSubject SubjectOf(CollectorSession session, OverlayEnemy enemy, bool placeMissing)
     {
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         return new HudSubject(enemy.BnpcId, enemy.NameId, enemy.Foe, placeMissing, session.CanDrop(enemy.Level));
-#else
-        return new HudSubject(enemy.BnpcId, 0, false, placeMissing, session.CanDrop(enemy.Level));
-#endif
     }
 
     /// <summary>Everything about a living enemy, the most important first.</summary>
@@ -301,7 +297,6 @@ internal sealed class HudBoard
     // The question mark was there a moment ago and its answer has just been read.
     private bool JustLearned(OverlayEnemy enemy, IReadOnlyList<HudItem> items)
     {
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         if (enemy.BnpcId == 0 || !Rules.Settings.Weakness)
             return false;
         if (items.Any(i => i.Sign == HudSign.Weakness))
@@ -313,9 +308,6 @@ internal sealed class HudBoard
         if (weaknessAsked.Remove(enemy.BnpcId) && Rules.WeaknessOf?.Invoke(enemy.BnpcId) > 0)
             weaknessLearned[enemy.BnpcId] = nowTick;
         return weaknessLearned.TryGetValue(enemy.BnpcId, out var at) && nowTick - at < OverlayRates.ConfirmFlashMs;
-#else
-        return false;
-#endif
     }
 
     // ---- The map ----
@@ -388,9 +380,7 @@ internal sealed class HudBoard
         {
             HudSign.Place => "spawn",
             HudSign.Weakness => "weakness",
-#if XIVFORAYS_ROUTE
             HudSign.Drops => i.Text.Length > 0 ? "drops " + i.Text : "drops",
-#endif
             _ => i.Text
         }));
 

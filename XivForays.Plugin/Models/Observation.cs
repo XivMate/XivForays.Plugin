@@ -191,10 +191,8 @@ internal sealed record Observation
     public byte? ElementId { get; init; }
     public bool? IsAdapted { get; init; }
     public bool? IsMutated { get; init; }
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     /// <summary>Kinds 1 and 2, Occult Crescent (90): weakness statuses on the enemy, bits 1 fire, 2 ice, 4 lightning, 8 wind.</summary>
     public byte? Weakness { get; init; }
-#endif
     public bool? IsInCombat { get; init; }
     public float? Radius { get; init; }
     public int? StartedAt { get; init; }

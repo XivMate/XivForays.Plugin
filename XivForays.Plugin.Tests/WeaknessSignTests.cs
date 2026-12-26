@@ -1,4 +1,3 @@
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using System.Linq;
 using XivMate.DataGathering.Forays.Dalamud.Configuration;
 using XivMate.DataGathering.Forays.Dalamud.Core;
@@ -79,6 +78,7 @@ public class WeaknessSignTests
 
         var rules = new HudRules
         {
+            Pack = HudPackTests.Good("""{"id":30},{"id":31,"want":[{"kind":"weakness"}]},{"id":32,"want":[{"kind":"weakness"}]}""", ForayZones.SouthHorn),
             Territory = ForayZones.SouthHorn, WeaknessOf = book.Known, WeaknessElsewhere = book.Elsewhere,
             Settings = new HudSettings(false, false, true, false, false, false, true)
         };
@@ -113,13 +113,8 @@ public class WeaknessSignTests
     public void A_new_install_shows_only_what_the_build_is_for()
     {
         var settings = new Configuration();
-#if XIVFORAYS_ROUTE
         Assert.True(settings.OverlayWeaknessMissing);
-#else
-        Assert.False(settings.OverlayWeaknessMissing);
-#endif
         Assert.True(settings.OverlayWeaknessKnown); // Under "Show me what's known", which starts off.
         Assert.False(settings.Hud.KnownWeakness);
     }
 }
-#endif

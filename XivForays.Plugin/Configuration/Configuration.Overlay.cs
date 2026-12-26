@@ -108,14 +108,8 @@ public partial class Configuration
         return $"On for {Names(true)}. Off for {Names(false)}. Press it to turn it on for all three.";
     }
 
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     /// <summary>A sign over an enemy in the Horns whose weakness isn't known (Core/WeaknessBook.cs).</summary>
-    public bool OverlayWeaknessMissing { get; set; } =
-#if XIVFORAYS_ROUTE
-        true;
-#else
-        false;
-#endif
+    public bool OverlayWeaknessMissing { get; set; } = true;
 
     /// <summary>The element's sign over an enemy whose weakness is known.</summary>
     public bool OverlayWeaknessKnown { get => weaknessKnown ?? true; set => weaknessKnown = value; }
@@ -133,12 +127,11 @@ public partial class Configuration
 
     /// <summary>Enemy base id to name id, for the enemies of <see cref="WeaknessSeenByEnemy"/>.</summary>
     public System.Collections.Generic.Dictionary<uint, uint> WeaknessNameOfEnemy { get; set; } = new();
-#endif
 
-#if XIVFORAYS_ROUTE
-    /// <summary>"Drops that need more kills" (docs/SIGNS.md). Not in a published build.</summary>
+    /// <summary>"More kills for drop statistics" (docs/SIGNS.md).</summary>
     public bool OverlayDropRolls { get; set; } = true;
 
+#if XIVFORAYS_ROUTE
     /// <summary>A line to the spawn place with the yalms, for enemies in a fight (Core/Tether.cs). Not in a published build.</summary>
     public bool OverlayResetTether { get => resetLine ?? true; set => resetLine = value; }
 

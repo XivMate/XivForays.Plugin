@@ -235,11 +235,9 @@ internal sealed partial class ForaySignalModule
     private void SendBozjaRecord(Observation record)
     {
         QueueSignal(record);
-#if XIVFORAYS_ROUTE
         // A kill that is only tied to its enemy when the loot comes counts for the sign too.
         if (record is { Kind: ObservationKind.SelfDefeat, EnemyTrackId: { } track })
             enemies.ShowOwnKill(track);
-#endif
         if (record.Kind == ObservationKind.Loot && record.NoticeRow.HasValue)
             LootCounters.BozjaRecord(record, IsFragment(record.GameId));
     }

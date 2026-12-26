@@ -34,9 +34,6 @@ public partial class PayloadPrivacyTests
             var listed = Fields(Line("Own fields"));
             foreach (var name in Line("Shared fields").Split(", "))
                 listed.UnionWith(shared[name]);
-#if !(XIVFORAYS_DEV || XIVFORAYS_ROUTE)
-            listed.Remove("weakness"); // the maintainer's own builds only
-#endif
             var sent = Names(Reviewed(kind)).Select(path => Regex.Match(path, @"^\w+").Value).ToHashSet();
             Assert.True(sent.SetEquals(listed), $"{kind}: {string.Join(", ", sent.Except(listed).Select(n => "+" + n).Concat(listed.Except(sent).Select(n => "-" + n)))}");
         }

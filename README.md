@@ -12,7 +12,7 @@ An opt-in, passive Dalamud plugin that contributes world observations from Eurek
    https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json
    ```
 
-3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.30 needs a Dalamud build that supports API 15.
+3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.31 needs a Dalamud build that supports API 15.
 4. Get your own API key from the maintainer. Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Tick **Share what I see** in **General** when you want to contribute.
 
 To update, open `/xlplugins` and install the available update. Keep the same repository URL; the older `XivMate/XivForays` address still works too. If you previously loaded a developer copy or used an older repository entry for this plugin, remove that entry before installing from the Friends feed.
@@ -35,7 +35,7 @@ Sharing is off on a fresh install. The main recording areas are Eureka Anemos, P
 | Mettle rewards in the Bozjan Southern Front and Zadnor | the mettle amount of a skirmish or critical engagement reward, and whether you had the High Morale buff on those and on FATE rewards |
 | Quest item drops in the Bozjan Southern Front and Zadnor | With Bozja recording on, your pickups (including key items) and your own and party kills include only the IDs of your open Resistance weapon quests. Quest steps stay on your PC. Item pickups can link to an enemy you or a party member killed, or to one ending critical engagement. Uncertain sources stay unknown. |
 | Eurekan kettle light (Pagos, Pyros) | the game's message number for each light notice (grade, full, forge), the kettle value before and after when readable, the kill or FATE it followed (monster id, level, mutated/adapted, your chain, own or party kill as a category), your party size. Numbers only; the message text is not read |
-| Fights, chases and chest places (from 0.0.0.30) | with each enemy death near you: your own position, the enemy's health and healing, and each hit on it (time, amount, kind, and whether it came from you, your party, your alliance, another player or an NPC; attackers are only numbered 1, 2, 3 for that one enemy). Every 30 s your party's number for the day and size, the clock difference to the server and dropped records. Which skills an enemy type casts (never at whom), effects it puts on itself, where it gives up a chase (never whom it chased), known chest places without a chest, and your own Occult Libra that showed no weakness. No names or player IDs |
+| Fights, chases and chest places (from 0.0.0.30) | with each enemy death near you: your own position, the enemy's health and healing, and each hit on it (time, amount, kind, and whether it came from you, your party, your alliance, another player or an NPC; attackers are only numbered 1, 2, 3 for that one enemy). Every 30 s your party's number for the day and size, the clock difference to the server and dropped records. Which skills an enemy type casts (never at whom), effects it puts on itself, where it gives up a chase (never whom it chased), known chest places without a chest, and your own Occult Libra that showed no weakness. From 0.0.0.31 also the weakness an enemy near you in the Occult Crescent carries, never who cast it. No names or player IDs |
 | What the game says, as it comes | your own reward messages, FATE messages, steps of the zone or duty, coffers near you being opened (never by whom), objects you use, and how often unknown messages came. Numbers only |
 | Rewards you could not take, and message order | the message number and item when your bag is full, a unique item is already yours or a purse is full; stock and limit when a payment fills a purse; numbers for the order of the game messages around a reward, and the number, type and arrival time of each reward message. Numbers only |
 | FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists, received and missing items outside the Southern Front and Zadnor, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
@@ -61,9 +61,11 @@ Turn off **Share what I see** in `/xivforays config` under **General** to stop c
 Open `/xivforays config` and choose **General**. The [signs](docs/SIGNS.md) are the same over an enemy, on the map and in the settings:
 a ring means something is missing here, go and get it. Without a ring it is something we know. What is finished has no sign.
 
-- **Help us collect** shows what is missing: a place we don't know, a respawn time nobody has measured. It starts on.
-- **Show me what's known** starts off. It adds the respawn timer of a dead enemy. When its night or its weather is over by then, a moon
+- **Help us collect** shows what is missing: a place we don't know, a respawn time nobody has measured, a weakness nobody has seen in South
+  or North Horn, more kills for the drop statistics of Bozja and Zadnor. It starts on.
+- **Show me what's known** starts off. It adds the weakness of an enemy in South and North Horn and the respawn timer of a dead enemy. When its night or its weather is over by then, a moon
   or a cloud says how long until the next one, instead of a countdown.
+- What is known and what is missing comes from a public list of the zone on our server, made from what everyone sends.
 - **Where**: in the game, on the map, in a list. The map has the most important sign of each place. Point at it for the rest.
 - **Only what's up now** leaves out what can't be there right now, by day or night, the weather and the FATEs that are up. Off, it is
   smaller and paler. Places where the time or weather isn't known yet always show.
@@ -94,7 +96,7 @@ Live markers, timers and local confirmations use the existing recording scan. Th
 and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your
 screen. It cannot move you, target enemies or change the game.
 
-With any display on, the plugin checks for a public spawn map for your current supported field when you enter it,
+With any display on, the plugin checks for a public spawn map and a public list of the enemies for your current supported field when you enter it,
 after 45 and 90 seconds, and then every three minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
 character, world or position. Switch off all three displays to stop downloads, drawing and extra scan work.
 Your recording choices stay the same.

@@ -32,12 +32,10 @@ internal sealed class OverlayEnemy
     public long SeenScan { get; set; }
     public long FirstSeenAtMs { get; init; }
     public bool ResolvedPackPoint { get; set; }
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     /// <summary>The enemy name id, and whether a player can fight it: for the weakness sign.</summary>
     public uint NameId { get; set; }
 
     public bool Foe { get; set; }
-#endif
 #if XIVFORAYS_ROUTE
     /// <summary>The client's object id, for the reset warning.</summary>
     public ulong ObjectId { get; set; }
@@ -256,7 +254,6 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     }
 
 #endif
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     public void IdentifyFoe(Guid trackId, uint nameId, bool foe)
     {
         if (!live.TryGetValue(trackId, out var enemy))
@@ -265,7 +262,6 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         enemy.Foe = foe;
     }
 
-#endif
     public void BeginScan(long nowMs, Vector3? player)
     {
         NowMs = nowMs;
@@ -384,10 +380,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         };
         deaths.Add(death);
         AddToPack(death);
-#if XIVFORAYS_ROUTE
         if (death.OwnOrParty && Counts(death.Level))
             OwnKill?.Invoke(trackId, bnpcId);
-#endif
     }
 
     /// <summary>The pack watch key of a death: its coverage row, else its track (an unmatched kill).</summary>
@@ -450,7 +444,6 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     private bool IsConfirmedRow(string key) =>
         snapshot?.ByKey.TryGetValue(key, out var row) == true && StatusOf(row, out _) == CoverageStatus.Confirmed;
 
-#if XIVFORAYS_ROUTE
     /// <summary>An own or party kill: the enemy's track, as its record carries it, and its id. Can come twice for one kill.</summary>
     internal Action<Guid, uint>? OwnKill { get; set; }
 
@@ -460,20 +453,17 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// </summary>
     internal bool Counts(byte level) => !ForayZones.IsEureka(Territory) ||
         level != 0 && OwnLevel != 0 && level >= SyncedLevel && level <= OwnLevel + 7;
-#endif
 
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)
     {
         if (defeatBy == (byte)ObjectCategory.OwnPet)
             defeatBy = (byte)ObjectCategory.Self;
-#if XIVFORAYS_ROUTE
         if (LogNotices.IsOwnOrParty(defeatBy) &&
             (deaths.Find(d => d.TrackId == trackId) is { } dead ? (dead.BnpcId, dead.Level) :
                 live.GetValueOrDefault(trackId) is { } enemy ? (enemy.BnpcId, enemy.Level) : ((uint, byte)?)null) is var (killed, level) &&
             Counts(level))
             OwnKill?.Invoke(trackId, killed);
-#endif
         foreach (var death in deaths)
             if (death.TrackId == trackId)
             {

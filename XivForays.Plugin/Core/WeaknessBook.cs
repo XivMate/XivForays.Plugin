@@ -1,4 +1,3 @@
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -134,4 +133,3 @@ internal sealed class WeaknessBook
         return (missingOn && bits == 0, knownOn ? bits : (byte)0);
     }
 }
-#endif

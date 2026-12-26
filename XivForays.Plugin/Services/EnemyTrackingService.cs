@@ -34,12 +34,10 @@ public sealed partial class EnemyTrackingService(
     private readonly Dictionary<uint, string> names = new();
     private Guid visitId;
     private bool snapshotDisabled;
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     private readonly WeaknessNotes weaknesses = new();
 
     /// <summary>The kinds whose weakness is known, set by the overlay that draws them.</summary>
     internal WeaknessBook? Weaknesses { get; set; }
-#endif
 
     private readonly record struct VisibleDefeat(Guid Track, Observation Record);
 
@@ -78,9 +76,7 @@ public sealed partial class EnemyTrackingService(
         defeatLinked.Clear();
         visibleDefeats.Clear();
         poseCapture.Reset();
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         weaknesses.Clear();
-#endif
         casts.Clear();
         effects.Clear();
         letGo.Clear();
@@ -201,23 +197,19 @@ public sealed partial class EnemyTrackingService(
             var here = (current.Position.X, current.Position.Y, current.Position.Z);
             var hasLast = lastRecorded.TryGetValue(id, out var last);
             nextRecorded[id] = hasLast ? last : here;
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
             var weakness = ForayService.IsOccultCrescent(context.TerritoryId)
                 ? weaknesses.Note(current.Position.MobIngameId, current.ForayLevel ?? 0, current.Weakness) : null;
             if (ForayService.IsOccultCrescent(context.TerritoryId) && current.Weakness != 0)
                 Weaknesses?.Note(current.Position.MobIngameId, current.Weakness, current.NameId);
             if (Overlay != null)
                 OverlaySafe(() => overlay!.IdentifyFoe(current.Id, current.NameId, current.Foe));
-#endif
             if (previous == null)
             {
                 var flags = poseCapture.SpawnFlags(id, current.Id);
                 var (respawn, arrival) = poseCapture.Appeared(current.Position.MobIngameId, current.LayoutId,
                     current.Home ?? current.FirstPosition, PoseMath.Form(current.Position.IsMutated, current.Position.IsAdapted));
                 var appeared = EnemyRecords.Appeared(current, context, respawn, arrival, flags);
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                 appeared = appeared with { Weakness = weakness };
-#endif
                 record(appeared);
                 if (appeared.Respawn != null || appeared.SeenSpawning == true)
                     poseCapture.SpawnPointSeen(appeared);
@@ -228,15 +220,11 @@ public sealed partial class EnemyTrackingService(
                      previous.Position.IsMutated != current.Position.IsMutated ||
                      previous.ModelCharaId != current.ModelCharaId || previous.ModelScale != current.ModelScale ||
                      !hasLast || StreamRates.MovedEnough(here.X - last.X, here.Y - last.Y, here.Z - last.Z)
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                      || weakness != null
-#endif
                     )
             {
                 var sample = EnemyRecords.ToObservation(current, context, ObservationKind.EnemySample);
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                 sample = sample with { Weakness = weakness };
-#endif
                 record(sample);
                 nextRecorded[id] = here;
             }
@@ -310,14 +298,12 @@ public sealed partial class EnemyTrackingService(
     internal bool ClaimFieldDefeat(Guid track) => ClaimFieldDefeat(track, (byte)ObjectCategory.Self);
     internal bool ClaimFieldDefeat(Guid track, byte by) => ClaimDefeat(track, by);
 
-#if XIVFORAYS_ROUTE
     /// <summary>For the overlay only: nothing recorded changes. The same kill twice counts once.</summary>
     internal void ShowOwnKill(Guid track)
     {
         if (Overlay is { } session)
             OverlaySafe(() => session.DefeatLinked(track, (byte)ObjectCategory.Self));
     }
-#endif
 
     private IEnumerable<VisibleDeath<IBattleNpc>> VisibleDeaths()
     {
@@ -618,9 +604,7 @@ public sealed partial class EnemyTrackingService(
         var inCombat = !dead && (enemy.TargetObject != null || enemy.CurrentHp < enemy.MaxHp);
         var adapted = dead && previous?.Position.IsAdapted == true;
         var mutated = dead && previous?.Position.IsMutated == true;
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         byte weak = 0;
-#endif
         if (!dead)
         {
             var adaptation = adaptationIds.Value;
@@ -629,9 +613,7 @@ public sealed partial class EnemyTrackingService(
             {
                 adapted |= adaptation.Contains(status.StatusId);
                 mutated |= mutation.Contains(status.StatusId);
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
                 weak |= WeaknessNotes.Bit(status.StatusId);
-#endif
             }
         }
 
@@ -658,11 +640,9 @@ public sealed partial class EnemyTrackingService(
             modelCharaId, modelScale, layoutId, fateId, home, previous?.FirstPosition ?? enemy.Position,
             enemy.EntityId, enemy.NameId)
         {
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
             Weakness = weak,
             // Helpers, the invisible parts of a boss and friendly fighters are not both targetable and hostile.
             Foe = !dead && enemy.IsTargetable && (enemy.StatusFlags & StatusFlags.Hostile) != 0,
-#endif
             ReadTickUs = CaptureKey.TickUs()
         };
     }

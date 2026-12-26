@@ -87,7 +87,7 @@ Kettle validation: release and development builds allow game builds `2026.11.03.
 requires the unverified-build gate. Neither listed version activates that path. Addresses stay local.
 See [kettle light](KETTLE_LIGHT.md) for checks.
 
-Capture revision 90 (the maintainer's own builds only: developer or walk-on-map): in the Occult Crescent, when an enemy in view carries Fire, Ice, Lightning or Wind Weakness (statuses 5322 to 5325, put there by Occult Libra), kind 1 or a kind 2 record carries `weakness` (bits 1 fire, 2 ice, 4 lightning, 8 wind), once per visit for each enemy type, knowledge level and element. Read from the status list the client holds; no hook, and not who cast it.
+Capture revision 90 (in published builds from 0.0.0.31, revision 92; before that in the maintainer's own builds only): in the Occult Crescent, when an enemy in view carries Fire, Ice, Lightning or Wind Weakness (statuses 5322 to 5325, put there by Occult Libra), kind 1 or a kind 2 record carries `weakness` (bits 1 fire, 2 ice, 4 lightning, 8 wind), once per visit for each enemy type, knowledge level and element. Read from the status list the client holds; no hook, and not who cast it.
 
 Capture revision 40 adds [Occult Crescent payouts and award order](#occult-crescent-payouts-and-award-order-capture-revision-40) and `deathPacketSecondBy` on kind 36.
 

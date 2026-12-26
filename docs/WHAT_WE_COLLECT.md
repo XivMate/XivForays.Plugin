@@ -393,7 +393,8 @@ The signs (General) download public coverage. They send no recording data of the
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
   Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then every three minutes.
-  The file also carries each enemy's level as a player knows it, and which actors get no mark. This changes nothing in what is recorded.
+  At the same times it downloads the zone's public list `pack-<zone>.json` from the same address: what is known about each enemy and what is still asked for. After a failed try it asks again after 15 seconds, then less and less often.
+  The coverage file also carries each enemy's level as a player knows it, and which actors get no mark. This changes nothing in what is recorded.
   A field without a coverage file yet shows only what your own plugin sees. In development builds a valid local file skips the download.
   The request includes the plugin version and can include the previous file's tag or date to check for updates.
   The site sees the zone requested and your network address. The request contains no key, cookies,
@@ -493,6 +494,10 @@ When an enemy stops chasing, the plugin notes the enemy type, where it gave up, 
 ### Empty chest places
 
 When you pass a known chest place in South or North Horn and no chest is there, the plugin notes the number of that place, once per visit. It records no route and does not send your position any more often than it already does.
+
+### Weakness of an enemy
+
+From 0.0.0.31. In the Occult Crescent, when an enemy near you carries the fire, ice, lightning or wind weakness that Occult Libra puts on it, the plugin notes that weakness with the enemy's own record, once per visit for each enemy type and level. This also happens when another player cast it. Who cast it is not read. What your plugin has seen is also kept in its settings on your PC, as enemy numbers and elements.
 
 ### Libra without a result
 

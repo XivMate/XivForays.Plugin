@@ -158,11 +158,9 @@ internal sealed class HudRules
         AddWeakness(subject, entry);
 
         foreach (var want in entry?.Wants ?? Pack?.Unlisted ?? [])
-#if XIVFORAYS_ROUTE
             if (want.Kind.Sign == HudSign.Drops)
                 AddDrops(subject, want);
             else
-#endif
             if (want.Kind is { Sign: HudSign.Asked, WhenDead: false })
                 AddAsked(subject.Enemy, want);
 
@@ -185,7 +183,7 @@ internal sealed class HudRules
             // Another level of the name is weak to something: said as "probably", and this level still asks for its cast.
             var probably = entry?.Weak == null ? Probably(subject.NameId != 0 ? subject.NameId : entry?.NameId ?? 0, subject.Enemy) : 0;
             // What was just seen here counts before the file does. "weak: []" in the file: cast, and it has none.
-            if (Settings.Weakness && entry?.Weak == null && (Pack == null || entry?.Asks(HudSign.Weakness, out _) == true))
+            if (Settings.Weakness && entry?.Asks(HudSign.Weakness, out _) == true && entry.Weak == null)
                 all.Add(new HudItem(HudSign.Weakness, "",
                     probably == 0 ? "Weakness not known. Cast Occult Libra." : "Probably weak to " + Names(probably) + ". Cast Occult Libra to be sure.",
                     OrderOf(HudPack.Weakness, WeaknessOrder)));
@@ -241,7 +239,6 @@ internal sealed class HudRules
 
     internal static readonly string[] ElementNames = ["fire", "ice", "lightning", "wind"];
 
-#if XIVFORAYS_ROUTE
     /// <summary>Drops are counted in Bozja and Zadnor only, whatever a file says.</summary>
     private void AddDrops(in HudSubject subject, HudWant want)
     {
@@ -249,7 +246,6 @@ internal sealed class HudRules
             return;
         all.Add(new HudItem(HudSign.Drops, number, number.Length > 0 ? "More kills for drop statistics: " + number + "." : "More kills for drop statistics.", want.Kind.Order));
     }
-#endif
 
     private void AddAsked(uint enemy, HudWant want)
     {
@@ -268,7 +264,8 @@ internal sealed class HudRules
         var own = want.Kind.AddsKills ? Kills.After(enemy, Pack!.AsOfMs) : 0;
         if (want.Have + own >= want.Need)
             return false;
-        if (NowMs - Pack!.AsOfMs is >= -AheadMs and <= NumberKeepsMs)
+        // Nobody is told how many in the Occult Crescent.
+        if (!ForayZones.IsOccultCrescent(Territory) && NowMs - Pack!.AsOfMs is >= -AheadMs and <= NumberKeepsMs)
             number = string.Create(CultureInfo.InvariantCulture, $"{want.Have + own}/{want.Need}");
         return true;
     }

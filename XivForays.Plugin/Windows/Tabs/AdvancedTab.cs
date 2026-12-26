@@ -123,8 +123,8 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
         changed |= Box("Hide while in combat##OverlayHideInCombat", configuration.OverlayHideInCombat, v => configuration.OverlayHideInCombat = v,
             "Hides the list and the signs in the game while you are in combat.");
 #if XIVFORAYS_ROUTE
-        changed |= Box("Use the test list##HudTestList", configuration.HudTestList, v => configuration.HudTestList = v,
-            "Reads pack-test-<zone>.json instead, where there is one. Only for trying out a new sign.");
+        changed |= Box("Use the lists on this PC##HudTestList", configuration.HudTestList, v => configuration.HudTestList = v,
+            "Reads pack-test-<zone>.json or pack-<zone>.json from this PC and asks the server for none. Only for trying out a new list.");
 #endif
 
         ImGui.Separator();

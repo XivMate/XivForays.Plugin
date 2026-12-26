@@ -28,11 +28,7 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         }
 
         ImGui.Separator();
-#if XIVFORAYS_ROUTE
         var age = collectorOverlay.ListAge;
-#else
-        var age = "";
-#endif
         if (DrawSignSettings(configuration, age))
         {
             configuration.Save();
@@ -102,7 +98,6 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.BeginDisabled(!configuration.HudCollect);
         changed |= SignBox(HudSign.Place, "Spawns we don't know##HudPlaces", configuration.HudPlaces, v => configuration.HudPlaces = v,
             "Nobody has watched an enemy appear here yet. Kill it, stay within 80 yalms and watch it respawn.");
-#if XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Drops, "More kills for drop statistics##OverlayDropRolls", configuration.OverlayDropRolls,
             v => configuration.OverlayDropRolls = v,
             "Bozja and Zadnor. \"118/300\": kills counted and kills needed, one for each player recording.");
@@ -112,17 +107,12 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
             Small(listAge);
             ImGui.Unindent();
         }
-#endif
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Weakness, "Weakness not known (Occult Crescent)##OverlayWeaknessMissing", configuration.OverlayWeaknessMissing,
             v => configuration.OverlayWeaknessMissing = v, "Cast Occult Libra on it. The plugin sees the answer.");
-#endif
         changed |= SignBox(HudSign.Respawn, "Respawn time not known##HudAskRespawn", configuration.HudAskRespawn, v => configuration.HudAskRespawn = v,
             "Over a dead enemy. It counts up from its death. Stay and see when it respawns.");
-#if XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Asked, "Anything new we ask for##HudAskedNew", configuration.HudAskedNew, v => configuration.HudAskedNew = v,
             "A white square always has its words beside it, for example \"kill at night\".");
-#endif
         ImGui.EndDisabled();
         ImGui.Unindent();
 
@@ -134,11 +124,9 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.BeginDisabled(!configuration.HudKnown);
         changed |= SignBox(HudSign.Back, "Respawn timer##OverlayRespawn", configuration.OverlayRespawn, v => configuration.OverlayRespawn = v,
             "Over a dead enemy. When its night or its weather is over by then, a moon, a sun or a cloud says how long until the next one.", 0.65f);
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Fire, "Weakness##OverlayWeaknessKnown", configuration.OverlayWeaknessKnown, v => configuration.OverlayWeaknessKnown = v,
             "South and North Horn. The game's own element icons.");
         DrawElementKey();
-#endif
 #if XIVFORAYS_ROUTE
         changed |= Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether, v => configuration.OverlayResetTether = v,
             "Yalms from the spawn place; at the limit the enemy gives up.");
@@ -166,7 +154,6 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         return changed;
     }
 
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     private static void DrawElementKey()
     {
         var height = ImGui.GetTextLineHeight();
@@ -185,7 +172,6 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
 
         ImGui.Unindent();
     }
-#endif
 
     internal const string OnlyUpNowHelp =
         "On: only what can be there right now, by day or night, the weather and the FATEs that are up. " +

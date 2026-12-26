@@ -34,8 +34,7 @@ public class FriendsAssemblyTests
 #endif
 #if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
-            Assert.DoesNotContain("PackFolder", name); // the list from the folder
-            Assert.DoesNotContain("PackFeed", name); // the same list from the server
+            Assert.DoesNotContain("PackFolder", name); // the lists on this PC; every build reads them from the server
             Assert.DoesNotContain("Tether", name); // the reset warning
 #endif
         }
@@ -54,16 +53,19 @@ public class FriendsAssemblyTests
         Assert.False(tether);
         Assert.DoesNotContain("Reset line", UserStrings(metadata));
 #endif
+        // From 0.0.0.31 in every build: weakness signs, kill counts, what we ask for, and the list from the server.
+        Assert.True(drops);
+        Assert.Contains(metadata.TypeDefinitions, h => metadata.GetString(metadata.GetTypeDefinition(h).Name) == "PackFeed");
+        foreach (var text in new[] { "More kills for drop statistics", "118/300", "Weakness not known. Cast Occult Libra.", "Anything new we ask for", "pack-", "https://beta.xivforays.com/live/" })
+            Assert.Contains(text, UserStrings(metadata));
 #if XIVFORAYS_ROUTE
         Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
-        Assert.True(drops);
         Assert.Contains("api/live/find", UserStrings(metadata));
-        foreach (var text in new[] { "More kills for drop statistics", "118/300", "drop-rolls", "Use the test list" })
+        foreach (var text in new[] { "drop-rolls", "Use the lists on this PC" })
             Assert.Contains(text, UserStrings(metadata));
 #else
         Assert.DoesNotContain("api/live", UserStrings(metadata));
-        Assert.False(drops); // Settings, hooks of the kill, texts: none of it.
-        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "More kills for drop statistics", "118/300", "drop-rolls", "pack-test", "Use the test list" })
+        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "drop-rolls", "pack-test", "Use the lists on this PC" })
             Assert.DoesNotContain(text, UserStrings(metadata));
         Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
 #endif

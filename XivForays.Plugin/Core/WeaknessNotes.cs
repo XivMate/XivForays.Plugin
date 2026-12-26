@@ -1,4 +1,3 @@
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using System.Collections.Generic;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -26,4 +25,3 @@ internal sealed class WeaknessNotes
 
     internal void Clear() => noted.Clear();
 }
-#endif

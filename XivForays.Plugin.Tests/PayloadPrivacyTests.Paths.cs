@@ -16,11 +16,7 @@ public partial class PayloadPrivacyTests
     private const string Quest = "playerX playerY playerZ activeQuests[][] ";
     private const string Target = "targetKind objectId gameId x y z ";
     private const string Model = "gameId enemyTrackId layoutId x y z isMutated isAdapted modelCharaId modelScale ";
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     private const string DevEnemy = "weakness ";
-#else
-    private const string DevEnemy = "";
-#endif
     private const string Enemy = Model + "enemyCombatLevel enemyElementalLevel enemyKnowledgeLevel elementId isInCombat fateId homePosition[] " + DevEnemy;
     private const string FateFields = "gameId x y z radius startedAt state progress ";
     private const string Packet = "pktSeq pktTickUs pktVerdict pktOwnerSeq pktOrderDeathSeq pktCandidates[] pktCandidateTicksUs[] " +

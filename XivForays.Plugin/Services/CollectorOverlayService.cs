@@ -151,9 +151,9 @@ internal sealed partial class CollectorOverlayService : IDisposable
             rows[i] = new ListRow();
         for (var i = 0; i < deathRows.Length; i++)
             deathRows[i] = new DeathRow();
+        session.OwnKill = (track, enemy) => board.Rules.Kills.Add(track, enemy, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 #if XIVFORAYS_ROUTE
         Route = new RouteOnMap(pluginInterface);
-        session.OwnKill = (track, enemy) => board.Rules.Kills.Add(track, enemy, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 #endif
     }
 
@@ -177,9 +177,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
     public void ApplyConfig(Configuration.Configuration configuration)
     {
         features = configuration.OverlayFeatures;
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         UseWeaknessSettings(configuration);
-#endif
         UseHudSettings(configuration);
         if (features.Enabled && !ticking)
         {
@@ -192,6 +190,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
                 OpenLocal = CoverageFeed.OpenDevFile
 #endif
             };
+            packFeed = new PackFeed(fetcher);
             scheduler.ScheduleOnFrameworkThread(ZonePart.MapTimer, Tick, TickMs);
         }
         else if (!features.Enabled && ticking)
@@ -232,6 +231,8 @@ internal sealed partial class CollectorOverlayService : IDisposable
         enemies.Overlay = null;
         feed?.Stop();
         feed = null;
+        packFeed?.Stop();
+        packFeed = null;
         session.Clear();
         session.SetSnapshot(null);
         board.Clear();

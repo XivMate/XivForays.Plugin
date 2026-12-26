@@ -71,7 +71,7 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
 
     /// <summary>Extra checks this long after entering a zone: a zone nobody played in gets its new file only then.</summary>
     internal static readonly long[] EarlyMs = [45_000, 90_000];
-    private static readonly long[] RetryMs = [15_000, 30_000, 60_000, 120_000, 180_000];
+    internal static readonly long[] RetryMs = [15_000, 30_000, 60_000, 120_000, 180_000];
 
     private readonly object gate = new();
     private readonly Random random = new();

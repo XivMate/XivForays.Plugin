@@ -1,4 +1,3 @@
-#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 
@@ -30,4 +29,3 @@ public class WeaknessNotesTests
         Assert.Equal((byte)8, notes.Note(100, 20, 8));
     }
 }
-#endif
