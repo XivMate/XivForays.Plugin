@@ -100,10 +100,10 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.Indent();
         Small("Shows what is still missing. What is done has no sign.");
         ImGui.BeginDisabled(!configuration.HudCollect);
-        changed |= SignBox(HudSign.Place, "Places we don't know##HudPlaces", configuration.HudPlaces, v => configuration.HudPlaces = v,
+        changed |= SignBox(HudSign.Place, "Spawns we don't know##HudPlaces", configuration.HudPlaces, v => configuration.HudPlaces = v,
             "Nobody has watched an enemy appear here yet. Kill it, stay within 80 yalms and watch it respawn.");
 #if XIVFORAYS_ROUTE
-        changed |= SignBox(HudSign.Drops, "Drops that need more kills##OverlayDropRolls", configuration.OverlayDropRolls,
+        changed |= SignBox(HudSign.Drops, "More kills for drop statistics##OverlayDropRolls", configuration.OverlayDropRolls,
             v => configuration.OverlayDropRolls = v,
             "Bozja and Zadnor. \"118/300\": kills counted and kills needed, one for each player recording.");
         if (configuration.OverlayDropRolls && listAge.Length > 0)
@@ -136,7 +136,8 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
             "Over a dead enemy. When its night or its weather is over by then, a moon, a sun or a cloud says how long until the next one.", 0.65f);
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Fire, "Weakness##OverlayWeaknessKnown", configuration.OverlayWeaknessKnown, v => configuration.OverlayWeaknessKnown = v,
-            "South and North Horn. A flame is fire, a star ice, a bolt lightning, three lines wind.");
+            "South and North Horn. The game's own element icons.");
+        DrawElementKey();
 #endif
 #if XIVFORAYS_ROUTE
         changed |= Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether, v => configuration.OverlayResetTether = v,
@@ -164,6 +165,27 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.Unindent();
         return changed;
     }
+
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+    private static void DrawElementKey()
+    {
+        var height = ImGui.GetTextLineHeight();
+        ImGui.Indent();
+        for (var i = 0; i < HudElements.All.Length; i++)
+        {
+            var (name, icon) = HudElements.All[i];
+            var at = ImGui.GetCursorScreenPos();
+            ImGui.Dummy(new Vector2(height));
+            CollectorOverlayService.DrawElement(ImGui.GetWindowDrawList(), at + new Vector2(height / 2), height / 2, icon, ImGui.GetStyle().Alpha);
+            ImGui.SameLine();
+            ImGui.TextUnformatted(name);
+            if (i % 3 != 2)
+                ImGui.SameLine(0, height);
+        }
+
+        ImGui.Unindent();
+    }
+#endif
 
     internal const string OnlyUpNowHelp =
         "On: only what can be there right now, by day or night, the weather and the FATEs that are up. " +

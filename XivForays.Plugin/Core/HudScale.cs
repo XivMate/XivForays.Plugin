@@ -8,10 +8,10 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class HudScale
 {
-    public const float Small = 0.7f, Medium = 0.9f, Large = 1.2f;
+    public const float Small = 0.65f, Medium = 0.9f, Large = 1.2f;
 
     /// <summary>Where it starts: between small and medium.</summary>
-    public const float Start = 0.8f;
+    public const float Start = 0.75f;
 
     public const float Min = 0.6f, Max = 1.4f;
 
@@ -19,12 +19,20 @@ internal static class HudScale
     public const float FullYalms = 20f;
 
     /// <summary>Half the height of the smallest sign, in pixels.</summary>
-    public const float LeastHalf = 7.7f;
+    public const float LeastHalf = 7f;
 
     /// <summary>The text is this many times half the height of its sign.</summary>
     public const float FontPerHalf = 1.7f;
 
-    public const float LeastFont = LeastHalf * FontPerHalf;
+    public const float LeastFont = 13f;
+
+    /// <summary>Between two signs of one row, in pixels.</summary>
+    public const float Gap = 2f;
+
+    public static float Font(float half) => MathF.Max(LeastFont, half * FontPerHalf);
+
+    /// <summary>The width of signs without words side by side.</summary>
+    public static float Width(float half, int signs) => signs * (2 * half + 2) + (signs - 1) * Gap;
 
     public static float Clamp(float scale) => Math.Clamp(float.IsFinite(scale) ? scale : Start, Min, Max);
 

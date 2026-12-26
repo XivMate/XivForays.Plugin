@@ -242,9 +242,9 @@ public class HudBoardTests
 
         var items = board.AtPlace(missing, CoverageStatus.NeverSeen, true);
         Assert.Equal((HudSign.Drops, "118/300"), (HudBoard.Top(items).Sign, HudBoard.Top(items).Text));
-        Assert.Equal(["Drops: 118/300 kills.", "Place not known. " + PlaceWords.Do(CoverageStatus.NeverSeen, false), "Respawns 0:41 after it dies."],
+        Assert.Equal(["More kills for drop statistics: 118/300.", "Spawn not known. " + PlaceWords.Do(CoverageStatus.NeverSeen, false), "Respawns 0:41 after it dies."],
             board.Lines(missing, items));
-        Assert.Equal("drops 118/300, place", HudBoard.Short(items));
+        Assert.Equal("drops 118/300, spawn", HudBoard.Short(items));
         Assert.True(board.Lacks(known) && board.Asks(known));
         Assert.False(board.Lacks(done) || board.Asks(done));
         Assert.Equal(HudSign.None, HudBoard.Top(board.AtPlace(done, CoverageStatus.Confirmed, false)).Sign);

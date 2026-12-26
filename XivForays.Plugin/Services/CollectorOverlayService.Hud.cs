@@ -97,6 +97,7 @@ internal sealed partial class CollectorOverlayService
         diagnostics.WorldReason = enemies.OverlayFaulted ? "scan error" : board.WorldReason;
         var full = HudScale.Half(HudSize, features.SignScale, 0);
         spots.Clear(full);
+        var target = Plugin.TargetManager.Target?.GameObjectId ?? 0;
         foreach (var mark in board.World)
         {
             if (budget <= 0)
@@ -109,10 +110,14 @@ internal sealed partial class CollectorOverlayService
             if (!diagnostics.TryLabel(front, inView, claimed))
                 continue;
             var size = SignHalf(mark.At);
-            if (DrawRowIfFree(list, at, mark.Rank == 0 ? size * 1.2f : size, mark, mark.Rank == 0 ? 1f : features.Opacity))
+            if (DrawRowIfFree(list, at, mark.Rank == 0 ? size * 1.2f : size, mark.Enemy != 0 && mark.Enemy == target ? Named(mark) : mark, mark.Rank == 0 ? 1f : features.Opacity))
                 budget--;
         }
     }
+
+    // Over your target the word stands beside the element.
+    private static HudMark Named(in HudMark mark) =>
+        mark with { Row = Array.ConvertAll(mark.Row, i => i.IsElement ? i with { Text = i.Words.TrimEnd('.') } : i) };
 
     // Close together the texts go first. A clock never covers a living enemy's signs: it gives way.
     private bool DrawRowIfFree(ImDrawListPtr list, Vector2 at, float size, in HudMark mark, float alpha)

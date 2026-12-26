@@ -11,7 +11,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// <param name="Up">How far above it the row hangs, in yalms.</param>
 /// <param name="Key">Its row in the coverage file, or null.</param>
 /// <param name="Rank">0 a flash, 1 a living enemy, 2 a place, 3 a clock that is known, 4 one that only counts up.</param>
-internal readonly record struct HudMark(Vector3 At, float Up, string? Key, HudItem[] Row, byte Rank, float Distance2)
+internal readonly record struct HudMark(Vector3 At, float Up, string? Key, HudItem[] Row, byte Rank, float Distance2, ulong Enemy = 0)
 {
     public bool Clock => Rank >= 3;
 }
@@ -257,7 +257,11 @@ internal sealed class HudBoard
                 continue;
             HudRules.Row(items, MathF.Sqrt(distance2), row);
             if (row.Count > 0)
+#if XIVFORAYS_ROUTE
+                World.Add(new HudMark(enemy.Position, 2.5f, point?.Key, row.ToArray(), 1, distance2, enemy.ObjectId));
+#else
                 World.Add(new HudMark(enemy.Position, 2.5f, point?.Key, row.ToArray(), 1, distance2));
+#endif
         }
 
         // A place can be proven without its enemy being in the scan of the same moment.
@@ -378,11 +382,11 @@ internal sealed class HudBoard
         return asks.Count == 0 ? ("Nothing missing here.", HudSign.None) : (string.Join(" ", asks.Select(i => i.Words)), asks[0].Sign);
     }
 
-    /// <summary>The same in a few words, for one line of many: "place, drops 118/300".</summary>
+    /// <summary>The same in a few words, for one line of many: "spawn, drops 118/300".</summary>
     public static string Short(IReadOnlyList<HudItem> items) =>
         string.Join(", ", items.Where(i => i.Asks || i.Sign >= HudSign.Back).Select(i => i.Sign switch
         {
-            HudSign.Place => "place",
+            HudSign.Place => "spawn",
             HudSign.Weakness => "weakness",
             HudSign.Drops => i.Text.Length > 0 ? "drops " + i.Text : "drops",
             _ => i.Text

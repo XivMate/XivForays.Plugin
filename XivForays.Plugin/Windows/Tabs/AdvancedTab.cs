@@ -74,7 +74,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
 
         ImGui.SetNextItemWidth(200);
         var mapMax = configuration.OverlayMapMaxMarkers;
-        if (ImGui.SliderInt("Max map markers##OverlayMapMax", ref mapMax, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers))
+        if (ImGui.SliderInt("Max map markers, nearest to you##OverlayMapMax", ref mapMax, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers))
         {
             configuration.OverlayMapMaxMarkers = mapMax;
             dragged = true;
@@ -128,7 +128,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
 #endif
 
         ImGui.Separator();
-        ImGui.TextUnformatted("Places we don't know, on the map");
+        ImGui.TextUnformatted("Spawns we don't know, on the map");
         changed |= Box("To confirm##OverlayMapToConfirm", configuration.OverlayMapToConfirm, v => configuration.OverlayMapToConfirm = v, PlaceWords.Confirm);
         ImGui.SameLine();
         changed |= Box("Walk-past only##OverlayMapWalkPast", configuration.OverlayMapWalkPast, v => configuration.OverlayMapWalkPast = v, PlaceWords.WalkPast);

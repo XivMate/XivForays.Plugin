@@ -6,8 +6,8 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 
 | Sign | Means | Where |
 |---|---|---|
-| Blue X in a ring | Place not known | everywhere |
-| Yellow diamond in a ring, `118/300` | Drops need more kills: counted, needed | Bozja, Zadnor |
+| Blue X in a ring | Spawn not known | everywhere |
+| Yellow diamond in a ring, `118/300` | More kills for drop statistics: counted, needed | Bozja, Zadnor |
 | Question mark in a ring | Weakness not known: cast Occult Libra | South and North Horn |
 | Hourglass in a ring, `dead 2:10` | Respawn time not known. It counts up from the death | a dead enemy |
 | White square in a ring, `kill at night` | Something new, always with its words. No words, no sign | as the list says |
@@ -73,8 +73,8 @@ Saved names never change, so an older version finds its settings as they were.
 | `RecordQuestNpcsOutsideEureka` | General: Record quest activity outside Eureka | Recording, the same |
 | `CapturePass` | Advanced: Capture pass | Recording, the same |
 | `HudCollect` | new | General: Help us collect |
-| `HudPlaces` | new | General: Places we don't know |
-| `OverlayDropRolls` | General: Show kills needed for drops | General: Drops that need more kills |
+| `HudPlaces` | new | General: Spawns we don't know |
+| `OverlayDropRolls` | General: Show kills needed for drops | General: More kills for drop statistics |
 | `OverlayWeaknessMissing` | General: Sign for missing weakness | General: Weakness not known |
 | `HudAskRespawn` | part of Show respawn countdown | General: Respawn time not known |
 | `HudAskedNew` | new | General: Anything new we ask for |
@@ -100,7 +100,7 @@ Saved names never change, so an older version finds its settings as they were.
 | `OverlayHideInCombat` | Advanced: Hide while in combat | Advanced, the same |
 | `OverlayDisplayYalms` | Advanced: Display distance | Advanced, the same |
 | `OverlayMarkerScale` | Advanced: Marker scale | Advanced: Marker size on the map |
-| `HudSignScale` | new | General: Sign size in the game (Small, Medium, Large). Starts between Small and Medium |
+| `HudSignScale` | new | General: Sign size in the game (Small, Medium, Large). Starts between Small and Medium. Under Weakness: a key with the game's six element icons |
 | `OverlayOpacity` | Advanced: Marker opacity | Advanced, the same |
 | `OverlayMaxMarkers` | Advanced: Max markers | Advanced, the same |
 | `OverlayListRows` | Advanced: List rows | Advanced, the same |
@@ -114,3 +114,7 @@ Saved names never change, so an older version finds its settings as they were.
 Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
 
 The first start with this version: "Show me what's known" is on where the respawn countdown, the known weakness or the reset line was ticked, off in a published build. "Respawn time not known" takes over the countdown's tick. Everything else stays as it was.
+
+## Which map signs are shown
+
+More signs than **Max map markers**: the ones nearest to you. A shown sign stays until another is 15 yalms nearer.

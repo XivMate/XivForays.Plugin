@@ -34,6 +34,15 @@ internal enum HudSign : byte
     Done
 }
 
+/// <summary>The six elements of the game and the ids of its own icons for them.</summary>
+internal static class HudElements
+{
+    public static readonly (string Name, uint Icon)[] All =
+        [("Fire", 60651), ("Ice", 60652), ("Wind", 60653), ("Earth", 60654), ("Lightning", 60655), ("Water", 60656)];
+
+    public static uint IconOf(HudSign sign) => All[sign switch { HudSign.Fire => 0, HudSign.Ice => 1, HudSign.Wind => 2, _ => 4 }].Icon;
+}
+
 /// <param name="Text">Beside the sign in the game, or "".</param>
 /// <param name="Words">What it means, for the map and the list.</param>
 /// <param name="Order">The lowest one wins.</param>
@@ -138,7 +147,7 @@ internal sealed class HudRules
         all.Clear();
         var entry = Entry(subject.Enemy);
         if (Settings.Places && subject.PlaceMissing)
-            all.Add(new HudItem(HudSign.Place, "", "Place not known. " + subject.Task, OrderOf(HudPack.Place, PlaceOrder)));
+            all.Add(new HudItem(HudSign.Place, "", "Spawn not known. " + subject.Task, OrderOf(HudPack.Place, PlaceOrder)));
 
         AddWeakness(subject, entry);
 
@@ -185,7 +194,7 @@ internal sealed class HudRules
     {
         if (!Settings.Drops || !subject.CanDrop || !Signs.Counted(Territory) || !Number(subject.Enemy, want, out var number))
             return;
-        all.Add(new HudItem(HudSign.Drops, number, number.Length > 0 ? "Drops: " + number + " kills." : "Drops need more kills.", want.Kind.Order));
+        all.Add(new HudItem(HudSign.Drops, number, number.Length > 0 ? "More kills for drop statistics: " + number + "." : "More kills for drop statistics.", want.Kind.Order));
     }
 
     private void AddAsked(uint enemy, HudWant want)

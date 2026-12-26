@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Textures;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
@@ -17,8 +18,6 @@ internal sealed partial class CollectorOverlayService
 
     /// <summary>The same on the map.</summary>
     internal const float HudMapSize = 8f;
-
-    private const float HudGap = 5f;
 
     internal static uint HudColour(HudSign sign) => sign switch
     {
@@ -37,16 +36,16 @@ internal sealed partial class CollectorOverlayService
     /// <summary>The width of a whole row on screen.</summary>
     internal static float HudRowWidth(float size, IReadOnlyList<HudItem> row)
     {
-        var width = -HudGap;
+        var width = -HudScale.Gap;
         foreach (var item in row)
-            width += 2 * size + 2 + HudGap + TextWidth(item.Text, size * HudScale.FontPerHalf);
+            width += 2 * size + 2 + HudScale.Gap + TextWidth(item.Text, HudScale.Font(size));
         return width;
     }
 
     /// <summary>A row of signs, its middle at <paramref name="at"/>. Each may have a text to its right.</summary>
     internal static void DrawHudRow(ImDrawListPtr list, Vector2 at, float size, IReadOnlyList<HudItem> row, float alpha)
     {
-        var font = size * HudScale.FontPerHalf;
+        var font = HudScale.Font(size);
         var x = at.X - HudRowWidth(size, row) / 2;
         foreach (var item in row)
         {
@@ -58,7 +57,7 @@ internal sealed partial class CollectorOverlayService
             DrawHudSign(list, centre, size, item.Sign, alpha, item.Left);
             if (wide > 0)
                 list.AddText(ImGui.GetFont(), font, new Vector2(centre.X + size + 4, centre.Y - font / 2), Colour(HudColour(item.Sign), alpha), item.Text);
-            x += 2 * size + 2 + HudGap + wide;
+            x += 2 * size + 2 + HudScale.Gap + wide;
         }
     }
 
@@ -74,7 +73,7 @@ internal sealed partial class CollectorOverlayService
             (size, alpha) = (size * 0.7f, alpha * 0.75f);
         if (sign is >= HudSign.Fire and <= HudSign.Wind)
         {
-            DrawElement(list, at, size - 1, sign, alpha);
+            DrawElement(list, at, size, HudElements.IconOf(sign), alpha);
             return;
         }
 
@@ -184,41 +183,12 @@ internal sealed partial class CollectorOverlayService
         list.PathStroke(colour, ImDrawFlags.Closed, 1f);
     }
 
-    /// <summary>Own shapes, so the colour isn't needed: fire a flame, ice a six-armed star, lightning a bolt, wind three gusts.</summary>
-    private static void DrawElement(ImDrawListPtr list, Vector2 at, float size, HudSign element, float alpha)
+    /// <summary>The game's own element icons, from its textures, on the dark disc of the other signs.</summary>
+    internal static void DrawElement(ImDrawListPtr list, Vector2 at, float size, uint icon, float alpha)
     {
-        list.AddCircleFilled(at, size + 1, Colour(0xFF000000u, alpha * 0.7f));
-        var colour = Colour(HudColour(element), alpha);
-        Vector2 P(float x, float y) => at + new Vector2(x, y) * size;
-        switch (element)
-        {
-            case HudSign.Fire:
-                list.AddTriangleFilled(P(0.05f, -0.9f), P(0.55f, 0.15f), P(-0.55f, 0.15f), colour);
-                list.AddCircleFilled(P(0, 0.2f), size * 0.55f, colour, 16);
-                break;
-            case HudSign.Ice:
-                for (var i = 0; i < 3; i++)
-                {
-                    var angle = MathF.PI / 2 + i * MathF.PI / 3;
-                    var arm = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * size * 0.85f;
-                    list.AddLine(at - arm, at + arm, colour, MathF.Max(2f, size * 0.2f));
-                }
-
-                break;
-            case HudSign.Lightning:
-                list.AddTriangleFilled(P(0.25f, -0.9f), P(-0.5f, 0.15f), P(0.1f, 0.15f), colour);
-                list.AddTriangleFilled(P(-0.25f, 0.9f), P(0.5f, -0.15f), P(-0.1f, -0.15f), colour);
-                break;
-            default:
-                for (var i = -1; i <= 1; i++)
-                {
-                    var y = i * 0.42f;
-                    var end = i == 0 ? 0.75f : 0.4f;
-                    list.AddLine(P(-0.7f, y), P(end, y), colour, MathF.Max(2f, size * 0.2f));
-                    list.AddLine(P(end, y), P(end + 0.12f, y - 0.22f), colour, MathF.Max(2f, size * 0.2f));
-                }
-
-                break;
-        }
+        list.AddCircleFilled(at, size + 1, Colour(0xFF000000u, alpha * 0.7f), 24);
+        var half = new Vector2(size);
+        list.AddImage(Plugin.TextureProvider.GetFromGameIcon(new GameIconLookup(icon)).GetWrapOrEmpty().Handle, at - half, at + half,
+            Vector2.Zero, Vector2.One, Colour(0xFFFFFFFFu, alpha));
     }
 }

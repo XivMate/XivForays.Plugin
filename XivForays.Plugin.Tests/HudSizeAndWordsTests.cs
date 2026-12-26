@@ -13,11 +13,11 @@ public class HudSizeAndWordsTests
     private const float Full = 13f;
 
     [Theory]
-    [InlineData(5f, 10.4f)]
-    [InlineData(21f, 10.2f)]
-    [InlineData(43f, 7.7f)]
-    [InlineData(100f, 7.7f)]
-    [InlineData(150f, 7.7f)]
+    [InlineData(5f, 9.75f)]
+    [InlineData(21f, 9.56f)]
+    [InlineData(43f, 7.18f)]
+    [InlineData(100f, 7f)]
+    [InlineData(150f, 7f)]
     public void SignGetsSmallerWithDistance(float yalms, float half)
     {
         Assert.Equal(half, HudScale.Half(Full, HudScale.Start, yalms), 1);
@@ -28,7 +28,45 @@ public class HudSizeAndWordsTests
     {
         foreach (var scale in new[] { 0f, HudScale.Small, HudScale.Start, HudScale.Large, float.NaN })
             for (var yalms = 0f; yalms <= 200f; yalms += 1f)
-                Assert.True(HudScale.Half(Full, scale, yalms) * HudScale.FontPerHalf >= 13f);
+                Assert.True(HudScale.Font(HudScale.Half(Full, scale, yalms)) >= 13f);
+    }
+
+    [Theory]
+    [InlineData(20f, 46f)]
+    [InlineData(40f, 36f)]
+    [InlineData(60f, 34f)]
+    public void TwoSignsSideBySideStayNarrow(float yalms, float widest)
+    {
+        Assert.True(HudScale.Width(HudScale.Half(Full, HudScale.Start, yalms), 2) <= widest);
+    }
+
+    private static int[] Shown(NearestChoice choice, int limit, float player, params float[] places)
+    {
+        choice.Begin();
+        for (var i = 0; i < places.Length; i++)
+            choice.Add(i, i, Math.Abs(places[i] - player));
+        choice.Take(limit);
+        return Enumerable.Range(0, places.Length).Where(choice.Has).ToArray();
+    }
+
+    [Fact]
+    public void TheMapShowsTheNearestMarkersAndFollowsThePlayer()
+    {
+        var choice = new NearestChoice();
+        Assert.Equal([1, 2], Shown(choice, 2, 0, 500, 10, 40, 900));
+        Assert.Equal([0, 3], Shown(choice, 2, 700, 500, 10, 40, 900));
+        Assert.Equal([0, 1, 2, 3], Shown(choice, 50, 700, 500, 10, 40, 900));
+    }
+
+    [Fact]
+    public void AShownMarkerStaysUntilAnotherIsClearlyNearer()
+    {
+        var choice = new NearestChoice();
+        Assert.Equal([0], Shown(choice, 1, 45, 0, 100));
+        foreach (var player in new[] { 52f, 48f, 55f, 49f, 57f })
+            Assert.Equal([0], Shown(choice, 1, player, 0, 100));
+        Assert.Equal([1], Shown(choice, 1, 60, 0, 100));
+        Assert.Equal([1], Shown(choice, 1, 45, 0, 100));
     }
 
     [Fact]

@@ -87,6 +87,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
     private readonly BozjaCamps camps = new();
     private readonly BozjaCamps.Camp[] visibleCamps = new BozjaCamps.Camp[BozjaCamps.Limit];
     private readonly int[] visibleSingles = new int[MapRates.MaxMaxMarkers];
+    private readonly NearestChoice nearestMarkers = new();
     private bool mapVisible;
     private readonly Dictionary<string, string> pendingTimers = new(StringComparer.Ordinal);
     private int mapPointCount;
@@ -1398,7 +1399,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
             var grouped = mapPointCount > 0 && !LiveOnly && BozjaCamps.Grouped(territory, frame.Zoom);
             if (grouped)
             {
-                drawn = camps.Select(view, size, mapPoints, visibleSingles.AsSpan(0, budget), visibleCamps, out singles);
+                drawn = camps.Select(view, size, mapPoints, visibleSingles, visibleCamps, out singles);
                 hoveredCamp = DrawCamps(list, view, drawn, size, alpha, mouse, ref hoveredDistance);
             }
             // The most important first: it takes its room, and what would lie on it is only in the hover.
@@ -1411,18 +1412,30 @@ internal sealed partial class CollectorOverlayService : IDisposable
                 ordered = visibleSingles.AsSpan(0, singles);
             }
 
-            var pickedDrawn = false;
+            // First what has room, the most important first. More than the limit: the nearest to the player are shown.
+            nearestMarkers.Begin();
             foreach (var i in ordered)
             {
-                if (drawn >= budget)
-                    break;
                 var top = mapTops[i];
                 var marker = mapPoints[i];
                 if (top.Sign == HudSign.None && !marker.Picked)
                     continue;
-                var screen = view.ToScreen(marker.X, marker.Z);
-                if (!view.Visible(screen, size) || !spots.Take(screen, top.Sign) && !marker.Picked)
+                var at0 = view.ToScreen(marker.X, marker.Z);
+                if (!view.Visible(at0, size) || !spots.Take(at0, top.Sign) && !marker.Picked)
                     continue;
+                nearestMarkers.Add(i, marker.Point?.Key is { } key ? string.GetHashCode(key, StringComparison.Ordinal)
+                    : HashCode.Combine((int)marker.X, (int)marker.Z), marker.Picked ? 0f : MathF.Sqrt(marker.Distance2));
+            }
+
+            nearestMarkers.Take(budget - drawn);
+            var pickedDrawn = false;
+            foreach (var i in ordered)
+            {
+                if (!nearestMarkers.Has(i))
+                    continue;
+                var top = mapTops[i];
+                var marker = mapPoints[i];
+                var screen = view.ToScreen(marker.X, marker.Z);
                 drawn++;
                 pickedDrawn |= marker.Picked;
                 DrawHudSign(list, screen, size, top.Sign, alpha, top.Left, marker.NotUp && top.Asks);
