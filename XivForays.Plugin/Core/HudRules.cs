@@ -152,9 +152,12 @@ internal sealed class HudRules
         AddWeakness(subject, entry);
 
         foreach (var want in entry?.Wants ?? Pack?.Unlisted ?? [])
+#if XIVFORAYS_ROUTE
             if (want.Kind.Sign == HudSign.Drops)
                 AddDrops(subject, want);
-            else if (want.Kind is { Sign: HudSign.Asked, WhenDead: false })
+            else
+#endif
+            if (want.Kind is { Sign: HudSign.Asked, WhenDead: false })
                 AddAsked(subject.Enemy, want);
 
         // Stable, so equals keep the order from above.
@@ -189,6 +192,7 @@ internal sealed class HudRules
 
     internal static readonly string[] ElementNames = ["fire", "ice", "lightning", "wind"];
 
+#if XIVFORAYS_ROUTE
     /// <summary>Drops are counted in Bozja and Zadnor only, whatever a file says.</summary>
     private void AddDrops(in HudSubject subject, HudWant want)
     {
@@ -196,6 +200,7 @@ internal sealed class HudRules
             return;
         all.Add(new HudItem(HudSign.Drops, number, number.Length > 0 ? "More kills for drop statistics: " + number + "." : "More kills for drop statistics.", want.Kind.Order));
     }
+#endif
 
     private void AddAsked(uint enemy, HudWant want)
     {

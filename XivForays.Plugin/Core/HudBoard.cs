@@ -388,7 +388,9 @@ internal sealed class HudBoard
         {
             HudSign.Place => "spawn",
             HudSign.Weakness => "weakness",
+#if XIVFORAYS_ROUTE
             HudSign.Drops => i.Text.Length > 0 ? "drops " + i.Text : "drops",
+#endif
             _ => i.Text
         }));
 

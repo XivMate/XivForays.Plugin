@@ -98,6 +98,7 @@ public class HudBoardTests
         Assert.Empty(board.Dead);
     }
 
+#if XIVFORAYS_ROUTE
     [Fact]
     public void ADeadEnemyOnlyHasItsClockAndALivingOneNever()
     {
@@ -110,6 +111,7 @@ public class HudBoardTests
             .Select(r => string.Join("+", r.Split('+').Order(StringComparer.Ordinal).Reverse())));
         Assert.Empty(board.Dead);
     }
+#endif
 
     [Theory]
     [InlineData(0)]
@@ -229,6 +231,7 @@ public class HudBoardTests
         Assert.Single(Prepare(1000));
     }
 
+#if XIVFORAYS_ROUTE
     [Fact]
     public void OnTheMapEachPlaceHasItsMostImportantSignAndTheRestInTheHover()
     {
@@ -250,6 +253,7 @@ public class HudBoardTests
         Assert.Equal(HudSign.None, HudBoard.Top(board.AtPlace(done, CoverageStatus.Confirmed, false)).Sign);
         Assert.Equal(("Nothing missing here.", HudSign.None), HudBoard.Missing(board.AtPlace(done, CoverageStatus.Confirmed, false)));
     }
+#endif
 
     [Theory]
     [InlineData(ForayZones.SouthHorn)]
