@@ -37,6 +37,9 @@ public sealed class EnemyTrackingService(
     private bool snapshotDisabled;
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
     private readonly WeaknessNotes weaknesses = new();
+
+    /// <summary>The kinds whose weakness is known, set by the overlay that draws them.</summary>
+    internal WeaknessBook? Weaknesses { get; set; }
 #endif
 
     private readonly record struct VisibleDefeat(Guid Track, Observation Record);
@@ -201,6 +204,10 @@ public sealed class EnemyTrackingService(
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
             var weakness = ForayService.IsOccultCrescent(context.TerritoryId)
                 ? weaknesses.Note(current.Position.MobIngameId, current.ForayLevel ?? 0, current.Weakness) : null;
+            if (ForayService.IsOccultCrescent(context.TerritoryId) && current.Weakness != 0)
+                Weaknesses?.Note(current.NameId, current.Weakness);
+            if (Overlay != null)
+                OverlaySafe(() => overlay!.IdentifyFoe(current.Id, current.NameId, current.Foe));
 #endif
             if (previous == null)
             {
@@ -674,6 +681,8 @@ public sealed class EnemyTrackingService(
         {
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
             Weakness = weak,
+            // Helpers, the invisible parts of a boss and friendly fighters are not both targetable and hostile.
+            Foe = !dead && enemy.IsTargetable && (enemy.StatusFlags & StatusFlags.Hostile) != 0,
 #endif
             ReadTickUs = CaptureKey.TickUs()
         };
@@ -720,6 +729,7 @@ public sealed class EnemyTrackingService(
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         /// <summary>The weakness statuses the enemy carries at this read, as Core.WeaknessNotes.Bit.</summary>
         public byte Weakness { get; init; }
+        public bool Foe { get; init; }
 #endif
     }
 }

@@ -31,6 +31,12 @@ internal sealed class OverlayEnemy
     public long SeenScan { get; set; }
     public long FirstSeenAtMs { get; init; }
     public bool ResolvedPackPoint { get; set; }
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+    /// <summary>The enemy name id, and whether a player can fight it: for the weakness sign.</summary>
+    public uint NameId { get; set; }
+
+    public bool Foe { get; set; }
+#endif
 #if XIVFORAYS_ROUTE
     /// <summary>The client's object id, for the reset warning.</summary>
     public ulong ObjectId { get; set; }
@@ -246,6 +252,16 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     {
         if (live.TryGetValue(trackId, out var enemy))
             enemy.ObjectId = objectId;
+    }
+
+#endif
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+    public void IdentifyFoe(Guid trackId, uint nameId, bool foe)
+    {
+        if (!live.TryGetValue(trackId, out var enemy))
+            return;
+        enemy.NameId = nameId;
+        enemy.Foe = foe;
     }
 
 #endif

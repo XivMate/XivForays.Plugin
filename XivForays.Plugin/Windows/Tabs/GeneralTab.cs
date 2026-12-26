@@ -114,6 +114,14 @@ internal class GeneralTab(
             changed |= Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether,
                 v => configuration.OverlayResetTether = v, "Yalms from the spawn place; at the limit the enemy gives up.");
 #endif
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+            changed |= Box("Sign for missing weakness##OverlayWeaknessMissing", configuration.OverlayWeaknessMissing,
+                v => configuration.OverlayWeaknessMissing = v,
+                "South and North Horn: a question mark over an enemy nobody has cast Occult Libra on yet, as far as this plugin knows.");
+            changed |= Box("Show known weakness##OverlayWeaknessKnown", configuration.OverlayWeaknessKnown,
+                v => configuration.OverlayWeaknessKnown = v, "South and North Horn: the element's sign over an enemy whose weakness is known.");
+            CollectorOverlayService.DrawWeaknessKey(configuration.OverlayWeaknessMissing, configuration.OverlayWeaknessKnown);
+#endif
             ImGui.Unindent();
         }
 
