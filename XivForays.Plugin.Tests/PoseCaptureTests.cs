@@ -404,7 +404,7 @@ public class PoseCaptureTests
     [Fact]
     public void RespawnMatchesTheSameSpawnPointByLayoutOrAnchor()
     {
-        var matcher = new RespawnMatcher();
+        var matcher = new RespawnMatcher(false);
         var dead = Guid.NewGuid();
         matcher.Died(dead, 7777, 4012345, Here, 0, 10_000, Here + new Vector3(30, 0, 0));
         matcher.Tick(20_000, Here + new Vector3(70, 0, 0));
@@ -428,7 +428,7 @@ public class PoseCaptureTests
     [Fact]
     public void RespawnDeathsExpireAfterThirtyMinutes()
     {
-        var matcher = new RespawnMatcher();
+        var matcher = new RespawnMatcher(false);
         matcher.Died(Guid.NewGuid(), 7777, 1, Here, 0, 0, Here);
         matcher.Tick(PoseRates.RespawnMaxWaitMs + 1, Here);
         Assert.Equal(0, matcher.PendingCount);

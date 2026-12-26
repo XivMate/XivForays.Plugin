@@ -8,6 +8,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal static class ForayRespawns
 {
+    public static bool IsStar(uint bnpcId) => Stars.Contains(bnpcId);
+
     /// <summary>The 18 stars of the two Bozja fields, each seen once or more: 30:09 to 30:12.</summary>
     private const int Star = 1810;
 

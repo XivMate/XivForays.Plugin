@@ -1792,3 +1792,7 @@ Switch `EmptyChestPlaces`. South and North Horn, on the field map. When the play
 #### 43 LibraNothing
 
 Switch `LibraNothing`. In the Horns, when the player's own Occult Libra (action 49094, seen in the action hook the plugin already has) hit an enemy that 3 seconds later is alive, in view and carries none of the statuses 5322 to 5325: `gameId` and `enemyKnowledgeLevel`. A weakness at any scan in between, a death or the enemy leaving view gives nothing. Other players' casts are not looked at. Once per visit for each type and level, at most 100 a visit. Which entity was hit stays in memory.
+
+#### Stars coming back
+
+Switch `StarsComingBack`. No new record or field. A death of one of the 18 Bozja and Zadnor stars waits 35 minutes, not 30, for its `respawn` (they take 30:10); a full list of 512 deaths drops another death before a star's. `maxPlayerDistance` is kept up over the whole wait. Everything else waits 30 minutes as before. The waiting deaths are forgotten on leaving, as before.

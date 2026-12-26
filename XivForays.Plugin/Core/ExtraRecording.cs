@@ -27,5 +27,8 @@ internal static class ExtraRecording
     /// <summary>Kind 43: the own Occult Libra was cast and no weakness came.</summary>
     public static readonly bool LibraNothing = Mine;
 
+    /// <summary>Bozja and Zadnor stars are watched for 35 minutes after their death, not 30: they take 30:10.</summary>
+    public static readonly bool StarsComingBack = Mine;
+
     // switches end
 }

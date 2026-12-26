@@ -489,3 +489,7 @@ When you pass a known chest place in South or North Horn and no chest is there, 
 ### Libra without a result
 
 When you cast Occult Libra on an enemy and no weakness appears, the plugin notes the enemy type and its level, once per visit, so nobody keeps being asked to try it. Casts by other players are not looked at.
+
+### Stars coming back
+
+Stars in Bozja and Zadnor take a little over 30 minutes to return. The plugin waits 35 minutes for them instead of 30, so the return is noted. It records nothing new.

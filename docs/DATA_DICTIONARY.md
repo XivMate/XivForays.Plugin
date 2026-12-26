@@ -546,3 +546,5 @@ The player's own Occult Libra left no weakness on an enemy.
 - **Own fields:** `gameId` `enemyKnowledgeLevel`
 - **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
 - **Use:** Which enemy types to stop asking about.
+
+From 91 (the maintainer's own builds only) `respawn` of kind 1 can also tell a Bozja or Zadnor star coming back after more than 30 minutes; a star's death waits 35.
