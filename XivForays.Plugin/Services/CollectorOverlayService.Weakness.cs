@@ -10,9 +10,11 @@ internal sealed partial class CollectorOverlayService
 
     private void UseWeaknessSettings(Configuration.Configuration configuration)
     {
-        weaknessBook = new WeaknessBook(WeaknessBook.ShippedLines(), configuration.WeaknessSeen, configuration.Save);
+        weaknessBook = new WeaknessBook(WeaknessBook.ShippedLines(), configuration.WeaknessSeenByEnemy, configuration.Save,
+            configuration.WeaknessNameOfEnemy, configuration.WeaknessSeen);
         enemies.Weaknesses = weaknessBook;
         board.Rules.WeaknessOf = weaknessBook.Known;
+        board.Rules.WeaknessElsewhere = weaknessBook.Elsewhere;
     }
 }
 #endif

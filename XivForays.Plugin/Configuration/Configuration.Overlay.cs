@@ -122,8 +122,17 @@ public partial class Configuration
 
     private bool? weaknessKnown;
 
-    /// <summary>Enemy name id to the weakness seen on that kind on this PC (bits, Core/WeaknessBook.cs).</summary>
+    /// <summary>
+    /// Notes of older versions, by enemy name id. A name has one enemy for each knowledge level and these don't say which,
+    /// so they only make a weakness "probably". Kept: what was noted is the player's.
+    /// </summary>
     public System.Collections.Generic.Dictionary<uint, byte> WeaknessSeen { get; set; } = new();
+
+    /// <summary>Enemy base id to the weakness seen on that enemy on this PC (bits, Core/WeaknessBook.cs).</summary>
+    public System.Collections.Generic.Dictionary<uint, byte> WeaknessSeenByEnemy { get; set; } = new();
+
+    /// <summary>Enemy base id to name id, for the enemies of <see cref="WeaknessSeenByEnemy"/>.</summary>
+    public System.Collections.Generic.Dictionary<uint, uint> WeaknessNameOfEnemy { get; set; } = new();
 #endif
 
 #if XIVFORAYS_ROUTE

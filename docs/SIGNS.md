@@ -22,7 +22,8 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 - Further away than 40 yalms a sign has no text, and a white square isn't there.
 - A dead enemy has one sign: its clock. It never covers the signs of a living one.
 - On the map each place has its most important sign. Where nothing is missing there is nothing. Point at it for the rest.
-- One Occult Libra is enough for all enemies of a name, so the map has their question mark once, at the place nearest to you.
+- Every Knowledge level of a name is its own enemy. One Occult Libra is enough for all of one level, so the map has its question mark once, at the place nearest to you.
+- A level nobody has cast on, of a name that showed a weakness on another level, says "probably": the element's icon with that word beside it, and the question mark's words name it. Two other levels that disagree give no "probably". A cast on this level replaces it.
 - What isn't up now is smaller and paler, unless "Only what's up now" leaves it out.
 - "Help us collect" off hides the pack helper too. Its own tick stays saved.
 - "Show me what's known" off: no known time, no weakness, no forecast, in the game, on the map, in the list and in the helper for packs.
@@ -111,7 +112,7 @@ Saved names never change, so an older version finds its settings as they were.
 | `HudTestList` | new | Advanced: Use the test list |
 | `OverlayShowConfirmed` | Advanced: Show confirmed enemies too | Gone: what is finished has no sign. The saved value stays |
 
-Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
+Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `WeaknessSeenByEnemy`, `WeaknessNameOfEnemy`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
 
 The first start with this version: "Show me what's known" is on where the respawn countdown, the known weakness or the reset line was ticked, off in a published build. "Respawn time not known" takes over the countdown's tick. Everything else stays as it was.
 

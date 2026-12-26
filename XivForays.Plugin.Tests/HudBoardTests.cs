@@ -317,7 +317,7 @@ public class HudBoardTests
     }
 
     [Fact]
-    public void TheMapHasTheQuestionMarkOfANameOnceAtTheNearestPlaceThatIsUp()
+    public void TheMapHasTheQuestionMarkOfAnEnemyOnceAtTheNearestPlaceThatIsUp()
     {
         session.Territory = ForayZones.SouthHorn;
         board.Rules.WeaknessOf = _ => 0;
@@ -330,7 +330,7 @@ public class HudBoardTests
         var items = points.Select(p => board.AtPlace(p.Point!, p.Status, p.Status == CoverageStatus.NeverSeen).ToArray()).ToArray();
         var places = new HashSet<int>();
         board.LibraPlaces(points, items, places);
-        Assert.Equal([HudSign.Place, HudSign.None, HudSign.Weakness, HudSign.Weakness],
+        Assert.Equal([HudSign.Weakness, HudSign.None, HudSign.Weakness, HudSign.Weakness],
             points.Select((_, i) => HudBoard.Top(items[i], places.Contains(i)).Sign));
         Assert.Contains("Libra", string.Join(" ", board.Lines(points[0].Point!, items[0])));
     }

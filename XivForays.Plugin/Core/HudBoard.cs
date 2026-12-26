@@ -302,17 +302,17 @@ internal sealed class HudBoard
     private bool JustLearned(OverlayEnemy enemy, IReadOnlyList<HudItem> items)
     {
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
-        if (enemy.NameId == 0 || !Rules.Settings.Weakness)
+        if (enemy.BnpcId == 0 || !Rules.Settings.Weakness)
             return false;
         if (items.Any(i => i.Sign == HudSign.Weakness))
         {
-            weaknessAsked.Add(enemy.NameId);
+            weaknessAsked.Add(enemy.BnpcId);
             return false;
         }
 
-        if (weaknessAsked.Remove(enemy.NameId) && Rules.WeaknessOf?.Invoke(enemy.NameId) > 0)
-            weaknessLearned[enemy.NameId] = nowTick;
-        return weaknessLearned.TryGetValue(enemy.NameId, out var at) && nowTick - at < OverlayRates.ConfirmFlashMs;
+        if (weaknessAsked.Remove(enemy.BnpcId) && Rules.WeaknessOf?.Invoke(enemy.BnpcId) > 0)
+            weaknessLearned[enemy.BnpcId] = nowTick;
+        return weaknessLearned.TryGetValue(enemy.BnpcId, out var at) && nowTick - at < OverlayRates.ConfirmFlashMs;
 #else
         return false;
 #endif
@@ -352,8 +352,9 @@ internal sealed class HudBoard
     }
 
     /// <summary>
-    /// One Occult Libra is enough for all enemies of a name. So the map has their question mark once: at the nearest place where one
-    /// can stand now, else at the nearest. At all their places it would cover everything else that is missing there.
+    /// One Occult Libra is enough for all of one enemy (one level of a name). So the map has its question mark once: at the
+    /// nearest place where one can stand now, else at the nearest. At all its places it would cover everything else that is
+    /// missing there.
     /// </summary>
     public void LibraPlaces(ReadOnlySpan<MapPoint> points, IReadOnlyList<HudItem[]> items, ICollection<int> places)
     {
@@ -363,10 +364,9 @@ internal sealed class HudBoard
         {
             if (points[i].Point is not { } point || Top(items[i]).Sign != HudSign.Weakness)
                 continue;
-            var name = Rules.Entry(point.BnpcId)?.NameId ?? 0;
-            if (!nearestLibra.TryGetValue(name, out var best) ||
+            if (!nearestLibra.TryGetValue(point.BnpcId, out var best) ||
                 (points[i].NotUp, points[i].Distance2).CompareTo((points[best].NotUp, points[best].Distance2)) < 0)
-                nearestLibra[name] = i;
+                nearestLibra[point.BnpcId] = i;
         }
 
         foreach (var i in nearestLibra.Values)
