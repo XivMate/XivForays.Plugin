@@ -113,6 +113,8 @@ Saved names never change, so an older version finds its settings as they were.
 
 Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
 
+Not about signs, in the live tracker's own window ([LIVE_TRACKER.md](LIVE_TRACKER.md)): `LiveTrackerService`, `LiveTrackerSite`.
+
 The first start with this version: "Show me what's known" is on where the respawn countdown, the known weakness or the reset line was ticked, off in a published build. "Respawn time not known" takes over the countdown's tick. Everything else stays as it was.
 
 ## Which map signs are shown

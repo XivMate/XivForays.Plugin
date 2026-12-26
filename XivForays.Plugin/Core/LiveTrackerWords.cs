@@ -17,7 +17,7 @@ internal static class LiveTrackerWords
     public static string Status(LiveView view) => view switch
     {
         { Trouble: true } => "The tracker doesn't answer. Trying again.",
-        { Paused: true } => "Waiting until you are back in the field.",
+        { Paused: true } => "Paused while you are in the raid.",
         { State: LiveState.Waiting, Fates: < LiveTrackerProtocol.MinFates } =>
             $"Finding out which instance this is: {view.Fates} of {LiveTrackerProtocol.MinFates} FATEs seen. Nothing is sent yet.",
         { State: LiveState.Waiting } => "Looking for the tracker of this instance.",
