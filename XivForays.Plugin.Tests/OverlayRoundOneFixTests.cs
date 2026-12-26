@@ -198,7 +198,7 @@ public class OverlayRoundOneFixTests
     {
         var noon = 1000 * EorzeaClock.EtDayMs + 12 * Hour; // night in 6 ET hours = 17.5 min
         var text = RespawnTimer.Text(Pagos, "night", RespawnTable.For(9069, "night", Pagos), noon - 5000, noon, out var left);
-        Assert.Equal("Back at night (ET 18:00, in ~18 min)", text);
+        Assert.Equal("Respawns at night (ET 18:00, in ~18 min)", text);
         Assert.Equal(-1, left);
         Assert.False(RespawnTimer.HoldsNow(Pagos, "night", noon));
     }

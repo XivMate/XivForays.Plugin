@@ -148,7 +148,12 @@ public partial class Configuration
     /// <summary>World markers are drawn within this distance of the player (yalms, 20 to 150).</summary>
     public float OverlayDisplayYalms { get; set; } = OverlayRates.DefaultDisplayYalms;
 
+    /// <summary>The size of the signs on the map.</summary>
     public float OverlayMarkerScale { get; set; } = 1f;
+
+    /// <summary>The size of the signs over enemies and places in the game. New, so that an older map size doesn't make them big.</summary>
+    public float HudSignScale { get; set; } = HudScale.Start;
+
     public float OverlayOpacity { get; set; } = 0.9f;
     public int OverlayMaxMarkers { get; set; } = OverlayRates.DefaultMaxMarkers;
     public int OverlayListRows { get; set; } = OverlayRates.MaxListRows;
@@ -213,7 +218,8 @@ public partial class Configuration
         OverlayGameEnabled && OverlayWorldSpawnsNow,
         OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackRings,
         OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackEveryoneNearby,
-        OverlayEventEnemies);
+        OverlayEventEnemies,
+        HudScale.Clamp(HudSignScale));
 }
 
 /// <summary>Effective features, with each display's switch already applied.</summary>
@@ -239,7 +245,8 @@ internal readonly record struct OverlayFeatures(
     bool WorldSpawnsNow,
     bool PackRings = false,
     bool PackEveryoneNearby = false,
-    bool EventEnemies = false)
+    bool EventEnemies = false,
+    float SignScale = HudScale.Start)
 {
     public bool Enabled => DrawsWorld || Map || DrawWindow;
     public bool NeedsDownload => Enabled;

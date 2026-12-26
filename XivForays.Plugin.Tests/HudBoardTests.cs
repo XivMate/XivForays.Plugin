@@ -90,7 +90,7 @@ public class HudBoardTests
         Kill(1000, 1, new Vector3(1, 0, 0), 11);
         Kill(1000, 2, new Vector3(20, 0, 0), 12);
         Kill(1000, 3, new Vector3(40, 0, 0), 13); // The list neither knows its time nor asks for it.
-        Assert.Equal(["Back back 0:31", "Respawn dead 0:10", "Respawn dead 0:10"], Tick(11_000).Select(One));
+        Assert.Equal(["Back Respawn 0:31", "Respawn dead 0:10", "Respawn dead 0:10"], Tick(11_000).Select(One));
         Known(false);
         Assert.Equal(["Respawn dead 0:10"], Prepare(11_000).Select(One));
         board.Rules.Settings = board.Rules.Settings with { RespawnAsked = false };
@@ -119,8 +119,8 @@ public class HudBoardTests
     {
         board.Rules.Pack = Good("""{"id":1,"known":{"respawn":41,"when":{}}}""");
         session.DefeatLinked(Kill(1000, 1, Vector3.One), by);
-        Assert.Equal(["Back back 0:40"], Tick(2000).Select(One));
-        Assert.Equal(["Back back now"], Tick(43_000).Select(One));
+        Assert.Equal(["Back Respawn 0:40"], Tick(2000).Select(One));
+        Assert.Equal(["Back Respawn now"], Tick(43_000).Select(One));
         Assert.Empty(Tick(102_001));
     }
 
@@ -155,8 +155,8 @@ public class HudBoardTests
         Kill(1000, 1, Vector3.One);
         for (var minute = 0; minute <= 29; minute++)
             Tick(1000 + minute * 60_000L);
-        Assert.Equal(["Back back 1:10"], board.World.Select(One));
-        Assert.Equal(["Back back now"], Tick(1000 + 1_815_000).Select(One));
+        Assert.Equal(["Back Respawn 1:10"], board.World.Select(One));
+        Assert.Equal(["Back Respawn now"], Tick(1000 + 1_815_000).Select(One));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class HudBoardTests
     {
         board.Rules.Pack = Good("""{"id":1,"known":{"respawn":101,"when":{"hours":[18,6]}}}""");
         Kill(0, 1, Vector3.One);
-        Assert.Equal(["Night at night, 18 min"], Prepare(0).Select(One)); // six Eorzea hours
+        Assert.Equal(["Night Respawns at night, 18 min"], Prepare(0).Select(One)); // six Eorzea hours
         Known(false);
         Assert.Empty(Prepare(0));
     }
@@ -242,7 +242,7 @@ public class HudBoardTests
 
         var items = board.AtPlace(missing, CoverageStatus.NeverSeen, true);
         Assert.Equal((HudSign.Drops, "118/300"), (HudBoard.Top(items).Sign, HudBoard.Top(items).Text));
-        Assert.Equal(["Drops: 118/300 kills.", "Place not known. " + PlaceWords.Do(CoverageStatus.NeverSeen, false), "Back 0:41 after it dies."],
+        Assert.Equal(["Drops: 118/300 kills.", "Place not known. " + PlaceWords.Do(CoverageStatus.NeverSeen, false), "Respawns 0:41 after it dies."],
             board.Lines(missing, items));
         Assert.Equal("drops 118/300, place", HudBoard.Short(items));
         Assert.True(board.Lacks(known) && board.Asks(known));

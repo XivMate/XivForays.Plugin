@@ -38,7 +38,50 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
             configuration.Save();
             collectorOverlay.ApplyConfig(configuration);
         }
+
+        DrawSignSize(configuration);
     }
+
+    private readonly SaveGate sizeEdits = new();
+
+    public void Flush(Configuration.Configuration configuration)
+    {
+        if (sizeEdits.Take())
+            configuration.Save();
+    }
+
+    private void DrawSignSize(Configuration.Configuration configuration)
+    {
+        ImGui.TextUnformatted("Sign size in the game");
+        ImGui.Indent();
+        var pressed = false;
+        foreach (var (label, value) in SignSizes)
+        {
+            if (ImGui.RadioButton(label + "##HudSignSize", MathF.Abs(configuration.HudSignScale - value) < 0.01f))
+            {
+                configuration.HudSignScale = value;
+                pressed = true;
+            }
+
+            ImGui.SameLine();
+        }
+
+        ImGui.SetNextItemWidth(120);
+        var scale = configuration.HudSignScale;
+        var dragged = ImGui.SliderFloat("##HudSignScale", ref scale, HudScale.Min, HudScale.Max, "%.2f");
+        if (dragged)
+            configuration.HudSignScale = scale;
+        var released = ImGui.IsItemDeactivatedAfterEdit();
+        Small("Signs get smaller with distance. It starts between small and medium.");
+        ImGui.Unindent();
+        if (pressed || dragged)
+            collectorOverlay.ApplyConfig(configuration);
+        if (sizeEdits.FinishEdit(dragged, released, pressed))
+            configuration.Save();
+    }
+
+    private static readonly (string Label, float Value)[] SignSizes =
+        [("Small", HudScale.Small), ("Medium", HudScale.Medium), ("Large", HudScale.Large)];
 
     internal static bool DrawSharing(Configuration.Configuration configuration)
     {
@@ -58,7 +101,7 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         Small("Shows what is still missing. What is done has no sign.");
         ImGui.BeginDisabled(!configuration.HudCollect);
         changed |= SignBox(HudSign.Place, "Places we don't know##HudPlaces", configuration.HudPlaces, v => configuration.HudPlaces = v,
-            "Nobody has watched an enemy appear here yet. Kill it, stay within 80 yalms and watch it come back.");
+            "Nobody has watched an enemy appear here yet. Kill it, stay within 80 yalms and watch it respawn.");
 #if XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Drops, "Drops that need more kills##OverlayDropRolls", configuration.OverlayDropRolls,
             v => configuration.OverlayDropRolls = v,
@@ -75,7 +118,7 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
             v => configuration.OverlayWeaknessMissing = v, "Cast Occult Libra on it. The plugin sees the answer.");
 #endif
         changed |= SignBox(HudSign.Respawn, "Respawn time not known##HudAskRespawn", configuration.HudAskRespawn, v => configuration.HudAskRespawn = v,
-            "Over a dead enemy. It counts up from its death. Stay and see when it is back.");
+            "Over a dead enemy. It counts up from its death. Stay and see when it respawns.");
 #if XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Asked, "Anything new we ask for##HudAskedNew", configuration.HudAskedNew, v => configuration.HudAskedNew = v,
             "A white square always has its words beside it, for example \"kill at night\".");
@@ -89,7 +132,7 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.Indent();
         Small("Off until you want it.");
         ImGui.BeginDisabled(!configuration.HudKnown);
-        changed |= SignBox(HudSign.Back, "Time until it's back##OverlayRespawn", configuration.OverlayRespawn, v => configuration.OverlayRespawn = v,
+        changed |= SignBox(HudSign.Back, "Respawn timer##OverlayRespawn", configuration.OverlayRespawn, v => configuration.OverlayRespawn = v,
             "Over a dead enemy. When its night or its weather is over by then, a moon, a sun or a cloud says how long until the next one.", 0.65f);
 #if XIVFORAYS_DEV || XIVFORAYS_ROUTE
         changed |= SignBox(HudSign.Fire, "Weakness##OverlayWeaknessKnown", configuration.OverlayWeaknessKnown, v => configuration.OverlayWeaknessKnown = v,
@@ -115,8 +158,8 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
             "A window with what is missing nearby.");
         changed |= DrawOnlyUpNow(configuration);
         ImGui.BeginDisabled(!configuration.HudCollect);
-        changed |= Box("Where to stand to see a pack come back##OverlayPackWatch", configuration.OverlayPackWatch, v => configuration.OverlayPackWatch = v,
-            "After you kill a pack: the place from which you see as many of them come back as possible. Part of \"Help us collect\".");
+        changed |= Box("Where to stand to see a pack respawn##OverlayPackWatch", configuration.OverlayPackWatch, v => configuration.OverlayPackWatch = v,
+            "After you kill a pack: the place from which you see as many of them respawn as possible. Part of \"Help us collect\".");
         ImGui.EndDisabled();
         ImGui.Unindent();
         return changed;

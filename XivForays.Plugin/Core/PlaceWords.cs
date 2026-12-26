@@ -11,7 +11,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal static class PlaceWords
 {
     public const string Known = "Nothing to do here, we know this place.";
-    public const string Confirm = "Kill it once and stay until it comes back.";
+    public const string Confirm = "Kill it once and stay until it respawns.";
     public const string WalkPast = "Walk by and look if it stands here.";
 
     /// <param name="standing">The enemy stands here right now, so there is nothing left to look for.</param>

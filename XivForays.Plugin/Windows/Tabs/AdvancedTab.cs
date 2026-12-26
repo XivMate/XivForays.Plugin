@@ -38,7 +38,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
 
         ImGui.SetNextItemWidth(200);
         var scale = configuration.OverlayMarkerScale;
-        if (ImGui.SliderFloat("Marker scale##OverlayScale", ref scale, 0.5f, 2f, "%.1f"))
+        if (ImGui.SliderFloat("Marker size on the map##OverlayScale", ref scale, 0.5f, 2f, "%.1f"))
         {
             configuration.OverlayMarkerScale = scale;
             dragged = true;
@@ -83,7 +83,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
 
         changed |= DrawBoxes(configuration);
         ImGui.Separator();
-        ImGui.TextUnformatted("Where to stand to see a pack come back");
+        ImGui.TextUnformatted("Where to stand to see a pack respawn");
         ImGui.SetNextItemWidth(200);
         var killSource = configuration.OverlayPackEveryoneNearby ? 1 : 0;
         if (ImGui.Combo("Count kills from", ref killSource, PackKillSources))
@@ -101,7 +101,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
         }
         released |= ImGui.IsItemDeactivatedAfterEdit();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("The plan uses 9 yalms less, because some enemies come back a few yalms beside their last spot.");
+            ImGui.SetTooltip("The plan uses 9 yalms less, because some enemies respawn a few yalms beside their last spot.");
 
         changed |= Box("Ring at each spawn point##OverlayPackRings", configuration.OverlayPackRings, v => configuration.OverlayPackRings = v,
             "Also a small ring at each waiting spawn point: green and thick when you are in range, yellow and thin when too far. A dot in the middle: the place is known, without it is approximate. Off: only the one area.");

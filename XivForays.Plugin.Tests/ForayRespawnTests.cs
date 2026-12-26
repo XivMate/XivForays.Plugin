@@ -41,17 +41,17 @@ public class ForayRespawnTests
     }
 
     [Theory]
-    [InlineData(Front, 11799u, "any time", "back in 0:21")] // 4th Legion Slasher, own time
-    [InlineData(Zadnor, 12943u, "night", "back in 1:21")] // Zadnor Banshee
-    [InlineData(Zadnor, 12942u, "weather Snow", "back in 1:51")] // Ice Sprite
-    [InlineData(South, 17855u, "any time", "back in 0:51")] // Crescent Inkstain
-    [InlineData(Front, 11851u, "any time", "back in 29:50")] // Viy, a star
-    [InlineData(Front, 900001u, "any time", "back in about 0:21")] // not measured: the time of its kind
-    [InlineData(Front, 900001u, "night", "back in about 1:21")]
-    [InlineData(Zadnor, 900001u, "weather Rain", "back in about 1:51")]
-    [InlineData(South, 900001u, "any time", "back in about 0:51")]
-    [InlineData(South, 900001u, HornNight, "back in about 1:51")]
-    [InlineData(North, 900001u, "any time", "back in about 0:51")]
+    [InlineData(Front, 11799u, "any time", "respawns in 0:21")] // 4th Legion Slasher, own time
+    [InlineData(Zadnor, 12943u, "night", "respawns in 1:21")] // Zadnor Banshee
+    [InlineData(Zadnor, 12942u, "weather Snow", "respawns in 1:51")] // Ice Sprite
+    [InlineData(South, 17855u, "any time", "respawns in 0:51")] // Crescent Inkstain
+    [InlineData(Front, 11851u, "any time", "respawns in 29:50")] // Viy, a star
+    [InlineData(Front, 900001u, "any time", "respawns in about 0:21")] // not measured: the time of its kind
+    [InlineData(Front, 900001u, "night", "respawns in about 1:21")]
+    [InlineData(Zadnor, 900001u, "weather Rain", "respawns in about 1:51")]
+    [InlineData(South, 900001u, "any time", "respawns in about 0:51")]
+    [InlineData(South, 900001u, HornNight, "respawns in about 1:51")]
+    [InlineData(North, 900001u, "any time", "respawns in about 0:51")]
     [InlineData(North, 900001u, HornNight, "died 0:20 ago")] // seen too rarely
     [InlineData(South, 900001u, "weather Rain", "died 0:20 ago")] // never seen
     [InlineData(North, 900001u, "weather Clouds", "died 0:20 ago")]
@@ -67,24 +67,24 @@ public class ForayRespawnTests
     public void AMeasuredTimeNeedsNoFileAndAnEventEnemyHasNone()
     {
         var death = new OverlayDeath { BnpcId = 11799 };
-        Assert.Equal("back in 0:21", RespawnTimer.ForDeath(Front, death, null, 0, 20_000));
+        Assert.Equal("respawns in 0:21", RespawnTimer.ForDeath(Front, death, null, 0, 20_000));
         Assert.Equal("died 0:20 ago", Reads(Front, 11799, "any time", fate: 1600));
-        Assert.Equal("back any moment", Reads(Front, 11799, "any time", ago: 41_000));
-        Assert.Equal("back any moment", Reads(Front, 11799, "any time", ago: 300_000));
+        Assert.Equal("respawn any moment", Reads(Front, 11799, "any time", ago: 41_000));
+        Assert.Equal("respawn any moment", Reads(Front, 11799, "any time", ago: 300_000));
     }
 
     [Fact]
     public void OutsideItsTimeItSaysWhenInstead()
     {
         Assert.Equal("Only at night.", Reads(Zadnor, 12943, "night", Now("Rain", false, 6)));
-        Assert.Equal("back in 1:21", Reads(Zadnor, 12943, "night", Now("Rain", true, 5)));
+        Assert.Equal("respawns in 1:21", Reads(Zadnor, 12943, "night", Now("Rain", true, 5)));
         Assert.Equal("Only in snow.", Reads(Zadnor, 12942, "weather Snow", Now("Rain", true, 5)));
         Assert.Equal("Only in rain.", Reads(South, 900001, "weather Rain", Now("Clouds", true, 5)));
         // The Horns' own night ends at 4:00.
         Assert.Equal("Only at night.", Reads(South, 17908, HornNight, Now("Rain", false, 4)));
-        Assert.Equal("back in 1:51", Reads(South, 17908, HornNight, Now("Rain", true, 3)));
+        Assert.Equal("respawns in 1:51", Reads(South, 17908, HornNight, Now("Rain", true, 3)));
         // Weather that cannot be read says nothing against it.
-        Assert.Equal("back in 1:51", Reads(Zadnor, 12942, "weather Snow", Now(null, true, 5)));
+        Assert.Equal("respawns in 1:51", Reads(Zadnor, 12942, "weather Snow", Now(null, true, 5)));
     }
 
     [Fact]
@@ -158,12 +158,12 @@ public class ForayRespawnTests
         var file = CoverageParser.Parse(System.Text.Encoding.UTF8.GetBytes(json), Zadnor, out var error);
         Assert.Equal("", error);
         string At(uint bnpc) => RespawnTimer.ForDeath(Zadnor, new OverlayDeath { BnpcId = bnpc }, null, 0, 20_000, file);
-        Assert.Equal("back in 1:10", At(12943));
-        Assert.Equal("back in about 1:00", At(5));
+        Assert.Equal("respawns in 1:10", At(12943));
+        Assert.Equal("respawns in about 1:00", At(5));
         Assert.Equal("died 0:20 ago", At(12942)); // taken back
-        Assert.Equal("back in 29:50", At(12929)); // out of range: the plugin's own
-        Assert.Equal("back in 0:21", At(12941));
-        Assert.Equal("back in 0:21", At(12932)); // the site's field counts from another moment
+        Assert.Equal("respawns in 29:50", At(12929)); // out of range: the plugin's own
+        Assert.Equal("respawns in 0:21", At(12941));
+        Assert.Equal("respawns in 0:21", At(12932)); // the site's field counts from another moment
         Assert.Equal(0, RespawnTable.For(12943, "during its FATE (1)", Zadnor, file).Seconds);
     }
 

@@ -11,8 +11,8 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 | Question mark in a ring | Weakness not known: cast Occult Libra | South and North Horn |
 | Hourglass in a ring, `dead 2:10` | Respawn time not known. It counts up from the death | a dead enemy |
 | White square in a ring, `kill at night` | Something new, always with its words. No words, no sign | as the list says |
-| Clock face, `back 0:25` | Back in 25 seconds | a dead enemy |
-| Moon, sun or cloud, `at night, 12 min` | It can't come back yet. Its night, day or weather begins in 12 minutes | a dead enemy |
+| Clock face, `Respawn 0:25` | Respawns in 25 seconds | a dead enemy |
+| Moon, sun or cloud, `Respawns at night, 12 min` | It can't respawn yet. Its night, day or weather begins in 12 minutes | a dead enemy |
 | Flame, star, bolt, three lines | Weak to fire, ice, lightning, wind | South and North Horn |
 | Green tick, for three seconds | This one just got finished | in the game |
 
@@ -32,11 +32,11 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 
 The time comes from the list, else from the times built in (`Core/RespawnTable.cs`). When an enemy can be up comes from the list, else from the coverage file. Night is 18:00 to 6:00 Eorzea time, in South and North Horn 22:00 to 4:00. The weather is reckoned from the clock and the zone's table in the game's own sheets (`Core/HudClock.cs`).
 
-- Its night or weather lasts until it is back: a countdown.
+- Its night or weather lasts until it respawns: a countdown.
 - It is over by then: at once the time until the next one, no countdown.
-- The next one has begun: `back soon` for four minutes. The first ones came after 44 to 228 seconds.
+- The next one has begun: `Respawn soon` for four minutes. The first ones came after 44 to 228 seconds.
 - Time not known: it counts up for ten minutes at most, and only while you stayed within 100 yalms.
-- It ends when the enemy stands there again, or a minute after `back now`, and at once when its night or weather ends. Who killed it makes no difference.
+- It ends when the enemy stands there again, or a minute after `Respawn now`, and at once when its night or weather ends. Who killed it makes no difference.
 - Enemies of FATEs have no clock.
 
 ## The list
@@ -79,7 +79,7 @@ Saved names never change, so an older version finds its settings as they were.
 | `HudAskRespawn` | part of Show respawn countdown | General: Respawn time not known |
 | `HudAskedNew` | new | General: Anything new we ask for |
 | `HudKnown` | new | General: Show me what's known |
-| `OverlayRespawn` | General: Show respawn countdown | General: Time until it's back |
+| `OverlayRespawn` | General: Show respawn countdown | General: Respawn timer |
 | `OverlayWeaknessKnown` | General: Show known weakness | General: Weakness |
 | `OverlayResetTether` | General: Reset line in fights | General, the same, under Show me what's known |
 | `OverlayGameEnabled` | General: Enable Collector Game Overlay | General: In the game |
@@ -88,7 +88,7 @@ Saved names never change, so an older version finds its settings as they were.
 | `OverlayMapSpawnsNow` | General: Only show what's up now | General: Only what's up now |
 | `OverlayWorldSpawnsNow` | General: Only show what's up now | General: Only what's up now |
 | `OverlayListSpawnsNow` | General: Only show what's up now | General: Only what's up now |
-| `OverlayPackWatch` | General: Pack watch helper | General: Where to stand to see a pack come back |
+| `OverlayPackWatch` | General: Pack watch helper | General: Where to stand to see a pack respawn |
 | `OverlayEnemyMarkers` | General: Show what to do at each enemy | Advanced: Signs at living enemies in the game |
 | `OverlayEventEnemies` | General: FATE and engagement enemies | Advanced, the same |
 | `OverlayPointer` | General: Point to the picked row | Advanced, the same |
@@ -99,7 +99,8 @@ Saved names never change, so an older version finds its settings as they were.
 | `OverlayMapPendingOnly` | General: Pending respawn only | Advanced: Only places with a clock |
 | `OverlayHideInCombat` | Advanced: Hide while in combat | Advanced, the same |
 | `OverlayDisplayYalms` | Advanced: Display distance | Advanced, the same |
-| `OverlayMarkerScale` | Advanced: Marker scale | Advanced, the same |
+| `OverlayMarkerScale` | Advanced: Marker scale | Advanced: Marker size on the map |
+| `HudSignScale` | new | General: Sign size in the game (Small, Medium, Large). Starts between Small and Medium |
 | `OverlayOpacity` | Advanced: Marker opacity | Advanced, the same |
 | `OverlayMaxMarkers` | Advanced: Max markers | Advanced, the same |
 | `OverlayListRows` | Advanced: List rows | Advanced, the same |

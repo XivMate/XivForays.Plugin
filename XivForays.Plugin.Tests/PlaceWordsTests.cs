@@ -10,7 +10,7 @@ public class PlaceWordsTests
     public void OneThingToDoPerPlaceWordForWordAsOnTheSite()
     {
         Assert.Equal("Nothing to do here, we know this place.", PlaceWords.Do(CoverageStatus.Confirmed));
-        Assert.Equal("Kill it once and stay until it comes back.", PlaceWords.Do(CoverageStatus.ToConfirm));
+        Assert.Equal("Kill it once and stay until it respawns.", PlaceWords.Do(CoverageStatus.ToConfirm));
         Assert.Equal("Walk by and look if it stands here.", PlaceWords.Do(CoverageStatus.WalkPast));
         Assert.Equal(PlaceWords.WalkPast, PlaceWords.Do(CoverageStatus.NeverSeen));
         Assert.Equal("", PlaceWords.Do(CoverageStatus.Unknown)); // never guessed

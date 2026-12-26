@@ -50,7 +50,8 @@ internal sealed partial class CollectorOverlayService
             DrawTetherLine(list, lines[i], alpha);
         // The most urgent takes its place first.
         for (var i = 0; i < lines.Length; i++)
-            DrawTetherNumber(list, lines[i], i, alpha, features.MarkerScale);
+            DrawTetherNumber(list, lines[i], i, alpha, features.SignScale *
+                HudScale.Distance(CoverageMatcher.DistanceXz(lines[i].Enemy.X, lines[i].Enemy.Z, player.X, player.Z)));
     }
 
     // Fine: white and thin. Close: amber and thicker. About to reset: red, thickest and dashed.
@@ -92,8 +93,8 @@ internal sealed partial class CollectorOverlayService
         var (rgb, _) = TetherLook(line.State);
         var grow = line.State switch { TetherState.AboutToReset => 1.75f, TetherState.Close => 1.4f, _ => 1.15f };
         var text = tether.Text(line.Distance, line.Limit);
-        var fontSize = ImGui.GetFontSize() * grow * scale;
-        var size = ImGui.CalcTextSize(text) * grow * scale;
+        var fontSize = MathF.Max(HudScale.LeastFont, ImGui.GetFontSize() * grow * scale);
+        var size = ImGui.CalcTextSize(text) * (fontSize / ImGui.GetFontSize());
         var pad = new Vector2(5, 2);
         var wanted = new Vector4(at.X - size.X / 2 - pad.X, at.Y - pad.Y, at.X + size.X / 2 + pad.X, at.Y + size.Y + pad.Y);
         var box = Tether.Free(wanted, tetherBoxes.AsSpan(0, index));

@@ -95,8 +95,8 @@ internal sealed partial class CollectorOverlayService
     private void DrawHud(ImDrawListPtr list, ref int budget)
     {
         diagnostics.WorldReason = enemies.OverlayFaulted ? "scan error" : board.WorldReason;
-        var size = HudSize * features.MarkerScale;
-        spots.Clear(size);
+        var full = HudScale.Half(HudSize, features.SignScale, 0);
+        spots.Clear(full);
         foreach (var mark in board.World)
         {
             if (budget <= 0)
@@ -108,6 +108,7 @@ internal sealed partial class CollectorOverlayService
                 labels.TryClaim(null, mark.At);
             if (!diagnostics.TryLabel(front, inView, claimed))
                 continue;
+            var size = SignHalf(mark.At);
             if (DrawRowIfFree(list, at, mark.Rank == 0 ? size * 1.2f : size, mark, mark.Rank == 0 ? 1f : features.Opacity))
                 budget--;
         }
@@ -138,6 +139,10 @@ internal sealed partial class CollectorOverlayService
         }
     }
 
+    // Half the height of a sign over this spot in the game.
+    private float SignHalf(Vector3 spot) =>
+        HudScale.Half(HudSize, features.SignScale, CoverageMatcher.DistanceXz(spot.X, spot.Z, player.X, player.Z));
+
     private void DrawEmptyPlaces(ImDrawListPtr list, ref int budget)
     {
         if (!features.EmptyPoints || !board.Rules.Settings.Places)
@@ -148,7 +153,7 @@ internal sealed partial class CollectorOverlayService
             var front = gameGui.WorldToScreen(marker.Position + new Vector3(0, 0.5f, 0), out var at, out var inView);
             if (!diagnostics.TryLabel(front, inView, front && inView && labels.TryClaim(marker.Key, marker.Position)))
                 continue;
-            DrawHudSign(list, at, HudSize * features.MarkerScale * (marker.Pinned ? 1.2f : 1f), HudSign.Place,
+            DrawHudSign(list, at, SignHalf(marker.Position) * (marker.Pinned ? 1.2f : 1f), HudSign.Place,
                 features.Opacity, faint: marker.Greyed);
             diagnostics.Drawn++;
             budget--;

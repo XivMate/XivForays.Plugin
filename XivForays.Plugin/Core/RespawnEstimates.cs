@@ -177,7 +177,7 @@ internal static class RespawnTable
     }
 }
 
-/// <summary>The respawn line of one death: a countdown, a "back at night" / "needs weather" text, or unknown.</summary>
+/// <summary>The respawn line of one death: a countdown, a "respawns at night" / "needs weather" text, or unknown.</summary>
 internal static class RespawnTimer
 {
     /// <param name="file">Says when an enemy without a known place can be up (Bozja and the Horns).</param>
@@ -220,7 +220,7 @@ internal static class RespawnTimer
             if (estimate.HasTimer)
             {
                 remainingSeconds = RespawnText.Remaining(diedUnixMs, nowUnixMs, estimate.Seconds);
-                return remainingSeconds == 0 ? "back any moment" : (estimate.About ? "back in about " : "back in ") + RespawnText.Clock(remainingSeconds);
+                return remainingSeconds == 0 ? "respawn any moment" : (estimate.About ? "respawns in about " : "respawns in ") + RespawnText.Clock(remainingSeconds);
             }
 
             var elapsed = Math.Max(0L, nowUnixMs - diedUnixMs) / 1000;
@@ -243,12 +243,12 @@ internal static class RespawnTimer
         return RespawnText.Text(remainingSeconds);
     }
 
-    /// <summary>"Back at night (ET 18:00, in ~12 min)" or "Needs Blizzard/Snow (next in ~40 min)".</summary>
+    /// <summary>"Respawns at night (ET 18:00, in ~12 min)" or "Needs Blizzard/Snow (next in ~40 min)".</summary>
     public static string WaitText(SpawnCondition parsed, long startUnixMs, long nowUnixMs)
     {
         var minutes = EorzeaClock.MinutesUntil(startUnixMs, nowUnixMs).ToString(CultureInfo.InvariantCulture);
         if (parsed.Weathers == null)
-            return (parsed.Night == true ? "Back at night (ET " : "Back by day (ET ") + EorzeaClock.EtText(startUnixMs) + ", in ~" + minutes + " min)";
+            return (parsed.Night == true ? "Respawns at night (ET " : "Respawns by day (ET ") + EorzeaClock.EtText(startUnixMs) + ", in ~" + minutes + " min)";
         return "Needs " + string.Join("/", parsed.Weathers) + (parsed.Night == true ? " at night" : parsed.Night == false ? " by day" : "") +
                " (next in ~" + minutes + " min)";
     }

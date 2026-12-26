@@ -104,10 +104,10 @@ internal enum HudClockKind : byte
     /// <summary>Nobody knows when it is back: "dead 2:10".</summary>
     Up,
 
-    /// <summary>"back 0:25"</summary>
+    /// <summary>"Respawn 0:25"</summary>
     Down,
 
-    /// <summary>"back now", for a minute.</summary>
+    /// <summary>"Respawn now", for a minute.</summary>
     Due,
 
     /// <summary>Its night, its day or its weather is over: the time until the next one.</summary>
@@ -133,7 +133,7 @@ internal readonly record struct HudClockView(HudClockKind Kind, HudSign Sign, st
 /// <param name="OpensAtMs">0 with a <paramref name="ClosedFromMs"/>: no next time within a month.</param>
 internal readonly record struct HudClock(long DiedAtMs, long BackAtMs, long ClosedFromMs, long OpensAtMs, HudWhen? When)
 {
-    /// <summary>"back now" stands for this long, then the sign goes: it is there, or somebody else was quicker.</summary>
+    /// <summary>"Respawn now" stands for this long, then the sign goes: it is there, or somebody else was quicker.</summary>
     public const long DueMs = 60_000;
 
     /// <summary>The first ones of a night or a weather came 44 to 228 seconds after it began (Eureka, measured).</summary>
@@ -180,17 +180,17 @@ internal readonly record struct HudClock(long DiedAtMs, long BackAtMs, long Clos
             return default;
         if (ClosedFromMs > 0 && nowMs >= ClosedFromMs)
             return away > SeenYalms ? default
-                : nowMs >= OpensAtMs ? new HudClockView(HudClockKind.Soon, HudSign.Back, "back soon", 0f) : Wait(nowMs, forecast);
+                : nowMs >= OpensAtMs ? new HudClockView(HudClockKind.Soon, HudSign.Back, "Respawn soon", 0f) : Wait(nowMs, forecast);
 
         if (BackAtMs > 0)
         {
             var left = BackAtMs - nowMs;
             return left > 0
-                ? new HudClockView(HudClockKind.Down, HudSign.Back, "back " + RespawnText.Clock((int)((left + 999) / 1000)),
+                ? new HudClockView(HudClockKind.Down, HudSign.Back, "Respawn " + RespawnText.Clock((int)((left + 999) / 1000)),
                     Math.Clamp(left / (float)(BackAtMs - DiedAtMs), 0f, 1f))
                 // Its night or weather ended within that minute: then nothing says it is back.
                 : When == null || forecast == null || HudForecast.HoursHold(When, nowMs) && forecast.WeatherHolds(When, nowMs)
-                    ? new HudClockView(HudClockKind.Due, HudSign.Back, "back now", 0f) : default;
+                    ? new HudClockView(HudClockKind.Due, HudSign.Back, "Respawn now", 0f) : default;
         }
 
         // Also ten minutes at most when its night goes on for longer.
@@ -203,9 +203,9 @@ internal readonly record struct HudClock(long DiedAtMs, long BackAtMs, long Clos
         // When both are missing, the weather is the rarer one and the reason for most of the wait.
         var weather = When!.HasWeather && !(When.HasHours && forecast?.WeatherHolds(When, nowMs) == true);
         // Where more than one weather does, the one the next window opens with.
-        var what = weather ? forecast?.At(OpensAtMs)?.Name is { Length: > 0 } name ? name : "weather" : When.Night ? "at night" : "by day";
+        var what = weather ? "in " + (forecast?.At(OpensAtMs)?.Name is { Length: > 0 } name ? name : "its weather") : When.Night ? "at night" : "by day";
         return new HudClockView(HudClockKind.Wait, weather ? HudSign.Weather : When.Night ? HudSign.Night : HudSign.Day,
-            what + ", " + Until(OpensAtMs - nowMs), 0f);
+            "Respawns " + what + ", " + Until(OpensAtMs - nowMs), 0f);
     }
 
     /// <summary>"12 min", "2 h 10 min". Rounded up, never 0.</summary>

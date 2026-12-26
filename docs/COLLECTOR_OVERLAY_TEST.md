@@ -142,7 +142,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   that the message disappears while game markers continue. The window lists observed enemies only.
   Check the nearest rows respect the list limit and cannot be picked as catalogue points.
 - With Bozja recording active, look for a blue X without words over each enemy. The box on the map has name and level,
-  the window row says **Kill it once and stay until it comes back.**
+  the window row says **Kill it once and stay until it respawns.**
   Check a tight group and a moving enemy. Separate enemies keep separate markers up to the chosen cap.
   Check the display distance. Turn the camera away and check that off-screen enemies leave room for visible ones.
 - Open the field map with **Only places with a clock** off. Check the magenta cross and the nearby markers.
@@ -150,7 +150,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
   The catalogue status boxes and spawn conditions do not classify live observations.
 - Pull an enemy away from home and kill it. Check the ring at the observed death spot on the map. The
   world clock uses the known home, falling back to the death spot. Both clock and hover text say
-  **back in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Only places with a clock** on, expect death spots alone.
+  **respawns in 0:35**, or **died 2:15 ago** for an enemy without a known time. With **Only places with a clock** on, expect death spots alone.
   Watch a qualifying respawn. Check the clock and ring clear, the X turns into a diamond, larger for a moment,
   and the window says **Confirmed locally**. A tick may appear only with a fresh, full count and **Show confirmed enemies too** on. Repeat with enemy markers off. Only the flash
   should appear in the world. Check that unrelated enemies keep their own labels.
@@ -221,7 +221,7 @@ Fail if:
 
 ## 2. Respawn countdown
 
-What to do: tick **Show me what's known** and **Time until it's back** in General. Kill one ordinary enemy at a needed point and stay near it. Then kill a
+What to do: tick **Show me what's known** and **Respawn timer** in General. Kill one ordinary enemy at a needed point and stay near it. Then kill a
 night-only enemy (an Ashkin or another night enemy) at night, and a sprite in its weather. If you can, be there when
 the night or the weather ends.
 
@@ -237,15 +237,15 @@ What you should see:
   row and the marker then say "approximate (walk-past spot)" or "approximate (death spot)" in amber.
 - Pull an enemy about 40 y and kill it there: the clock and the distance in the window ("12 y N") point at its spawn,
   not at the corpse.
-- When the enemy's condition is not met now, no countdown: "Back at night (ET 18:00, in ~12 min)" for a night enemy by
+- When the enemy's condition is not met now, no countdown: "Respawns at night (ET 18:00, in ~12 min)" for a night enemy by
   day, "Needs Blizzard/Snow (next in ~40 min)" for a sprite out of its weather (the same forecast as the site).
 - Night and weather enemies despawn within about 2 s of the change (ET 06:00, or the 8 ET hour weather change), and
-  the respawn waits for the condition. When the condition comes back, the countdown starts again from that moment.
+  the respawn waits for the condition. When the condition returns, the countdown starts again from that moment.
 - In Hydatos a night-only enemy counts 146 s and a weather-only enemy 191 s, the same class values as the other zones
   (plugin records: Ashkin 146.0 s, n 123; sprites 190.6 s, n 170). An enemy that needs night and weather together still says
   "timer unknown (night and weather)".
-- In the Southern Front and Zadnor: "back in 0:41" (night 1:41, weather 2:11, a star 30:10), in South Horn "back in 1:11" (night 2:11).
-  "back in about 0:41" when only its kind is measured. By day "Only at night.", at zero "back any moment". "died 0:20 ago" stays for
+- In the Southern Front and Zadnor: "respawns in 0:41" (night 1:41, weather 2:11, a star 30:10), in South Horn "respawns in 1:11" (night 2:11).
+  "respawns in about 0:41" when only its kind is measured. By day "Only at night.", at zero "respawn any moment". "died 0:20 ago" stays for
   weather enemies of both Horns, night enemies of North Horn, enemies of events and any whose time of day or weather is not known.
 - At zero the text reads **Awaiting spawn** in Eureka. It never says Confirmed. When the enemy respawns, its row disappears.
 - A FATE enemy shows "FATE enemy: no timer" instead of a countdown.
@@ -257,7 +257,7 @@ Fail if:
 - The "in ~N min" is clearly off from the site's weather page for the same zone.
 - The timer anchors on the corpse after a pull (without the "approximate (death spot)" note), or shows exact seconds
   without the "~".
-- A timer turns into "Confirmed" or keeps counting after the enemy is back.
+- A timer turns into "Confirmed" or keeps counting after the enemy has respawned.
 - An enemy that only walked out of view (did not die) gets a timer.
 
 ## 3. Range and readiness
@@ -361,7 +361,7 @@ Fail if:
 
 ## 7. Pack watch
 
-1. Tick **Where to stand to see a pack come back** in General. In Advanced check that **Count kills from** starts at **Me and my party**
+1. Tick **Where to stand to see a pack respawn** in General. In Advanced check that **Count kills from** starts at **Me and my party**
    on a new install and on upgrade. Keep within defaults to 60 y and allows 50 to 80 y.
 2. Kill 4 or 5 enemies at needed points, including a party kill. Walk away and follow the advice until all have
    respawned. Check that another player's kill and a death with no known killer leave the best spot alone.
@@ -387,7 +387,7 @@ What you should see:
   matched coverage row, else the enemy's home, else (no row and no home) the death spot. Your or party kills with no
   matched row join the pack too, anchored at their home when known.
 - A "Best spot" cross in the area (the centre of the smallest circle round the waiting points).
-- In range means the chosen distance less 9 yalms, because some enemies come back up to 9 yalms beside their last spot.
+- In range means the chosen distance less 9 yalms, because some enemies respawn up to 9 yalms beside their last spot.
   Such an enemy still takes its circle away as soon as it is up.
 - The fill is drawn ahead of you when you stand inside the area too (a part behind the camera is left out, never
   stretched across the screen).
@@ -399,7 +399,7 @@ What you should see:
   - "Pack watch: in range of 4/5, move 12 y NE" while you are outside the area (walk that far towards the best spot);
   - "In range of all 5, waiting: next in ~0:20" inside it (the soonest estimated respawn of the waiting points, from the
     same estimates as section 2);
-  - "All good: 5 of 5 respawned, 5 confirmed, 1 already done. Move on." when all five waiting points are back
+  - "All good: 5 of 5 respawned, 5 confirmed, 1 already done. Move on." when all five waiting points have respawned
     and confirmed. The respawn count can rise without a local confirmation. The spot still clears.
 - A second line "1 missed: <name>" when a point respawned without a confirmation (usually because you were out of
   range). Then the "Move on." is left out. In the 3 seconds before, the line ends with "Checking."
@@ -412,7 +412,7 @@ What you should see:
 - Too far apart (no spot covers all): the fewest stops that cover all, the one with the most points first, then the
   shortest way. The area of the first is drawn and the line says "Stop 1 of 2: 7 of 10", with ", move 12 y NE" while
   you are outside that area. The second stop is a fainter cross. While you wait at a stop it stays the first until its
-  points are back.
+  points have respawned.
 - When the last point respawns, expires or loses its condition, the cross, area and optional rings all disappear.
   The next eligible kill after "All good" starts a new pack.
 - Select a point. The blue 80 y watch and amber 70 y photo circles should be absent. Check the best-spot
@@ -483,7 +483,7 @@ What you should see:
   Nothing is drawn there. The Barren Arena belongs to the Pagos field map. "Map: the map image is hidden." when the map is collapsed
   or faded out.
 - Hover: a tooltip with the enemy name, its level on a line of its own (below), the one thing to do
-  and behind it when ("Only at night.", "Only in rain."; nothing for any time or unknown), and for a pending respawn "Respawn ~32 s" (or "Back at night
+  and behind it when ("Only at night.", "Only in rain."; nothing for any time or unknown), and for a pending respawn "Respawn ~32 s" (or "Respawns at night
   ...").
 - Level: Occult Crescent "Knowledge level 45", Eureka "Elemental level 29", Bozja and Zadnor "Rank III" or "Star rank".
   It comes from the zone file, else from an enemy of that kind seen this session. "Knowledge level: missing, walk past it"
@@ -494,7 +494,7 @@ What you should see:
 - **Only what's up now**: night-only points vanish by day, weather points vanish outside their weather, FATE points while
   the FATE is not up; "any time" and unknown conditions stay.
 - **Only places with a clock**: only the points of enemies that died recently and are waiting to respawn, each with a green
-  ring; a point leaves as soon as its enemy is back. FATE enemies are not included.
+  ring; a point leaves as soon as its enemy has respawned. FATE enemies are not included.
 - The picked row: a large cyan ring with a cross, shown even when its status box is off or the cap is reached.
 - Pack watch: the same ONE area as on the ground (faint fill and outline, amber outside, green inside; that of the
   first stop when no spot covers all) and the best spot cross, with a fainter one for the second stop. No ring per enemy unless **Ring at each spawn

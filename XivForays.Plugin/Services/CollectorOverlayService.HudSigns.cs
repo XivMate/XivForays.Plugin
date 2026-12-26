@@ -12,7 +12,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 /// </summary>
 internal sealed partial class CollectorOverlayService
 {
-    /// <summary>Half the height of a sign in the game at marker size 1, in pixels.</summary>
+    /// <summary>Half the height of a sign in the game at sign size 1, close by, in pixels.</summary>
     internal const float HudSize = 13f;
 
     /// <summary>The same on the map.</summary>
@@ -39,14 +39,14 @@ internal sealed partial class CollectorOverlayService
     {
         var width = -HudGap;
         foreach (var item in row)
-            width += 2 * size + 2 + HudGap + TextWidth(item.Text, size * 1.7f);
+            width += 2 * size + 2 + HudGap + TextWidth(item.Text, size * HudScale.FontPerHalf);
         return width;
     }
 
     /// <summary>A row of signs, its middle at <paramref name="at"/>. Each may have a text to its right.</summary>
     internal static void DrawHudRow(ImDrawListPtr list, Vector2 at, float size, IReadOnlyList<HudItem> row, float alpha)
     {
-        var font = size * 1.7f;
+        var font = size * HudScale.FontPerHalf;
         var x = at.X - HudRowWidth(size, row) / 2;
         foreach (var item in row)
         {

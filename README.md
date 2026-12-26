@@ -61,12 +61,12 @@ Open `/xivforays config` and choose **General**. The [signs](docs/SIGNS.md) are 
 a ring means something is missing here, go and get it. Without a ring it is something we know. What is finished has no sign.
 
 - **Help us collect** shows what is missing: a place we don't know, a respawn time nobody has measured. It starts on.
-- **Show me what's known** starts off. It adds the time until a dead enemy is back. When its night or its weather is over by then, a moon
+- **Show me what's known** starts off. It adds the respawn timer of a dead enemy. When its night or its weather is over by then, a moon
   or a cloud says how long until the next one, instead of a countdown.
 - **Where**: in the game, on the map, in a list. The map has the most important sign of each place. Point at it for the rest.
 - **Only what's up now** leaves out what can't be there right now, by day or night, the weather and the FATEs that are up. Off, it is
   smaller and paler. Places where the time or weather isn't known yet always show.
-- **Where to stand to see a pack come back** follows your kills and your party's kills by default. The best spot disappears when the
+- **Where to stand to see a pack respawn** follows your kills and your party's kills by default. The best spot disappears when the
   last point clears, even without a spawn map.
 
 **FATE and engagement enemies** in **Advanced** is off by default and counts everywhere: enemies that only come with a FATE,

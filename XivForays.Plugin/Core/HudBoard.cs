@@ -162,11 +162,11 @@ internal sealed class HudBoard
 
     private static string WordsOf(in HudClockView view) => view.Kind switch
     {
-        HudClockKind.Up => char.ToUpperInvariant(view.Text[0]) + view.Text[1..] + ". Nobody knows when it is back.",
+        HudClockKind.Up => char.ToUpperInvariant(view.Text[0]) + view.Text[1..] + ". Nobody knows when it respawns.",
         _ => char.ToUpperInvariant(view.Text[0]) + view.Text[1..] + "."
     };
 
-    /// <summary>The seconds until the first of these is back: -1 not known, <see cref="PackWatch.NotTold"/> with the help off.</summary>
+    /// <summary>The seconds until the first of these respawns: -1 not known, <see cref="PackWatch.NotTold"/> with the help off.</summary>
     public int NextBack(IReadOnlyList<PackPoint> points, long now)
     {
         if (!Rules.Settings.Times)
@@ -415,6 +415,6 @@ internal sealed class HudBoard
         if (PlaceWords.When(ConditionOf(point.BnpcId, point)) is { Length: > 0 } when)
             yield return when;
         if (Rules.Return(point.BnpcId, ConditionOf(point.BnpcId, point), session.Snapshot) is { Seconds: > 0 } back)
-            yield return "Back " + RespawnText.Clock(back.Seconds) + " after it dies.";
+            yield return "Respawns " + RespawnText.Clock(back.Seconds) + " after it dies.";
     }
 }

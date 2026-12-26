@@ -535,7 +535,7 @@ The player passed a known chest place and no chest stood there.
 - **Shared fields:** Basis, Zone
 - **Own fields:** `chestPlace`
 - **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
-- **Use:** With kind 11, how often a place holds a chest and how soon it is back.
+- **Use:** With kind 11, how often a place holds a chest and how soon it respawns.
 
 ### 43 LibraNothing: Libra cast and no weakness came
 
@@ -547,4 +547,4 @@ The player's own Occult Libra left no weakness on an enemy.
 - **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
 - **Use:** Which enemy types to stop asking about.
 
-From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star coming back after more than 30 minutes; a star's death waits 35.
+From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star respawning after more than 30 minutes; a star's death waits 35.

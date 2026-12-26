@@ -27,10 +27,10 @@ public class HudClockTests
     public void AKnownTimeCountsDownThenSaysNowThenIsGone()
     {
         var clock = HudClock.Of(Day, 41, HudWhen.AnyTime, Plain);
-        Assert.Equal((HudClockKind.Down, HudSign.Back, "back 0:41"), At(clock, Day, Plain));
-        Assert.Equal((HudClockKind.Down, HudSign.Back, "back 0:01"), At(clock, Day + 40_500, Plain));
+        Assert.Equal((HudClockKind.Down, HudSign.Back, "Respawn 0:41"), At(clock, Day, Plain));
+        Assert.Equal((HudClockKind.Down, HudSign.Back, "Respawn 0:01"), At(clock, Day + 40_500, Plain));
         Assert.Equal(0.5f, clock.At(Day + 20_500, 0, Plain).Left);
-        Assert.Equal((HudClockKind.Due, HudSign.Back, "back now"), At(clock, Day + 41_000, Plain));
+        Assert.Equal((HudClockKind.Due, HudSign.Back, "Respawn now"), At(clock, Day + 41_000, Plain));
         Assert.Equal(HudClockKind.None, At(clock, Day + 41_000 + HudClock.DueMs, Plain).Item1);
     }
 
@@ -38,7 +38,7 @@ public class HudClockTests
     public void ANightEnemyCountsDownWhileItsNightLastsLongEnough()
     {
         var clock = HudClock.Of(Day + 5 * Hour, 101, Night, Plain); // 175 s before the night ends
-        Assert.Equal((HudClockKind.Down, HudSign.Back, "back 1:41"), At(clock, Day + 5 * Hour, Plain));
+        Assert.Equal((HudClockKind.Down, HudSign.Back, "Respawn 1:41"), At(clock, Day + 5 * Hour, Plain));
     }
 
     [Fact]
@@ -47,9 +47,9 @@ public class HudClockTests
         var died = Day + 6 * Hour - 60_000;
         var clock = HudClock.Of(died, 101, Night, Plain);
         // At once, not only when the night has ended: 60 s and then twelve Eorzea hours.
-        Assert.Equal((HudClockKind.Wait, HudSign.Night, "at night, 36 min"), At(clock, died, Plain));
-        Assert.Equal((HudClockKind.Wait, HudSign.Night, "at night, 1 min"), At(clock, Day + 18 * Hour - 1, Plain));
-        Assert.Equal((HudClockKind.Soon, HudSign.Back, "back soon"), At(clock, Day + 18 * Hour, Plain));
+        Assert.Equal((HudClockKind.Wait, HudSign.Night, "Respawns at night, 36 min"), At(clock, died, Plain));
+        Assert.Equal((HudClockKind.Wait, HudSign.Night, "Respawns at night, 1 min"), At(clock, Day + 18 * Hour - 1, Plain));
+        Assert.Equal((HudClockKind.Soon, HudSign.Back, "Respawn soon"), At(clock, Day + 18 * Hour, Plain));
         Assert.Equal(HudClockKind.None, At(clock, Day + 18 * Hour + HudClock.SoonMs, Plain).Item1);
     }
 
@@ -65,7 +65,7 @@ public class HudClockTests
     public void InTheHornsTheNightIsShorter()
     {
         var died = Day + 3 * Hour + 100_000;
-        Assert.Equal((HudClockKind.Wait, HudSign.Night, "at night, 54 min"), At(HudClock.Of(died, 131, HornNight, Plain), died, Plain));
+        Assert.Equal((HudClockKind.Wait, HudSign.Night, "Respawns at night, 54 min"), At(HudClock.Of(died, 131, HornNight, Plain), died, Plain));
         Assert.Equal(HudClockKind.Down, At(HudClock.Of(died, 131, Night, Plain), died, Plain).Item1);
     }
 
@@ -73,7 +73,7 @@ public class HudClockTests
     public void KilledAfterItsNightItWaitsForTheNextOne()
     {
         var died = Day + 7 * Hour; // It stood there from the night before.
-        Assert.Equal((HudClockKind.Wait, HudSign.Night, "at night, 33 min"), At(HudClock.Of(died, 101, Night, Plain), died, Plain));
+        Assert.Equal((HudClockKind.Wait, HudSign.Night, "Respawns at night, 33 min"), At(HudClock.Of(died, 101, Night, Plain), died, Plain));
         Assert.Equal(HudClockKind.Wait, At(HudClock.Of(died, 0, Night, Plain), died, Plain).Item1);
     }
 
@@ -82,9 +82,9 @@ public class HudClockTests
     {
         var died = Day + 18 * Hour - 30_000;
         var clock = HudClock.Of(died, 101, Night, Plain);
-        Assert.Equal("at night, 1 min", At(clock, died, Plain).Item3);
-        Assert.Equal("back soon", At(clock, died + 31_000, Plain).Item3); // Never "at night, 1 min" while it is night.
-        Assert.Equal("back soon", At(clock, died + 101_000 + HudClock.SoonMs - 1, Plain).Item3);
+        Assert.Equal("Respawns at night, 1 min", At(clock, died, Plain).Item3);
+        Assert.Equal("Respawn soon", At(clock, died + 31_000, Plain).Item3); // Never "Respawns at night, 1 min" while it is night.
+        Assert.Equal("Respawn soon", At(clock, died + 101_000 + HudClock.SoonMs - 1, Plain).Item3);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class HudClockTests
         var clock = HudClock.Of(died, 0, Night, Plain);
         Assert.Equal((HudClockKind.Up, HudSign.Respawn, "dead 0:59"), At(clock, died + 59_000, Plain));
         Assert.True(clock.At(died, 0, Plain).Asks);
-        Assert.Equal((HudClockKind.Wait, HudSign.Night, "at night, 35 min"), At(clock, died + 60_000, Plain));
+        Assert.Equal((HudClockKind.Wait, HudSign.Night, "Respawns at night, 35 min"), At(clock, died + 60_000, Plain));
         Assert.False(clock.At(died + 60_000, 0, Plain).Asks);
     }
 
@@ -128,7 +128,7 @@ public class HudClockTests
             var window = Zadnor.Window(either, at)!.Value;
             var next = Zadnor.Window(either, window.End)!.Value;
             var opens = Zadnor.At(next.Start)!.Value.Name;
-            Assert.StartsWith(opens + ", ", At(HudClock.Of(window.End - 1000, 131, either, Zadnor), window.End - 1000, Zadnor).Item3);
+            Assert.StartsWith("Respawns in " + opens + ", ", At(HudClock.Of(window.End - 1000, 131, either, Zadnor), window.End - 1000, Zadnor).Item3);
             named.Add(opens);
             at = window.End;
         }
@@ -140,8 +140,8 @@ public class HudClockTests
     public void AStarTakesHalfAnHour()
     {
         var clock = HudClock.Of(Day, 1810, HudWhen.AnyTime, Plain);
-        Assert.Equal("back 30:10", At(clock, Day, Plain).Item3);
-        Assert.Equal("back 10:10", At(clock, Day + 20 * Minute, Plain, 500).Item3); // Known, so walking away changes nothing.
+        Assert.Equal("Respawn 30:10", At(clock, Day, Plain).Item3);
+        Assert.Equal("Respawn 10:10", At(clock, Day + 20 * Minute, Plain, 500).Item3); // Known, so walking away changes nothing.
         Assert.Equal(1870_000, clock.GoneAtMs - Day);
     }
 
@@ -153,13 +153,13 @@ public class HudClockTests
         now = Zadnor.Window(rain, now.End)!.Value;
         Assert.Equal("Rain", Zadnor.At(now.Start)!.Value.Name);
         Assert.NotEqual("Rain", Zadnor.At(now.End)!.Value.Name);
-        Assert.Equal("back 2:11", At(HudClock.Of(now.Start, 131, rain, Zadnor), now.Start, Zadnor).Item3);
+        Assert.Equal("Respawn 2:11", At(HudClock.Of(now.Start, 131, rain, Zadnor), now.Start, Zadnor).Item3);
 
         var next = Zadnor.Window(rain, now.End)!.Value;
         var clock = HudClock.Of(now.End - 1000, 131, rain, Zadnor);
         var (kind, sign, text) = At(clock, now.End - 1000, Zadnor);
         Assert.Equal((HudClockKind.Wait, HudSign.Weather), (kind, sign));
-        Assert.Equal("Rain, " + HudClock.Until(next.Start - now.End + 1000), text);
+        Assert.Equal("Respawns in Rain, " + HudClock.Until(next.Start - now.End + 1000), text);
         // The coverage file has the name instead of the number. It is the same weather.
         Assert.Equal(now, Zadnor.Window(new HudWhen(-1, -1, [], ["rain"]), now.Start));
     }
@@ -178,7 +178,7 @@ public class HudClockTests
             var (kind, sign, text) = At(HudClock.Of(window.End, 131, both, Zadnor), window.End, Zadnor);
             Assert.True(kind is HudClockKind.Wait or HudClockKind.None);
             if (kind == HudClockKind.Wait)
-                Assert.StartsWith(sign == HudSign.Weather ? "Snow, " : "at night, ", text);
+                Assert.StartsWith(sign == HudSign.Weather ? "Respawns in Snow, " : "Respawns at night, ", text);
             at = window.End;
         }
     }
