@@ -1,3 +1,4 @@
+#if XIVFORAYS_ROUTE
 using System.Text;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
@@ -58,3 +59,4 @@ public class PackFeedTests
                 Assert.DoesNotContain("PackFeed", File.ReadAllText(file));
     }
 }
+#endif

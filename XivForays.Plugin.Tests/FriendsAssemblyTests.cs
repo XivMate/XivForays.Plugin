@@ -35,6 +35,7 @@ public class FriendsAssemblyTests
 #if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
             Assert.DoesNotContain("PackFolder", name); // the list from the folder
+            Assert.DoesNotContain("PackFeed", name); // the same list from the server
             Assert.DoesNotContain("Tether", name); // the reset warning
 #endif
         }

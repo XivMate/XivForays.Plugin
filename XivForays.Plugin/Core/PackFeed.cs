@@ -1,3 +1,4 @@
+#if XIVFORAYS_ROUTE
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -83,3 +84,4 @@ internal sealed class PackFeed(ICoverageFetcher fetcher, string baseUrl = Covera
         }
     }
 }
+#endif
