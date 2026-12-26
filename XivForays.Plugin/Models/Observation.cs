@@ -96,7 +96,10 @@ internal enum ObservationKind
     EnemyLetGo = 41,
 
     /// <summary>A known chest place passed with no chest there (<see cref="Core.ChestPlaceNotes"/>).</summary>
-    ChestPlaceEmpty = 42
+    ChestPlaceEmpty = 42,
+
+    /// <summary>The own Occult Libra left no weakness on an enemy (<see cref="Core.LibraNotes"/>).</summary>
+    LibraNothing = 43
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>

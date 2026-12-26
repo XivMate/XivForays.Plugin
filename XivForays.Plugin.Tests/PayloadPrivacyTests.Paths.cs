@@ -118,6 +118,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.EnemyEffect => "gameId statusId",
             ObservationKind.EnemyLetGo => "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs",
             ObservationKind.ChestPlaceEmpty => "chestPlace",
+            ObservationKind.LibraNothing => "gameId enemyKnowledgeLevel",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 

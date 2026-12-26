@@ -485,3 +485,7 @@ When an enemy stops chasing, the plugin notes the enemy type, where it gave up, 
 ### Empty chest places
 
 When you pass a known chest place in South or North Horn and no chest is there, the plugin notes the number of that place, once per visit. It records no route and does not send your position any more often than it already does.
+
+### Libra without a result
+
+When you cast Occult Libra on an enemy and no weakness appears, the plugin notes the enemy type and its level, once per visit, so nobody keeps being asked to try it. Casts by other players are not looked at.

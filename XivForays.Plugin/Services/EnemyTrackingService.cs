@@ -85,6 +85,7 @@ public sealed partial class EnemyTrackingService(
         casts.Clear();
         effects.Clear();
         letGo.Clear();
+        libra.Clear();
     }
 
     /// <summary>
@@ -189,6 +190,7 @@ public sealed partial class EnemyTrackingService(
             NoteCast(enemy, context, record);
             NoteEffects(enemy, context, record);
             NoteLetGo(enemy, current, context, record);
+            CheckLibra(enemy, current, context, record);
             if (Overlay != null)
                 OverlaySafe(() => overlay!.Seen(current.Id, current.Position.MobIngameId, current.LayoutId, current.Home,
                     current.FirstPosition, new Vector3(current.Position.X, current.Position.Y, current.Position.Z),

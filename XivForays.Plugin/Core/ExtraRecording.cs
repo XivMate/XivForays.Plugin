@@ -24,5 +24,8 @@ internal static class ExtraRecording
     /// <summary>Kind 42: a known chest place of a Horn passed with no chest there.</summary>
     public static readonly bool EmptyChestPlaces = Mine;
 
+    /// <summary>Kind 43: the own Occult Libra was cast and no weakness came.</summary>
+    public static readonly bool LibraNothing = Mine;
+
     // switches end
 }

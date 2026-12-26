@@ -536,3 +536,13 @@ The player passed a known chest place and no chest stood there.
 - **Own fields:** `chestPlace`
 - **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
 - **Use:** With kind 11, how often a place holds a chest and how soon it is back.
+
+### 43 LibraNothing: Libra cast and no weakness came
+
+The player's own Occult Libra left no weakness on an enemy.
+
+- **Since:** 91 (the maintainer's own builds only)
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyKnowledgeLevel`
+- **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
+- **Use:** Which enemy types to stop asking about.

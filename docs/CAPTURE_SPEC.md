@@ -1788,3 +1788,7 @@ Switch `LetGo`. A field enemy (no FATE) that had a target, got at least 10 yalms
 #### 42 ChestPlaceEmpty
 
 Switch `EmptyChestPlaces`. South and North Horn, on the field map. When the player stayed 3 seconds within 30 yalms (flat) of one of the 68 chest places of the zone and no coffer was within 6 yalms of it: `chestPlace`, the place's number in `Core/Resources/occult-chest-places.csv` (numbers are never given to another place). Once per place and visit. A coffer seen on an approach silences that place until the player has been 45 yalms away. No player position, no path; the list is part of the build, without it nothing is recorded.
+
+#### 43 LibraNothing
+
+Switch `LibraNothing`. In the Horns, when the player's own Occult Libra (action 49094, seen in the action hook the plugin already has) hit an enemy that 3 seconds later is alive, in view and carries none of the statuses 5322 to 5325: `gameId` and `enemyKnowledgeLevel`. A weakness at any scan in between, a death or the enemy leaving view gives nothing. Other players' casts are not looked at. Once per visit for each type and level, at most 100 a visit. Which entity was hit stays in memory.
