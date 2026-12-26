@@ -151,6 +151,6 @@ public sealed class MettleBuffTests
         Assert.Equal(new[] { new[] { 2365, 0, 123 } }, ContextRules.MettleBuffs(own));
         Assert.Empty(ContextRules.MettleBuffs([]));
         Assert.True(ContextRules.IsAllowedStatusName("High Morale"));
-        Assert.Equal(89, ContextRules.CaptureRevision);
+        Assert.Equal(90, ContextRules.CaptureRevision);
     }
 }

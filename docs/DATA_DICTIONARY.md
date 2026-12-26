@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 89.**
+**Up to date with capture revision 90.**
 
 ## Rules for every kind
 
@@ -97,7 +97,7 @@ From 76 nothing is recorded in Delubrum Reginae (Savage) (937). No records from 
 
 **Model.** Enemy type and place: `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `isMutated` `isAdapted` `modelCharaId` `modelScale`
 
-**Enemy.** Enemy levels and state: `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `isMutated` `isAdapted` `modelCharaId` `modelScale` `enemyCombatLevel` `enemyElementalLevel` `enemyKnowledgeLevel` `elementId` `isInCombat` `fateId` `homePosition`
+**Enemy.** Enemy levels and state: `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `isMutated` `isAdapted` `modelCharaId` `modelScale` `enemyCombatLevel` `enemyElementalLevel` `enemyKnowledgeLevel` `elementId` `isInCombat` `fateId` `homePosition` `weakness`
 
 **FateFields.** FATE or engagement: `gameId` `x` `y` `z` `radius` `startedAt` `state` `progress`
 

@@ -35,6 +35,9 @@ public sealed class EnemyTrackingService(
     private readonly Dictionary<uint, string> names = new();
     private Guid visitId;
     private bool snapshotDisabled;
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+    private readonly WeaknessNotes weaknesses = new();
+#endif
 
     private readonly record struct VisibleDefeat(Guid Track, Observation Record);
 
@@ -73,6 +76,9 @@ public sealed class EnemyTrackingService(
         defeatLinked.Clear();
         visibleDefeats.Clear();
         poseCapture.Reset();
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+        weaknesses.Clear();
+#endif
     }
 
     /// <summary>
@@ -188,6 +194,10 @@ public sealed class EnemyTrackingService(
             var here = (current.Position.X, current.Position.Y, current.Position.Z);
             var hasLast = lastRecorded.TryGetValue(id, out var last);
             nextRecorded[id] = hasLast ? last : here;
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+            var weakness = ForayService.IsOccultCrescent(context.TerritoryId)
+                ? weaknesses.Note(current.Position.MobIngameId, current.ForayLevel ?? 0, current.Weakness) : null;
+#endif
             if (previous == null)
             {
                 var flags = poseCapture.SpawnFlags(id, current.Id);
@@ -201,6 +211,9 @@ public sealed class EnemyTrackingService(
                     PresentAtStart = flags?.PresentAtStart,
                     FirstSeenDistance = flags?.FirstSeenDistance
                 };
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+                appeared = appeared with { Weakness = weakness };
+#endif
                 record(appeared);
                 if (appeared.Respawn != null || appeared.SeenSpawning == true)
                     poseCapture.SpawnPointSeen(appeared);
@@ -210,9 +223,17 @@ public sealed class EnemyTrackingService(
                      previous.Position.IsAdapted != current.Position.IsAdapted ||
                      previous.Position.IsMutated != current.Position.IsMutated ||
                      previous.ModelCharaId != current.ModelCharaId || previous.ModelScale != current.ModelScale ||
-                     !hasLast || StreamRates.MovedEnough(here.X - last.X, here.Y - last.Y, here.Z - last.Z))
+                     !hasLast || StreamRates.MovedEnough(here.X - last.X, here.Y - last.Y, here.Z - last.Z)
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+                     || weakness != null
+#endif
+                    )
             {
-                record(ToObservation(current, context, ObservationKind.EnemySample));
+                var sample = ToObservation(current, context, ObservationKind.EnemySample);
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+                sample = sample with { Weakness = weakness };
+#endif
+                record(sample);
                 nextRecorded[id] = here;
             }
         }
@@ -589,6 +610,9 @@ public sealed class EnemyTrackingService(
         var inCombat = !dead && (enemy.TargetObject != null || enemy.CurrentHp < enemy.MaxHp);
         var adapted = dead && previous?.Position.IsAdapted == true;
         var mutated = dead && previous?.Position.IsMutated == true;
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+        byte weak = 0;
+#endif
         if (!dead)
         {
             var adaptation = adaptationIds.Value;
@@ -597,6 +621,9 @@ public sealed class EnemyTrackingService(
             {
                 adapted |= adaptation.Contains(status.StatusId);
                 mutated |= mutation.Contains(status.StatusId);
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+                weak |= WeaknessNotes.Bit(status.StatusId);
+#endif
             }
         }
 
@@ -639,7 +666,13 @@ public sealed class EnemyTrackingService(
                 ? null : homeRaw;
         return new TrackedEnemy(previous?.Id ?? Guid.NewGuid(), position, dead, enemy.Level, level, element,
             modelCharaId, modelScale, layoutId, fateId, home, previous?.FirstPosition ?? enemy.Position,
-            enemy.EntityId, enemy.NameId) { ReadTickUs = CaptureKey.TickUs() };
+            enemy.EntityId, enemy.NameId)
+        {
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+            Weakness = weak,
+#endif
+            ReadTickUs = CaptureKey.TickUs()
+        };
     }
 
     private static Observation ToObservation(TrackedEnemy enemy, Observation context, ObservationKind kind) =>
@@ -680,5 +713,9 @@ public sealed class EnemyTrackingService(
         public long? DiedAtMs { get; init; }
         public byte? DeathClaim { get; init; }
         public byte? DeathClaimType { get; init; }
+#if XIVFORAYS_DEV || XIVFORAYS_ROUTE
+        /// <summary>The weakness statuses the enemy carries at this read, as Core.WeaknessNotes.Bit.</summary>
+        public byte Weakness { get; init; }
+#endif
     }
 }

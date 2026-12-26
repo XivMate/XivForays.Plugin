@@ -19,7 +19,9 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 89;
+    public const int CaptureRevision = 90;
+    // 90: the maintainer's own builds only: in the Occult Crescent kinds 1 and 2 carry the weakness statuses on an enemy (weakness).
+    //     Other builds send what 89 sent.
     // 89: no record or field changes. In Eureka and the Occult Crescent a known place has no sign and no count.
     // 88: no record or field changes. Signs instead of sentences in the game and on the map, and in Eureka the live count leaves out a kill
     //     below the synced level or more than 7 above the own one, as the counter does.
