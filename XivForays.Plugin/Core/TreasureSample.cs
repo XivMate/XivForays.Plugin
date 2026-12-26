@@ -5,6 +5,18 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 
 internal readonly record struct TreasureSample(ulong ObjectId, uint BaseId, byte Kind, byte? Grade, Vector3 Position)
 {
+    public static (byte Kind, byte? Grade) ClassifyName(string name) => name.ToLowerInvariant() switch
+    {
+        "bronze coffer" or "bronze treasure coffer" => (1, 1),
+        "silver coffer" or "silver treasure coffer" => (1, 2),
+        "gold coffer" or "gold treasure coffer" => (1, 3),
+        "treasure coffer" => (1, null),
+        "happy bunny" => (2, null),
+        "persistent pot" or "pleading pot" => (3, null),
+        "chewed carrot" or "fortune carrot" => (4, null),
+        _ => (0, null)
+    };
+
     public bool IsFirstSight(TreasureSample previous) =>
         previous.ObjectId != ObjectId || previous.BaseId != BaseId;
 

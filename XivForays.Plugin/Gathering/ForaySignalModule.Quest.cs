@@ -134,11 +134,7 @@ internal sealed partial class ForaySignalModule
                            condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78];
             if (questCutscene.Observe(watching, now, watching ? CutsceneEventId(events) : null) is { } edge)
             {
-                observations.Record(QuestContext(player) with
-                {
-                    Kind = ObservationKind.Cutscene, EventId = edge.EventId,
-                    CutsceneState = edge.State, CutsceneDurationMs = edge.DurationMs
-                });
+                observations.Record(QuestRecords.Cutscene(QuestContext(player), edge));
             }
 
             if (Throttle.Due(now, ref lastQuestPoll, FieldworkRows.QuestPollMs) &&
@@ -148,11 +144,7 @@ internal sealed partial class ForaySignalModule
                 questState.Observe(steps, id => QuestManager.IsQuestComplete(id), (step, change) =>
                 {
                     context ??= observations.GetQuestContext(player.Position, QuestCapture.ActiveQuests(steps));
-                    observations.Record(context with
-                    {
-                        Kind = ObservationKind.QuestState, QuestId = step.Id,
-                        QuestSequence = step.Sequence, QuestChange = (byte)change, QuestVariables = step.VariableBytes()
-                    });
+                    observations.Record(QuestRecords.State(context, step, change));
                 });
             }
         }
@@ -173,11 +165,7 @@ internal sealed partial class ForaySignalModule
         var parameters = new int[message.ParameterCount];
         for (var i = 0; i < parameters.Length; i++)
             parameters[i] = message.TryGetIntParameter(i, out var value) ? value : 0;
-        observations.Record(QuestContext(player) with
-        {
-            Kind = ObservationKind.QuestState, QuestChange = (byte)QuestChange.Notice,
-            NoticeRow = message.LogMessageId, NoticeParams = parameters
-        });
+        observations.Record(QuestRecords.Notice(QuestContext(player), message.LogMessageId, parameters));
     }
 
 #if XIVFORAYS_DEV
@@ -200,15 +188,10 @@ internal sealed partial class ForaySignalModule
         if (target != null && IsPlayerTarget(target))
             names.Add(target.Name.TextValue);
         var prepared = QuestNote.Prepare(note, localName, names);
-        var record = QuestContext(player) with
-        {
-            Kind = ObservationKind.QuestNote, NoteText = prepared.Text, NoteHadTargetToken = prepared.HadTargetToken
-        };
+        var record = QuestRecords.Note(QuestContext(player), prepared);
         if (target != null)
         {
-            var questTarget = IsPlayerTarget(target)
-                ? new QuestTarget((byte)ObjectKind.Pc)
-                : QuestTarget.Create((byte)target.ObjectKind, false, target.GameObjectId, target.BaseId, target.Position);
+            var questTarget = ReadTarget(target);
             record = questTarget.Apply(record);
         }
         observations.Record(record);
@@ -313,17 +296,16 @@ internal sealed partial class ForaySignalModule
     private void RecordQuestInteraction(IPlayerCharacter player, IGameObject actor, QuestInteractionTrigger trigger,
         uint? eventId, short? scene, long now)
     {
-        var target = IsPlayerTarget(actor)
-            ? new QuestTarget((byte)ObjectKind.Pc)
-            : QuestTarget.Create((byte)actor.ObjectKind, false, actor.GameObjectId, actor.BaseId, actor.Position);
+        var target = ReadTarget(actor);
         // Position can move between events from different addons. Only the category or identity and the event dedupe.
         if (!questInteractions.Accept((target with { Position = null, BaseId = null }, eventId), now))
             return;
-        observations.Record(target.Apply(QuestContext(player) with
-        {
-            Kind = ObservationKind.NpcInteraction, InteractionTrigger = (byte)trigger, EventId = eventId, EventScene = scene
-        }));
+        observations.Record(QuestRecords.Interaction(QuestContext(player), target, trigger, eventId, scene));
     }
+
+    private static QuestTarget ReadTarget(IGameObject actor) => IsPlayerTarget(actor)
+        ? QuestTarget.Create((byte)ObjectKind.Pc, true, 0, 0, default)
+        : QuestTarget.Create((byte)actor.ObjectKind, false, actor.GameObjectId, actor.BaseId, actor.Position);
 
     private static bool IsPlayerTarget(IGameObject actor) => actor.ObjectKind == ObjectKind.Pc || actor is IPlayerCharacter;
 
@@ -460,23 +442,16 @@ internal sealed partial class ForaySignalModule
         speaker = speaker.Trim();
         var otherNames = objects.PlayerObjects.Where(actor => actor.ObjectKind == ObjectKind.Pc)
             .Select(actor => actor.Name.TextValue).ToArray();
-        if (string.Equals(speaker, localName, StringComparison.OrdinalIgnoreCase) ||
-            otherNames.Contains(speaker, StringComparer.OrdinalIgnoreCase) ||
-            gameLines.Get(Environment.TickCount64) is not { } known ||
-            speaker.Length != 0 && !QuestCapture.KnownSpeaker(speaker, known.Speakers))
+        if (QuestRecords.Speaker(speaker, localName, otherNames, () => gameLines.Get(Environment.TickCount64)) is not { } known)
             return;
 
         // The whole line is compared in memory only.
         if (!questDialogue.Accept((speaker, text, channel), Environment.TickCount64))
             return;
         var target = targets.Target;
-        observations.Record(QuestContext(player) with
-        {
-            Kind = ObservationKind.Dialogue, DialogueChannel = (byte)channel,
-            DialogueSpeaker = speaker.Length == 0 ? null : QuestCapture.CapDialogue(speaker),
-            DialogueText = known.Storable(text, localName),
-            ObjectId = target != null && !IsPlayerTarget(target) && IsInteractionObject(target) ? target.GameObjectId : null
-        });
+        observations.Record(QuestRecords.Dialogue(QuestContext(player), channel, speaker, text, localName, known,
+            target != null && IsPlayerTarget(target),
+            () => target != null && IsInteractionObject(target) ? target.GameObjectId : null));
     }
 
     private static bool HasPlayerLink(ReadOnlySpan<byte> text) =>

@@ -174,24 +174,13 @@ internal sealed class FateModule(
         rewardTracker.NoteEnd(end, level, inside, job?.Job, job?.Level, (byte)Math.Max(1, partyList.Length));
     }
 
-    private static Models.Fate NewLegacy(IFate fate, Observation context) => new()
-    {
-        FateId = fate.FateId,
-        Name = fate.Name.TextValue,
-        X = fate.Position.X,
-        Y = fate.Position.Y,
-        Z = fate.Position.Z,
-        Radius = fate.Radius,
-        StartedAt = fate.StartTimeEpoch,
-        InstanceId = context.VisitId,
-        TerritoryId = (int)context.TerritoryId,
-        MapId = (int)context.MapId,
-        LevelId = fate.Level
-    };
+    private static Models.Fate NewLegacy(IFate fate, Observation context) =>
+        LegacyFate.Create(new FateSnapshot(fate.FateId, (byte)fate.State, fate.Progress, fate.StartTimeEpoch,
+            fate.Position.X, fate.Position.Y, fate.Position.Z, fate.Radius), fate.Name.TextValue, fate.Level, context);
 
     private void QueueLegacy(Models.Fate fate, Observation context)
     {
-        fate.EndedAt = context.ObservedAtMs / 1000;
+        LegacyFate.End(fate, context);
         queue.Enqueue(fate);
     }
 

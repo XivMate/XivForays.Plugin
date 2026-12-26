@@ -1079,6 +1079,13 @@ check selected producers and player-target omissions. These tests cannot establi
 numeric values, verify native tagging or guarantee that a command note contains no names. The reviewed text
 exceptions are command notes and NPC dialogue that the game's files hold, plus game names and element strings on legacy routes.
 
+`NobodyElsesNameOrChatIsSentTests` runs the record builders of every kind, and of the two older routes, over a made-up
+world with another player's name, ids, job and a chat line, and searches what would be sent. The game reads themselves
+are not run. Waiting records stay in memory, so there is no upload file. A few values are sent exactly as handed in and
+are listed by name in the test: the FATE's name on the older route, numbers of fixed game messages and packets, and in
+developer builds the maintainer's own typed note. None is a place where the game hands over a player or a chat line.
+On 26 Dec 2026 the maintainer's own records held no number in the player id range in these number fields.
+
 ### What the game said (kind 37)
 
 From capture revision 56, in every recorded zone. One record per message, written before the original handler runs and never held

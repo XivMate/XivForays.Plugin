@@ -15,7 +15,7 @@ public sealed partial class EnemyTrackingService
         if (!ExtraRecording.LetGo || current.FateId != 0 || !IsFieldFoe(enemy))
             return;
         // Whether there is a target, nothing about who it is.
-        var hasTarget = enemy.TargetObjectId is not (0 or 0xE0000000);
+        var hasTarget = EnemyRecords.HasTarget(enemy.TargetObjectId);
         var position = new Vector3(current.Position.X, current.Position.Y, current.Position.Z);
         if (letGo.See(context, current.Id, current.Position.MobIngameId, current.LayoutId, position, current.Home,
                 enemy.CurrentHp > 0, hasTarget) is { } note)

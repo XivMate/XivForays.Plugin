@@ -128,7 +128,7 @@ internal sealed partial class ForaySignalModule
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
 #endif
-        Emit(context with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters });
+        Emit(SignalRecords.Notice(context, row, parameters));
         return true;
     }
 
@@ -157,11 +157,8 @@ internal sealed partial class ForaySignalModule
             return false;
         if (!IsOwnLine(message))
             return false;
-        var notice = observations.GetContext() with
-        {
-            Kind = ObservationKind.Notice, NoticeRow = row,
-            NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
-        };
+        var notice = SignalRecords.Notice(observations.GetContext(), row,
+            LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null));
         ledger.Guard(() => notice = PacketLootRecords.StampRepeatedPay(notice, tick, ledger));
         Emit(notice);
         return true;
@@ -170,7 +167,7 @@ internal sealed partial class ForaySignalModule
     /// <summary>Another player's line is not the recorder's reward.</summary>
     private bool IsOwnLine(global::Dalamud.Game.Chat.ILogMessage message) =>
         message.SourceEntity is not { IsPlayer: true } source ||
-        forayService.Own() is { } own && source.HomeWorldId == own.World && source.Name.ExtractText() == own.Name;
+        forayService.Own() is { } own && SignalRecords.Own(source.HomeWorldId, source.Name.ExtractText(), own.World, own.Name);
 
     private long levelExpAtMs = long.MinValue / 2;
 
@@ -184,11 +181,8 @@ internal sealed partial class ForaySignalModule
         if (!LogNotices.IsLevelExpRow(row) || !field && !occult || !IsOwnLine(message))
             return false;
         levelExpAtMs = Environment.TickCount64;
-        var notice = observations.GetContext() with
-        {
-            Kind = ObservationKind.Notice, NoticeRow = row,
-            NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
-        };
+        var notice = SignalRecords.Notice(observations.GetContext(), row,
+            LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null));
         PrepareExpScope();
         if (field)
         {
@@ -225,7 +219,7 @@ internal sealed partial class ForaySignalModule
 #if XIVFORAYS_DEV
         ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
 #endif
-        var notice = WithExpCap(context) with { Kind = ObservationKind.Notice, NoticeRow = row, NoticeParams = parameters };
+        var notice = SignalRecords.Notice(WithExpCap(context), row, parameters);
         ledger.Guard(() => notice = PacketLootRecords.StampJobExp(notice, tick, ledger));
         if (notice.PktSeq != null)
             linker.EventNotice(notice, Emit);
