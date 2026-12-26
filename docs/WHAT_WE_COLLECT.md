@@ -1,10 +1,10 @@
 # What the plugin collects
 
-XivMate Foray Data Gathering only records while **Crowdsource data** is ticked, in Eureka, Bozja,
+XivMate Foray Data Gathering only records while **Share what I see** is ticked, in Eureka, Bozja,
 Zadnor, Delubrum and Occult Crescent, plus the separate opt-in activities below.
 In Gangos it records your forgotten fragment appraisals and nothing else, while Bozja is ticked.
 In Delubrum Reginae (Savage) it records nothing.
-Under **Record in** you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
+In **Recording**, under **Record in**, you can untick Eureka, Bozja (incl. Zadnor, Delubrum) or Occult Crescent (all ticked by default); unticking an area stops new recording there and deletes its records that wait to be sent.
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.
 
@@ -16,6 +16,7 @@ A request already on its way cannot be recalled.
   Defeat records use levels, form and position captured in the death callback when available, with numeric
   state confidence and age; otherwise they use the tracker cache or the read at resolution.
 - **FATEs and critical engagements:** which one, where and its progress.
+  From capture revision 87 the end of a critical engagement in Bozja and Zadnor also says whether you took part, as in the Occult Crescent.
 - **Reward counts**: how many item, currency, mettle and experience rewards the game announced to you in this visit and how many were
   recorded, and the same for forgotten fragments and their appraisals, so that a loss shows. Numbers only.
 - **Enemy deaths** in enabled forays include those the game reports without a defeat notice,
@@ -35,13 +36,25 @@ A request already on its way cannot be recalled.
 - **Your position at defeat and pickup notices** is recorded with your party size including you
   and how many other members the game shows within 30 yalms of you. People outside view count only
   toward the total. The plugin sends no party member positions.
-- **Damage outside the Southern Front and Zadnor** includes damage from you and your pets, your party and their pets,
+- **Damage on a defeated enemy** includes damage from you and your pets, your party and their pets,
   anyone else, and sources the plugin could not identify. Alliance members outside your party count as anyone
   else. The record can include the enemy's maximum HP, how much of its HP the recorded damage covers, whether
   an outsider acted on it (any action, including ones that do no damage, such as a taunt), whether an outsider hit
   or defeated it, who touched it first (you, your party or someone else, as a number), how many outsider actions
   there were, and a numeric capture-status code. Numbers only, never who dealt the damage.
-  Damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
+  In the Southern Front and Zadnor these numbers are on a defeat only when the game's own death message for that very enemy was
+  found, and on the enemy death record when you or your party damaged the enemy. In doubt they are left out.
+- **The fight on every enemy death near you:** how much damage you, your party, your alliance, other players and NPCs did to it, as amounts and as parts of
+  its health, including damage over time and attacks that came back to it (such as Reflect). Also its health when we first saw it hurt, how much it healed,
+  how much nobody could be named for, how many different players outside your party damaged it, and whether your party list could be read. Numbers only:
+  no names, no ids, never who.
+- **The single hits of that fight:** for each hit the time since the first one, the amount, the side (you, party, alliance, other player, NPC, unknown),
+  whether it was an attack, over time, reflected or by a pet, and a number that tells the attackers of this one enemy apart (1, 2, 3 in the order they
+  came). The numbers start again with every enemy, so nobody can be followed from one to the next. 600 hits per enemy at most. Healing of the enemy is listed the same way,
+  60 heals at most. When the enemy gave up in between and was whole again, the time of that too.
+- **Your own position at each enemy death near you.**
+- **The time between a kill and its reward**, in milliseconds, on your pickups.
+- **More on the damage of a defeat:** its damage-over-time ticks are not counted. Late visibility and missing capture are marked; missing totals stay empty.
   Kill and EXP records also carry a yes or no for whether the kill fell while your level was synced or soon after a level sync prompt. A defeat notice can still establish an outsider hit when damage totals are missing. Changed maximum HP clears
   first-hit confidence. Repeated action/target pairs are filtered within a bounded memory window. Missing casters
   remain unidentified; pet ownership is followed for at most eight links, including owners in your party who
@@ -68,6 +81,8 @@ A request already on its way cannot be recalled.
 - **Your own drops, EXP chains and kills** come from the game's numbered notices.
   A reward notice of yours that the plugin does not know yet is kept as its number and its values, without text. From
   capture revision 56 this includes lines about mettle you lose, ranks, levels and experience.
+  From capture revision 87 the experience for your job's level names the engagement, duel or encounter that paid it. When your
+  job is at the highest level there is none, and the record says that instead.
   From capture revision 31, the plugin reads pickup numbers in Occult Crescent and Delubrum
   Reginae as well as Eureka and the Bozja fields. These numbers work in every client language.
   A local loot line can fill in a missing pickup. The plugin uses the item link and reads the
@@ -114,7 +129,7 @@ A request already on its way cannot be recalled.
   list, an unidentified enemy or a kill outside your party cannot establish party credit.
   Each death can supply one pickup. An intervening unused death blocks earlier kills. Pickups without an
   enemy link omit `linkKind`. A linked pickup includes the rule version and whether the drop table lists the item for that
-  enemy or lacks a matching entry. A missing cluster entry leaves the link intact. A reward can carry
+  enemy, lists something else or lacks a matching entry. A missing cluster entry leaves the link intact. A reward can carry
   the engagement number when a single battle ends
   within one second of both the award and the item notice and the battle's own lockbox, coin or mettle came with it. Competing sources stay unknown.
   Each numbered pickup counts once, even for repeated stacks of the same size. When repeated
@@ -136,8 +151,8 @@ A request already on its way cannot be recalled.
   enemy type and killer category. This works even without a pickup. If your own notice still
   leaves the enemy unclear, your next pickup can identify
   the exact death by packet order and enemy type, even when you shared the damage.
-  The death must credit you and the award must be yours. The notice leaves out damage, who
-  acted first and which engagement was active.
+  The death must credit you and the award must be yours. The notice leaves out which
+  engagement was active.
 - **Party numbers on defeats and pickups in these two areas** include your party size (1 solo, 2 in a duo)
   and whether the killer in the death packet appears on your party list (1 yes, 0 no).
   When a damage-over-time effect kills, the packet's main killer field is empty. We then record the side in its
@@ -151,7 +166,8 @@ A request already on its way cannot be recalled.
   how many enemy deaths your game was told about, so that a lost record is noticed.
 - **Your party as one number** (with your pickups, kills and enemy deaths): In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 - **Quest item drop rates in the Bozjan Southern Front and Zadnor:** with Bozja recording on, your pickups
-  and defeat notices for you or your party include only the IDs of your open Resistance weapon quests.
+  and defeat notices for you or your party include only the IDs of your open Resistance weapon quests
+  and, from capture revision 87, of the holster quest (Let Me Holster That for You).
   These notices omit quest steps. The plugin uses the game's Quest sheet,
   taking the weapon progression groups (`SortKey` 50 to 59, 150 to 159, 250 to 259 and 350 to 359) in the
   Resistance Weapons genre (`JournalGenre` 91). This leaves out the field story and weekly quests. If the plugin
@@ -269,6 +285,8 @@ A request already on its way cannot be recalled.
   `defeatSilent`. Each is 1 when the warning is on after three seconds of silence or 0 when a
   notice has arrived. Unknown values are left out. No chat text, names or filter settings are sent.
   A missed notice can have other causes. Check Log Filters in Character Configuration.
+- **Every 30 seconds also:** the number of your party (the same daily number as on defeats, made without names), its size, the difference between your clock and
+  the server's, and how many records the plugin had to throw away since it was started.
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, the magia board,
   the chain timer, whether you are dead or mounted, and a short list of foray buffs (sprint, sneak, logos/lost/phantom
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
@@ -368,10 +386,11 @@ wait are only in the game's memory.
 
 ## Collector overlay (optional; on in the game and on the map unless you switch it off)
 
-The collector overlay in General downloads public coverage. It sends no recording data of its own.
+The signs (General) download public coverage. They send no recording data of their own.
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
-  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com every three minutes.
+  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then every three minutes.
+  The file also carries each enemy's level as a player knows it, and which actors get no mark. This changes nothing in what is recorded.
   A field without a coverage file yet shows only what your own plugin sees. In development builds a valid local file skips the download.
   The request includes the plugin version and can include the previous file's tag or date to check for updates.
   The site sees the zone requested and your network address. The request contains no key, cookies,
@@ -412,7 +431,7 @@ If two copies of this plugin are loaded in the same game, only one of them recor
 
 ## Turning it off
 
-Untick **Crowdsource data** in `/xivforays config`. New collection and sending stop at once, and all unsent
+Untick **Share what I see** in `/xivforays config`. New collection and sending stop at once, and all unsent
 records are deleted. Ticking it again does not bring them back.
 This cannot recall a request that has already started or erase records the server has received.
 
@@ -447,3 +466,31 @@ and quantity checks. Award packets also support the item links above. Inventory 
 upload queue, release inventory hook or release diagnostic file.
 The existing chain, EXP and loot assignment fields keep their previous meaning. See [capture specification](CAPTURE_SPEC.md)
 for field codes, fallback behavior and validation limits.
+
+## Extra records (from capture revision 91)
+
+Each of these can be left out on its own, and its paragraph goes with it. None of them holds a name, a number or a place of another player, and none holds anything from chat.
+
+### Skills enemies cast
+
+When an enemy near you casts a skill, the plugin notes the enemy type, the skill and how long the cast takes, once per visit for each. It never notes who the skill is aimed at or what it does to anyone.
+
+### Effects enemies put on themselves
+
+When an enemy near you has an effect it put on itself, the plugin notes the enemy type and the effect, once per visit for each. Effects that players put on enemies, or whose origin is not known, are left out completely.
+
+### Where an enemy gives up
+
+When an enemy stops chasing, the plugin notes the enemy type, where it gave up, how far that is from its own place and how long the chase took. It never notes who it was chasing or why it stopped.
+
+### Empty chest places
+
+When you pass a known chest place in South or North Horn and no chest is there, the plugin notes the number of that place, once per visit. It records no route and does not send your position any more often than it already does.
+
+### Libra without a result
+
+When you cast Occult Libra on an enemy and no weakness appears, the plugin notes the enemy type and its level, once per visit, so nobody keeps being asked to try it. Casts by other players are not looked at.
+
+### Stars respawning
+
+Stars in Bozja and Zadnor take a little over 30 minutes to return. The plugin waits 35 minutes for them instead of 30, so the return is noted. It records nothing new.

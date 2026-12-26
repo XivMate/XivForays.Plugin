@@ -55,13 +55,13 @@ public partial class PayloadPrivacyTests
             ObservationKind.FateStarted or ObservationKind.FateUpdated or ObservationKind.FateDisappeared => FateFields,
             ObservationKind.FateEnded => FateFields + "outcome outcomeInferred durationSeconds",
             ObservationKind.Loot => Recorder + Notice + Link + Packet + "gameId objectId quantity activeRelicQuests[] lootKillChainNumber lootChainTierCrossed " +
-                "fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof cofferCandidates[] dropAnswer challengeLogEntry fightPlaceId fightEndAgeMs bundleStartSeq frontSeq frontCategory frontAgeUs purseFull[]",
+                "pktGapMs fateRewardId fateRewardCandidateId lootSource encounterId encounterNumber encounterGapUs mettleGain expAtCap mettleBuffs[][] linkRule linkTable linkKind killerInParty killerFromNotice cofferProof cofferCandidates[] dropAnswer challengeLogEntry fightPlaceId fightEndAgeMs bundleStartSeq frontSeq frontCategory frontAgeUs purseFull[]",
             ObservationKind.Chain => Notice + Link + Packet + "chainEvent chainEndCause chainSecondsLeft gameId",
             ObservationKind.Treasure => "gameId objectId treasureKind treasureGrade x y z",
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
             ObservationKind.SelfDefeat => Recorder + Enemy + Notice + Burst + Packet + "stateConfidence stateAgeMs form enemyMatch enemyCandidates defeatBy " +
                 "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty",
-            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs",
+            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs partyKey partyTotal serverOffsetMs recordsLost[]",
             ObservationKind.EnemySpawnPose => Model + "fateId " + Under("pose", Pose),
             ObservationKind.EnemyFormChange => Model + "beforeTrackId " +
                 Under("formChange", "poseVersion captureRevision changed beforeAgeMs changeMs drawHeightDelta drawOffsetDelta afterSettled") +
@@ -82,7 +82,7 @@ public partial class PayloadPrivacyTests
                 "noticeParams[] gainType gainSource gainFateRank gainFateGapMs gainAmount gainAtLeast gainKillGapMs gainYieldBefore gainBarBefore " +
                 "gainYieldAfter gainBarAfter gainElementalLevelBefore gainEffectiveLevelBefore gainSyncedBefore gainExperienceBefore " +
                 "gainExperienceNeededBefore gainElementalLevelAfter gainEffectiveLevelAfter gainSyncedAfter gainExperienceAfter gainExperienceNeededAfter",
-            ObservationKind.Notice => "noticeRow noticeParams[] mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs pktSeq pktTickUs bundleStartSeq frontSeq frontCategory frontAgeUs",
+            ObservationKind.Notice => "noticeRow noticeParams[] encounterId expAtCap mettleGain mettleBuffs[][] lootSource fightPlaceId fightEndAgeMs pktSeq pktTickUs bundleStartSeq frontSeq frontCategory frontAgeUs",
             ObservationKind.FateReward => FateFields + "activeRelicQuests[] outcome outcomeInferred durationSeconds fateLevel playerClassJobId playerJobLevel groupSize " +
                 "rewardRank rewardMedalRaw rewardWindowSeen rewardEndSeen insideFateRadius windowAfterEndMs rewardExperience rewardElementalExperience mettleBuffs[][] " +
                 "rewardExperienceFlags rewardCurrency rewardItems[][] rewardExtraItems[][] receivedItems[][] notReceived[][] currencyPaid[][] " +
@@ -103,9 +103,17 @@ public partial class PayloadPrivacyTests
             ObservationKind.Dialogue => "objectId dialogueSpeaker dialogueText dialogueChannel",
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
             ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
-            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId",
+            ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId " +
+                "dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy " +
+                "fightDamage[] fightShares[] fightBack[] fightTicks[] fightMaxHp fightHpFirst fightHealed fightMissing fightOthers fightSeen fightRoster " +
+                "fightHits[] fightHitsCut fightHeals[] fightHealsCut fightEndMs fightAgainMs playerX playerY playerZ",
             ObservationKind.GameFact => "fact factValues[] objectId unreadControls[][] unreadLines[][] unreadForMs payFront[] payouts[][] payBehind[] serverOffsetMs",
             ObservationKind.Appraisal => "fragmentId appraisalResultId quantity appraisalDiscarded fragmentsLeft appraisalNumber",
+            ObservationKind.EnemyCast => "gameId actionId actionType castMs",
+            ObservationKind.EnemyEffect => "gameId statusId",
+            ObservationKind.EnemyLetGo => "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs",
+            ObservationKind.ChestPlaceEmpty => "chestPlace",
+            ObservationKind.LibraNothing => "gameId enemyKnowledgeLevel",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 

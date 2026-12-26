@@ -39,7 +39,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
     private readonly PoseDedupe dedupe = new();
     private readonly LayoutPoseRegistry layoutPoses = new();
     private readonly AggroCorrelator aggro = new();
-    private readonly RespawnMatcher respawns = new();
+    private readonly RespawnMatcher respawns = new(ExtraRecording.StarsComingBack);
     private readonly PlayerHistory playerHistory = new();
     private readonly Queue<string> recent = new();
     private readonly int[] countsByKind = new int[20];
@@ -336,7 +336,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
         }
 
         track.Spawn.SettledPosition ??= track.Position;
-        Emit(Enemy(context, track, ObservationKind.EnemySpawnPose) with { Pose = pose with { Retake = retake, PoseIndex = index }, FateId = pose.FateId }, record);
+        Emit(EnemyRecords.Spawn(Enemy(context, track), pose, retake, index), record);
         if (CapturePass && take == PoseTake.First && track.Idle == null && !track.IdleDone && track.Npc != null)
         {
             track.Idle = new IdleTrackBuilder(nowMs, track.Position, track.Heading, pose.BaseTimeline, pose.BaseOverride);
@@ -375,7 +375,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
             DrawOffsetDelta = offsetDelta,
             AfterSettled = track.Calm && track.Settle.IsStill(nowMs)
         };
-        Emit(Enemy(context, track, ObservationKind.EnemyFormChange) with { FormChange = change, BeforeTrackId = beforeTrack }, record);
+        Emit(EnemyRecords.Change(Enemy(context, track), change, beforeTrack), record);
     }
 
     private void FinishIdle(PoseTrack track, Observation context, byte reason, Action<Observation> record)
@@ -385,18 +385,8 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
         track.IdleDone = true;
         if (idle == null)
             return;
-        var start = track.IdleStartPosition;
-        Emit(context with
-        {
-            Kind = ObservationKind.EnemyIdleTrack,
-            GameId = track.Key.BnpcId,
-            EnemyTrackId = track.TrackId,
-            LayoutId = track.LayoutId == 0 ? null : track.LayoutId,
-            X = start.X,
-            Y = start.Y,
-            Z = start.Z,
-            Idle = idle.Finish(reason)
-        }, record);
+        Emit(EnemyRecords.Idle(context, track.Key.BnpcId, track.TrackId, track.LayoutId,
+            track.IdleStartPosition, idle.Finish(reason)), record);
     }
 
     private unsafe void AddAggroEdge(PoseTrack track, IBattleNpc enemy, NativeCharacter* native, Observation context,
@@ -450,18 +440,12 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
                 Stealth = stealth
             }
         };
-        var observation = Enemy(context, track, ObservationKind.EnemyAggro) with
-        {
-            Aggro = data,
-            FateId = fate == 0 ? null : fate,
-            IsInCombat = true
-        };
+        var observation = EnemyRecords.Aggro(Enemy(context, track), data, fate);
         aggro.Add(nowMs, track.Key.BnpcId, track.TrackId, track.Position, (byte)target, observation);
     }
 
-    private Observation Enemy(Observation context, PoseTrack track, ObservationKind kind) => context with
+    private Observation Enemy(Observation context, PoseTrack track) => context with
     {
-        Kind = kind,
         GameId = track.Key.BnpcId,
         EnemyTrackId = track.TrackId,
         LayoutId = track.LayoutId == 0 ? null : track.LayoutId,
@@ -735,7 +719,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
             if (status.StatusId == 0)
                 continue;
             var timeLeft = float.IsFinite(status.RemainingTime) ? (int)MathF.Round(status.RemainingTime * 10) : 0;
-            list.Add([(int)status.StatusId, status.Param, timeLeft, (byte)CategoryOfEntity(status.SourceId)]);
+            list.Add(EnemyRecords.Status(status.StatusId, status.Param, timeLeft, CategoryOfEntity(status.SourceId)));
             if (list.Count >= 30)
                 break;
         }

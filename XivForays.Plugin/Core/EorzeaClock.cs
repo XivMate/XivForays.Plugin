@@ -25,6 +25,10 @@ internal static class EorzeaClock
     private static readonly (string Weather, int Rate)[] Hydatos =
         [("Fair", 12), ("Showers", 22), ("Gloom", 22), ("Thunderstorms", 22), ("Snow", 22)];
 
+    // South Horn and North Horn share one table (WeatherRate 168). Only their weather conditions read it: no timer uses it.
+    private static readonly (string Weather, int Rate)[] Horns =
+        [("Clear Skies", 10), ("Fair Skies", 45), ("Clouds", 15), ("Rain", 10), ("Atmospheric Phantasms", 15), ("Illusory Disturbances", 5)];
+
     /// <summary>The weather table of a Eureka field zone, or null elsewhere.</summary>
     public static (string Weather, int Rate)[]? Rates(uint territory) => territory switch
     {
@@ -40,6 +44,13 @@ internal static class EorzeaClock
     /// <summary>Night is ET 18:00 to 06:00 (the exporter's boundary).</summary>
     public static bool IsNight(long unixMs) => EtHour(unixMs) is < 6 or >= 18;
 
+    /// <summary>Night for a zone's night enemies: 22:00 to 4:00 in South Horn and North Horn, 18:00 to 6:00 everywhere else.</summary>
+    public static bool IsNight(uint territory, long unixMs) =>
+        ForayZones.IsOccultCrescent(territory) ? InHours(EtHour(unixMs), 22, 4) : IsNight(unixMs);
+
+    /// <summary>From one full hour up to another, also over midnight.</summary>
+    public static bool InHours(int hour, int from, int to) => from < to ? hour >= from && hour < to : hour >= from || hour < to;
+
     /// <summary>The standard weather hash (0 to 99) of the 8 ET hour period holding this time.</summary>
     public static int WeatherTarget(long unixMs)
     {
@@ -51,10 +62,10 @@ internal static class EorzeaClock
         return (int)(((step1 >> 8) ^ step1) % 100);
     }
 
-    /// <summary>The forecast weather ("Fair", "Snow" ...) of a Eureka zone at a time, or null outside Eureka.</summary>
+    /// <summary>The forecast weather ("Fair", "Snow" ...) of a Eureka zone or a Horn at a time, or null elsewhere.</summary>
     public static string? WeatherAt(uint territory, long unixMs)
     {
-        if (Rates(territory) is not { } rates)
+        if ((ForayZones.IsOccultCrescent(territory) ? Horns : Rates(territory)) is not { } rates)
             return null;
         var target = WeatherTarget(unixMs);
         var cumulative = 0;
@@ -154,6 +165,8 @@ internal readonly record struct SpawnCondition(bool AnyTime, bool? Night, string
             anyTime = false;
             if (part is "night" or "day")
                 night = part == "night";
+            else if (ConditionCheck.TryNightHours(part, out _, out _))
+                night = true;
             else if (part.StartsWith("weather ", StringComparison.Ordinal))
                 weathers = part["weather ".Length..].Replace(',', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             else if (part.StartsWith("during its FATE (", StringComparison.Ordinal))

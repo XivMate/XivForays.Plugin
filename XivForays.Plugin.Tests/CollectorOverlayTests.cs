@@ -387,6 +387,19 @@ public class CollectorOverlayTests
     }
 
     [Fact]
+    public void ASpawnTheServerCannotUseLeavesThePlaceOpen()
+    {
+        var session = new CollectorSession();
+        session.SetSnapshot(Snapshot(Point("spot", 8000, 0, 100, 200)));
+        session.BeginScan(0, Vector3.Zero);
+        var confirmation = session.Evidence(Appeared(Guid.NewGuid(), layout: 0, seenSpawning: true));
+        Assert.Equal("spot", confirmation!.Key);
+        Assert.True(confirmation.NoLayout);
+        Assert.Equal(CoverageStatus.ToConfirm, session.StatusOf(session.Snapshot!.ByKey["spot"], out var local));
+        Assert.Same(confirmation, local); // the flash still says it was watched
+    }
+
+    [Fact]
     public void ACleanSpawnFarFromAnyRowIsAProvisionalPoint()
     {
         var session = new CollectorSession();
@@ -548,6 +561,60 @@ public class CollectorOverlayTests
     public void ReadsConditionText(string condition, string? weather, bool? night, byte expected) =>
         Assert.Equal((ConditionState)expected, ConditionCheck.Evaluate(condition, weather, night, new HashSet<uint> { 1346 }));
 
+    // The Horns' files name the hours; every hour of the day, so both borders are checked.
+    [Fact]
+    public void TheHornsNightIsTenToFour()
+    {
+        for (var hour = 0; hour < 24; hour++)
+        {
+            var expected = hour is >= 22 or < 4 ? ConditionState.Available : ConditionState.Unavailable;
+            Assert.Equal(expected, ConditionCheck.Evaluate("night 22:00 to 4:00", null, null, null, hour));
+            Assert.Equal(expected, ConditionCheck.Evaluate("night 22:00 to 4:00 + weather Rain", "Rain", null, null, hour));
+            Assert.Equal(ConditionState.Unavailable, ConditionCheck.Evaluate("night 22:00 to 4:00 + weather Rain", "Clouds", null, null, hour));
+            // The plain word follows the zone, to the last millisecond of the hour.
+            foreach (var ms in new[] { hour * EorzeaClock.EtHourMs, (hour + 1) * EorzeaClock.EtHourMs - 1 })
+            {
+                Assert.Equal(hour is >= 22 or < 4, EorzeaClock.IsNight(ForayZones.SouthHorn, ms));
+                Assert.Equal(hour is >= 22 or < 4, EorzeaClock.IsNight(ForayZones.NorthHorn, ms));
+                foreach (var zone in new uint[] { ForayZones.EurekaPagos, ForayZones.BozjanSouthernFront, ForayZones.Zadnor })
+                    Assert.Equal(hour is >= 18 or < 6, EorzeaClock.IsNight(zone, ms));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("night 22:00 to 4:00")] // the hour is not known
+    [InlineData("night 22:30 to 4:00")]
+    [InlineData("night 24:00 to 4:00")]
+    [InlineData("night 4:00 to 4:00")]
+    [InlineData("night -2:00 to 4:00")]
+    [InlineData("night 22:00")]
+    public void ANightThatIsNotUnderstoodStaysUnknown(string condition) =>
+        Assert.Equal(ConditionState.Unknown,
+            ConditionCheck.Evaluate(condition, "Rain", false, null, condition == "night 22:00 to 4:00" ? null : 12));
+
+    [Theory]
+    [InlineData(21, false)]
+    [InlineData(22, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void ANightPlaceInTheHornsIsHiddenOrFaintByItsOwnHours(int hour, bool up)
+    {
+        var session = new CollectorSession { Territory = ForayZones.NorthHorn };
+        session.SetSnapshot(new CoverageSnapshot(ForayZones.NorthHorn, "",
+        [
+            new CoveragePoint { Key = "night", Status = CoverageStatus.ToConfirm, Condition = "night 22:00 to 4:00", X = 1 },
+            new CoveragePoint { Key = "unknown", Status = CoverageStatus.ToConfirm, Condition = "unknown", X = 2 }
+        ]));
+        var conditions = new SpawnConditions();
+        conditions.Refresh("Clouds", EorzeaClock.IsNight(ForayZones.NorthHorn, hour * EorzeaClock.EtHourMs), [], hour);
+        var points = new MapPoint[4];
+        MapPoint[] Draw(bool onlyNow) => points[..MapPoint.Prepare(true, session, new MapFilter(false, true, true, true, onlyNow, false),
+            null, Vector3.Zero, new(), conditions, points)];
+        Assert.Equal(up ? ["night", "unknown"] : ["unknown"], Draw(true).Select(p => p.Point!.Key));
+        Assert.Equal([!up, false], Draw(false).Select(p => p.Greyed)); // all shown, the unknown one never faint
+    }
+
     [Fact]
     public void MissingFateDataNeverMeansInactive() =>
         Assert.Equal(ConditionState.Unknown, ConditionCheck.Evaluate("during its FATE (1346)", null, null, null));
@@ -558,9 +625,6 @@ public class CollectorOverlayTests
         Assert.True(ConditionCheck.IsNight(0)); // ET 00:00
         Assert.False(ConditionCheck.IsNight(6 * 175_000L));
         Assert.True(ConditionCheck.IsNight(18 * 175_000L));
-        Assert.Equal("Needs Gales", ConditionCheck.Reason("weather Gales"));
-        Assert.Equal("Night only", ConditionCheck.Reason("weather Gales + night"));
-        Assert.Equal("FATE inactive", ConditionCheck.Reason("during its FATE (1329) + weather Gales"));
     }
 
     // ---- supported zones ----
@@ -603,7 +667,8 @@ public class CollectorOverlayTests
         Assert.True(features.DrawsWorld && features.Map && features.LocalConfirm);
         Assert.False(features.DrawWindow);
         Assert.True(features.Respawn && features.EnemyMarkers && features.EmptyPoints);
-        Assert.False(features.PackWatch || features.PackRings || features.Rings || features.ShowConfirmed || features.HideInCombat);
+        Assert.True(features.PackWatch);
+        Assert.False(features.PackRings || features.Rings || features.HideInCombat);
         Assert.Equal(100f, features.DisplayYalms);
         Assert.Equal(1f, features.MarkerScale);
         Assert.Equal(0.9f, features.Opacity);
@@ -635,7 +700,7 @@ public class CollectorOverlayTests
         Assert.False(config.OverlayHidden);
         var f = config.OverlayFeatures;
         Assert.True(f.DrawsWorld && f.Map && f.DrawWindow);
-        Assert.True(f.ShowConfirmed && f.PackRings && f.Pointer && f.Respawn && f.EmptyPoints);
+        Assert.True(config.OverlayShowConfirmed && f.PackRings && f.Pointer && f.Respawn && f.EmptyPoints);
         Assert.True(f.MapFilter.PendingOnly);
         Assert.False(f.MapFilter.Shows(CoverageStatus.Confirmed, ConditionState.Available, false, false));
         Assert.True(f.HideInCombat && f.MapFilter.ShowsStatus(CoverageStatus.Confirmed));
@@ -956,7 +1021,7 @@ public class CoverageFeedTests
         Assert.All(fetcher.Requests, request => Assert.Equal("1", request.ETag));
         Assert.Same(cached, feed.SnapshotForOverlay(16_001));
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(16_001)));
-        const long due = 16_001 + CoverageFeed.PollMs + CoverageFeed.PollJitterMs;
+        const long due = 16_001 + CoverageFeed.HornKeepMs;
         Assert.Same(cached, feed.SnapshotForOverlay(due));
         Assert.Null(feed.SnapshotForOverlay(due + 1));
     }
@@ -1155,8 +1220,8 @@ public class CoverageFeedTests
         Assert.Null(fetcher.Requests[0].ETag);
         Assert.True(store.Files.ContainsKey("anemos"));
 
-        // Not again before the 3 minute poll.
-        feed.Tick(60_000, Anemos);
+        // Not again before the first early check.
+        feed.Tick(44_999, Anemos);
         Assert.Single(fetcher.Requests);
 
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(304, null, "\"v1\"", null)));
@@ -1277,7 +1342,7 @@ public class CoverageFeedTests
         Assert.Null(feed.Snapshot);
         Assert.True(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(2)));
         Assert.Empty(feed.LastError);
-        feed.Tick(CoverageFeed.PollMs - 1, zone);
+        feed.Tick(CoverageFeed.EarlyMs[0] - 1, zone);
         Assert.Equal(1, feed.RequestsStarted);
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(200, Body(zone), null, null)));
         const long nextPoll = CoverageFeed.PollMs + CoverageFeed.PollJitterMs + 1;
@@ -1287,10 +1352,11 @@ public class CoverageFeedTests
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(nextPoll + 1)));
         Assert.True(store.Files.ContainsKey(slug));
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(404, null, null, null)));
-        Run(feed, 400_000, zone);
+        const long late = nextPoll + CoverageFeed.HornKeepMs + 10;
+        Run(feed, late, zone);
         Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
         Assert.Single(feed.Snapshot.Points);
-        Assert.Equal(ForayZones.IsOccultCrescent(zone), LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(400_001)));
+        Assert.Equal(ForayZones.IsOccultCrescent(zone), LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(late + 1)));
         Assert.Empty(feed.LastError);
     }
 
@@ -1315,6 +1381,122 @@ public class CoverageFeedTests
         var fetcher = new FakeFetcher();
         _ = new CoverageFeed(fetcher, null);
         Assert.Empty(fetcher.Requests);
+    }
+
+    /// <summary>The clock at which each request goes out, on the overlay's 500 ms tick. Zones: territory from that time on.</summary>
+    private static List<long> RequestTimes(CoverageFeed feed, long untilMs, params (long From, uint Territory)[] zones)
+    {
+        var times = new List<long>();
+        for (long t = 0; t <= untilMs; t += 500)
+        {
+            var before = feed.RequestsStarted;
+            feed.Tick(t, zones.Last(z => z.From <= t).Territory);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (feed.RequestsStarted > before)
+                times.Add(t);
+        }
+
+        return times;
+    }
+
+    private static void Answer(FakeFetcher fetcher, int count, Func<CoverageResponse> answer)
+    {
+        for (var i = 0; i < count; i++)
+            fetcher.Answers.Enqueue(() => Task.FromResult(answer()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AZoneIsCheckedAtOnceThenAt45And90SecondsThenEveryThreeMinutes(bool withStore)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, withStore ? new MemoryStore() : null);
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos), "\"v1\"", null));
+        Answer(fetcher, 20, () => new CoverageResponse(304, null, "\"v1\"", null));
+        var times = RequestTimes(feed, 700_000, (0, Anemos));
+
+        // With the kept file one tick goes to looking into it.
+        Assert.Equal(withStore ? 500 : 0, times[0]);
+        Assert.Equal([45_000, 90_000], times.Skip(1).Take(2));
+        Assert.True(times.Count >= 5);
+        for (var i = 3; i < times.Count; i++)
+            Assert.InRange(times[i] - times[i - 1], CoverageFeed.PollMs, CoverageFeed.PollMs + CoverageFeed.PollJitterMs + 1000);
+        // Every check after the first can be answered with "not modified".
+        Assert.Null(fetcher.Requests[0].ETag);
+        Assert.All(fetcher.Requests.Skip(1), request => Assert.Equal("\"v1\"", request.ETag));
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+    }
+
+    [Fact]
+    public void EveryZoneChangeStartsTheEarlyChecksAgain()
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos), "\"a\"", null));
+        Answer(fetcher, 2, () => new CoverageResponse(200, Body(Pagos), "\"p\"", null));
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Pagos), "\"p\"", null));
+        Answer(fetcher, 3, () => new CoverageResponse(304, null, "\"a\"", null));
+        // Leaves after 20 seconds, stays 100 seconds in Pagos, comes back.
+        var times = RequestTimes(feed, 215_000, (0, Anemos), (20_000, Pagos), (120_000, Anemos));
+        Assert.Equal([500, 20_500, 65_000, 110_000, 120_500, 165_000, 210_000], times);
+        Assert.Equal("\"a\"", fetcher.Requests[4].ETag); // Back in Anemos: the kept file is asked for by its tag.
+        Assert.Equal(Anemos, feed.Snapshot!.Territory);
+    }
+
+    [Fact]
+    public void ANewFileOfAQuietZoneIsThereAfter45Seconds()
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos, "old"), "\"v1\"", null));
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(Anemos, "new"), "\"v2\"", null));
+        RequestTimes(feed, 45_500, (0, Anemos));
+        Assert.True(feed.Snapshot!.ByKey.ContainsKey("new"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheDotsOfAHornNeverBlinkWhileTheChecksWork(bool everySecondFails)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(ForayZones.NorthHorn, "1"), "\"v1\"", null));
+        for (var i = 0; i < 400; i++)
+            Answer(fetcher, 1, everySecondFails && i % 2 == 0 ? () => new CoverageResponse(503, null, null, null)
+                : () => new CoverageResponse(304, null, "\"v1\"", null));
+        for (long t = 0; t <= 8 * 3_600_000; t += 500) // A long evening: the wait differs each time.
+        {
+            feed.Tick(t, ForayZones.NorthHorn);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (t >= 1000)
+                Assert.True(feed.SnapshotForOverlay(t) != null, $"gone at {t}");
+        }
+    }
+
+    [Theory]
+    [InlineData(Anemos)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void FailedEarlyChecksKeepTheDots(uint zone)
+    {
+        var fetcher = new FakeFetcher();
+        var feed = new CoverageFeed(fetcher, new MemoryStore());
+        Answer(fetcher, 1, () => new CoverageResponse(200, Body(zone, "1"), "\"v1\"", null));
+        for (long t = 0; t <= 180_000; t += 500) // From 45 seconds on every check fails.
+        {
+            feed.Tick(t, zone);
+            Assert.True(!feed.Busy || feed.WaitForCompletion(5000));
+            if (t >= 1000)
+                Assert.True(feed.SnapshotForOverlay(t)?.ByKey.ContainsKey("1"), $"gone at {t}");
+        }
+
+        Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
+        Assert.InRange(feed.RequestsStarted, 4, 7); // The first, then the early checks and retries that back off.
+        Answer(fetcher, 1, () => new CoverageResponse(304, null, "\"v1\"", null));
+        Run(feed, 500_000, zone);
+        Assert.Equal(CoverageFeedState.Fresh, feed.State);
+        Assert.Equal("\"v1\"", fetcher.Requests[^1].ETag);
     }
 
     [Fact]

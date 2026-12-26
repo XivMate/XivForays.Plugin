@@ -12,8 +12,8 @@ An opt-in, passive Dalamud plugin that contributes world observations from Eurek
    https://github.com/XivMate/XivForays.Plugin/releases/latest/download/repo.json
    ```
 
-3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.28 needs a Dalamud build that supports API 15.
-4. Get your own API key from the maintainer. Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Enable **Crowdsource data** in **General** when you want to contribute.
+3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.30 needs a Dalamud build that supports API 15.
+4. Get your own API key from the maintainer. Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Tick **Share what I see** in **General** when you want to contribute.
 
 To update, open `/xlplugins` and install the available update. Keep the same repository URL; the older `XivMate/XivForays` address still works too. If you previously loaded a developer copy or used an older repository entry for this plugin, remove that entry before installing from the Friends feed.
 
@@ -21,7 +21,7 @@ The map overlay can be off after an update: see [Collector overlay](#collector-o
 
 ## Privacy: exactly what is sent
 
-Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (not Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. With Bozja ticked, forgotten fragment appraisals are recorded in Gangos too, and nothing else there. Kugane lockboxes and quest activity in Kugane and Rhalgr's Reach each require their own opt-in. The plugin sends the following while **Crowdsource data** is on and the relevant option is enabled.
+Sharing is off on a fresh install. The main recording areas are Eureka Anemos, Pagos, Pyros and Hydatos including the Baldesion Arsenal, Bozjan Southern Front including Castrum Lacus Litore, Zadnor including the Dalriada, Delubrum Reginae (not Savage), and the Occult Crescent South and North Horn including the Forked Tower. The three foray options under **Record in** start on. With Bozja ticked, forgotten fragment appraisals are recorded in Gangos too, and nothing else there. Kugane lockboxes and quest activity in Kugane and Rhalgr's Reach each require their own opt-in. The plugin sends the following while **Share what I see** is on and the relevant option is enabled.
 
 | What | Fields |
 | --- | --- |
@@ -35,6 +35,7 @@ Sharing is off on a fresh install. The main recording areas are Eureka Anemos, P
 | Mettle rewards in the Bozjan Southern Front and Zadnor | the mettle amount of a skirmish or critical engagement reward, and whether you had the High Morale buff on those and on FATE rewards |
 | Quest item drops in the Bozjan Southern Front and Zadnor | With Bozja recording on, your pickups (including key items) and your own and party kills include only the IDs of your open Resistance weapon quests. Quest steps stay on your PC. Item pickups can link to an enemy you or a party member killed, or to one ending critical engagement. Uncertain sources stay unknown. |
 | Eurekan kettle light (Pagos, Pyros) | the game's message number for each light notice (grade, full, forge), the kettle value before and after when readable, the kill or FATE it followed (monster id, level, mutated/adapted, your chain, own or party kill as a category), your party size. Numbers only; the message text is not read |
+| Fights, chases and chest places (from 0.0.0.30) | with each enemy death near you: your own position, the enemy's health and healing, and each hit on it (time, amount, kind, and whether it came from you, your party, your alliance, another player or an NPC; attackers are only numbered 1, 2, 3 for that one enemy). Every 30 s your party's number for the day and size, the clock difference to the server and dropped records. Which skills an enemy type casts (never at whom), effects it puts on itself, where it gives up a chase (never whom it chased), known chest places without a chest, and your own Occult Libra that showed no weakness. No names or player IDs |
 | What the game says, as it comes | your own reward messages, FATE messages, steps of the zone or duty, coffers near you being opened (never by whom), objects you use, and how often unknown messages came. Numbers only |
 | Rewards you could not take, and message order | the message number and item when your bag is full, a unique item is already yours or a purse is full; stock and limit when a payment fills a purse; numbers for the order of the game messages around a reward, and the number, type and arrival time of each reward message. Numbers only |
 | FATE rewards | FATE ID and level, your rank (gold, silver, bronze), the rewards the reward window lists, received and missing items outside the Southern Front and Zadnor, whether you stood in the FATE circle, your job and level, your elemental level, your party size. Numbers only; no FATE name or chat text |
@@ -53,72 +54,59 @@ In a party, one number for your party is sent too. It is the same for everyone i
 
 **Never sent or logged:** player chat, character/content/account IDs, other players' positions, IDs of your party members (only their job, level, role and foray level), inventory (except how many are left of a fragment you have just appraised), retainers, screenshots, or files. The plugin reads NPC dialogue from the game's dialogue windows and NPC channels. It replaces the local character name with `<player>` in dialogue and keeps the text only when the game's own files hold the line, as described in [what we collect](docs/WHAT_WE_COLLECT.md). Local logs contain short status messages and exclude dialogue, request bodies and API keys.
 
-Turn off **Crowdsource data** in `/xivforays config` under **General** to stop collecting and clear pending uploads (a request already in flight may still finish). See [what we collect](docs/WHAT_WE_COLLECT.md) for a plain summary and the [capture specification](docs/CAPTURE_SPEC.md) for field names and limits.
+Turn off **Share what I see** in `/xivforays config` under **General** to stop collecting and clear pending uploads (a request already in flight may still finish). See [what we collect](docs/WHAT_WE_COLLECT.md) for a plain summary and the [capture specification](docs/CAPTURE_SPEC.md) for field names and limits.
 
 ## Collector overlay
 
-Open `/xivforays config` and choose **General**. On a new install the game and map overlays are on, the
-collector window is off and sharing is off. Choose any combination of the three switches.
+Open `/xivforays config` and choose **General**. The [signs](docs/SIGNS.md) are the same over an enemy, on the map and in the settings:
+a ring means something is missing here, go and get it. Without a ring it is something we know. What is finished has no sign.
 
-- **Enable Collector Game Overlay** marks enemies and empty spawn points.
-  **Show what each enemy still needs (spawn point or drop data)** controls the markers.
-  **Show respawn countdown** adds a clock after a death. **Pack watch helper** shows where to stand to watch
-  several respawns together. It follows your kills and your party's kills by default. The best spot disappears
-  when the last point clears, even without a spawn map.
-- **Enable Collector Map Overlay** adds points to your current area map. Choose which types to see or select
-  **Pending respawn only**. Hover a point for details.
-  With coverage in the Southern Front or Zadnor, hover a camp to see what enemies need or zoom in to see individual points and areas.
-- **Enable Collector Window** lists nearby points, spawn conditions and how close you are to being ready to
-  watch a spawn. Pick a row to get directions with the game overlay on. **Close window** leaves both overlays
-  alone. Turn the window on again in General to reopen it.
+- **Help us collect** shows what is missing: a place we don't know, a respawn time nobody has measured. It starts on.
+- **Show me what's known** starts off. It adds the respawn timer of a dead enemy. When its night or its weather is over by then, a moon
+  or a cloud says how long until the next one, instead of a countdown.
+- **Where**: in the game, on the map, in a list. The map has the most important sign of each place. Point at it for the rest.
+- **Only what's up now** leaves out what can't be there right now, by day or night, the weather and the FATEs that are up. Off, it is
+  smaller and paler. Places where the time or weather isn't known yet always show.
+- **Where to stand to see a pack respawn** follows your kills and your party's kills by default. The best spot disappears when the
+  last point clears, even without a spawn map.
 
-**FATE and engagement enemies** is off by default and counts for all three displays: enemies that only come with a FATE,
+**FATE and engagement enemies** in **Advanced** is off by default and counts everywhere: enemies that only come with a FATE,
 a skirmish or a critical engagement are left out, live ones too. A point you picked stays. They are recorded either way.
 In Eureka the spawn map alone decides, so notorious monsters stay.
 
-Each display has its own **Spawns now only** filter. **Confirmed locally** appears automatically when you
-watch a qualifying spawn. A clock reaching zero does not confirm a spawn. The window says **uploading**
-until the server accepts the records for the local confirmations, then **uploaded**. In Eureka, the spawn
-shows as **Confirmed** after the next coverage update. In Bozja, Zadnor and the Occult Crescent the spawn map is
-updated separately, so a confirmation there can stay local for the visit.
+Pick a row in the list to get directions with the signs in the game on. **Close window** leaves the game and the map alone.
+**Confirmed locally** appears by itself when you watch a qualifying spawn. A clock reaching zero does not confirm one. The window says
+**uploading** until the server accepts the records, then **uploaded**. In Eureka, the spawn shows as known after the next coverage
+update. In Bozja, Zadnor and the Occult Crescent the spawn map is updated separately, so a confirmation there can stay local for the visit.
 
-The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading, unavailable or empty, an active scan
-still shows nearby enemies and respawn clocks. The usual Eureka labels return when coverage loads.
-In any field without a loaded spawn map, **Spawn point needed** means kill once and watch
-the respawn. A lavender question mark or amber diamond marks the spot. Once confirmed, a teal check and
-**Drop data needed** ask for many kills for the drop rate. Hover on the map or read the window for the
-full instructions. Without a catalogue, window rows show observations only and cannot be picked.
-In the Bozjan Southern Front, Zadnor and the Occult Crescent, clocks without a spawn map show how long ago an enemy died,
-for example **died 2:15 ago**. In every supported field without a catalogue, the area map shows nearby enemies and the places
-where you saw enemies die. **Pending respawn only** hides live enemies. The status boxes apply to catalogue rows.
-There are no empty points to show until a spawn map is available. The helper skips Castrum Lacus Litore,
-the Dalriada, Delubrum Reginae, the Baldesion Arsenal and the Forked Tower.
+The four Eureka fields, the Bozjan Southern Front, Zadnor, South Horn and North Horn have spawn maps. While a map is downloading,
+unavailable or empty, an active scan still shows nearby enemies and their signs, and the area map shows them and the places where you saw
+enemies die. Such rows cannot be picked. The overlay skips Castrum Lacus Litore, the Dalriada, Delubrum Reginae, the Baldesion Arsenal and
+the Forked Tower.
 
 In South Horn and North Horn, a spawn map that could not be checked lately is hidden. Until the next check works, only what
 your own plugin sees is shown.
 
-**To see all known spawn places on the area map:** tick **Enable Collector Map Overlay** and **Confirmed**, and untick
-**Spawns now only** below it. **Confirmed** starts off and **Spawns now only** starts on, because the overlay is made to show
-what still needs watching.
+**To see all known spawn places on the area map:** tick **On the map** in **General** and **Finished places too** in **Advanced**, and
+untick **Only what's up now**.
 
-Live markers, timers and local confirmations use the existing recording scan. They need **Crowdsource data**
+Live markers, timers and local confirmations use the existing recording scan. They need **Share what I see**
 and the matching **Record in** area. Choosing a display never turns on sharing. The overlay only draws on your
 screen. It cannot move you, target enemies or change the game.
 
-With any display on, the plugin checks for a public spawn map for your current supported field every three
-minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
+With any display on, the plugin checks for a public spawn map for your current supported field when you enter it,
+after 45 and 90 seconds, and then every three minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
 character, world or position. Switch off all three displays to stop downloads, drawing and extra scan work.
 Your recording choices stay the same.
 
-**Advanced** has display distance, marker size and opacity, marker and row limits, confirmed Eureka enemies,
-Pack watch distance, **Count kills from**, **Pack watch: ring at each spawn point** and **Hide while in combat**.
-For Pack watch, choose **Me and my party** or **Everyone nearby**. The second option includes other players' kills
-and deaths with an unknown killer at mapped points that still need a spawn check. Confirmed points never move the best spot.
-Advanced also has **Capture pass**.
+**Advanced** has distances, sizes, opacity and limits, which places the map shows, **Count kills from**, **Ring at each spawn point** and
+**Hide while in combat**. For the packs, choose **Me and my party** or **Everyone nearby**. The second option includes other players' kills
+and deaths with an unknown killer at mapped points that still need a spawn check. Known points never move the best spot.
+**Recording** has the zones and **Capture pass**.
 
-**Upgrading** keeps the displays your old settings used, including the window if it showed map or timer
+**Upgrading** keeps every setting. [Where each one is now](docs/SIGNS.md#every-setting-and-where-it-is). From much older versions it keeps the displays your settings used, including the window if it showed map or timer
 information. If you never used the old overlay, all three displays stay off after the update: tick
-**Enable Collector Map Overlay** to see the spawn places. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
+**On the map** to see the spawn places. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
 If you had the master switch off, all three stay off. Your combat setting still applies.
 Overlay settings version 3 switches off the single-point watch and photo rings once and hides their
 checkbox. Your Pack watch distance and separate ring setting carry over. **Count kills from** starts at **Me and my party**.

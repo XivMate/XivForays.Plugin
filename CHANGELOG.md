@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.0.0.30 (capture revision 91)
+
+There was no 0.0.0.29.
+
+What changes for you:
+
+- **Signs instead of sentences,** the same in the game, on the map and in the settings. A sign with a ring means that something is missing there: a blue **X** is a spawn we don't know, an **hourglass** over a dead enemy is a respawn time we don't know. What is done has no sign.
+- **Two switches under General.** **Help us collect** shows what is still missing and is on. **Show me what's known** shows the respawn timer and is off until you want it.
+- **If you had the respawn countdown on, tick Show me what's known once.** Everything else you have set stays as it was.
+- **Respawn timers in Bozja, Zadnor and the Occult Crescent too,** for example **Respawn 0:25**, also at places nobody knows yet. When the night or the weather an enemy needs is over by then, a moon, a sun or a cloud says how long until the next one.
+- **One switch for what is up now.** **Only what's up now** counts for the map, the game and the list.
+- **You choose the size of the signs:** Small, Medium or Large. They get smaller with distance.
+- **New spawn places come sooner after you enter a zone:** at once, after 45 and 90 seconds, then every three minutes. One failed check no longer hides them.
+- **Enemies show the level you know:** Knowledge level 45, Elemental level 29 or Rank III instead of Lv 100.
+- **Night in South Horn and North Horn is 22:00 to 4:00,** and their weather enemies go by the forecast.
+- **No marks for what walks with a player,** such as Persistent Pots and freed Happy Bunnies.
+- **With too many map markers, the nearest ones to you are shown.**
+- **What is recorded has a page of its own:** **Recording**. **Crowdsource data** is now called **Share what I see**.
+- **Fragments from the Zadnor Wivre, Golem and Gagana are sent with their enemy.**
+- **A new install also shows where to stand to see a pack respawn.** If you update, it stays as you have it.
+
+**What it sends that 0.0.0.28 did not** (only while **Share what I see** is ticked):
+
+- **With each enemy death near you:** each hit on that enemy with its time, amount and kind, and whether it came from you, your party, your alliance, another player or an NPC; the enemy's health and healing; how many players outside your party hit it. Its attackers are numbered 1, 2, 3, and the numbers start again with the next enemy. No names, no ids.
+- **Your own position at each enemy death near you,** and with your pickups the time between the kill and its reward.
+- **Every 30 seconds:** your party's number for the day and its size, the difference between your clock and the server's, and how many records the plugin had to drop.
+- **Which skills an enemy type casts,** never at whom, and **which effects it puts on itself.**
+- **Where an enemy gives up a chase,** how far that is from its place and how long it took, never whom it chased.
+- **A known chest place in South or North Horn with no chest,** as the number of that place.
+- **Your own Occult Libra that showed no weakness:** the enemy type and its level.
+- **Which engagement, duel or encounter paid your job experience,** or that your job is at the highest level. In Bozja and Zadnor also whether you took part, and whether the holster quest is open.
+
+The full list is in [what we collect](docs/WHAT_WE_COLLECT.md).
+
 ## 0.0.0.28 (capture revision 77)
 
 What changes for you:
@@ -16,7 +50,7 @@ What changes for you:
 - **An enemy that drops two different fragments at once now gets both.** Until now both pickups were sent without their enemy. This happens in Zadnor.
 - **Fewer wrong spawn places.** When the game redraws everything around you at once, those enemies are no longer taken for newly spawned, on the overlay or in what is sent.
 - **Fewer enemies on the overlay that you cannot just go and find.** Enemies that only come with a FATE, a skirmish or a critical engagement are now left out on the map, in the game and in the window. Tick **FATE and engagement enemies** under **General** to see them. They are recorded either way.
-- **Pack watch no longer waits for enemies that are already back.** Some, like the sprites of the Southern Front, come back a few yalms beside their last spot. Their circle now goes as soon as they are up.
+- **Pack watch no longer waits for enemies that have already respawned.** Some, like the sprites of the Southern Front, respawn a few yalms beside their last spot. Their circle now goes as soon as they are up.
 - **Pack watch shows what is in range and the fewest stops.** With **Pack watch: ring at each spawn point** on, a circle is green and thick when you are in range and yellow and thin when you are too far. When one spot cannot reach all, it says "Stop 1 of 2: 7 of 10" and shows the second stop fainter. In range now leaves 9 yalms to spare.
 - **Every appraisal of a forgotten fragment is recorded,** kept or thrown away. Until now only the thrown away ones were. This also works in Gangos, where nothing else is recorded. It follows the **Bozja** tick under **Record in**.
 - **The collector overlay keeps getting new data** when the server stops in the middle of a download. Until now it could stay old until you changed zone.

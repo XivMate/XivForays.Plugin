@@ -198,7 +198,7 @@ public class OverlayRoundOneFixTests
     {
         var noon = 1000 * EorzeaClock.EtDayMs + 12 * Hour; // night in 6 ET hours = 17.5 min
         var text = RespawnTimer.Text(Pagos, "night", RespawnTable.For(9069, "night", Pagos), noon - 5000, noon, out var left);
-        Assert.Equal("Back at night (ET 18:00, in ~18 min)", text);
+        Assert.Equal("Respawns at night (ET 18:00, in ~18 min)", text);
         Assert.Equal(-1, left);
         Assert.False(RespawnTimer.HoldsNow(Pagos, "night", noon));
     }
@@ -352,7 +352,7 @@ public class OverlayRoundOneFixTests
         Assert.True(far.HasSpot);
 
         var inside = watch.Status(new Vector3(20, 0, 10), 60, 1000, _ => false, 40);
-        Assert.Equal("In range of all 3, waiting: next ~40 s", inside.Line);
+        Assert.Equal("In range of all 3, waiting: next in ~0:40", inside.Line);
         Assert.True(inside.AllInRange);
 
         watch.Respawned("a", 50_000, 10, 60);
@@ -389,7 +389,7 @@ public class OverlayRoundOneFixTests
         // Standing at Anubys: inside the area of Anubys and Fluturini, so no walk advice.
         Assert.True(status.HasSpot);
         Assert.True(status.InArea);
-        Assert.Equal("Stop 1 of 2: 2 of 3, waiting: next ~10 s", status.Line);
+        Assert.Equal("Stop 1 of 2: 2 of 3, waiting: next in ~0:10", status.Line);
         Assert.Equal(new Vector2(140, 0), status.SecondSpot);
         Assert.Equal(new[] { new Vector2(0, 0), new Vector2(10, 5) }, watch.AreaXz);
     }
@@ -825,10 +825,10 @@ public class OverlayRoundOneFixTests
     // ---- settings and the edge arrow ----
 
     [Fact]
-    public void PackWatchIsOffByDefaultWithASixtyYalmRadius()
+    public void PackWatchHasASixtyYalmRadius()
     {
         var configuration = new PluginConfiguration();
-        Assert.False(configuration.OverlayPackWatch);
+        Assert.True(configuration.OverlayPackWatch);
         Assert.False(configuration.OverlayPackEveryoneNearby);
         Assert.False(configuration.OverlayRings);
         Assert.Equal(60f, configuration.OverlayPackRadius);

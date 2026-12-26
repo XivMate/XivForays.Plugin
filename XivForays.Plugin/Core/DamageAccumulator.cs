@@ -82,9 +82,9 @@ internal sealed class DamageAccumulator(int capacity = 256)
         return DamageSide.Unknown;
     }
 
-    // Param4 bit 6 marks the extra high byte in Param3. Other effect types are not damage.
+    // Param4 bit 6 marks the extra high byte in Param3. Other effect types are not damage; 4 is a heal (counted up to revision 84).
     public static uint Decode(byte type, ushort value, byte param3 = 0, byte param4 = 0) =>
-        type is 3 or 4 or 5 ? (uint)value + ((param4 & 0x40) != 0 ? (uint)param3 << 16 : 0) : 0;
+        type is 3 or 5 ? (uint)value + ((param4 & 0x40) != 0 ? (uint)param3 << 16 : 0) : 0;
 
     /// <summary>
     /// One action effect group on an enemy. Damage adds to the side totals; every action (zero damage too) also counts once

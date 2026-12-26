@@ -213,6 +213,38 @@ public class MapOverlayTests
         Assert.False(new PluginConfiguration { OverlayGameEnabled = false }.OverlayFeatures.WorldSpawnsNow);
     }
 
+    [Theory]
+    [InlineData(true, true, true, "")]
+    [InlineData(false, false, false, "")]
+    [InlineData(true, false, false, "On for the map. Off for the game and the window. Press it to turn it on for all three.")]
+    [InlineData(false, true, false, "On for the game. Off for the map and the window. Press it to turn it on for all three.")]
+    [InlineData(true, true, false, "On for the map and the game. Off for the window. Press it to turn it on for all three.")]
+    [InlineData(false, true, true, "On for the game and the window. Off for the map. Press it to turn it on for all three.")]
+    public void OneSwitchTakesOverSavedSettingsAndChangesNothingByItself(bool map, bool game, bool window, string mixed)
+    {
+        // His file: version 3, the three keys of revision 77.
+        var config = Newtonsoft.Json.JsonConvert.DeserializeObject<PluginConfiguration>(
+            $$"""{"OverlaySettingsVersion":3,"OverlayWindowEnabled":true,"OverlayMapSpawnsNow":{{(map ? "true" : "false")}},"OverlayWorldSpawnsNow":{{(game ? "true" : "false")}},"OverlayListSpawnsNow":{{(window ? "true" : "false")}}}""")!;
+        Assert.False(config.MigrateOverlay());
+        Assert.Equal(mixed, config.OverlayOnlyUpNowMixed());
+        Assert.Equal(mixed.Length > 0 ? null : map, config.OverlayOnlyUpNow);
+        var f = config.OverlayFeatures;
+        Assert.Equal((map, game, window), (f.MapFilter.SpawnsNowOnly, f.WorldSpawnsNow, f.ListSpawnsNow));
+        // Saved again with the same three keys and no new one, so revision 77 still reads them.
+        var saved = Newtonsoft.Json.JsonConvert.SerializeObject(config);
+        Assert.DoesNotContain("OnlyUpNow", saved);
+        var again = Newtonsoft.Json.JsonConvert.DeserializeObject<PluginConfiguration>(saved)!;
+        Assert.Equal((map, game, window), (again.OverlayMapSpawnsNow, again.OverlayWorldSpawnsNow, again.OverlayListSpawnsNow));
+
+        foreach (var on in new[] { true, false })
+        {
+            config.SetOverlayOnlyUpNow(on);
+            Assert.Equal(on, config.OverlayOnlyUpNow);
+            f = config.OverlayFeatures;
+            Assert.Equal((on, on, on), (f.MapFilter.SpawnsNowOnly, f.WorldSpawnsNow, f.ListSpawnsNow));
+        }
+    }
+
     [Fact]
     public void SpawnsNowRuleKeepsThePickedPointAndUnknownConditions()
     {

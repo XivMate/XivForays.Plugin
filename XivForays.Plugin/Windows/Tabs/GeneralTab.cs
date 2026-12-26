@@ -1,23 +1,17 @@
-using System.Linq;
+using System;
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using XivMate.DataGathering.Forays.Dalamud.Gathering.Fate;
+using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Services;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Windows.Tabs;
 
 /// <summary>
-/// Recording choices and collector displays.
+/// What a player decides: sharing, the two switches over the signs (docs/SIGNS.md) and where the signs are. The rest is in
+/// Recording and Advanced.
 /// </summary>
-internal class GeneralTab(
-    Plugin plugin,
-    FateModule fateModule,
-    CollectorOverlayService collectorOverlay) : ITab
+internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverlay) : ITab
 {
-    /// <summary>Hover help of the Kugane lockbox checkbox.</summary>
-    internal const string KuganeLockboxHelp =
-        "Off by default. With Crowdsource data on, this setting records Eureka and Bozja lockboxes opened in Kugane. " +
-        "It sends the box, items received or full-inventory flag, time, zone and map.";
-
     /// <inheritdoc />
     public int Index => 1;
 
@@ -27,160 +21,190 @@ internal class GeneralTab(
     /// <inheritdoc />
     public void Draw(Configuration.Configuration configuration)
     {
-        var canCrowdsourceData = configuration.CanCrowdsourceData;
-        if (ImGui.Checkbox("Crowdsource data##CrowdsourceData", ref canCrowdsourceData))
+        if (DrawSharing(configuration))
         {
-            configuration.CanCrowdsourceData = canCrowdsourceData;
             configuration.Save();
             plugin.ReloadModules();
         }
-        ImGui.TextWrapped("Unticking this stops sending at once and deletes the records that were not sent yet.");
 
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Record in");
-        var changed = false;
-        var recordEureka = configuration.RecordEureka;
-        if (ImGui.Checkbox("Eureka##RecordEureka", ref recordEureka))
-        {
-            configuration.RecordEureka = recordEureka;
-            changed = true;
-        }
-
-        changed |= Box("Bozja (incl. Zadnor, Delubrum)##RecordBozja", configuration.RecordBozja, v => configuration.RecordBozja = v,
-            "In Gangos it records only your forgotten fragment appraisals: fragment, result and amount, kept or not, how many are left, time, zone and map.");
-
-        var recordOccultCrescent = configuration.RecordOccultCrescent;
-        if (ImGui.Checkbox("Occult Crescent##RecordOccultCrescent", ref recordOccultCrescent))
-        {
-            configuration.RecordOccultCrescent = recordOccultCrescent;
-            changed = true;
-        }
-
-        changed |= Box("Record lockbox openings in Kugane##RecordLockboxesInKugane", configuration.RecordLockboxesInKugane,
-            v => configuration.RecordLockboxesInKugane = v, KuganeLockboxHelp);
-        changed |= Box("Record quest activity outside Eureka##RecordQuestNpcsOutsideEureka",
-            configuration.RecordQuestNpcsOutsideEureka, v => configuration.RecordQuestNpcsOutsideEureka = v,
-            "Off by default. Records NPC interactions, NPC dialogue, quest progress and cutscene timing in Kugane and " +
-            "Rhalgr's Reach, with your position. Only Eureka quests are named. Needs Crowdsource data to be on.");
-
-        // The zone gate reads these live, so no module reload is needed.
-        if (changed)
-            configuration.Save();
-
-        if (configuration.RecordsNothing)
-            ImGui.TextUnformatted(configuration.RecordLockboxesInKugane || configuration.RecordQuestNpcsOutsideEureka
-                ? "All forays are unticked. The separate options above can still record activity."
-                : "All areas are unticked. Nothing will be recorded.");
-
-        ImGui.Spacing();
-        DrawCollectorOverlay(configuration);
-
-        ImGui.Spacing();
-        if (!configuration.CanCrowdsourceData)
-        {
-            return;
-        }
-
-        var fateCount = fateModule.ActiveFates.Count();
-        ImGui.TextUnformatted($"Fates on map: {fateCount}");
-    }
-
-    private void DrawCollectorOverlay(Configuration.Configuration configuration)
-    {
         ImGui.Separator();
-        ImGui.TextUnformatted("Collector overlay");
-        var changed = Box("Enable Collector Game Overlay##OverlayGameEnabled", configuration.OverlayGameEnabled,
-            v => configuration.OverlayGameEnabled = v, "Show markers in the game. Live enemy updates need Crowdsource data and recording for this area.");
-        if (configuration.OverlayGameEnabled)
-        {
-            ImGui.Indent();
-            changed |= Box("Show respawn countdown##OverlayRespawn", configuration.OverlayRespawn,
-                v => configuration.OverlayRespawn = v, "Shows a clock after a death. In Bozja, Zadnor and the Occult Crescent it shows the time since death.");
-            changed |= Box("Show what each enemy still needs (spawn point or drop data)##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
-                v => configuration.OverlayEnemyMarkers = v, "Watch a respawn to confirm a spawn point. Drop rates need many kills.");
-            changed |= Box("Spawns now only##OverlayWorldSpawnsNow", configuration.OverlayWorldSpawnsNow,
-                v => configuration.OverlayWorldSpawnsNow = v, "Hide markers when the time, weather or FATE rules prevent a spawn.");
-            changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
-                v => configuration.OverlayPackWatch = v, "Shows where to stand to watch as many of the pack's respawns as possible.");
-            ImGui.Unindent();
-        }
-
-        changed |= Box("Enable Collector Map Overlay##OverlayMapEnabled", configuration.OverlayMapEnabled,
-            v => configuration.OverlayMapEnabled = v, "Show known spawn points on your current area map. Hover a point for details.");
-        if (configuration.OverlayMapEnabled)
-        {
-            ImGui.Indent();
-            ImGui.TextUnformatted("Types to show");
-            changed |= Box("Confirmed##OverlayMapConfirmed", configuration.OverlayMapConfirmed, v => configuration.OverlayMapConfirmed = v,
-                "Points a plugin player already saw spawn (nothing more to do there).");
-            ImGui.SameLine();
-            changed |= Box("To confirm##OverlayMapToConfirm", configuration.OverlayMapToConfirm, v => configuration.OverlayMapToConfirm = v,
-                "Exact points only seen nearby: watch one respawn to confirm.");
-            ImGui.SameLine();
-            changed |= Box("Walk-past only##OverlayMapWalkPast", configuration.OverlayMapWalkPast, v => configuration.OverlayMapWalkPast = v,
-                "Approximate points only seen walking past (hollow circles).");
-            ImGui.SameLine();
-            changed |= Box("Never seen##OverlayMapNeverSeen", configuration.OverlayMapNeverSeen, v => configuration.OverlayMapNeverSeen = v,
-                "Exact points the plugin never saw.");
-            changed |= Box("Spawns now only##OverlayMapSpawnsNow", configuration.OverlayMapSpawnsNow, v => configuration.OverlayMapSpawnsNow = v,
-                "Hides points whose condition is known to be unmet right now (night, weather or FATE). Unknown conditions stay shown.");
-            ImGui.SameLine();
-            changed |= Box("Pending respawn only##OverlayMapPendingOnly", configuration.OverlayMapPendingOnly, v => configuration.OverlayMapPendingOnly = v,
-                "Only the points of enemies killed recently that are waiting to respawn (green ring; hover for the ~timer). The status boxes above still apply.");
-            ImGui.Unindent();
-        }
-
-        if (configuration.OverlayGameEnabled || configuration.OverlayMapEnabled || configuration.OverlayWindowEnabled)
-            changed |= Box("FATE and engagement enemies##OverlayEventEnemies", configuration.OverlayEventEnemies,
-                v => configuration.OverlayEventEnemies = v,
-                "Also show enemies that only come with a FATE, skirmish or critical engagement: on the map, in the game and in the window. They are recorded either way.");
-
-        changed |= Box("Enable Collector Window##OverlayWindowEnabled", configuration.OverlayWindowEnabled,
-            v => configuration.OverlayWindowEnabled = v, "Show nearby points, spawn conditions, range, readiness and coverage status.");
-        if (configuration.OverlayWindowEnabled)
-        {
-            ImGui.Indent();
-            changed |= Box("Point to the picked row##OverlayPointer", configuration.OverlayPointer,
-                v => configuration.OverlayPointer = v, "With the Game Overlay on, show a guide to the point you pick in the list.");
-            changed |= Box("Spawns now only##OverlayListSpawnsNow", configuration.OverlayListSpawnsNow,
-                v => configuration.OverlayListSpawnsNow = v, "Hide rows when the time, weather or FATE rules prevent a spawn. The picked row stays.");
-            ImGui.Unindent();
-        }
-
-        if (changed)
+        if (DrawSignSettings(configuration))
         {
             configuration.Save();
             collectorOverlay.ApplyConfig(configuration);
         }
+
+        DrawSignSize(configuration);
     }
 
-    internal static bool Box(string label, bool value, System.Action<bool> set, string tooltip)
+    private readonly SaveGate sizeEdits = new();
+
+    public void Flush(Configuration.Configuration configuration)
+    {
+        if (sizeEdits.Take())
+            configuration.Save();
+    }
+
+    private void DrawSignSize(Configuration.Configuration configuration)
+    {
+        ImGui.TextUnformatted("Sign size in the game");
+        ImGui.Indent();
+        var pressed = false;
+        foreach (var (label, value) in SignSizes)
+        {
+            if (ImGui.RadioButton(label + "##HudSignSize", MathF.Abs(configuration.HudSignScale - value) < 0.01f))
+            {
+                configuration.HudSignScale = value;
+                pressed = true;
+            }
+
+            ImGui.SameLine();
+        }
+
+        ImGui.SetNextItemWidth(120);
+        var scale = configuration.HudSignScale;
+        var dragged = ImGui.SliderFloat("##HudSignScale", ref scale, HudScale.Min, HudScale.Max, "%.2f");
+        if (dragged)
+            configuration.HudSignScale = scale;
+        var released = ImGui.IsItemDeactivatedAfterEdit();
+        Small("Signs get smaller with distance. It starts between small and medium.");
+        ImGui.Unindent();
+        if (pressed || dragged)
+            collectorOverlay.ApplyConfig(configuration);
+        if (sizeEdits.FinishEdit(dragged, released, pressed))
+            configuration.Save();
+    }
+
+    private static readonly (string Label, float Value)[] SignSizes =
+        [("Small", HudScale.Small), ("Medium", HudScale.Medium), ("Large", HudScale.Large)];
+
+    internal static bool DrawSharing(Configuration.Configuration configuration)
+    {
+        var changed = Box("Share what I see##CrowdsourceData", configuration.CanCrowdsourceData, v => configuration.CanCrowdsourceData = v,
+            "Unticking this stops sending at once and deletes the records that were not sent yet.");
+        Small(configuration.RecordsNothing ? "All areas are unticked in Recording. Nothing will be recorded there."
+            : "Eureka, Bozja, Occult Crescent: see Recording.");
+        return changed;
+    }
+
+    /// <summary>The two switches and where the signs are. Nothing here decides what is recorded.</summary>
+    internal static bool DrawSignSettings(Configuration.Configuration configuration)
+    {
+        var changed = Box("Help us collect##HudCollect", configuration.HudCollect, v => configuration.HudCollect = v,
+            "A sign with a ring means: something is missing here, go and get it. This only shows or hides the signs. Recording goes on either way.");
+        ImGui.Indent();
+        Small("Shows what is still missing. What is done has no sign.");
+        ImGui.BeginDisabled(!configuration.HudCollect);
+        changed |= SignBox(HudSign.Place, "Spawns we don't know##HudPlaces", configuration.HudPlaces, v => configuration.HudPlaces = v,
+            "Nobody has watched an enemy appear here yet. Kill it, stay within 80 yalms and watch it respawn.");
+        changed |= SignBox(HudSign.Respawn, "Respawn time not known##HudAskRespawn", configuration.HudAskRespawn, v => configuration.HudAskRespawn = v,
+            "Over a dead enemy. It counts up from its death. Stay and see when it respawns.");
+        ImGui.EndDisabled();
+        ImGui.Unindent();
+
+        ImGui.Separator();
+        changed |= Box("Show me what's known##HudKnown", configuration.HudKnown, v => configuration.HudKnown = v,
+            "A sign without a ring is something we know. Off, it is nowhere: not in the game, not on the map and not in the list.");
+        ImGui.Indent();
+        Small("Off until you want it.");
+        ImGui.BeginDisabled(!configuration.HudKnown);
+        changed |= SignBox(HudSign.Back, "Respawn timer##OverlayRespawn", configuration.OverlayRespawn, v => configuration.OverlayRespawn = v,
+            "Over a dead enemy. When its night or its weather is over by then, a moon, a sun or a cloud says how long until the next one.", 0.65f);
+        ImGui.EndDisabled();
+        ImGui.Unindent();
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Where");
+        ImGui.Indent();
+        changed |= Box("In the game##OverlayGameEnabled", configuration.OverlayGameEnabled, v => configuration.OverlayGameEnabled = v,
+            "Signs over enemies and places. They need \"Share what I see\" and recording for this area.");
+        ImGui.SameLine();
+        changed |= Box("On the map##OverlayMapEnabled", configuration.OverlayMapEnabled, v => configuration.OverlayMapEnabled = v,
+            "The most important sign of each place on your current area map. Point at it for the rest.");
+        ImGui.SameLine();
+        changed |= Box("In a list##OverlayWindowEnabled", configuration.OverlayWindowEnabled, v => configuration.OverlayWindowEnabled = v,
+            "A window with what is missing nearby.");
+        changed |= DrawOnlyUpNow(configuration);
+        ImGui.BeginDisabled(!configuration.HudCollect);
+        changed |= Box("Where to stand to see a pack respawn##OverlayPackWatch", configuration.OverlayPackWatch, v => configuration.OverlayPackWatch = v,
+            "After you kill a pack: the place from which you see as many of them respawn as possible. Part of \"Help us collect\".");
+        ImGui.EndDisabled();
+        ImGui.Unindent();
+        return changed;
+    }
+
+
+    internal const string OnlyUpNowHelp =
+        "On: only what can be there right now, by day or night, the weather and the FATEs that are up. " +
+        "Off: everything, and what isn't up now is fainter. " +
+        "Places where we don't know the time or weather yet always show, and so does one you picked.";
+
+    /// <summary>One switch for the map, the game and the window. It shows the mixed mark while old settings differ.</summary>
+    private static bool DrawOnlyUpNow(Configuration.Configuration configuration)
+    {
+        const int all = 0b111;
+        var flags = (configuration.OverlayMapSpawnsNow ? 1 : 0) | (configuration.OverlayWorldSpawnsNow ? 2 : 0) |
+            (configuration.OverlayListSpawnsNow ? 4 : 0);
+        // The game's UI library draws the mixed mark by itself while some of the bits are set, and a press then sets them all.
+        var pressed = ImGui.CheckboxFlags("Only what's up now##OverlayOnlyUpNow", ref flags, all);
+        Help(OnlyUpNowHelp);
+        if (pressed)
+            configuration.SetOverlayOnlyUpNow((flags & all) == all);
+        else if (configuration.OverlayOnlyUpNow == null)
+            ImGui.TextWrapped(configuration.OverlayOnlyUpNowMixed());
+        return pressed;
+    }
+
+    /// <summary>A box with its sign between the tick and the words, drawn by the code that draws it in the game.</summary>
+    private static bool SignBox(HudSign sign, string label, bool value, Action<bool> set, string tooltip, float left = 0f)
+    {
+        var at = ImGui.GetCursorScreenPos();
+        var height = ImGui.GetFrameHeight();
+        var room = new string(' ', (int)MathF.Ceiling(height * 1.15f / MathF.Max(1f, ImGui.CalcTextSize(" ").X)));
+        var changed = Box(room + label, value, set, tooltip);
+        CollectorOverlayService.DrawHudSign(ImGui.GetWindowDrawList(),
+            at + new Vector2(height * 1.5f + ImGui.GetStyle().ItemInnerSpacing.X, height * 0.5f), height * 0.4f, sign, ImGui.GetStyle().Alpha, left);
+        return changed;
+    }
+
+    internal static bool Box(string label, bool value, Action<bool> set, string tooltip)
     {
         var current = value;
         var changed = ImGui.Checkbox(label, ref current);
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.BeginTooltip();
-            try
-            {
-                ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30);
-                try
-                {
-                    ImGui.TextUnformatted(tooltip);
-                }
-                finally
-                {
-                    ImGui.PopTextWrapPos();
-                }
-            }
-            finally
-            {
-                ImGui.EndTooltip();
-            }
-        }
-
+        Help(tooltip);
         if (changed)
             set(current);
         return changed;
+    }
+
+    internal static void Small(string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled));
+        ImGui.TextWrapped(text);
+        ImGui.PopStyleColor();
+    }
+
+    private static void Help(string tooltip)
+    {
+        // Also over a greyed box: that is where the question comes up.
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            return;
+        ImGui.BeginTooltip();
+        try
+        {
+            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30);
+            try
+            {
+                ImGui.TextUnformatted(tooltip);
+            }
+            finally
+            {
+                ImGui.PopTextWrapPos();
+            }
+        }
+        finally
+        {
+            ImGui.EndTooltip();
+        }
     }
 }

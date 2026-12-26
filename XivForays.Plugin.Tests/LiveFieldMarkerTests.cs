@@ -26,32 +26,27 @@ public class LiveFieldMarkerTests
         Assert.True(OverlayZones.IsSupportedFieldMap(zone, field));
         if (emptyFile)
             session.SetSnapshot(new CoverageSnapshot(zone, "", []));
+        session.Territory = zone;
         session.BeginScan(1000, Vector3.Zero);
         for (var i = 1; i <= 40; i++)
-            session.Seen(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.One, Vector3.UnitX * i, false, 0, "123", 7);
+            session.Seen(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.One, Vector3.UnitX * i, false, 0, "123", 4);
         session.Seen(Guid.NewGuid(), 2, 0, null, Vector3.Zero, Vector3.UnitZ * 101, false, 0);
         session.EndScan();
 
         Assert.Equal(40, Prepare(zone));
-        Assert.Equal(40, markers.World.Count);
-        Assert.All(markers.World, m =>
-        {
-            Assert.Equal(LiveFieldMarkers.Kind.Spawn, m.Type);
-            Assert.Equal("123  Lv 7\nSpawn point needed", m.Text);
-        });
+        Assert.Equal(40, HudBoardTests.Count(session, zone, 1000, config));
+        Assert.Equal("123\nRank IV", map[0].LiveText);
         Assert.Equal(40f, map[39].X);
         Assert.Null(map[0].Point);
         Assert.Equal(0, Prepare(zone, visible: false));
-        Assert.Equal(40, markers.World.Count);
         Assert.Equal(0, Prepare(zone, now: 3000));
-        Assert.Empty(markers.World);
-        Assert.Equal("scan paused", markers.WorldReason);
+        Assert.Equal("scan paused", markers.MapReason);
     }
 
     [Theory]
     [InlineData(920u)]
     [InlineData(975u)]
-    public void MapUsesObservedDeathAndWorldClockUsesHome(uint zone)
+    public void TheMapHasTheSpotWhereItDied(uint zone)
     {
         var track = Guid.NewGuid();
         var home = new Vector3(1, 2, 3);
@@ -65,14 +60,10 @@ public class LiveFieldMarkerTests
         Assert.Equal(1, Prepare(zone, 136000));
         Assert.Equal(spot, map[0].Observation);
         Assert.True(map[0].Pending);
-        Assert.Equal("died 2:15 ago", map[0].LiveText);
-        var clock = Assert.Single(markers.World, m => m.Type == LiveFieldMarkers.Kind.Clock);
-        Assert.Equal(home, clock.Position);
-        Assert.Equal("died 2:15 ago", clock.Text);
+        Assert.Equal((track, "Enemy"), (map[0].Track, map[0].LiveText)); // Its clock comes from the signs.
 
         config.OverlayGameEnabled = false;
         Assert.Equal(1, Prepare(zone, 136000));
-        Assert.Empty(markers.World);
         session.Evidence(new Observation
         {
             Kind = ObservationKind.EnemyAppeared, TerritoryId = zone,
@@ -82,41 +73,7 @@ public class LiveFieldMarkerTests
         Assert.Equal("pending only", markers.MapReason);
         config.OverlayMapPendingOnly = false;
         Assert.Equal(1, Prepare(zone, 136000));
-        Assert.Equal("Spawn point needed: kill once, watch it respawn", map[0].LiveText);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ConfirmationFlashesOnceEvenWithMarkersOff(bool show)
-    {
-        var track = Guid.NewGuid();
-        config.OverlayEnemyMarkers = show;
-        session.BeginScan(1000, Vector3.Zero);
-        session.Seen(track, 1, 2, Vector3.One, Vector3.One, Vector3.One, false, 0);
-        session.Evidence(new Observation
-        {
-            Kind = ObservationKind.EnemyAppeared, TerritoryId = 975, MapId = 665, GameId = 1, LayoutId = 2,
-            EnemyTrackId = track, HomePosition = [1, 1, 1], SeenSpawning = true
-        });
-        Assert.Equal(1, Prepare(975));
-        Assert.Equal("Confirmed locally", Assert.Single(markers.World).Text);
-        Assert.Equal(CoverageStatus.Confirmed, map[0].Status);
-        session.BeginScan(5000, Vector3.Zero);
-        session.Seen(track, 1, 2, Vector3.One, Vector3.One, Vector3.One, false, 0);
-        Assert.Equal(1, Prepare(975, 5000));
-        Assert.Equal("Drop data needed: many kills for the drop rate", map[0].LiveText);
-        if (show)
-        {
-            var marker = Assert.Single(markers.World);
-            Assert.Equal(LiveFieldMarkers.Kind.Drop, marker.Type);
-            Assert.Equal("Drop data needed", marker.Text);
-        }
-        else
-        {
-            Assert.Empty(markers.World);
-            Assert.Equal("enemy markers off", markers.WorldReason);
-        }
+        Assert.Equal("Enemy", map[0].LiveText);
     }
 
     [Theory]
@@ -142,33 +99,28 @@ public class LiveFieldMarkerTests
                 });
         }
         Assert.Equal(0, Prepare(zone));
-        Assert.Empty(markers.World);
         Assert.Equal(5, markers.Nearby.Count);
         Assert.Equal(CoverageStatus.Confirmed, markers.Nearby[0].Status);
-        Assert.EndsWith("Drop data needed: many kills for the drop rate", markers.Nearby[0].Text);
+        Assert.EndsWith(PlaceWords.Known, markers.Nearby[0].Text);
         Assert.Equal(CoverageStatus.NeverSeen, markers.Nearby[4].Status);
-        Assert.EndsWith("Spawn point needed: kill once, watch it respawn", markers.Nearby[4].Text);
+        Assert.EndsWith(PlaceWords.Confirm, markers.Nearby[4].Text);
         Prepare(zone, 3000);
         Assert.Empty(markers.Nearby);
     }
 
     [Fact]
-    public void LiveOnlyReportsEmptyRangeAndDisabledTimers()
+    public void LiveOnlyReportsAnEmptyRange()
     {
         session.BeginScan(1000, Vector3.Zero);
         Assert.Equal(0, Prepare());
-        Assert.Equal("no observations", markers.WorldReason);
+        Assert.Equal("no observations", markers.MapReason);
         var track = Guid.NewGuid();
         var far = Vector3.UnitX * 101;
         session.Seen(track, 1, 2, Vector3.One, Vector3.One, far, false, 0);
         Assert.Equal(0, Prepare());
-        Assert.Equal("out of range", markers.WorldReason);
         Assert.Equal("out of range", markers.MapReason);
         session.Died(track, 1, 2, Vector3.One, Vector3.One, 0);
-        config.OverlayRespawn = false;
         Assert.Equal(1, Prepare());
-        Assert.Equal("timers off", markers.WorldReason);
-        Assert.Empty(markers.World);
     }
 
     [Theory]
@@ -180,28 +132,23 @@ public class LiveFieldMarkerTests
     {
         Assert.True(OverlayZones.IsSupportedFieldMap(zone, field));
         Assert.Equal(0, Prepare(zone));
-        Assert.Equal("scan paused", markers.WorldReason);
+        Assert.Equal("scan paused", markers.MapReason);
         session.BeginScan(1000, Vector3.Zero);
         session.Seen(Guid.NewGuid(), 1, 2, null, Vector3.One, Vector3.One, false, 0);
         Assert.Equal(1, Prepare(zone));
-        Assert.Equal("Spawn point needed", Assert.Single(markers.World).Text);
         Assert.Null(map[0].Point);
         Assert.Equal(CoverageStatus.NeverSeen, map[0].Status);
         session.SetSnapshot(new CoverageSnapshot(zone, "", []));
         config.OverlayGameEnabled = false;
         Assert.Equal(1, Prepare(zone));
-        Assert.Empty(markers.World);
-        config.OverlayGameEnabled = true;
         config.OverlayMapPendingOnly = true;
         Assert.Equal(0, Prepare(zone));
-        Assert.Single(markers.World);
         Assert.Equal("pending only", markers.MapReason);
         Assert.Equal(0, Prepare(zone, now: 3000));
-        Assert.Empty(markers.World);
     }
 
     [Fact]
-    public void PagosWithoutRowsKeepsCountdownAndExcludesFatesFromPendingMap()
+    public void PagosWithoutRowsExcludesFatesFromPendingMap()
     {
         session.BeginScan(1000, Vector3.Zero);
         session.Died(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.UnitX, 0);
@@ -211,9 +158,6 @@ public class LiveFieldMarkerTests
         Assert.Equal(1, Prepare(763, 11000));
         Assert.True(map[0].Pending);
         Assert.Equal(Vector3.UnitX, map[0].Observation);
-        Assert.Equal("~40 s", map[0].LiveText);
-        Assert.Contains(markers.World, m => m.Position == Vector3.One && m.Text == "~40 s");
-        Assert.Contains(markers.World, m => m.Text == "FATE enemy: no timer");
     }
 
     [Fact]
@@ -262,7 +206,6 @@ public class LiveFieldMarkerTests
         {
             session.SetSnapshot(new CoverageSnapshot(zone, "", [point]));
             Assert.Equal(0, Prepare(zone));
-            Assert.Empty(markers.World);
             Assert.Equal(1, MapPoint.Prepare(true, session, config.OverlayFeatures.MapFilter, null,
                 Vector3.Zero, new(), new(), map));
             Assert.Same(point, map[0].Point);

@@ -12,12 +12,14 @@ namespace XivForays.Plugin.Tests;
 /// </summary>
 public class NoFilesTests
 {
+    private static string[] Route => [];
+
 #if XIVFORAYS_DEV
     // The maintainer's own capture tools, which the friends build does not contain. CoverageFeed only reads.
-    private static readonly string[] MayTouchFiles = ["CoverageFeed", "LineAppender", "ObserverFiles", "Plugin"];
+    private static readonly string[] MayTouchFiles = ["CoverageFeed", "LineAppender", "ObserverFiles", "Plugin", .. Route];
     private static readonly string[] FilesHere = ["LineAppender", "ObserverFiles"];
 #else
-    private static readonly string[] MayTouchFiles = [];
+    private static readonly string[] MayTouchFiles = Route;
     private static readonly string[] FilesHere = [];
 #endif
 
@@ -30,7 +32,7 @@ public class NoFilesTests
     public void NothingInThePluginCanWriteAFileBesidesTheSettings()
     {
         var (touching, savesSettings) = Scan(PluginPath());
-        Assert.Equal(MayTouchFiles, touching.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(MayTouchFiles.Order(StringComparer.Ordinal), touching.Keys.Order(StringComparer.Ordinal));
         foreach (var type in FilesHere) // proof that the scan finds a writer when there is one
             Assert.Contains(touching[type], m => m is "File.AppendAllText" or "FileStream..ctor");
         // The only libraries in the package.

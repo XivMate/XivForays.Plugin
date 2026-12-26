@@ -24,6 +24,15 @@ internal static class LogNotices
     public static uint? Mettle(uint rowId, Func<int, int?> intParameter) =>
         rowId == MettleRow && intParameter(1) is > 0 and var amount ? (uint)amount : null;
 
+    /// <summary>
+    /// "You gain N experience points", the EXP of the job's own level: [job, amount, bonus percent] (LogMessage sheet, the layout of
+    /// row 10953). 589 names the class. A kill and an event print the same line, and at the level cap none comes.
+    /// </summary>
+    public static bool IsLevelExpRow(uint rowId) => rowId is 588 or 589 or 7300;
+
+    /// <summary>At the cap, unless an EXP line came in the last 5 s: that one may have brought the last level.</summary>
+    public static bool AtLevelCap(int level, int highest, long sinceExpMs) => highest > 0 && level >= highest && sinceExpMs > 5_000;
+
     /// <summary>"[source] defeat(s) [target]": source and target are entities (compared in memory only).</summary>
     public const uint DefeatRow = 557;
 

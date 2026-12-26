@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -14,26 +15,30 @@ internal sealed class SpawnConditions
     private readonly Dictionary<string, ConditionState> states = new(StringComparer.Ordinal);
     private string? weather;
     private bool night;
+    private int? etHour;
     private ICollection<uint>? activeFates;
 
-    public void Refresh(string? currentWeather, bool isNight, ICollection<uint> fates)
+    public void Refresh(string? currentWeather, bool isNight, ICollection<uint> fates, int? hour = null)
     {
         states.Clear();
         weather = currentWeather;
         night = isNight;
+        etHour = hour;
         activeFates = fates;
     }
 
     public bool Shows(bool filter, CoveragePoint point, bool picked) =>
         !filter || picked || Evaluate(point) != ConditionState.Unavailable;
 
-    public ConditionState Evaluate(CoveragePoint point)
+    public ConditionState Evaluate(CoveragePoint point) => Evaluate(point.Condition);
+
+    public ConditionState Evaluate(string condition)
     {
-        if (!states.TryGetValue(point.Condition, out var state))
+        if (!states.TryGetValue(condition, out var state))
         {
-            state = ConditionCheck.Evaluate(point.Condition, weather, night, activeFates);
+            state = ConditionCheck.Evaluate(condition, weather, night, activeFates, etHour);
             if (states.Count < 256)
-                states[point.Condition] = state;
+                states[condition] = state;
         }
         return state;
     }
@@ -62,6 +67,9 @@ internal static class OverlayRates
 
     /// <summary>A death timer is forgotten this long after the death (the capture matcher keeps deaths 30 min).</summary>
     public const long DeathKeepMs = 10 * 60 * 1000;
+
+    /// <summary>An enemy that takes longer (a star: 30 minutes) is kept until this long after it is due.</summary>
+    public const long DueKeepMs = 5 * 60 * 1000;
 
     /// <summary>"Confirmed locally" is shown this long, then the window keeps the upload status.</summary>
     public const long ConfirmFlashMs = 3000;
@@ -361,6 +369,9 @@ internal static class RespawnText
     public static string Text(int remainingSeconds) =>
         remainingSeconds <= 0 ? Awaiting : remainingSeconds < Seconds.Length ? Seconds[remainingSeconds] : "~" + remainingSeconds + " s";
 
+    /// <summary>"1:40": minutes and seconds.</summary>
+    public static string Clock(int seconds) => string.Create(CultureInfo.InvariantCulture, $"{seconds / 60}:{seconds % 60:00}");
+
     private static string[] Build()
     {
         var result = new string[121];
@@ -422,13 +433,16 @@ internal enum ConditionState : byte
 }
 
 /// <summary>
-/// Reads the coverage <c>condition</c> display text ("any time", "night", "weather Blizzard/Snow",
+/// Reads the coverage <c>condition</c> display text ("any time", "night", "night 22:00 to 4:00", "weather Blizzard/Snow",
 /// "during its FATE (1346)", parts joined by " + "). Weather is compared by English name like the exporter (lower
 /// case, "fair skies" = fair, "heat waves" = heat, "blizzards" = blizzard). Anything not understood is Unknown.
 /// </summary>
 internal static class ConditionCheck
 {
-    public static ConditionState Evaluate(string condition, string? weatherName, bool? night, ICollection<uint>? activeFates)
+    /// <param name="night">Night by the zone's own hours (<see cref="EorzeaClock.IsNight(uint, long)"/>), for the plain word.</param>
+    /// <param name="etHour">The Eorzea hour, for a night that brings its own hours.</param>
+    public static ConditionState Evaluate(string condition, string? weatherName, bool? night, ICollection<uint>? activeFates,
+        int? etHour = null)
     {
         if (string.IsNullOrWhiteSpace(condition))
             return ConditionState.Unknown;
@@ -441,6 +455,9 @@ internal static class ConditionCheck
                 state = ConditionState.Available;
             else if (part is "night" or "day")
                 state = night is { } isNight ? (isNight == (part == "night") ? ConditionState.Available : ConditionState.Unavailable)
+                    : ConditionState.Unknown;
+            else if (TryNightHours(part, out var from, out var to))
+                state = etHour is { } hour ? (EorzeaClock.InHours(hour, from, to) ? ConditionState.Available : ConditionState.Unavailable)
                     : ConditionState.Unknown;
             else if (part.StartsWith("weather ", StringComparison.Ordinal))
                 state = Weather(part["weather ".Length..], weatherName);
@@ -458,6 +475,24 @@ internal static class ConditionCheck
         return result;
     }
 
+    /// <summary>"night 22:00 to 4:00", as the files of both Horns write it. Full hours only, anything else is not understood.</summary>
+    public static bool TryNightHours(string part, out int from, out int to)
+    {
+        from = to = 0;
+        const string Word = "night ";
+        const string Zero = ":00";
+        if (!part.StartsWith(Word, StringComparison.Ordinal) || part[Word.Length..].Split(" to ") is not [var start, var end])
+            return false;
+        return Hour(start, out from) && Hour(end, out to) && from != to;
+
+        static bool Hour(string text, out int hour)
+        {
+            hour = 0;
+            return text.EndsWith(Zero, StringComparison.Ordinal) &&
+                int.TryParse(text[..^Zero.Length], NumberStyles.None, CultureInfo.InvariantCulture, out hour) && hour < 24;
+        }
+    }
+
     /// <summary>Eorzea night (the exporter's boundary): ET hour before 6 or from 18. One ET hour is 175 s.</summary>
     public static bool IsNight(long unixMs)
     {
@@ -466,8 +501,8 @@ internal static class ConditionCheck
     }
 
     /// <summary>The weather a spawn condition is judged against: the zone's calculated forecast, falling back to the shown
-    /// weather only outside the Eureka field zones. The shown weather is overridden while the Hydatos Ovni NM is up, so it
-    /// must not decide whether a weather enemy can be up.</summary>
+    /// weather only outside the Eureka field zones and the Horns. The shown weather is overridden while the Hydatos Ovni NM is
+    /// up, and in both Horns by a weather of their own (192) at times, so it must not decide whether a weather enemy can be up.</summary>
     public static string? WeatherFor(uint territory, long unixMs, string? shown) => EorzeaClock.WeatherAt(territory, unixMs) ?? shown;
 
     public static string Normalize(string weather)
@@ -502,20 +537,6 @@ internal static class ConditionCheck
         }
 
         return any ? ConditionState.Unavailable : ConditionState.Unknown;
-    }
-
-    /// <summary>The short reason shown on a greyed point.</summary>
-    public static string Reason(string condition) =>
-        condition.Contains("FATE", StringComparison.Ordinal) ? "FATE inactive" :
-        condition.Contains("night", StringComparison.Ordinal) ? "Night only" :
-        condition.Contains("weather ", StringComparison.Ordinal) ? "Needs " + WeatherPart(condition) :
-        "Unavailable";
-
-    private static string WeatherPart(string condition)
-    {
-        var from = condition.IndexOf("weather ", StringComparison.Ordinal) + "weather ".Length;
-        var end = condition.IndexOf(" + ", from, StringComparison.Ordinal);
-        return end < 0 ? condition[from..] : condition[from..end];
     }
 }
 

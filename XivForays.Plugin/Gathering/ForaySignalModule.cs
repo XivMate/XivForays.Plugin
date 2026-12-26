@@ -351,7 +351,7 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
-                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), WithExpCap(observations.GetContext()));
                 return;
             }
 
@@ -410,6 +410,9 @@ internal sealed partial class ForaySignalModule(
                 return;
             }
 
+            if (RecordLevelExp(message, row, field && !raid, tick))
+                return;
+
             if (RecordUnlistedReward(message, row, unknownExchange, tick))
                 return;
 
@@ -438,14 +441,10 @@ internal sealed partial class ForaySignalModule(
         var context = observations.GetContext();
         if (InventoryFullRows.IsFull(row))
             rewardTracker.NoteInventoryFull(context.VisitId, context.ObservedAtMs);
-        if (message.SourceEntity is { IsPlayer: true } source &&
-            (forayService.Own() is not { } own || source.HomeWorldId != own.World || source.Name.ExtractText() != own.Name))
+        if (!IsOwnLine(message))
             return true;
-        var notice = context with
-        {
-            Kind = ObservationKind.Notice, NoticeRow = row,
-            NoticeParams = LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null)
-        };
+        var notice = SignalRecords.Notice(context, row,
+            LogNotices.RawParameters(message.ParameterCount, i => message.TryGetIntParameter(i, out var value) ? value : null));
         ledger.Guard(() => notice = PacketLootRecords.StampNotReceived(notice, tick, ledger));
         Emit(notice);
         return true;
@@ -464,11 +463,9 @@ internal sealed partial class ForaySignalModule(
                 RecordBozjaDefeat(source, own, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
             return true;
         }
-        var self = source is { IsPlayer: true } && source.HomeWorldId == own.World && source.Name.ExtractText() == own.Name;
-        // The party member is compared here in memory only; the record carries the category.
-        var party = !self && source is { IsPlayer: true } && IsPartyMember(source);
-        // Another player (not self, not party): category 3 only (field work P3); nothing about them is kept.
-        var by = LogNotices.DefeatBy(row, self, party, source is { IsPlayer: true }, target?.IsPlayer ?? true);
+        var by = SignalRecords.By(row,
+            source is { IsPlayer: true } ? (source.HomeWorldId, source.Name.ExtractText()) : null,
+            (own.World, own.Name), partyList.Select(m => (m.World.RowId, m.Name.TextValue)), target?.IsPlayer ?? true);
         if (by != null && target != null)
             RecordDefeat(by.Value, LogNotices.EnemyNameId(target.ObjStrId), now, tick);
         return true;
@@ -523,10 +520,12 @@ internal sealed partial class ForaySignalModule(
             {
                 PrepareExpScope();
                 bozja.Follow(forayService.VisitId, forayService.RecordingVersion, tick);
-                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), observations.GetContext());
+                bozja.NoteMettle(mettle, tick, MettleBuffsNow(), WithExpCap(observations.GetContext()));
             }
             else if (field && BozjaPickups.Loot(row, Int) is { } pickup)
                 RecordBozjaRow(row, pickup.ItemId, pickup.Quantity, now, tick);
+            else if (RecordLevelExp(message, row, field && !raid, tick))
+                return;
             else if (!field && lootIntake.Row(forayService.VisitId, row, Int, forayService.TerritoryId, now) is { } loot)
             {
                 if (!loot.Record)
@@ -534,9 +533,8 @@ internal sealed partial class ForaySignalModule(
                 LootCounters.RowTaken();
                 actorDeath.Awards.Read(forayService.VisitId, forayService.RecordingVersion, row, now);
                 PrepareExpScope();
-                Emit(BeginNotice(observations.GetContext(), now) with
+                Emit(SignalRecords.Loot(BeginNotice(observations.GetContext(), now), loot.ItemId, loot.Quantity, row) with
                 {
-                    Kind = ObservationKind.Loot, GameId = loot.ItemId, Quantity = loot.Quantity, NoticeRow = row,
                     LootSource = (byte)LootSource.NotKnown, ExpLinkMethod = (byte)ExpLinkMethod.Open
                 });
             }
@@ -551,21 +549,18 @@ internal sealed partial class ForaySignalModule(
 
     private void RecordChain(uint number, uint? secondsLeft, long packetTick)
     {
-        const uint row = LogNotices.ChainRow;
         PrepareExpScope();
-        var chainRecord = BeginNotice(observations.GetContext()) with
-        {
-            Kind = ObservationKind.Chain, NoticeRow = row, ChainNumber = number, ChainSecondsLeft = secondsLeft,
-            ChainEvent = ChainEvents.Notice
-        };
+        var chainRecord = SignalRecords.Chain(BeginNotice(observations.GetContext()), number, secondsLeft);
         if (ForayZones.IsBozjaField(chainRecord.TerritoryId))
         {
+            bozja.Follow(forayService.VisitId, forayService.RecordingVersion, packetTick);
+            bozja.NoteChain(packetTick);
             Emit(chainRecord);
             return;
         }
         chainRecord = StampNotice(chainRecord, () => ledger.PairChain(checked((int)number), packetTick));
 #if XIVFORAYS_DEV
-        ObserverLog.Note((int)ObservationKind.Chain, "logmessage", row,
+        ObserverLog.Note((int)ObservationKind.Chain, "logmessage", LogNotices.ChainRow,
             quantity: secondsLeft, chain: number, ordinal: chainRecord.NoticeOrdinal);
 #endif
         // A notice that starts a new chain ends the old one first (field work P2).
@@ -608,7 +603,7 @@ internal sealed partial class ForaySignalModule(
     private Observation WithNoticeSnapshot(Observation notice)
     {
         var offset = GameClock.ServerOffsetMs();
-        return WithParty(notice with { ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(partyList, offset) });
+        return WithParty(notice with { ExpAtCap = ExpAtCapNow(notice.TerritoryId), ServerOffsetMs = offset, PartyKey = GameClock.PartyKey(partyList, offset) });
     }
 
     private Observation WithParty(Observation notice)
@@ -681,18 +676,7 @@ internal sealed partial class ForaySignalModule(
         var chainAtKill = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         // The defeat record carries the chain for kettle light in Pagos and Pyros.
         var kettleChain = KettleRows.InKettleZone(context.TerritoryId) ? chainAtKill : default;
-        var defeat = context with
-        {
-            Kind = ObservationKind.SelfDefeat,
-            DefeatBy = by,
-            NoticeRow = row,
-            NoticeDefeatBy = by,
-#if XIVFORAYS_DEV
-            ObserverNameId = enemyNameId,
-#endif
-            ChainNumber = kettleChain.Number,
-            ChainAgeMs = kettleChain.AgeMs
-        };
+        var defeat = SignalRecords.Defeat(context, by, enemyNameId, kettleChain);
         defeat = WithNoticeSnapshot(defeat);
         defeat = StampNotice(defeat, () => ledger.PairDefeat(packetTick));
         RememberDefeatPacket(defeat);
@@ -760,14 +744,9 @@ internal sealed partial class ForaySignalModule(
         var chain = playerContext.ChainAt(context.VisitId, context.ObservedAtMs);
         fateRewards.Observe(context.VisitId, CurrentFates(context.TerritoryId), context.ObservedAtMs);
         var fate = fateRewards.Open(context.VisitId, context.ObservedAtMs, playerPosition.X, playerPosition.Z);
-        var loot = context with
+        var loot = SignalRecords.Loot(context, itemId, quantity, noticeRow) with
         {
-            Kind = ObservationKind.Loot,
-            GameId = itemId,
-            Quantity = quantity,
-            NoticeRow = noticeRow,
-            ChainNumber = chain.Number,
-            ChainAgeMs = chain.AgeMs
+            ChainNumber = chain.Number, ChainAgeMs = chain.AgeMs
         };
         loot = OccultQuests.Stamp(WithNoticeSnapshot(loot), () => ReadQuestSteps());
         // The Challenge Log pays in the middle of a kill's items or a coffer's: no kill, no coffer.
@@ -875,15 +854,6 @@ internal sealed partial class ForaySignalModule(
         return list;
     }
 
-    private bool IsPartyMember(ILogMessageEntity source)
-    {
-        var name = source.Name.ExtractText();
-        foreach (var member in partyList)
-            if (member.World.RowId == source.HomeWorldId && member.Name.TextValue == name)
-                return true;
-        return false;
-    }
-
     /// <summary>Records only while the record's content (Eureka, Bozja, Occult Crescent) is ticked.</summary>
     private void Emit(Observation observation)
     {
@@ -910,6 +880,12 @@ internal sealed partial class ForaySignalModule(
         if (!ForayZones.IsBozjaField(observation.TerritoryId) ||
             observation.Kind is not (ObservationKind.SelfDefeat or ObservationKind.Chain))
             observation = PacketBeforeEmit(observation);
+        if (observation.Kind == ObservationKind.Notice && ForayZones.IsOccultCrescent(observation.TerritoryId))
+        {
+            var line = observation;
+            if (!ledger.Guard(() => observation = PacketLootRecords.LevelExp(line, ledger)))
+                observation = line with { LootSource = null, EncounterId = null };
+        }
         // The FATE id of an item row is final only now (job 1508P); the kill identity was resolved at the row. One Core step
         // sets the packet values and tells the FATE reward tracker of the loot (a loot notice that follows no kill can be a
         // FATE reward item), so the tracker never sees a provisional receipt.
@@ -935,6 +911,7 @@ internal sealed partial class ForaySignalModule(
     // Both routes end here, the general one and the pickups of the Southern Front and Zadnor.
     private void QueueSignal(Observation observation)
     {
+        observation = FieldShares(observation);
         observation = actorDeath.Bundles.Stamp(observation);
 #if XIVFORAYS_DEV
         observation = ObserverLog.NoteObservation(observation);
@@ -1466,11 +1443,13 @@ internal sealed partial class ForaySignalModule(
             if (Heartbeat.IsDue(now, lastHeartbeat))
             {
                 lastHeartbeat = now;
+                var offset = GameClock.ServerOffsetMs();
                 observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
                     forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
                     actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now),
-                    actorDeath.Appraisals.Counts(context.VisitId)));
+                    actorDeath.Appraisals.Counts(context.VisitId), GameClock.PartyKey(partyList, offset),
+                    (byte)Math.Clamp(partyList.Length, 1, 8), offset, observations.Lost()));
             }
             lastSeen = (context, player.Position, ServerNumber.For(context.VisitId), now - lastHeartbeat);
             forayService.Own();
@@ -1599,6 +1578,7 @@ internal sealed partial class ForaySignalModule(
 
         treasureSpare = treasures;
         treasures = current;
+        NoteEmptyChestPlaces(context, playerPosition, current);
     }
 
     private (byte Kind, byte? Grade) ClassifyTreasure(IGameObject obj)
@@ -1638,28 +1618,16 @@ internal sealed partial class ForaySignalModule(
                 return (4, null);
 
             if (data.GetExcelSheet<EObjName>(ClientLanguage.English).TryGetRow(obj.BaseId, out var row))
-                return ClassifyTreasureName(row.Singular.ExtractText());
+                return TreasureSample.ClassifyName(row.Singular.ExtractText());
         }
         else if (obj is IBattleNpc npc &&
                  data.GetExcelSheet<BNpcName>(ClientLanguage.English).TryGetRow(npc.NameId, out var row))
         {
-            return ClassifyTreasureName(row.Singular.ExtractText());
+            return TreasureSample.ClassifyName(row.Singular.ExtractText());
         }
 
         return (0, null);
     }
-
-    private static (byte Kind, byte? Grade) ClassifyTreasureName(string name) => name.ToLowerInvariant() switch
-    {
-        "bronze coffer" or "bronze treasure coffer" => (1, 1),
-        "silver coffer" or "silver treasure coffer" => (1, 2),
-        "gold coffer" or "gold treasure coffer" => (1, 3),
-        "treasure coffer" => (1, null),
-        "happy bunny" => (2, null),
-        "persistent pot" or "pleading pot" => (3, null),
-        "chewed carrot" or "fortune carrot" => (4, null),
-        _ => (0, null)
-    };
 
     private unsafe void SampleEncounters(Observation context)
     {
@@ -1687,22 +1655,10 @@ internal sealed partial class ForaySignalModule(
                 continue;
 
             var marker = encounter.MapMarker;
-            var sample = context with
-            {
-                Kind = ObservationKind.CriticalEncounter,
-                GameId = id,
-                StartedAt = encounter.StartTimestamp > 0 ? encounter.StartTimestamp : null,
-                State = (byte)encounter.State,
-                Progress = encounter.Progress,
-                SecondsLeft = encounter.SecondsLeft,
-                X = marker.Position == Vector3.Zero ? null : marker.Position.X,
-                Y = marker.Position == Vector3.Zero ? null : marker.Position.Y,
-                Z = marker.Position == Vector3.Zero ? null : marker.Position.Z,
-                Radius = marker.Radius > 0 ? marker.Radius : null
-            };
+            var sample = SignalRecords.Encounter(context, id, encounter.StartTimestamp, (byte)encounter.State,
+                encounter.Progress, encounter.SecondsLeft, marker.Position, marker.Radius);
             current[id] = sample;
-            if (ForayZones.IsOccultCrescent(context.TerritoryId) && encounter.State == DynamicEventState.Battle &&
-                container->CurrentEventId == id)
+            if (OccultRewards.TookPart((byte)encounter.State, container->CurrentEventId, id))
                 joinedEncounters.Add(id);
             if (!encounters.TryGetValue(id, out var previous) || previous.State != sample.State ||
                 previous.Progress != sample.Progress || previous.StartedAt != sample.StartedAt ||
@@ -1716,17 +1672,7 @@ internal sealed partial class ForaySignalModule(
         {
             if (!current.ContainsKey(id))
             {
-                var end = context with
-                {
-                    Kind = ObservationKind.CriticalEncounter,
-                    GameId = id,
-                    StartedAt = previous.StartedAt,
-                    State = (byte)DynamicEventState.Inactive,
-                    X = previous.X,
-                    Y = previous.Y,
-                    Z = previous.Z,
-                    Radius = previous.Radius
-                };
+                var end = SignalRecords.End(context, id, previous, (byte)DynamicEventState.Inactive);
                 if (joinedEncounters.Remove(id) && encounterVersion == forayService.RecordingVersion)
                     end = OccultQuests.Stamp(end with { JoinedEncounter = true }, () => ReadQuestSteps());
                 if (!observations.TryRecord(end))

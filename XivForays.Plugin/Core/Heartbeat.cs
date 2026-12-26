@@ -7,7 +7,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// Coverage heartbeat ("recording active"). Every <see cref="IntervalMs"/> while recording, one record with the
 /// local player's own position plus the shared context (zone, map, weather, EL/KL). A person's visits are
 /// grouped by the existing VisitId (one per zone entry) and, server-side, the API key on the batch.
-/// It has no name, content ID, job, world or party fields.
+/// It has no name, content ID, job or world, and of the party only its size and the number all members share (<see cref="PartyKey"/>).
 /// </summary>
 internal static class Heartbeat
 {
@@ -17,7 +17,8 @@ internal static class Heartbeat
 
     public static Observation Create(Observation context, Vector3 position, long? gameVersion = null,
         bool? lootListening = null, ChatFilterCheck.Status filters = default, int? deathPackets = null, int[]? awards = null,
-        int[]? gains = null, int[]? appraisals = null) => new()
+        int[]? gains = null, int[]? appraisals = null, long? partyKey = null, byte? partyTotal = null,
+        int? serverOffsetMs = null, int[]? recordsLost = null) => new()
     {
         Kind = ObservationKind.RecordingActive,
         ObservedAtMs = context.ObservedAtMs,
@@ -44,6 +45,10 @@ internal static class Heartbeat
         Awards = awards,
         Gains = gains,
         Appraisals = appraisals,
+        PartyKey = partyKey,
+        PartyTotal = partyTotal,
+        ServerOffsetMs = serverOffsetMs,
+        RecordsLost = recordsLost,
         ZoneServerId = ServerNumber.For(context.VisitId)
     };
 

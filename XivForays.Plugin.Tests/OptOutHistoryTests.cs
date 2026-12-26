@@ -189,7 +189,7 @@ public class OptOutHistoryTests
     [Fact]
     public void ADeathIsNotJoinedToARespawnAcrossTheUntick()
     {
-        var respawns = new RespawnMatcher();
+        var respawns = new RespawnMatcher(false);
         var module = EnemyModule(respawns.Clear);
         module.Tick();
         respawns.Died(Guid.NewGuid(), 9000, 77, Vector3.One, 0, T0, Vector3.Zero);

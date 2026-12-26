@@ -1,0 +1,88 @@
+# The signs
+
+One set of signs, the same over the enemy, on the map and in the settings. `Core/HudBoard.cs` decides, `Services/CollectorOverlayService.HudSigns.cs` draws.
+
+**A ring means: something is missing here, go and get it. Without a ring it is something we know. What is finished has no sign.**
+
+| Sign | Means | Where |
+|---|---|---|
+| Blue X in a ring | Spawn not known | everywhere |
+| Hourglass in a ring, `dead 2:10` | Respawn time not known. It counts up from the death | a dead enemy |
+| Clock face, `Respawn 0:25` | Respawns in 25 seconds | a dead enemy |
+| Moon, sun or cloud, `Respawns at night, 12 min` | It can't respawn yet. Its night, day or weather begins in 12 minutes | a dead enemy |
+| Green tick, for three seconds | This one just got finished | in the game |
+
+## Rules
+
+- Further away than 40 yalms a sign has no text.
+- A dead enemy has one sign: its clock. It never covers the signs of a living one.
+- On the map each place has its most important sign. Where nothing is missing there is nothing. Point at it for the rest.
+- What isn't up now is smaller and paler, unless "Only what's up now" leaves it out.
+- "Help us collect" off hides the pack helper too. Its own tick stays saved.
+- "Show me what's known" off: no known time, no forecast, in the game, on the map, in the list and in the helper for packs.
+- The signs have no part in what is recorded or sent.
+
+## The clock
+
+The time comes from the coverage file or the times built in (`Core/RespawnTable.cs`). When an enemy can be up comes from the coverage file. Night is 18:00 to 6:00 Eorzea time, in South and North Horn 22:00 to 4:00. The weather is reckoned from the clock and the zone's table in the game's own sheets (`Core/HudClock.cs`).
+
+- Its night or weather lasts until it respawns: a countdown.
+- It is over by then: at once the time until the next one, no countdown.
+- The next one has begun: `Respawn soon` for four minutes. The first ones came after 44 to 228 seconds.
+- Time not known: it counts up for ten minutes at most, and only while you stayed within 100 yalms.
+- It ends when the enemy stands there again, or a minute after `Respawn now`, and at once when its night or weather ends. Who killed it makes no difference.
+- Enemies of FATEs have no clock.
+
+## Every setting, and where it is
+
+Saved names never change, so an older version finds its settings as they were.
+
+| Saved as | Was | Is now |
+|---|---|---|
+| `CanCrowdsourceData` | General: Crowdsource data | General: Share what I see |
+| `RecordEureka` | General: Eureka | Recording: Eureka |
+| `RecordBozja` | General: Bozja | Recording: Bozja |
+| `RecordOccultCrescent` | General: Occult Crescent | Recording: Occult Crescent |
+| `RecordLockboxesInKugane` | General: Record lockbox openings in Kugane | Recording, the same |
+| `RecordQuestNpcsOutsideEureka` | General: Record quest activity outside Eureka | Recording, the same |
+| `CapturePass` | Advanced: Capture pass | Recording, the same |
+| `HudCollect` | new | General: Help us collect |
+| `HudPlaces` | new | General: Spawns we don't know |
+| `HudAskRespawn` | part of Show respawn countdown | General: Respawn time not known |
+| `HudKnown` | new | General: Show me what's known |
+| `OverlayRespawn` | General: Show respawn countdown | General: Respawn timer |
+| `OverlayGameEnabled` | General: Enable Collector Game Overlay | General: In the game |
+| `OverlayMapEnabled` | General: Enable Collector Map Overlay | General: On the map |
+| `OverlayWindowEnabled` | General: Enable Collector Window | General: In a list |
+| `OverlayMapSpawnsNow` | General: Only show what's up now | General: Only what's up now |
+| `OverlayWorldSpawnsNow` | General: Only show what's up now | General: Only what's up now |
+| `OverlayListSpawnsNow` | General: Only show what's up now | General: Only what's up now |
+| `OverlayPackWatch` | General: Pack watch helper | General: Where to stand to see a pack respawn |
+| `OverlayEnemyMarkers` | General: Show what to do at each enemy | Advanced: Signs at living enemies in the game |
+| `OverlayEventEnemies` | General: FATE and engagement enemies | Advanced, the same |
+| `OverlayPointer` | General: Point to the picked row | Advanced, the same |
+| `OverlayMapToConfirm` | General: To confirm | Advanced, the same |
+| `OverlayMapWalkPast` | General: Walk-past only | Advanced, the same |
+| `OverlayMapNeverSeen` | General: Never seen | Advanced, the same |
+| `OverlayMapConfirmed` | General: Confirmed | Advanced: Finished places too |
+| `OverlayMapPendingOnly` | General: Pending respawn only | Advanced: Only places with a clock |
+| `OverlayHideInCombat` | Advanced: Hide while in combat | Advanced, the same |
+| `OverlayDisplayYalms` | Advanced: Display distance | Advanced, the same |
+| `OverlayMarkerScale` | Advanced: Marker scale | Advanced: Marker size on the map |
+| `HudSignScale` | new | General: Sign size in the game (Small, Medium, Large). Starts between Small and Medium. |
+| `OverlayOpacity` | Advanced: Marker opacity | Advanced, the same |
+| `OverlayMaxMarkers` | Advanced: Max markers | Advanced, the same |
+| `OverlayListRows` | Advanced: List rows | Advanced, the same |
+| `OverlayMapMaxMarkers` | Advanced: Max map markers | Advanced, the same |
+| `OverlayPackEveryoneNearby` | Advanced: Count kills from | Advanced, the same |
+| `OverlayPackRadius` | Advanced: Pack watch: keep within | Advanced: Keep within |
+| `OverlayPackRings` | Advanced: Pack watch: ring at each spawn point | Advanced: Ring at each spawn point |
+| `OverlayShowConfirmed` | Advanced: Show confirmed enemies too | Gone: what is finished has no sign. The saved value stays |
+
+Without a box, before and now: `ChecklistCounts`, `HudAskedNew`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
+
+The first start with this version: "Show me what's known" is off. "Respawn time not known" takes over the countdown's tick. Everything else stays as it was.
+
+## Which map signs are shown
+
+More signs than **Max map markers**: the ones nearest to you. A shown sign stays until another is 15 yalms nearer.

@@ -84,7 +84,22 @@ internal enum ObservationKind
     GameFact = 37,
 
     /// <summary>One appraisal of a forgotten fragment (<see cref="Core.Appraisals"/>).</summary>
-    Appraisal = 38
+    Appraisal = 38,
+
+    /// <summary>A skill an enemy casts, once per visit (<see cref="Core.EnemyCastNotes"/>).</summary>
+    EnemyCast = 39,
+
+    /// <summary>An effect an enemy puts on itself, once per visit (<see cref="Core.EnemyEffectNotes"/>).</summary>
+    EnemyEffect = 40,
+
+    /// <summary>An enemy gave up a chase (<see cref="Core.LetGoNotes"/>).</summary>
+    EnemyLetGo = 41,
+
+    /// <summary>A known chest place passed with no chest there (<see cref="Core.ChestPlaceNotes"/>).</summary>
+    ChestPlaceEmpty = 42,
+
+    /// <summary>The own Occult Libra left no weakness on an enemy (<see cref="Core.LibraNotes"/>).</summary>
+    LibraNothing = 43
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -150,7 +165,7 @@ internal sealed record Observation
     public uint? PotFateId { get; init; }
     /// <summary>Kinds 29 and 30: true after the pot offered a second coffer (notice 10994) in the same hunt.</summary>
     public bool? PotContinuation { get; init; }
-    /// <summary>Kind 12 end record in the Occult Crescent: true when the game named this engagement as the player's own
+    /// <summary>Kind 12 end record in the Occult Crescent, from capture revision 87 also in Bozja and Zadnor: true when the game named this engagement as the player's own
     /// while it was being fought.</summary>
     public bool? JoinedEncounter { get; init; }
     public uint? QuestId { get; init; }
@@ -184,6 +199,22 @@ internal sealed record Observation
     public byte? TreasureKind { get; init; }
     public byte? TreasureGrade { get; init; }
     public uint? SecondsLeft { get; init; }
+
+    /// <summary>Kind 42: the number of the place in the list shipped with the plugin (per zone).</summary>
+    public ushort? ChestPlace { get; init; }
+
+    /// <summary>Kind 41: flat yalms from the game's spawn place and from where the fight began, and how long it was after someone.</summary>
+    public float? HomeDistance { get; init; }
+    public float? PullDistance { get; init; }
+    public uint? ChaseMs { get; init; }
+
+    /// <summary>Kind 40: the Status row of an effect the enemy put on itself.</summary>
+    public uint? StatusId { get; init; }
+
+    /// <summary>Kind 39: the skill being cast and its whole cast time.</summary>
+    public uint? ActionId { get; init; }
+    public byte? ActionType { get; init; }
+    public uint? CastMs { get; init; }
 
     /// <summary>Enemy ModelChara row ID (Character.ModelContainer.ModelCharaId).</summary>
     public int? ModelCharaId { get; init; }
@@ -432,6 +463,12 @@ internal sealed record Observation
     /// </summary>
     public int[]? Appraisals { get; init; }
 
+    /// <summary>
+    /// Kind 14: records the plugin had to drop since it was started: [memory full, enemy samples for the same reason, refused by the
+    /// server, too large, unreadable, deaths over the limit of a visit]. All 0: none.
+    /// </summary>
+    public int[]? RecordsLost { get; init; }
+
     /// <summary>Kind 38: the fragment handed in. Absent when only the result was seen.</summary>
     public uint? FragmentId { get; init; }
 
@@ -614,6 +651,47 @@ internal sealed record Observation
     public double? DmgCoverage { get; init; }
     public byte? DmgPath { get; init; }
     public byte? DmgPathWhy { get; init; }
+
+    /// <summary>Kind 36: all damage on the enemy (attacks, what came back to it, over time) by side: own, party, alliance, other
+    /// players, NPCs, unknown.</summary>
+    public int[]? FightDamage { get; init; }
+    /// <summary>Kind 36: the same as parts of its full health. The last blow counts whole, so the sum can be above 1.</summary>
+    public double[]? FightShares { get; init; }
+    /// <summary>Kind 36: the part of fightDamage that was the enemy's own attack coming back (Reflect, thorns, counters). Absent: none.</summary>
+    public int[]? FightBack { get; init; }
+    /// <summary>Kind 36: the part of fightDamage that was damage over time. Absent: none.</summary>
+    public int[]? FightTicks { get; init; }
+    public int? FightMaxHp { get; init; }
+    /// <summary>Kind 36: its health right before the first damage we saw.</summary>
+    public int? FightHpFirst { get; init; }
+    /// <summary>Kind 36: health it got back since then.</summary>
+    public int? FightHealed { get; init; }
+    /// <summary>Kind 36: health it lost since then that no damage we read explains.</summary>
+    public int? FightMissing { get; init; }
+    /// <summary>Kind 36: how many different players outside the party damaged it, 48 at most.</summary>
+    public int? FightOthers { get; init; }
+    /// <summary>Kind 36: 0 no damage seen, 1 seen from full health, 2 first seen later.</summary>
+    public byte? FightSeen { get; init; }
+    /// <summary>Kind 36: 0 the party list could not be read whole, 1 read and unchanged during the fight, 2 somebody came or went.</summary>
+    public byte? FightRoster { get; init; }
+    /// <summary>Kind 36: every hit in order, three numbers each: ms since the first one, who and how, amount. Who and how is
+    /// attacker * 100 + side * 10 + how. The attacker is a number for this one fight, 0 unknown; the side is the place in
+    /// fightDamage; how is 0 attack, 1 came back, 2 over time, 3 to 5 the same by a pet or chocobo.</summary>
+    public int[]? FightHits { get; init; }
+    /// <summary>Kind 36: hits after the last one listed, 600 are kept. The sums hold them all. Absent: none.</summary>
+    public int? FightHitsCut { get; init; }
+    /// <summary>Kind 36: healing of the enemy in the form of fightHits, how 6 a heal the game reported, 7 a rise of its health. One
+    /// heal can be both. Absent: none.</summary>
+    public int[]? FightHeals { get; init; }
+    /// <summary>Kind 36: heals after the last one listed, 60 are kept. Absent: none.</summary>
+    public int? FightHealsCut { get; init; }
+    /// <summary>Kind 36: ms from the first hit to the death message.</summary>
+    public int? FightEndMs { get; init; }
+    /// <summary>Kind 36: ms from the first hit to when the enemy, having given up, was whole again. The sums hold only what came later.
+    /// fightHits and fightHeals keep the earlier ones too. Absent: it never gave up.</summary>
+    public int? FightAgainMs { get; init; }
+    /// <summary>Kind 9: milliseconds from the death message to the award message, for the kill in pktOwnerSeq, else in pktOrderDeathSeq.</summary>
+    public double? PktGapMs { get; init; }
 
     /// <summary>Kinds 20 and 22: kettle packet yield after the update.</summary>
     public int? PktKettleYield { get; init; }
@@ -838,6 +916,12 @@ internal sealed record Observation
     public uint? MettleGain { get; init; }
 
     /// <summary>
+    /// Kinds 9 and 23, paid by an engagement, duel or encounter (<see cref="LootSource"/> 3): true when the job stood at the highest
+    /// level the account can reach, so the game sent no EXP. Absent means not known, never "below the cap".
+    /// </summary>
+    public bool? ExpAtCap { get; init; }
+
+    /// <summary>
     /// Kinds 9 (Bozja skirmish or critical engagement credit, lootSource 2 or 3) and 24 (Bozja FATE reward): the player's own
     /// mettle buffs when the reward arrived, [[statusId, param, timeLeftDs]]. The only one known is High Morale (status 2365,
     /// "Mettle earned is increased"). An empty array means the buffs were read and none was active. Absent means unknown
@@ -1002,7 +1086,7 @@ internal sealed record Observation
     public float? PlayerZ { get; init; }
     /// <summary>Kinds 9 and 13: other party members visible within 30 yalms.</summary>
     public byte? PartyWithin30 { get; init; }
-    /// <summary>Kinds 9 and 13: total members including the recorder (1 solo), including unloaded members.</summary>
+    /// <summary>Kinds 9, 13 and 14: total members including the recorder (1 solo), including unloaded members.</summary>
     public byte? PartyTotal { get; init; }
     /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
     public int? PartyFarthest { get; init; }
@@ -1012,7 +1096,7 @@ internal sealed record Observation
     public long? FightEndAgeMs { get; init; }
     /// <summary>Kinds 9, 13, 36 and 37: milliseconds to add to observedAtMs to get the server's time (Core.ServerClock).</summary>
     public int? ServerOffsetMs { get; init; }
-    /// <summary>Kinds 9, 13 and 36: one number for the own party that day, the same for every member (Core.PartyKey). Absent when solo or unknown.</summary>
+    /// <summary>Kinds 9, 13, 14 and 36: one number for the own party that day, the same for every member (Core.PartyKey). Absent when solo or unknown.</summary>
     public long? PartyKey { get; init; }
     public float? PairDistance { get; init; }
     public long? OpenedAtMs { get; init; }

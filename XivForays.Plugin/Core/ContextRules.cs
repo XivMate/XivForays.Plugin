@@ -19,7 +19,29 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 77;
+    public const int CaptureRevision = 91;
+    // 91: the extra records of Core.ExtraRecording (enemy casts and own effects, letting go, empty chest places, Libra without a
+    //     result, Bozja stars coming back). On in every build.
+    // 90: not in a published build.
+    //     Other builds send what 89 sent.
+    // 89: no record or field changes. In Eureka and the Occult Crescent a known place has no sign and no count.
+    // 88: no record or field changes. Signs instead of sentences in the game and on the map, and in Eureka the live count leaves out a kill
+    //     below the synced level or more than 7 above the own one, as the counter does.
+    // 87: the line with EXP for the job's level (588, 589, 7300) names the engagement, duel or encounter that paid it, and also comes
+    //     through a loading screen. What an engagement paid says when the job stood at the level cap (expAtCap).
+    // 86: an enemy that gave up and was whole again starts a new fight (fightAgainMs): earlier hits count neither in the shares nor in the proof.
+    //     fightMissing leaves out what the last blow was too big. recordsLost keeps too large apart from refused. A drain is in fightHeals.
+    // 85: the death record also has every single hit (fightHits: ms, attacker number for this fight only, side, how, amount), healing apart,
+    //     and the own place. Kind 14 has the party's number and size and how many records the plugin had to drop. The dmg fields and
+    //     hitProof no longer take a heal on an enemy for damage.
+    // 84: every enemy death in every ticked zone (kind 36) says how the whole fight went: damage by side, with what came back to the
+    //     enemy (Reflect, thorns) and what ticked, its health at first sight and healing. Loot (kind 9) keeps its gap in pktGapMs. No link changes.
+    // 81: Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it, if no other death could have paid it
+    //     (loot-gap.json; 2 ms before). With the damage by side of 79.
+    // 79: Southern Front and Zadnor: a kill tied to its own death message says again who did how much damage, as sums per side;
+    //     the death record too when you or the party damaged the enemy (kinds 13 and 36). The gap for loot stays 2 ms.
+    // 78: a Bozja or Zadnor fragment straight behind its kill is linked also when the drop table lists other ones (linkTable 3).
+    //     Table: Zadnor Wivre, Golem and Gagana pay Compassion, Zadnor Bhoot and Dullahan Preparation.
     // 77: the numbers, kinds and arrival of the messages of every payout run, of the one in front and the one behind (kind 37, fact 8).
     // 76: Bozja and Zadnor pickups carry the message order and the full purse mark of 75 too. Nothing is on in Delubrum Reginae (Savage).
     // 75: rewards that were not received (kind 23), purseFull, and the order of the messages around a payout.

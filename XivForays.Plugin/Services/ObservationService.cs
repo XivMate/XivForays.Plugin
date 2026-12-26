@@ -92,9 +92,21 @@ internal sealed class ObservationService(
             var now = Environment.TickCount64;
             var kept = Waiting;
             return new UploadStatus(batcher.PendingCount, batcher.InFlightCount + (int)Math.Min(kept.Records, int.MaxValue / 2), kept.Batches, accepted,
-                batcher.DroppedQueueFull + (int)Math.Min(kept.LostFull, int.MaxValue / 2), batcher.DroppedBulkFull, batcher.DroppedRefused + (int)Math.Min(kept.RefusedRecords, int.MaxValue / 2), batcher.DroppedTooLarge,
+                batcher.DroppedQueueFull + (int)Math.Min(kept.LostFull, int.MaxValue / 2), batcher.DroppedBulkFull, batcher.DroppedRefused + (int)Math.Min(kept.RefusedRecords, int.MaxValue / 2), batcher.DroppedTooLarge + (int)Math.Min(kept.TooLargeRecords, int.MaxValue / 2),
                 policy.ConsecutiveFailures, lastOutcome, lastAcceptedAt,
                 policy.NextAttemptAtMs > now ? (int)((policy.NextAttemptAtMs - now) / 1000) : 0, batcher.DroppedInvalid, lastFailure, queueError);
+        }
+    }
+
+    /// <summary>Records dropped since the plugin was started, by cause (Observation.RecordsLost).</summary>
+    internal int[] Lost()
+    {
+        lock (gate)
+        {
+            var kept = queue.Status;
+            static int Of(long n) => (int)Math.Min(n, int.MaxValue);
+            return [Of(batcher.DroppedQueueFull + kept.LostFull), batcher.DroppedBulkFull, Of(batcher.DroppedRefused + kept.RefusedRecords),
+                Of(batcher.DroppedTooLarge + kept.TooLargeRecords), batcher.DroppedInvalid, batcher.DroppedDeathLimit];
         }
     }
 
@@ -106,7 +118,7 @@ internal sealed class ObservationService(
 
     private int DroppedTotal() => batcher.DroppedQueueFull + batcher.DroppedBulkFull + batcher.DroppedRefused +
                                   batcher.DroppedTooLarge + batcher.DroppedInvalid +
-                                  (int)Math.Min(queue.Status.LostFull + queue.Status.RefusedRecords, int.MaxValue / 2);
+                                  (int)Math.Min(queue.Status.LostFull + queue.Status.RefusedRecords + queue.Status.TooLargeRecords, int.MaxValue / 2);
 
     private bool loaded;
 

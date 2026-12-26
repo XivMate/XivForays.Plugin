@@ -6,9 +6,9 @@ using static XivMate.DataGathering.Forays.Dalamud.Windows.Tabs.GeneralTab;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Windows.Tabs;
 
-internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, PoseCaptureService poseCapture) : ITab
+internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : ITab
 {
-    public int Index => 2;
+    public int Index => 3;
     public string TabTitle => "Advanced";
 
     private static readonly IReadOnlyList<string> PackKillSources = ["Me and my party", "Everyone nearby"];
@@ -22,7 +22,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
 
     public void Draw(Configuration.Configuration configuration)
     {
-        ImGui.TextUnformatted("Collector overlay");
+        ImGui.TextUnformatted("Signs");
         collectorOverlay.DrawDiagnostics();
         var changed = false;
         var dragged = false;
@@ -38,7 +38,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
 
         ImGui.SetNextItemWidth(200);
         var scale = configuration.OverlayMarkerScale;
-        if (ImGui.SliderFloat("Marker scale##OverlayScale", ref scale, 0.5f, 2f, "%.1f"))
+        if (ImGui.SliderFloat("Marker size on the map##OverlayScale", ref scale, 0.5f, 2f, "%.1f"))
         {
             configuration.OverlayMarkerScale = scale;
             dragged = true;
@@ -74,16 +74,16 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
 
         ImGui.SetNextItemWidth(200);
         var mapMax = configuration.OverlayMapMaxMarkers;
-        if (ImGui.SliderInt("Max map markers##OverlayMapMax", ref mapMax, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers))
+        if (ImGui.SliderInt("Max map markers, nearest to you##OverlayMapMax", ref mapMax, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers))
         {
             configuration.OverlayMapMaxMarkers = mapMax;
             dragged = true;
         }
         released |= ImGui.IsItemDeactivatedAfterEdit();
 
-        changed |= Box("Show confirmed enemies too##OverlayShowConfirmed", configuration.OverlayShowConfirmed, v => configuration.OverlayShowConfirmed = v,
-            "Also mark enemies whose spawn point is already Confirmed.");
-
+        changed |= DrawBoxes(configuration);
+        ImGui.Separator();
+        ImGui.TextUnformatted("Where to stand to see a pack respawn");
         ImGui.SetNextItemWidth(200);
         var killSource = configuration.OverlayPackEveryoneNearby ? 1 : 0;
         if (ImGui.Combo("Count kills from", ref killSource, PackKillSources))
@@ -94,33 +94,47 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay, Pose
 
         ImGui.SetNextItemWidth(200);
         var radius = configuration.OverlayPackRadius;
-        if (ImGui.SliderFloat("Pack watch: keep within (y)##OverlayPackRadius", ref radius, PackWatch.MinRadius, PackWatch.MaxRadius, "%.0f"))
+        if (ImGui.SliderFloat("Keep within (y)##OverlayPackRadius", ref radius, PackWatch.MinRadius, PackWatch.MaxRadius, "%.0f"))
         {
             configuration.OverlayPackRadius = radius;
             dragged = true;
         }
         released |= ImGui.IsItemDeactivatedAfterEdit();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Pack watch plans with 9 yalms less, because some enemies come back a few yalms beside their last spot.");
+            ImGui.SetTooltip("The plan uses 9 yalms less, because some enemies respawn a few yalms beside their last spot.");
 
-        changed |= Box("Pack watch: ring at each spawn point##OverlayPackRings", configuration.OverlayPackRings, v => configuration.OverlayPackRings = v,
+        changed |= Box("Ring at each spawn point##OverlayPackRings", configuration.OverlayPackRings, v => configuration.OverlayPackRings = v,
             "Also a small ring at each waiting spawn point: green and thick when you are in range, yellow and thin when too far. A dot in the middle: the place is known, without it is approximate. Off: only the one area.");
-        changed |= Box("Hide while in combat##OverlayHideInCombat", configuration.OverlayHideInCombat, v => configuration.OverlayHideInCombat = v,
-            "Hides the window and the markers while you are in combat.");
-
-        ImGui.Separator();
-        ImGui.TextUnformatted("Recording");
-        var capturePass = configuration.CapturePass;
-        if (ImGui.Checkbox("Capture pass (60 s idle tracks)##CapturePass", ref capturePass))
-        {
-            configuration.CapturePass = capturePass;
-            poseCapture.CapturePass = capturePass;
-            changed = true;
-        }
-
         if (changed || dragged)
             collectorOverlay.ApplyConfig(configuration);
         if (edits.FinishEdit(dragged, released, changed))
             configuration.Save();
+    }
+
+    /// <summary>The finer choices that used to be on the first page.</summary>
+    internal static bool DrawBoxes(Configuration.Configuration configuration)
+    {
+        var changed = Box("Signs at living enemies in the game##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
+            v => configuration.OverlayEnemyMarkers = v, "Off: in the game only the clocks of dead enemies are left.");
+        changed |= Box("FATE and engagement enemies##OverlayEventEnemies", configuration.OverlayEventEnemies, v => configuration.OverlayEventEnemies = v,
+            "Also show enemies that only come with a FATE, skirmish or critical engagement: on the map, in the game and in the list. They are recorded either way.");
+        changed |= Box("Point to the picked row##OverlayPointer", configuration.OverlayPointer, v => configuration.OverlayPointer = v,
+            "With \"In the game\" and \"In a list\" on, show a guide to the place you pick in the list.");
+        changed |= Box("Hide while in combat##OverlayHideInCombat", configuration.OverlayHideInCombat, v => configuration.OverlayHideInCombat = v,
+            "Hides the list and the signs in the game while you are in combat.");
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Spawns we don't know, on the map");
+        changed |= Box("To confirm##OverlayMapToConfirm", configuration.OverlayMapToConfirm, v => configuration.OverlayMapToConfirm = v, PlaceWords.Confirm);
+        ImGui.SameLine();
+        changed |= Box("Walk-past only##OverlayMapWalkPast", configuration.OverlayMapWalkPast, v => configuration.OverlayMapWalkPast = v, PlaceWords.WalkPast);
+        ImGui.SameLine();
+        changed |= Box("Never seen##OverlayMapNeverSeen", configuration.OverlayMapNeverSeen, v => configuration.OverlayMapNeverSeen = v,
+            "Nobody has seen it stand here yet.");
+        changed |= Box("Finished places too##OverlayMapConfirmed", configuration.OverlayMapConfirmed, v => configuration.OverlayMapConfirmed = v,
+            "A small green tick where nothing is missing, on the map only.");
+        changed |= Box("Only places with a clock##OverlayMapPendingOnly", configuration.OverlayMapPendingOnly, v => configuration.OverlayMapPendingOnly = v,
+            "On the map only the places of enemies killed a short while ago.");
+        return changed;
     }
 }

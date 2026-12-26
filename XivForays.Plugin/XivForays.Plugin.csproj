@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
     <PropertyGroup>
-        <Version>0.0.0.28</Version>
+        <Version>0.0.0.30</Version>
         <Description>Share opt-in enemy, event and treasure observations from Eureka, Bozja, Zadnor and Occult Crescent. Open /xivforays config for settings.</Description>
         <PackageProjectUrl>https://github.com/XivMate/XivForays</PackageProjectUrl>
         <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -49,6 +49,8 @@
 
     <ItemGroup>
         <EmbeddedResource Include="Core\Resources\bozja-drops-v1.json" LogicalName="bozja-drops-v1.json" />
+        <EmbeddedResource Include="Core\Resources\loot-gap.json" LogicalName="loot-gap.json" />
+        <EmbeddedResource Include="Core\Resources\occult-chest-places.csv" LogicalName="occult-chest-places.csv" />
         <Folder Include="Gathering\System\"/>
     </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.Serialization;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 
@@ -47,10 +48,17 @@ public partial class Configuration
         set => enemyMarkers = value;
     }
 
+    /// <summary>No box any more: what is finished has no sign. Kept for whoever goes back to an older version.</summary>
     public bool OverlayShowConfirmed { get; set; } = false;
 
     /// <summary>Pack watch: the spawn points of a killed pack, the spot that keeps all of them in range.</summary>
-    public bool OverlayPackWatch { get; set; } = false;
+    public bool OverlayPackWatch
+    {
+        get => packWatch ?? HudSettingsVersion >= 1; // On for new installs, off where an older version never asked.
+        set => packWatch = value;
+    }
+
+    private bool? packWatch;
 
     /// <summary>Missing from older profiles, so they also start with just own and party kills.</summary>
     public bool OverlayPackEveryoneNearby { get; set; } = false;
@@ -81,6 +89,27 @@ public partial class Configuration
     /// <summary>Markers in the world leave out points whose condition is known to be unmet now (the picked point stays).</summary>
     public bool OverlayWorldSpawnsNow { get; set; } = true;
 
+    /// <summary>
+    /// The one switch "Only show what's up now" over the three above, which stay as they are saved. Null: they differ, from
+    /// the time each display had its own box. Nothing changes them until the switch is pressed.
+    /// </summary>
+    internal bool? OverlayOnlyUpNow =>
+        OverlayMapSpawnsNow == OverlayWorldSpawnsNow && OverlayMapSpawnsNow == OverlayListSpawnsNow ? OverlayMapSpawnsNow : null;
+
+    internal void SetOverlayOnlyUpNow(bool on) => OverlayMapSpawnsNow = OverlayWorldSpawnsNow = OverlayListSpawnsNow = on;
+
+    /// <summary>"On for the map. Off for the game and the window. Press it to turn it on for all three." "" when they agree.</summary>
+    internal string OverlayOnlyUpNowMixed()
+    {
+        if (OverlayOnlyUpNow != null)
+            return "";
+        (string Name, bool On)[] all = [("the map", OverlayMapSpawnsNow), ("the game", OverlayWorldSpawnsNow), ("the window", OverlayListSpawnsNow)];
+        string Names(bool on) => string.Join(" and ", all.Where(d => d.On == on).Select(d => d.Name));
+        return $"On for {Names(true)}. Off for {Names(false)}. Press it to turn it on for all three.";
+    }
+
+
+
     /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
     public bool OverlayEventEnemies { get; set; } = false;
 
@@ -93,7 +122,12 @@ public partial class Configuration
     /// <summary>World markers are drawn within this distance of the player (yalms, 20 to 150).</summary>
     public float OverlayDisplayYalms { get; set; } = OverlayRates.DefaultDisplayYalms;
 
+    /// <summary>The size of the signs on the map.</summary>
     public float OverlayMarkerScale { get; set; } = 1f;
+
+    /// <summary>The size of the signs over enemies and places in the game. New, so that an older map size doesn't make them big.</summary>
+    public float HudSignScale { get; set; } = HudScale.Start;
+
     public float OverlayOpacity { get; set; } = 0.9f;
     public int OverlayMaxMarkers { get; set; } = OverlayRates.DefaultMaxMarkers;
     public int OverlayListRows { get; set; } = OverlayRates.MaxListRows;
@@ -104,7 +138,7 @@ public partial class Configuration
 
     // A new object uses today's defaults. A saved profile without a version predates version 1.
     [OnDeserializing]
-    private void BeforeOverlayLoad(StreamingContext context) => OverlaySettingsVersion = 0;
+    private void BeforeOverlayLoad(StreamingContext context) => OverlaySettingsVersion = HudSettingsVersion = 0;
 
     public bool MigrateOverlay()
     {
@@ -140,8 +174,8 @@ public partial class Configuration
         OverlayWindowEnabled && OverlayGameEnabled && OverlayPointer,
         OverlayGameEnabled && OverlayRespawn,
         OverlayGameEnabled && OverlayEnemyMarkers,
-        OverlayGameEnabled && OverlayEnemyMarkers && OverlayShowConfirmed,
-        OverlayGameEnabled && OverlayPackWatch,
+        // It shows where to watch for what we lack, so "Help us collect" off hides it too.
+        OverlayGameEnabled && OverlayPackWatch && HudCollect,
         Math.Clamp(float.IsFinite(OverlayPackRadius) ? OverlayPackRadius : PackWatch.DefaultRadius, PackWatch.MinRadius, PackWatch.MaxRadius),
         OverlayGameEnabled && OverlayRings,
         Math.Clamp(float.IsFinite(OverlayDisplayYalms) ? OverlayDisplayYalms : OverlayRates.DefaultDisplayYalms, 20f, OverlayRates.MaxDisplayYalms),
@@ -156,9 +190,10 @@ public partial class Configuration
         Math.Clamp(OverlayMapMaxMarkers, MapRates.MinMaxMarkers, MapRates.MaxMaxMarkers),
         OverlayWindowEnabled && OverlayListSpawnsNow,
         OverlayGameEnabled && OverlayWorldSpawnsNow,
-        OverlayGameEnabled && OverlayPackWatch && OverlayPackRings,
-        OverlayGameEnabled && OverlayPackWatch && OverlayPackEveryoneNearby,
-        OverlayEventEnemies);
+        OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackRings,
+        OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackEveryoneNearby,
+        OverlayEventEnemies,
+        HudScale.Clamp(HudSignScale));
 }
 
 /// <summary>Effective features, with each display's switch already applied.</summary>
@@ -168,7 +203,6 @@ internal readonly record struct OverlayFeatures(
     bool Pointer,
     bool Respawn,
     bool EnemyMarkers,
-    bool ShowConfirmed,
     bool PackWatch,
     float PackRadius,
     bool Rings,
@@ -185,7 +219,8 @@ internal readonly record struct OverlayFeatures(
     bool WorldSpawnsNow,
     bool PackRings = false,
     bool PackEveryoneNearby = false,
-    bool EventEnemies = false)
+    bool EventEnemies = false,
+    float SignScale = HudScale.Start)
 {
     public bool Enabled => DrawsWorld || Map || DrawWindow;
     public bool NeedsDownload => Enabled;

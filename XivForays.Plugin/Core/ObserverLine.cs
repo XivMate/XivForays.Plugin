@@ -12,7 +12,17 @@ internal readonly record struct ObserverEvent(long Sequence, long TickUs, long W
             Environment.CurrentManagedThreadId);
 }
 
-internal readonly record struct ObserverEffect(byte Type, uint Value);
+internal readonly record struct ObserverEffect(byte Type, uint Value)
+{
+    /// <summary>Added to the type of damage and heals that come back to the one who acted, so that no reader takes them for the target's.</summary>
+    public const byte Back = 128;
+
+    /// <summary>One effect as the game sent it. Damage (3, 5, 6) and heals (4) with their whole amount, the rest with its raw value.</summary>
+    public static ObserverEffect Read(byte type, ushort value, byte param3, byte param4) => type is < 3 or > 6
+        ? new(type, value)
+        : new(FightBook.ComesBack(param4) ? (byte)(type + Back) : type,
+            FightBook.Amount(type, value, param3, param4) + FightBook.Healing(type, value, param3, param4));
+}
 
 internal readonly record struct ObserverInventory(uint Context, ushort Container, ushort Slot, uint Item, uint Quantity,
     byte Flags, ushort Condition, ushort SpiritbondOrCollectability, uint Glamour);

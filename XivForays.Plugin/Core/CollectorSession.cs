@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
@@ -41,6 +42,7 @@ internal sealed class OverlayDeath
     public string Caption { get; init; } = "";
     public Guid TrackId { get; init; }
     public uint BnpcId { get; init; }
+    public byte Level { get; init; }
     public uint LayoutId { get; init; }
     /// <summary>Where it respawns (<see cref="SpawnAnchor"/>): the matched row, else its home, else the death spot.</summary>
     public Vector3 Anchor { get; init; }
@@ -71,6 +73,9 @@ internal sealed class OverlayDeath
     public bool InPack { get; set; }
 
     public float MaxPlayerDistance { get; set; }
+
+    /// <summary>How long it stays in the list: 10 minutes, for a star until it was due, for a night or weather enemy until the next one.</summary>
+    public long KeepMs { get; set; } = OverlayRates.DeathKeepMs;
 }
 
 /// <summary>A local, server-equivalent confirmation (feature 4), kept until the coverage row says Confirmed.</summary>
@@ -143,7 +148,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// all the same.</summary>
     public bool ShowEventEnemies { get; set; }
 
-    public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies;
+    public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies || snapshot?.NotShown(point.BnpcId) == true;
     public bool Hides(OverlayEnemy enemy) => HidesEnemy(enemy.Match.Point, enemy.BnpcId, enemy.FateId != 0);
     public bool Hides(OverlayDeath death) =>
         HidesEnemy(death.PointKey != null && snapshot?.ByKey.TryGetValue(death.PointKey, out var point) == true ? point : null,
@@ -152,11 +157,23 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     // Its place decides first. Without one: an enemy the file has in events only, or one of a FATE. In Eureka notorious
     // monsters belong to a FATE too, so there only the file decides. Anything else stays.
     private bool HidesEnemy(CoveragePoint? point, uint bnpcId, bool fate) =>
-        !ShowEventEnemies && (point?.Event ?? (snapshot?.OnlyInEvents(bnpcId) == true ||
+        snapshot?.NotShown(bnpcId) == true || !ShowEventEnemies && (point?.Event ?? (snapshot?.OnlyInEvents(bnpcId) == true ||
             fate && ForayZones.IsLiveCatalogueField(Territory)));
 
     /// <summary>The territory the player is in.</summary>
     public uint Territory { get; set; }
+
+    /// <summary>The player's own elemental level in Eureka, 0 elsewhere and while it is not known.</summary>
+    public uint OwnLevel { get; set; }
+
+    /// <summary>The level the player counts as in Eureka: the synced one, else the own one.</summary>
+    public uint SyncedLevel { get => field == 0 ? OwnLevel : field; set; }
+
+    /// <summary>False only in Eureka for an enemy below the player's level there. Not known counts as true.</summary>
+    public bool CanDrop(byte level) => !ForayZones.IsEureka(Territory) || level == 0 || level >= SyncedLevel;
+
+    /// <summary>The level of this enemy as seen this session, else from the file, else 0.</summary>
+    public byte LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var seen) ? seen : snapshot?.LevelOf(bnpcId) ?? 0;
 
     /// <summary>The keep-within radius of the pack watch (yalms).</summary>
     public float PackRadius { get; set; } = PackWatch.DefaultRadius;
@@ -232,12 +249,12 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         Meter.Add(nowMs, position);
         foreach (var death in deaths)
             death.MaxPlayerDistance = MathF.Max(death.MaxPlayerDistance, Vector3.Distance(death.Anchor, position));
-        deaths.RemoveAll(d => nowMs - d.DiedAtMs > OverlayRates.DeathKeepMs);
+        deaths.RemoveAll(d => nowMs - d.DiedAtMs > d.KeepMs);
     }
 
     /// <summary>A live enemy this scan. The match is made once per track (and again only when the file changes).</summary>
     public void Seen(Guid trackId, uint bnpcId, uint layoutId, Vector3? home, Vector3 firstPosition, Vector3 position,
-        bool inCombat, ushort fateId, string name = "", byte level = 0)
+        bool inCombat, ushort fateId, string name = "", byte? forayLevel = null)
     {
         if (!live.TryGetValue(trackId, out var enemy))
         {
@@ -257,11 +274,18 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         }
 
         enemy.Position = position;
+        var file = snapshot?.LevelOf(bnpcId);
+        var level = PlayerLevel.Live(Territory, forayLevel, file);
+        if (level != 0 && bnpcId != 0 && (levels.Count < 1024 || levels.ContainsKey(bnpcId)))
+            levels[bnpcId] = level;
+        else if (level == 0)
+            level = file ?? 0;
         if (enemy.Name != name || enemy.Level != level)
         {
             enemy.Name = name;
             enemy.Level = level;
-            enemy.Caption = level == 0 ? name : (name.Length == 0 ? "" : name + "  ") + "Lv " + level;
+            var text = PlayerLevel.Text(Territory, level);
+            enemy.Caption = text.Length == 0 ? name : (name.Length == 0 ? "" : name + "  ") + text;
         }
         enemy.InCombat = inCombat;
         enemy.SeenScan = scan;
@@ -305,8 +329,9 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             claimed.Remove(enemy.Match.Point.Key);
         live.Remove(trackId);
         deaths.RemoveAll(d => d.TrackId == trackId);
+        // Full: the oldest goes, but never a star for the many that died after it.
         if (deaths.Count >= MaxDeaths)
-            deaths.RemoveAt(0);
+            deaths.RemoveAt(Math.Max(0, deaths.FindIndex(d => d.KeepMs == OverlayRates.DeathKeepMs)));
         var death = new OverlayDeath
         {
             DeathPosition = deathPosition,
@@ -314,6 +339,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             Caption = enemy?.Caption ?? "",
             TrackId = trackId,
             BnpcId = bnpcId,
+            Level = enemy?.Level ?? LevelOf(bnpcId),
             LayoutId = layoutId,
             Anchor = anchor,
             AnchorSource = resolved.Source,
@@ -324,6 +350,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             FateBound = fateId != 0,
             WatchedLocally = PackEnabled && enemy != null && !LiveOnlyNeedsData(enemy, out _),
             MaxPlayerDistance = HasPlayer ? Vector3.Distance(anchor, Player) : 0,
+            KeepMs = Math.Max(OverlayRates.DeathKeepMs, fateId != 0 ? 0 :
+                RespawnTable.For(row?.BnpcId ?? bnpcId, WhenOf(bnpcId, row), Territory, snapshot).Seconds * 1000L + OverlayRates.DueKeepMs),
             DefeatBy = pendingDefeats.Remove(trackId, out var by) ? by : (byte)0
         };
         deaths.Add(death);
@@ -332,6 +360,10 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     /// <summary>The pack watch key of a death: its coverage row, else its track (an unmatched kill).</summary>
     public static string PackKey(OverlayDeath death) => death.PointKey ?? "track:" + death.TrackId.ToString("N");
+
+    // In Eureka only the place says when. In Bozja and the Horns the enemy does too, for a kill at a place not known yet.
+    private string WhenOf(uint bnpcId, CoveragePoint? point) =>
+        ForayZones.IsLiveCatalogueField(Territory) ? snapshot?.WhenOf(bnpcId, point) ?? "" : point?.Condition ?? "";
 
     /// <summary>
     /// A non-FATE death joins the pack watch, anchored exactly like its countdown (the death's
@@ -359,7 +391,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             Anchor = death.Anchor,
             HeightKnown = death.HeightKnown,
             Source = death.AnchorSource,
-            Condition = point?.Condition ?? "",
+            Condition = WhenOf(death.BnpcId, point),
             AlreadyDone = alreadyDone,
             DiedAtMs = death.DiedAtMs
         });
@@ -386,6 +418,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     private bool IsConfirmedRow(string key) =>
         snapshot?.ByKey.TryGetValue(key, out var row) == true && StatusOf(row, out _) == CoverageStatus.Confirmed;
 
+
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)
     {
@@ -407,13 +440,14 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     }
 
     /// <summary>Deaths for the list: your kills first, then party kills, then other observed deaths; newest first.</summary>
-    public int SortedDeaths(OverlayDeath[] buffer)
+    /// <param name="only">Just these.</param>
+    public int SortedDeaths(OverlayDeath[] buffer, IReadOnlyList<OverlayDeath>? only = null)
     {
         var n = Math.Min(buffer.Length, deaths.Count);
         var count = 0;
         foreach (var rank in DefeatOrder)
             for (var i = deaths.Count - 1; i >= 0 && count < n; i--)
-                if ((deaths[i].OwnOrParty ? deaths[i].DefeatBy : 0) == rank)
+                if ((deaths[i].OwnOrParty ? deaths[i].DefeatBy : 0) == rank && (only == null || only.Contains(deaths[i])))
                     buffer[count++] = deaths[i];
         return count;
     }
@@ -508,7 +542,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     public CoverageStatus StatusOf(CoveragePoint point, out OverlayConfirmation? local)
     {
         if (LocalOverrides && point.Status != CoverageStatus.Confirmed && confirmations.TryGetValue(point.Key, out local))
-            return CoverageStatus.Confirmed;
+            // The server drops a sighting without a layout id: the site would never call this place known.
+            return local.NoLayout ? point.Status : CoverageStatus.Confirmed;
         local = null;
         return point.Status;
     }
@@ -521,7 +556,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// </summary>
     public bool WatchedNewPoint(Guid trackId) => watchedNew.ContainsKey(trackId);
 
-    /// <summary>Without a catalogue only a clean local confirmation changes the marker to drop data.</summary>
+    /// <summary>Without a catalogue only a clean local confirmation changes the marker to a known place.</summary>
     public bool LiveOnlyNeedsData(OverlayEnemy enemy, out OverlayConfirmation? local)
     {
         if (watchedNew.TryGetValue(enemy.TrackId, out local))
@@ -543,16 +578,18 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
 
     private static string LocalKey(Guid trackId) => "local:" + trackId.ToString("N");
 
-    /// <summary>The level of an enemy as last seen (Eureka: its elemental level), for the map tooltip.</summary>
-    public void NoteLevel(uint bnpcId, byte level)
+    /// <summary>
+    /// The level of a spawn point's enemy for a tooltip: from the file, else as seen this session. "" when it has none;
+    /// "missing" only when the file carries levels and nobody has recorded this one.
+    /// </summary>
+    public string LevelText(CoveragePoint point)
     {
-        if (level == 0 || bnpcId == 0 || levels.Count >= 1024 && !levels.ContainsKey(bnpcId))
-            return;
-        levels[bnpcId] = level;
+        if (point.Level is { } known)
+            return PlayerLevel.Text(Territory, known);
+        if (levels.TryGetValue(point.BnpcId, out var seen))
+            return PlayerLevel.Text(Territory, seen);
+        return !point.Event && snapshot?.HasLevels == true ? PlayerLevel.Missing(Territory) : "";
     }
-
-    /// <summary>0 when the enemy was not seen yet.</summary>
-    public byte LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var level) ? level : (byte)0;
 
     private void Bind(OverlayEnemy enemy)
     {

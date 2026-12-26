@@ -22,7 +22,7 @@ public sealed class ApiKeyWindow : Window
 
     public override void Draw()
     {
-        ImGui.Checkbox("Enable crowdsourcing", ref allowCrowdsourcing);
+        ImGui.Checkbox("Share what I see", ref allowCrowdsourcing);
         ImGui.InputText("API key", ref key, 64, ImGuiInputTextFlags.Password);
         if (ImGui.Button("Save"))
         {

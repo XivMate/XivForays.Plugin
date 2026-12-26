@@ -29,7 +29,7 @@ internal class DebugTab(
     private readonly DebugEnemyTable enemyTable = new(enemyTrackingService.GetVisibleEnemies);
 
     /// <inheritdoc />
-    public int Index => 3;
+    public int Index => 4;
 
     /// <inheritdoc />
     public string TabTitle => "Debug";
@@ -101,6 +101,7 @@ internal class DebugTab(
             RenderEnemiesTable(enemies);
         }
     }
+
 
     private void RenderLightGains()
     {

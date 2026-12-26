@@ -123,6 +123,7 @@ public sealed partial class OccultPayTests
         {
             if (record.Kind == ObservationKind.Loot)
                 record = PacketLootRecords.Finalize(record, Ledger, Tracker);
+            record = PacketLootRecords.LevelExp(record, Ledger);
             Sent.Add(PacketStamp.AtEnqueue(record, Ledger.PathState, Ledger.Why));
         }
 

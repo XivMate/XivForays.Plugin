@@ -356,6 +356,11 @@ public sealed class BozjaMatamataReplayTests
         Assert.Same(open, Resolve(2, 1000));
         Assert.Same(open, Resolve(2, 1100, Partner));
         Assert.Same(open, Resolve(2, 1100, recipient: Partner));
+        // An item it is not listed with names the kill only straight behind the death.
+        Observation Unlisted(bool straight) =>
+            BozjaDefeats.ByPickup(pending, 2, 1100, Local, Local, 30888, new HashSet<long>().Add, straight: straight);
+        Assert.Same(open, Unlisted(false));
+        Assert.Equal(track, Unlisted(true).EnemyTrackId);
         Assert.Empty(reserved);
         Assert.Equal(track, Resolve(2, 1100).EnemyTrackId);
         Assert.Same(open, Resolve(2, 1100));

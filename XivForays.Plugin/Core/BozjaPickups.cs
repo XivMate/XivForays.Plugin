@@ -124,6 +124,11 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
     private readonly List<EncounterEnd> engagements = [];
     private readonly List<Mettle> mettles = [];
     private readonly List<Notice> notices = [];
+    private sealed record LevelExp(Stretch In, long TickUs, long SinceUs, Observation Notice);
+    private readonly List<LevelExp> levelExps = [];
+    // Those already decided, and the chain lines, still speak against a neighbour.
+    private sealed record Mark(Stretch In, long TickUs);
+    private readonly List<Mark> levelExpTicks = [], chainTicks = [];
     private (Guid Visit, int Version)? scope;
     private Stretch? stretch;
     private long sinceUs;
@@ -222,6 +227,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             Drop();
             Send(p => p.Row != null, nowUs, forced: true);
             SendMettle(nowUs, forced: true);
+            SendLevelExp(nowUs, forced: true);
             Forget();
         }
         else
@@ -238,6 +244,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         Drop();
         Send(_ => true, nowUs, forced: true);
         SendMettle(nowUs, forced: true);
+        SendLevelExp(nowUs, forced: true);
         receipts.Clear();
         truncatedThrough = long.MinValue;
         Forget();
@@ -255,6 +262,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             waiting.Clear();
             receipts.Clear();
             mettles.Clear();
+            levelExps.Clear();
             Gap();
         }
         seenOptOuts = now;
@@ -272,6 +280,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         engagements.RemoveAll(e => Old(e.In));
         mettles.RemoveAll(e => Old(e.In));
         notices.RemoveAll(e => Old(e.In));
+        levelExpTicks.RemoveAll(e => Old(e.In));
+        chainTicks.RemoveAll(e => Old(e.In));
         if (stretch is { } now && Old(now))
             stretch = null;
     }
@@ -424,6 +434,59 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         Send(p => p.Row == null ? runUs - p.RunUs > PairUs : nowUs - p.HeldUs > RowHoldUs, nowUs);
         receipts.RemoveAll(r => runUs - r.RunUs > 3 * PairUs);
         SendMettle(nowUs);
+        SendLevelExp(nowUs);
+    }
+
+    /// <summary>
+    /// A line with EXP for the job's level, held until the end of an engagement can be known. It always leaves with its numbers,
+    /// and names the engagement only on the terms of <see cref="SendLevelExp"/>.
+    /// </summary>
+    public void NoteLevelExp(Observation notice, long tickUs)
+    {
+        Observe(tickUs);
+        if (scope is not { } now || now.Visit != notice.VisitId || levelExps.Count == HoldCapacity)
+        {
+            emit(notice);
+            return;
+        }
+        var current = Touch(now.Visit, now.Version, tickUs);
+        levelExps.Add(new LevelExp(current, tickUs, sinceUs, notice));
+        Add(levelExpTicks, new Mark(current, tickUs));
+    }
+
+    /// <summary>An EXP chain line: the EXP beside it is a kill's.</summary>
+    public void NoteChain(long tickUs)
+    {
+        Observe(tickUs);
+        if (scope is { } now) Add(chainTicks, new Mark(Touch(now.Visit, now.Version, tickUs), tickUs));
+    }
+
+    // The EXP of an engagement or duel is printed in one go with its mettle, lockbox or coin. The terms are those of an engagement's
+    // item: one end after battle within a second, nothing else ending, no death just before. A kill prints the same line, so a second
+    // EXP line or a chain line in the same moment leaves it open as well.
+    private void SendLevelExp(long nowUs, bool forced = false)
+    {
+        foreach (var exp in levelExps.Where(e => forced || nowUs - e.TickUs > RowHoldUs + EndUs).ToArray())
+        {
+            levelExps.Remove(exp);
+            if (mayLeave?.Invoke(exp.Notice.TerritoryId) == false)
+                continue;
+            bool Near(Stretch s, long tickUs, long spanUs) => s == exp.In && Math.Abs(tickUs - exp.TickUs) <= spanUs;
+            var paid = mettles.Any(m => Near(m.In, m.TickUs, BlockUs)) ||
+                rows.Any(r => Near(r.In, r.TickUs, BlockUs) && r.Id is 1232 or 1233 && EngagementItems.Contains(r.Item));
+            var known = !forced && exp.In == stretch && exp.In.Gaps == System.Threading.Volatile.Read(ref gaps) &&
+                exp.TickUs - RowHoldUs >= exp.SinceUs && exp.TickUs - RowHoldUs > lostUs && lastStallUs <= exp.TickUs;
+            if (!known || !paid || levelExpTicks.Count(e => Near(e.In, e.TickUs, BlockUs)) != 1 ||
+                chainTicks.Any(c => Near(c.In, c.TickUs, BlockUs)) ||
+                deaths.Any(d => d.In == exp.In && Before(d.TickUs, exp.TickUs, DeathUs)) ||
+                skirmishes.Any(e => Near(e.In, e.TickUs, RowHoldUs)) ||
+                engagements.Where(e => Near(e.In, e.TickUs, RowHoldUs)).Take(2).ToArray() is not [{ WasBattle: true } end])
+            {
+                emit(exp.Notice);
+                continue;
+            }
+            emit(exp.Notice with { LootSource = (byte)LootSource.CriticalEngagement, EncounterId = end.Id });
+        }
     }
 
     // An engagement can pay mettle and no item. Its gain is then a record of its own (kind 23), on the terms of an item: one
@@ -570,7 +633,10 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             return clean;
         var table = record.LinkRule == LinkRule.V4 ? RuledTable(death.Base, item, record.ActiveRelicQuests) :
             DropTable.Embedded.Check(death.Base, item, record.ActiveRelicQuests);
-        if (table == LinkRule.TableVerdict.Disagrees || record.LinkTable != (byte)table)
+        // The drop rule links against the list only at once behind the death. The record says so with linkTable 3.
+        if (table == LinkRule.TableVerdict.Disagrees &&
+                (record.LinkRule != LinkRule.V4 || tick - death.TickUs > DropRule.AtOnceUs) ||
+            record.LinkTable != (byte)table)
             return clean;
         return Linked(clean, track, death.Seq, table, death.Kind, tick - death.TickUs) with
         {
@@ -832,7 +898,8 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         {
             pickup.Defeat = null;
             emit(BozjaDefeats.ByPickup(pending, seq, ordered.TickUs, ordered.Killer, paired.Recipient, paired.Item,
-                reserveDeath, record.ActiveRelicQuests));
+                reserveDeath, record.ActiveRelicQuests,
+                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.AtOnceUs));
         }
         if (ruled)
             return Ruled(result, row, paired, died);
@@ -879,9 +946,9 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             return result with { DropAnswer = (byte)rule.Answer };
         var death = history.First(d => d.Seq == owner);
         var table = RuledTable(death.Enemy?.GameId ?? death.Base, row.Item, result.ActiveRelicQuests);
-        // What the rule does not ask, and can only take a link away: the enemy was seen, one identity, the reward is the
-        // recorder's, and the enemy can pay this fragment.
-        if (table == LinkRule.TableVerdict.Disagrees || death.TickUs <= lostUs ||
+        // What the rule does not ask, and can only take a link away: the enemy was seen, one identity, and the reward is the
+        // recorder's.
+        if (death.TickUs <= lostUs ||
             (death.Enemy?.Track ?? death.LinkedTrack) is not { } track ||
             death.LinkedTrack is { } linked && linked != track || death.Local is { } local && award.Recipient != local)
             return open;
@@ -966,7 +1033,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
 
     private static long Tick(object entry) => entry switch
     {
-        Death e => e.TickUs, Notice e => e.TickUs, Mettle e => e.TickUs, Award e => e.TickUs, SkirmishEnd e => e.TickUs, EncounterEnd e => e.TickUs, Row e => e.TickUs,
+        Death e => e.TickUs, Notice e => e.TickUs, Mettle e => e.TickUs, Award e => e.TickUs, SkirmishEnd e => e.TickUs, EncounterEnd e => e.TickUs, Row e => e.TickUs, Mark e => e.TickUs,
         _ => 0
     };
 

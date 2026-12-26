@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin;
@@ -50,11 +48,11 @@ public sealed class ApiService(Plugin plugin, IDalamudPluginInterface pluginInte
         Timeout = TimeSpan.FromSeconds(10)
     };
 
-    private async Task<UploadOutcome> Post<T>(T body, string endpoint, CancellationToken cancellationToken) =>
-        (await PostContent(JsonContent.Create(body), endpoint, cancellationToken)).Outcome;
+    private async Task<UploadOutcome> Post(UploadRequest upload, CancellationToken cancellationToken) =>
+        (await PostContent(upload, cancellationToken)).Outcome;
 
     // The address and key are read once: with an expected owner, a key saved at this very moment stops the request.
-    private async Task<UploadResult> PostContent(HttpContent content, string endpoint, CancellationToken cancellationToken,
+    private async Task<UploadResult> PostContent(UploadRequest upload, CancellationToken cancellationToken,
         string? expectedOwner = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -68,15 +66,10 @@ public sealed class ApiService(Plugin plugin, IDalamudPluginInterface pluginInte
         if (!Guid.TryParse(savedKey, out var key))
             return new UploadResult(UploadOutcome.Unauthorized, NotStored: true);
 
-        if (!Uri.TryCreate(url?.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri) ||
-            (baseUri.Scheme != Uri.UriSchemeHttps && !(baseUri.IsLoopback && baseUri.Scheme == Uri.UriSchemeHttp)) ||
-            baseUri.UserInfo.Length != 0 || baseUri.Query.Length != 0 || baseUri.Fragment.Length != 0)
-            return new UploadResult(UploadOutcome.EndpointMissing, NotStored: true); // the address is unusable, not the data
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, endpoint));
-        request.Headers.Add("User-Agent", $"XivForays/{pluginInterface.Manifest.AssemblyVersion}");
-        authentication.Apply(request, key, warning => Plugin.Log.Warning(warning));
-        request.Content = content;
+        using var request = upload.Build(url, $"{pluginInterface.Manifest.AssemblyVersion}", authentication, key,
+            warning => Plugin.Log.Warning(warning));
+        if (request == null)
+            return new UploadResult(UploadOutcome.EndpointMissing, NotStored: true);
 
         try
         {
@@ -97,18 +90,14 @@ public sealed class ApiService(Plugin plugin, IDalamudPluginInterface pluginInte
     }
 
     internal Task<UploadOutcome> UploadFate(Fate fate, CancellationToken cancellationToken) =>
-        Post(fate, "fateended", cancellationToken);
+        Post(UploadRequest.Ended(fate), cancellationToken);
 
     internal Task<UploadOutcome> UploadEnemyPosition(List<EnemyPosition> enemies, CancellationToken cancellationToken) =>
-        Post(enemies, "enemyposition", cancellationToken);
+        Post(UploadRequest.Positions(enemies), cancellationToken);
 
     /// <summary>Sends the body as it is, so every retry of a batch is the same.</summary>
-    internal Task<UploadResult> UploadObservations(byte[] body, string expectedOwner, CancellationToken cancellationToken)
-    {
-        var content = new ByteArrayContent(body);
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
-        return PostContent(content, "observations", cancellationToken, expectedOwner);
-    }
+    internal Task<UploadResult> UploadObservations(byte[] body, string expectedOwner, CancellationToken cancellationToken) =>
+        PostContent(UploadRequest.Observations(body), cancellationToken, expectedOwner);
 
     public void Dispose() => httpClient.Dispose();
 }

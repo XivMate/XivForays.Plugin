@@ -18,6 +18,9 @@ internal readonly record struct RespawnEstimate(int Seconds, int Count, bool Kno
 {
     /// <summary>A timer can be shown (measured, or the ordinary default for an any-time enemy).</summary>
     public bool HasTimer => Known && Seconds > 0;
+
+    /// <summary>The time of its kind in the zone, not one measured for this enemy.</summary>
+    public bool About { get; init; }
 }
 
 internal static class RespawnTable
@@ -143,13 +146,18 @@ internal static class RespawnTable
     /// night-only or weather-only enemy in Anemos, Pagos, Pyros or Hydatos (night and weather together stay unknown); else the ordinary default for an
     /// any-time enemy; else unknown.
     /// </summary>
+    /// <param name="file">Its own time for this enemy wins, so a correction needs no new version.</param>
+    public static RespawnEstimate For(uint bnpcId, string condition, uint territory, CoverageSnapshot? file) =>
+        file?.BackAfter(bnpcId) is { } time && !(SpawnCondition.TryParse(condition, out var parsed) && parsed.Fate)
+            ? time : For(bnpcId, condition, territory);
+
     public static RespawnEstimate For(uint bnpcId, string condition, uint territory) => For(bnpcId, condition, territory, Measured);
 
     internal static RespawnEstimate For(uint bnpcId, string condition, uint territory, IReadOnlyDictionary<uint, RespawnSample> table)
     {
-        // The compiled estimates and ordinary fallback come from Eureka fields only.
+        // The table and the ordinary fallback here come from Eureka fields only.
         if (ForayZones.IsLiveCatalogueField(territory))
-            return default;
+            return ForayRespawns.For(bnpcId, condition, territory);
         if (table.TryGetValue(bnpcId, out var sample) && sample.Count >= MinSamples)
             return new RespawnEstimate(sample.MedianSeconds, sample.Count, true);
         if (!SpawnCondition.TryParse(condition, out var parsed) || parsed.AnyTime)
@@ -169,17 +177,35 @@ internal static class RespawnTable
     }
 }
 
-/// <summary>The respawn line of one death: a countdown, a "back at night" / "needs weather" text, or unknown.</summary>
+/// <summary>The respawn line of one death: a countdown, a "respawns at night" / "needs weather" text, or unknown.</summary>
 internal static class RespawnTimer
 {
-    public static string ForDeath(uint territory, OverlayDeath death, CoveragePoint? point, long diedMs, long nowMs)
+    /// <param name="file">Says when an enemy without a known place can be up (Bozja and the Horns).</param>
+    /// <param name="conditions">Time and weather now, for "Only at night." in Bozja and the Horns.</param>
+    public static string ForDeath(uint territory, OverlayDeath death, CoveragePoint? point, long diedMs, long nowMs,
+        CoverageSnapshot? file = null, SpawnConditions? conditions = null)
     {
-        if (death.FateBound && !ForayZones.IsLiveCatalogueField(territory))
+        var bnpcId = point?.BnpcId ?? death.BnpcId;
+        if (ForayZones.IsLiveCatalogueField(territory))
+        {
+            if (death.FateBound)
+                return Text(territory, "", default, diedMs, nowMs, out _);
+            var when = file?.WhenOf(bnpcId, point) ?? "";
+            return OutOfTime(when, conditions) ? PlaceWords.When(when) :
+                Text(territory, when, RespawnTable.For(bnpcId, when, territory, file), diedMs, nowMs, out _);
+        }
+
+        if (death.FateBound)
             return "FATE enemy: no timer";
         var condition = point?.Condition ?? "";
-        var estimate = RespawnTable.For(point?.BnpcId ?? death.BnpcId, condition, territory);
+        var estimate = RespawnTable.For(bnpcId, condition, territory, file);
         return Text(territory, condition, estimate, diedMs, nowMs, out _);
     }
+
+    /// <summary>A night or weather enemy of Bozja or the Horns whose night or weather is over. False when that is not known.</summary>
+    public static bool OutOfTime(string condition, SpawnConditions? conditions) =>
+        conditions != null && SpawnCondition.TryParse(condition, out var parsed) && parsed.Forecastable &&
+        conditions.Evaluate(condition) == ConditionState.Unavailable;
 
     /// <summary>
     /// The text for a death. <paramref name="diedUnixMs"/> and <paramref name="nowUnixMs"/> are wall clock ms (the
@@ -189,8 +215,14 @@ internal static class RespawnTimer
         out int remainingSeconds)
     {
         remainingSeconds = -1;
-        if (!estimate.HasTimer && ForayZones.IsLiveCatalogueField(territory))
+        if (ForayZones.IsLiveCatalogueField(territory))
         {
+            if (estimate.HasTimer)
+            {
+                remainingSeconds = RespawnText.Remaining(diedUnixMs, nowUnixMs, estimate.Seconds);
+                return remainingSeconds == 0 ? "respawn any moment" : (estimate.About ? "respawns in about " : "respawns in ") + RespawnText.Clock(remainingSeconds);
+            }
+
             var elapsed = Math.Max(0L, nowUnixMs - diedUnixMs) / 1000;
             return string.Create(CultureInfo.InvariantCulture, $"died {elapsed / 60}:{elapsed % 60:00} ago");
         }
@@ -211,12 +243,12 @@ internal static class RespawnTimer
         return RespawnText.Text(remainingSeconds);
     }
 
-    /// <summary>"Back at night (ET 18:00, in ~12 min)" or "Needs Blizzard/Snow (next in ~40 min)".</summary>
+    /// <summary>"Respawns at night (ET 18:00, in ~12 min)" or "Needs Blizzard/Snow (next in ~40 min)".</summary>
     public static string WaitText(SpawnCondition parsed, long startUnixMs, long nowUnixMs)
     {
         var minutes = EorzeaClock.MinutesUntil(startUnixMs, nowUnixMs).ToString(CultureInfo.InvariantCulture);
         if (parsed.Weathers == null)
-            return (parsed.Night == true ? "Back at night (ET " : "Back by day (ET ") + EorzeaClock.EtText(startUnixMs) + ", in ~" + minutes + " min)";
+            return (parsed.Night == true ? "Respawns at night (ET " : "Respawns by day (ET ") + EorzeaClock.EtText(startUnixMs) + ", in ~" + minutes + " min)";
         return "Needs " + string.Join("/", parsed.Weathers) + (parsed.Night == true ? " at night" : parsed.Night == false ? " by day" : "") +
                " (next in ~" + minutes + " min)";
     }

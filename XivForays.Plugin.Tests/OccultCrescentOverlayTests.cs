@@ -36,7 +36,7 @@ public class OccultCrescentOverlayTests
             session.Seen(Guid.NewGuid(), 1, 2, Vector3.One, Vector3.One, Vector3.UnitX * i, false, 0, "Crescent mob", 7);
         session.EndScan();
         Assert.Equal(5, markers.Prepare(session, zone, 1000, Vector3.Zero, config.OverlayFeatures, true, map));
-        Assert.Equal(5, markers.World.Count);
+        Assert.Equal(5, HudBoardTests.Count(session, zone, 1000, config));
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public class OccultCrescentOverlayTests
         }
 
         Assert.Equal(CoverageFeedState.NoCatalogue, feed.State);
-        Assert.InRange(fetcher.Count, 2, hour / CoverageFeed.PollMs + 1);
+        Assert.InRange(fetcher.Count, 2, hour / CoverageFeed.PollMs + 1 + CoverageFeed.EarlyMs.Length);
     }
 
     [Theory]

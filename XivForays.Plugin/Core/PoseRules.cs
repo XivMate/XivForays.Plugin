@@ -51,6 +51,7 @@ internal static class PoseRates
 
     public const float RespawnAnchorYalms = 1.5f;
     public const long RespawnMaxWaitMs = 30 * 60 * 1000;
+    public const long StarRespawnMaxWaitMs = 35 * 60 * 1000;
     public const int RespawnMaxPending = 512;
 
     public const int DedupeMax = 50_000;
@@ -646,7 +647,7 @@ internal sealed class AggroCorrelator
 /// Death -> respawn (task 2026-11-08): remembers deaths per visit and matches a later appearance of the same bnpcId
 /// at the same spawn point (non-zero layoutId and/or a spawn anchor within 1.5 y).
 /// </summary>
-internal sealed class RespawnMatcher
+internal sealed class RespawnMatcher(bool starsLonger)
 {
     private readonly List<Death> deaths = new();
 
@@ -657,17 +658,21 @@ internal sealed class RespawnMatcher
     public void Died(Guid trackId, uint bnpcId, uint layoutId, Vector3 anchor, byte form, long diedAtMs, Vector3 player)
     {
         if (deaths.Count >= PoseRates.RespawnMaxPending)
-            deaths.RemoveAt(0);
+            // A full list loses its oldest death; with the longer wait, the oldest that is not a star.
+            deaths.RemoveAt(starsLonger ? Math.Max(0, deaths.FindIndex(d => !ForayRespawns.IsStar(d.BnpcId))) : 0);
         deaths.Add(new Death(trackId, bnpcId, layoutId, anchor, form, diedAtMs) { MaxPlayerDistance = Vector3.Distance(anchor, player) });
     }
 
     /// <summary>Per scan: the player's farthest distance from each pending death's anchor; expires old deaths.</summary>
     public void Tick(long nowMs, Vector3 player)
     {
-        deaths.RemoveAll(d => nowMs - d.DiedAtMs > PoseRates.RespawnMaxWaitMs);
+        deaths.RemoveAll(d => nowMs - d.DiedAtMs > WaitFor(d.BnpcId));
         foreach (var death in deaths)
             death.MaxPlayerDistance = MathF.Max(death.MaxPlayerDistance, Vector3.Distance(death.Anchor, player));
     }
+
+    private long WaitFor(uint bnpcId) =>
+        starsLonger && ForayRespawns.IsStar(bnpcId) ? PoseRates.StarRespawnMaxWaitMs : PoseRates.RespawnMaxWaitMs;
 
     public EnemyRespawn? Appeared(uint bnpcId, uint layoutId, Vector3 anchor, byte form, long nowMs)
     {

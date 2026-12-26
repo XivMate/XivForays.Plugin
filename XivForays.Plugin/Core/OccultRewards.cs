@@ -11,6 +11,12 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// </summary>
 internal sealed class OccultRewards
 {
+    /// <summary>
+    /// The game names one engagement as the player's own (Bozja and the Occult Crescent keep it in the same place). It counts while
+    /// that one is being fought: registering for it is not taking part.
+    /// </summary>
+    public static bool TookPart(byte state, uint own, uint id) => state == 3 && id != 0 && own == id;
+
     public const long SpanMs = PacketLootRecords.FateSpanUs / 1000;
     /// <summary>
     /// An engagement's end is read from memory about once a second, so it can be seen well before or after its payout.
@@ -135,11 +141,12 @@ internal sealed class OccultRewards
         return only;
     }
 
-    // Phantom job EXP awarded with an event payout, no death and no paying FATE near (PacketLedger.EventJobExp).
+    // Phantom job EXP awarded with an event payout, no death and no paying FATE near (PacketLedger.EventJobExp). EXP for the job's
+    // level has no known message: it goes by its line, and PacketLootRecords.LevelExp checks the packets when the wait is over.
     private Observation DecideNotice(Observation open)
     {
         var at = open.ObservedAtMs;
-        if (visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.PktSeq == null ||
+        if (visit != open.VisitId || at - EncounterSpanMs <= lostThroughMs || open.PktSeq == null && open.LootRowTickUs == null ||
             fates.Exists(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs))
             return open;
         return encounters.FindAll(end => Math.Abs(at - end.AtMs) <= EncounterSpanMs) is [{ Id: > 0, WasBattle: true } battle]

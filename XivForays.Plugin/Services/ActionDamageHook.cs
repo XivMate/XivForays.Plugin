@@ -20,6 +20,11 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private readonly DamageAccumulator damage = new();
     private readonly uint[] partyIds = new uint[8];
     private readonly (long Seq, DamageTotals? Totals)[] deaths = new (long, DamageTotals?)[256];
+    // Beside it, for the death record only: all damage by side, with what came back to the enemy and what ticked.
+    private readonly FightBook fights = new();
+    private readonly FightParty fightParty = new();
+    private readonly (long Seq, FightTotals? Totals)[] fightDeaths = new (long, FightTotals?)[64];
+    private int nextFight;
     private int nextDeath, partyCount, failures;
     private uint player;
     private long nextParty;
@@ -38,6 +43,8 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     private readonly ActorDeathHookGuard guard = new();
     private readonly Action takeOut;
     public bool Installed { get; private set; }
+    /// <summary>The entity the player's own Occult Libra hit (switch LibraNothing). No new hook: read in this one.</summary>
+    internal Action<uint>? OwnLibra { get; set; }
     internal bool Missing => guard is { Attempted: true, Installed: false };
     public byte Why => autoOff ? (byte)2 : !Installed ? (byte)1 : !active ? (byte)4 : (byte)0;
 #if XIVFORAYS_DEV
@@ -104,6 +111,10 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     public void Reset()
     {
         damage.Reset();
+        fights.Reset();
+        fightParty.Reset();
+        Array.Clear(fightDeaths);
+        nextFight = 0;
         Array.Clear(deaths);
         Array.Clear(partyIds);
         nextDeath = partyCount = 0;
@@ -143,11 +154,15 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             if (currentPlayer != player) { Reset(); player = currentPlayer; }
             if (player == 0) { active = false; return; }
             var now = Environment.TickCount64;
-            if (now >= nextParty)
+            if (FightParty.Due(now, nextParty, Math.Min(party.Length, partyIds.Length), partyCount))
             {
                 nextParty = now + 1000;
                 partyCount = Math.Min(party.Length, partyIds.Length);
                 for (var i = 0; i < partyCount; i++) partyIds[i] = party[i]?.EntityId ?? 0;
+                Span<uint> members = stackalloc uint[8];
+                var read = Members(members, out var size);
+                fightParty.Set(members[..size], read);
+                if (!read) fights.PartyUnread();
             }
             for (var i = 0; i < damage.Capacity; i++)
             {
@@ -157,6 +172,17 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
                     obj->OwnerId is not (0 or 0xE0000000)) damage.Drop(entity);
                 else damage.Observe(entity, (ulong)obj, obj->BaseId, ((BattleChara*)obj)->Health);
+            }
+            var at = fights.Count > 0 ? CaptureKey.TickUs() : 0;
+            for (var i = 0; i < fights.Capacity && fights.Count > 0; i++)
+            {
+                var entity = fights.EntityAt(i);
+                if (entity == 0) continue;
+                var obj = Enemy(entity);
+                if (obj == null) { fights.Drop(entity); continue; }
+                fights.Observe(entity, (ulong)obj, obj->BaseId, obj->Health, at);
+                // Whole again and nobody's enemy: who hit it before has no part in a later death, and no proof either.
+                if (fights.GaveUp(entity, obj->MaxHealth, obj->TargetId.ObjectId is not (0 or 0xE0000000), at)) damage.Drop(entity);
             }
         }
         catch (Exception) { Fault(); }
@@ -192,6 +218,81 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             owner = obj == null ? 0 : obj->OwnerId;
             return obj != null;
         }
+    }
+
+    private readonly struct NativeWorld : IFightWorld
+    {
+        public bool TryOwner(uint entity, out uint owner) => new NativeOwners().TryOwner(entity, out owner);
+        public bool InAlliance(uint player)
+        {
+            var obj = Find(player);
+            return obj != null && obj->ObjectKind == ObjectKind.Pc && ((BattleChara*)obj)->IsAllianceMember;
+        }
+    }
+
+    private static BattleChara* Enemy(uint entity)
+    {
+        var obj = Find(entity);
+        return obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
+            obj->OwnerId is not (0 or 0xE0000000) ? null : (BattleChara*)obj;
+    }
+
+    // The party list whole, or false when a member who may be here has no id.
+    private bool Members(Span<uint> members, out int size)
+    {
+        size = Math.Min(party.Length, members.Length);
+        var read = true;
+        for (var i = 0; i < size; i++)
+        {
+            var member = party[i];
+            members[i] = member?.EntityId ?? 0;
+            if (FightParty.Missing(members[i], member?.Territory.RowId ?? 0, forays.TerritoryId)) read = false;
+        }
+        return read;
+    }
+
+    private void Blow(BattleChara* enemy, uint by, FightBlow blow, uint amount, uint sequence, uint from)
+    {
+        if (amount == 0) return;
+        var side = FightBook.Side(by, player, fightParty.Ids, fightParty.Read, new NativeWorld(), out var root);
+        fights.Add(enemy->EntityId, (ulong)enemy, enemy->BaseId, enemy->Health, enemy->MaxHealth, side, root, blow, amount,
+            fightParty.Version, fightParty.Read, sequence, from, CaptureKey.TickUs(), root != by && root >> 28 == 1);
+    }
+
+    private void Heal(BattleChara* enemy, uint by, uint amount, uint sequence, uint from = 0)
+    {
+        if (amount == 0) return;
+        var side = FightBook.Side(by, player, fightParty.Ids, fightParty.Read, new NativeWorld(), out var root);
+        fights.Heal(enemy->EntityId, (ulong)enemy, enemy->BaseId, enemy->Health, side, root, amount, sequence, CaptureKey.TickUs(), from);
+    }
+
+    /// <summary>One tick of damage over time on an enemy, from the control messages that are read anyway.</summary>
+    internal void Tick(uint entity, uint amount, uint source)
+    {
+        try
+        {
+            if (amount == 0 || entity >> 28 != 4 || !framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || player == 0) return;
+            var enemy = Enemy(entity);
+            if (enemy != null) Blow(enemy, source, FightBlow.Tick, amount, 0, 0);
+        }
+        catch (Exception) { Fault(); }
+    }
+
+    internal FightTotals? FightAt(long seq)
+    {
+        foreach (var fight in fightDeaths) if (fight.Seq == seq) return fight.Totals;
+        return null;
+    }
+
+    private void CloseFight(long seq, uint entity)
+    {
+        var obj = Find(entity);
+        Span<uint> members = stackalloc uint[8];
+        var read = Members(members, out var size);
+        // Somebody came or went since the last look, up to a second ago.
+        var version = fightParty.Same(members[..size]) ? fightParty.Version : fightParty.Version + 1;
+        fightDeaths[nextFight] = (seq, fights.Close(entity, (ulong)obj, obj == null ? 0 : obj->BaseId, version, read, CaptureKey.TickUs()));
+        nextFight = (nextFight + 1) % fightDeaths.Length;
     }
 
     private DamageSide Side(uint source) =>
@@ -236,11 +337,15 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 if (ServerNumber.InSamePage((nuint)header) && ServerNumber.Wanted(visit))
                     ServerNumber.Note(visit, new ReadOnlySpan<byte>((byte*)header - ServerNumber.HeaderBytes, ServerNumber.HeaderBytes),
                         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                if (ExtraRecording.LibraNothing && source == player && header->ActionId == LibraNotes.ActionId &&
+                    header->NumTargets > 0 && targets[0].Type == 0)
+                    OwnLibra?.Invoke(targets[0].ObjectId);
                 var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
                 var touchSide = TouchSide(source, side);
                 // Only a player's side takes the damage back to an enemy: the enemy is the caster, the player or party member its target.
                 var attacker = caster != null && caster->EntityId == source && source >> 28 == 4 ? Find(source) : null;
                 var count = Math.Min((int)header->NumTargets, 32);
+                var striker = source >> 28 == 4 ? Enemy(source) : null;
                 for (var i = 0; i < count; i++)
                 {
                     if (targets[i].Type != 0) continue;
@@ -248,6 +353,15 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                         foreach (ref var effect in effects[i].Effects)
                             if (DamageAccumulator.Returns(effect.Type, effect.Value, effect.Param3, effect.Param4))
                                 damage.Reflect(source, (ulong)attacker, attacker->BaseId);
+                    if (striker != null && targets[i].ObjectId != source)
+                    {
+                        // The attack of an enemy that hurts itself: the one it was meant for sent it back.
+                        // What it drained from that one heals it.
+                        EffectSums own = default;
+                        foreach (ref var effect in effects[i].Effects) own.Add(effect.Type, effect.Value, effect.Param3, effect.Param4);
+                        Blow(striker, targets[i].ObjectId, FightBlow.Back, own.BackHurt, header->GlobalSequence, targets[i].ObjectId);
+                        Heal(striker, source, own.BackHealed, header->GlobalSequence, targets[i].ObjectId);
+                    }
                     var obj = Find(targets[i].ObjectId);
                     if (obj == null || obj->ObjectKind != ObjectKind.BattleNpc || obj->BattleNpcSubKind != BattleNpcSubKind.Combatant ||
                         obj->OwnerId is not (0 or 0xE0000000)) continue;
@@ -256,12 +370,16 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                     var first = enemy->MaxHealth > 0 && enemy->Health == enemy->MaxHealth;
                     var group = effects[i].Effects;
                     uint amount = 0;
+                    EffectSums sums = default;
                     foreach (ref var effect in group)
                     {
+                        sums.Add(effect.Type, effect.Value, effect.Param3, effect.Param4);
                         // Effects applied to the source (retaliation) are not damage to this target.
                         if ((effect.Param4 & 0x80) != 0) continue;
                         amount += DamageAccumulator.Decode(effect.Type, effect.Value, effect.Param3, effect.Param4);
                     }
+                    Blow(enemy, source, FightBlow.Hit, sums.Hurt, header->GlobalSequence, 0);
+                    Heal(enemy, source, sums.Healed, header->GlobalSequence);
                     damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first, header->GlobalSequence,
                         (ulong)obj, obj->BaseId, touchSide);
                 }
@@ -291,6 +409,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         {
             if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || player == 0 || seq == 0)
                 return HitRule.At(null, false, named, partyRead, false);
+            CloseFight(seq, entity);
             var obj = Find(entity);
             var reflected = obj != null && damage.Reflected(entity, (ulong)obj, obj->BaseId);
             if (obj != null && !damage.Matches(entity, (ulong)obj, obj->BaseId)) damage.Drop(entity);

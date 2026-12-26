@@ -29,7 +29,12 @@ internal sealed class BozjaCamps
         public bool Greyed { get; private set; }
         public float Distance2 { get; private set; }
         public string Number { get; private set; } = "";
-        public string Action => LiveFieldMarkers.Label(Status, false);
+
+        /// <summary>The most important sign of its places, set by whoever draws them.</summary>
+        public HudSign Sign { get; set; }
+
+        /// <summary>The first places of the camp, as many as the hover names.</summary>
+        public ReadOnlySpan<CoveragePoint> Lines => lines.AsSpan(0, Math.Min(Count, MaxLines));
 
         public void Reset(Vector2 seed, Camp? next)
         {
@@ -59,7 +64,8 @@ internal sealed class BozjaCamps
             Number = Count.ToString(CultureInfo.InvariantCulture);
         }
 
-        public string Tooltip(CollectorSession session)
+        /// <summary>Name and level of each place, or the caller's own line for it.</summary>
+        public string Tooltip(CollectorSession session, Func<CoveragePoint, string>? line = null)
         {
             var text = new StringBuilder();
             for (var i = 0; i < Math.Min(Count, MaxLines); i++)
@@ -67,13 +73,16 @@ internal sealed class BozjaCamps
                 var point = lines[i];
                 if (i > 0)
                     text.AppendLine();
-                var level = point.Level > 0 ? point.Level : session.LevelOf(point.BnpcId);
+                if (line != null)
+                {
+                    text.Append(line(point));
+                    continue;
+                }
+
+                var level = session.LevelText(point);
                 text.Append(point.Name.Length == 0 ? "Enemy" : point.Name);
-                if (level > 0)
-                    text.Append("  Lv ").Append(level);
-                if (point.Area)
-                    text.Append(point.AreaSize is > 0 ? $"  ({point.AreaSize:0.#} y area)" : "  (area)");
-                text.Append("  ").Append(LiveFieldMarkers.Label(point.Status, false));
+                if (level.Length > 0)
+                    text.Append("  ").Append(level);
             }
             if (Count > MaxLines)
                 text.AppendLine().Append("and ").Append(Count - MaxLines).Append(" more");
@@ -88,6 +97,16 @@ internal sealed class BozjaCamps
     private readonly List<int> priority = new();
     private readonly List<int> confirmed = new();
     private int count;
+
+    /// <summary>All camps of the last tick.</summary>
+    public IEnumerable<Camp> All
+    {
+        get
+        {
+            for (var i = 0; i < count; i++)
+                yield return camps[i];
+        }
+    }
 
     public void Clear()
     {

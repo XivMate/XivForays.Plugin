@@ -29,7 +29,7 @@ internal static class UploadOwner
 
 /// <summary>What the queue holds. An immutable copy, so the settings window never waits for the worker.</summary>
 internal sealed record QueueStatus(long Records = 0, int Batches = 0, long Bytes = 0, long HeldRecords = 0,
-    long ClaimableRecords = 0, long RefusedRecords = 0, long LostFull = 0, bool NearlyFull = false);
+    long ClaimableRecords = 0, long RefusedRecords = 0, long LostFull = 0, bool NearlyFull = false, long TooLargeRecords = 0);
 
 /// <summary>
 /// Unsent observation batches, so a wrong key or a server outage does not cost them while the game runs. In memory
@@ -71,7 +71,7 @@ internal sealed class UnsentQueue
     private Item? sending;
     private string owner = UploadOwner.None;
     private int minGeneration;
-    private long bytes, refusedRecords, lostFull;
+    private long bytes, refusedRecords, tooLargeRecords, lostFull;
     private int failing, failedBatches;
     private Guid lastFailed;
     private bool preferFresh;
@@ -381,6 +381,9 @@ internal sealed class UnsentQueue
                 Split(item);
                 return false;
             case UploadOutcome.TooLarge:
+                Drop(item);
+                tooLargeRecords += item.Records;
+                return true;
             case UploadOutcome.Drop:
             // A strike only for a server error while the server was accepting other batches.
             case UploadOutcome.Retry when item.AcceptedAtLastFailure >= 0 && Accepted(item.Owner) > item.AcceptedAtLastFailure &&
@@ -453,6 +456,6 @@ internal sealed class UnsentQueue
                 claimable += item.Records;
         }
         status = new QueueStatus(records - heldRecords, batches - held.Count, bytes, heldRecords, claimable,
-            refusedRecords, lostFull, bytes >= maxBytes / 4 * 3);
+            refusedRecords, lostFull, bytes >= maxBytes / 4 * 3, tooLargeRecords);
     }
 }

@@ -10,6 +10,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// party member was away. The item gives the sort only and never chooses between kills.
 /// Capture revision 49 adds one certainty to step 6 and changes no other answer: an award straight behind its death.
 /// Capture revision 58 lets one death pay two different items straight behind it if the table lists both for that enemy.
+/// The length of "straight behind" is <see cref="LootGap"/>. Longer than <see cref="AtOnceUs"/> it links only what no other death could have paid.
+/// Capture revision 78: which fragments an enemy is listed with no longer speaks against an award straight behind its death.
 /// </summary>
 internal static class DropRule
 {
@@ -44,7 +46,11 @@ internal static class DropRule
     /// <summary>An award this soon behind its death, with nothing between, is that death's also while a member is away. Of 841
     /// fragments and clusters within 12 ms of a death (832 within this span) none spoke against that enemy. One award came
     /// 59 ms behind a death that was not its own, so the span stays short.</summary>
-    public const long DirectUs = 2_000;
+    public static long DirectUs => LootGap.DirectUs;
+    /// <summary>Loot this soon needs no look at the deaths further in front. Almost all of it comes this fast, so a death that
+    /// has nothing yet by then will most likely stay without. Later than this it could be that death's, only late.
+    /// Eureka and the raids use this span too: a longer <see cref="DirectUs"/> was measured in the Bozja fields only.</summary>
+    public const long AtOnceUs = 2_000;
     public const long PayoutUs = 20_000;
     private const int LookBack = 60;
 
@@ -61,11 +67,13 @@ internal static class DropRule
 
     /// <summary>The answer for one reward of the recorder, or null when the evidence does not hold it.</summary>
     /// <param name="eventBetween">A skirmish or an engagement ended between the last death and the award.</param>
+    /// <param name="gap">Another length of "straight behind" than the file's, for tests.</param>
     public static Result? Evaluate(IEnumerable<Entry> evidence, long awardSeq, bool memberAway, DropTable table,
-        bool eventBetween = false)
+        bool eventBetween = false, long? gap = null)
     {
         var all = evidence.OrderBy(e => e.Seq).ToArray();
         var payout = Payouts(all);
+        var directUs = gap ?? DirectUs;
         // Other players' rewards and items of no sort count for a payout only.
         var events = all.Where(e => e.IsDeath || e.Own && SortOf(e.Item) != Sort.None).ToArray();
         var target = Array.FindIndex(events, e => !e.IsDeath && e.Seq == awardSeq);
@@ -84,9 +92,19 @@ internal static class DropRule
         // Every earlier one still has its link, no item comes twice, and the table lists each of them for this enemy.
         bool Together(int death, int[] earlier, int item) =>
             earlier.All(j => links[j] == death && events[j].Item != events[item].Item) &&
-            earlier.Append(item).All(i => Within(death, i, DirectUs) &&
+            earlier.Append(item).All(i => Within(death, i, AtOnceUs) &&
                 table.Check(events[death].Enemy, events[i].Item) == LinkRule.TableVerdict.Agrees);
+        var wait = Math.Max(LateUs, directUs);
+        bool Unpaid(int death, Sort sort) => events[death].IsDeath && CanPay(death, sort) &&
+            !Paid(death).Any(k => Of(k) == Sort.Memory == (sort == Sort.Memory));
+        // An award later than at once is this death's only when no other death still without one could have paid it.
+        bool Alone(int death, int item) => Within(death, item, AtOnceUs) || !Enumerable.Range(0, item).Any(j =>
+            j != death && Within(j, item, wait) && Unpaid(j, Of(item)));
+        // The message right in front of the award, of all of them, is the death of an enemy that was hit.
+        bool RightBehind(int death, int item) => Within(death, item, directUs) && events[death].Hit &&
+            Array.FindIndex(all, e => e.Seq == events[item].Seq) is > 0 and var at && all[at - 1].Seq == events[death].Seq;
         var loose = new List<int>();
+        var late = new HashSet<int>();
         int? front = null;
         long lastUs = 0;
         for (var i = 0; i < events.Length; i++)
@@ -142,12 +160,19 @@ internal static class DropRule
         {
             var sort = Of(i);
             var could = new List<int>();
-            for (var j = i - 1; j >= 0 && Within(j, i, LateUs); j--)
-                if (events[j].IsDeath && CanPay(j, sort) && !Paid(j).Any(k => Of(k) == Sort.Memory == (sort == Sort.Memory)))
+            for (var j = i - 1; j >= 0 && Within(j, i, wait); j--)
+                if (Unpaid(j, sort))
                     could.Add(j);
             if (could is [var only] && sort == Sort.Fragment && events[only].Own && Always(only) &&
                 loose.Count(k => Of(k) == Sort.Fragment && k > only && Within(only, k, LateUs)) == 1)
                 links[i] = only;
+            // Later than a step but still straight behind: the only death that could, and the only award behind it.
+            else if (could is [var near] && RightBehind(near, i) &&
+                loose.Count(k => Of(k) == Sort.Memory == (sort == Sort.Memory) && k > near && Within(near, k, wait)) == 1)
+            {
+                links[i] = near;
+                late.Add(i);
+            }
             else
                 answers[i] = could.Count == 0 ? Answer.OutOfSight : Answer.Open;
         }
@@ -166,8 +191,15 @@ internal static class DropRule
             var at = end;
             while (at > 0 && Partner(all[at - 1].Seq)) at--;
             return !eventBetween && at > 0 && all[at - 1] is { IsDeath: true, Hit: true } death && death.Seq == events[owner].Seq &&
-                   all[end].TickUs - death.TickUs is >= 0 and <= DirectUs;
+                   all[end].TickUs - death.TickUs is >= 0 and var after && after <= directUs && Alone(owner, target);
         }
+        if (late.Contains(target) && !Direct())
+            return new(Answer.Open, null);
+        // 7. The list of fragments can be old or wrong, so it speaks only where the order of the messages leaves a doubt. An award
+        // that came later than at once leaves one: of far kills' fragments put at random moments most that hit a kill are not on its list.
+        if (Of(target) == Sort.Fragment && !(Direct() && Within(owner, target, AtOnceUs)) &&
+            table.Check(events[owner].Enemy, events[target].Item) == LinkRule.TableVerdict.Disagrees)
+            return new(Answer.Open, null);
         var sure = !memberAway || Proof(target) || Direct() ||
             Of(target) == Sort.Memory && Enumerable.Range(owner, target - owner).Any(Proof);
         return new(sure ? Answer.Linked : Answer.Likely, events[owner].Seq);

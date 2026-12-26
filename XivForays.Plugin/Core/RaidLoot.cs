@@ -204,7 +204,7 @@ internal static class RaidLoot
     private static bool Straight(Observation record, PacketLedger ledger) =>
         record is { PktVerdict: (byte)LinkVerdict.Linked, PktAmbiguous: not true, PktOwnerSeq: { } owner, PktTickUs: { } award } &&
         record.LootOwnerTrackId != null && record.PktOrderDeathSeq == owner &&
-        ledger.DeathOf(owner) is { } death && award - death.TickUs is >= 0 and <= DropRule.DirectUs;
+        ledger.DeathOf(owner) is { } death && award - death.TickUs is >= 0 and <= DropRule.AtOnceUs;
 
     private static Observation Open(Observation record) => record with
     {

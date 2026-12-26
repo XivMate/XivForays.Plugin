@@ -379,6 +379,8 @@ internal sealed class ObservationUploader(ObservationBatcher batcher, UnsentQueu
                 " (the server may already have them, so they are sent again only with that key)");
         if (s.RefusedRecords > 0)
             line += $"\nLost because the server cannot read them: {N(s.RefusedRecords)}";
+        if (s.TooLargeRecords > 0)
+            line += $"\nLost because they are too large to send: {N(s.TooLargeRecords)}";
         if (s.LostFull > 0)
             line += $"\nDeleted because the memory was full: {N(s.LostFull)}";
         return line;

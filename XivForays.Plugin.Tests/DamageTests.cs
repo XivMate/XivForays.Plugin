@@ -46,9 +46,10 @@ public class DamageTests
     }
 
     [Theory]
-    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    [InlineData(3)] [InlineData(5)]
     public void LargeDamageAndClamp(int type)
     {
+        Assert.Equal(0u, DamageAccumulator.Decode(4, 0xFFFF, 0x12, 0x40)); // A heal on the enemy is no hit.
         Assert.Equal(0x12FFFFu, DamageAccumulator.Decode((byte)type, 0xFFFF, 0x12, 0x40));
         Assert.Equal(0xFFFFu, DamageAccumulator.Decode((byte)type, 0xFFFF, 0x12, 0));
         Assert.Equal(0u, DamageAccumulator.Decode(6, 0xFFFF, 0x12, 0x40));
@@ -268,7 +269,7 @@ public class DamageTests
     {
         string[] lines = [
             "seq=1 tick=100 hook=obj present=1 id=1073741924 nameId=50 level=10 hp=100",
-            "seq=2 tick=101 hook=fx src=268435457 t0=1073741924 e0=3:10,4:5,5:5,6:99",
+            "seq=2 tick=101 hook=fx src=268435457 t0=1073741924 e0=3:15,4:5,5:5,6:99,131:7",
             "seq=3 tick=102 hook=fx src=268435458 t0=1073741924 e0=3:30",
             "seq=4 tick=103 hook=fx src=1073741825 t0=1073741924 e0=3:50",
             "seq=5 tick=104 hook=ac ent=1073741924 cat=6 a1=268435457",

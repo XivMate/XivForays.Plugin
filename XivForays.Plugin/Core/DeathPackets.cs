@@ -33,7 +33,8 @@ internal static class DeathPackets
                 _ => (byte)ObjectCategory.None
             },
             HitProof = proof == HitProof.NotAsked ? null : (byte)proof, EnemyTrackId = track,
-            DeathDistance = float.IsFinite(distance) ? distance : null
+            DeathDistance = float.IsFinite(distance) ? distance : null,
+            PlayerX = player?.X, PlayerY = player?.Y, PlayerZ = player?.Z
         };
     }
 }

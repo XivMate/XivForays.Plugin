@@ -29,11 +29,24 @@ public class FriendsAssemblyTests
             Assert.DoesNotContain("RawDump", name);
             Assert.NotEqual("LineAppender", name);
             Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
+            Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
+            Assert.DoesNotContain("PackFolder", name); // the list from the folder
+            Assert.DoesNotContain("Tether", name); // the reset warning
         }
         // Nothing in a release build sets the note text of a record, so no typed text can leave.
         foreach (var handle in metadata.MethodDefinitions)
             Assert.DoesNotContain("QuestNote", metadata.GetString(metadata.GetMethodDefinition(handle).Name));
+        var drops = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) is var m &&
+            (m.Contains("DropRolls", StringComparison.Ordinal) || m.Contains("ListAge", StringComparison.Ordinal) || m.Contains("OwnKill", StringComparison.Ordinal)));
         Assert.DoesNotContain("/xivforays quest", UserStrings(metadata));
+        var tether = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name)
+            .Contains("Tether", StringComparison.Ordinal));
+        Assert.False(tether);
+        Assert.DoesNotContain("Reset line", UserStrings(metadata));
+        Assert.False(drops); // Settings, hooks of the kill, texts: none of it.
+        foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "More kills for drop statistics", "118/300", "drop-rolls", "pack-test", "Use the test list" })
+            Assert.DoesNotContain(text, UserStrings(metadata));
+        Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
         // Job 2044C: the raw message recorder reaches the game through these. None may be named in a release build.
         foreach (var handle in metadata.MemberReferences)
         {
@@ -48,7 +61,8 @@ public class FriendsAssemblyTests
     private static string UserStrings(MetadataReader metadata)
     {
         var all = new System.Text.StringBuilder();
-        for (var handle = MetadataTokens.UserStringHandle(0); !handle.IsNil; handle = metadata.GetNextHandle(handle))
+        // From 1: 0 is the empty handle, and starting there read nothing at all.
+        for (var handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = metadata.GetNextHandle(handle))
             all.AppendLine(metadata.GetUserString(handle));
         return all.ToString();
     }

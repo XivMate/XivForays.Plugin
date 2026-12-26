@@ -94,6 +94,52 @@ public class CalculatedWeatherSheetTests
         Assert.Equal(ConditionState.Unavailable, ConditionCheck.Evaluate("weather Snow", gloom, false, null));
     }
 
+    // Our records of both Horns: about one in fifteen shows a weather the forecast does not have, over any forecast weather.
+    [Theory]
+    [InlineData(ForayZones.SouthHorn)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void TheHornsSheetTableDecidesWhateverTheGameShows(uint zone)
+    {
+        Assert.Equal("Rain", ConditionCheck.WeatherFor(zone, HornTime("Rain"), "Something else"));
+        foreach (var weather in new[] { "Clear Skies", "Clouds", "Rain", "Atmospheric Phantasms", "Illusory Disturbances" })
+        {
+            var now = ConditionCheck.WeatherFor(zone, HornTime(weather), "Something else");
+            Assert.Equal(ConditionState.Available, ConditionCheck.Evaluate("weather " + weather, now, null, null));
+            Assert.Equal(ConditionState.Unavailable, ConditionCheck.Evaluate("weather Fair Skies", now, null, null));
+        }
+
+        // No timer or Pack watch rule starts from it.
+        Assert.Null(EorzeaClock.Window(zone, "weather Rain", HornTime("Rain")));
+
+        long HornTime(string weather)
+        {
+            for (var ms = 1_800_000_000_000L; ; ms += EorzeaClock.WeatherPeriodMs)
+                if (EorzeaClock.WeatherAt(zone, ms) == weather)
+                    return ms;
+        }
+    }
+
+    [Theory]
+    [InlineData(ForayZones.SouthHorn)]
+    [InlineData(ForayZones.NorthHorn)]
+    public void TheHornsTableIsTheGamesOwn(uint zone)
+    {
+        var path = Environment.GetEnvironmentVariable("XIV_SQPACK");
+        if (string.IsNullOrWhiteSpace(path))
+            path = SteamSqpack;
+        if (!Directory.Exists(path))
+            return;
+        var game = new Lumina.GameData(path, new Lumina.LuminaOptions { PanicOnSheetChecksumMismatch = false });
+        var rates = game.GetExcelSheet<Lumina.Excel.Sheets.WeatherRate>()!
+            .GetRow(game.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!.GetRow(zone).WeatherRate.RowId);
+        var table = new List<(byte, byte)>();
+        for (var i = 0; i < rates.Weather.Count && i < rates.Rate.Count; i++)
+            table.Add(((byte)rates.Weather[i].RowId, rates.Rate[i]));
+        var weather = game.GetExcelSheet<Lumina.Excel.Sheets.Weather>()!;
+        for (var ms = 1_800_000_000_000L; ms < 1_800_000_000_000L + 400 * EorzeaClock.WeatherPeriodMs; ms += EorzeaClock.WeatherPeriodMs)
+            Assert.Equal(weather.GetRow(CalculatedWeather.Pick(ms, table.ToArray())).Name.ExtractText(), EorzeaClock.WeatherAt(zone, ms));
+    }
+
     [Fact]
     public void OutsideTheFieldZonesTheShownWeatherIsUsed() =>
         Assert.Equal("Rain", ConditionCheck.WeatherFor(132, 1800000000123L, "Rain"));

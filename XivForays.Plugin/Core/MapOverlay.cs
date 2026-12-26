@@ -273,7 +273,8 @@ internal static class MapCalibration
 
 /// <summary>One marker from the most recent tick with a visible area map.</summary>
 internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus Status, bool Greyed, bool Pending,
-    bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false)
+    bool Picked, float Distance2, Vector3 Observation = default, string? LiveText = null, bool CampMember = false,
+    bool NotUp = false, Guid Track = default)
 {
     public float X => Point?.X ?? Observation.X;
     public float Z => Point?.Z ?? Observation.Z;
@@ -286,7 +287,8 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
 
     public static int Prepare(bool visible, CollectorSession session, MapFilter filter, string? pinnedKey,
         Vector3 player, Dictionary<string, string> pendingTimers, SpawnConditions conditions, MapPoint[] points,
-        IComparer<MapPoint>? order = null, BozjaCamps? camps = null, int observations = 0)
+        IComparer<MapPoint>? order = null, BozjaCamps? camps = null, int observations = 0,
+        Func<CoveragePoint, bool>? lacks = null)
     {
         camps?.Clear();
         if (!visible || session.Snapshot is not { } snapshot)
@@ -311,18 +313,20 @@ internal readonly record struct MapPoint(CoveragePoint? Point, CoverageStatus St
             if (!picked && session.Hides(point))
                 continue;
             var faint = bozja && status == CoverageStatus.Confirmed;
-            if (faint && !filter.Confirmed)
+            // A place that lacks something else, or has a clock, is there whatever the boxes for the places say.
+            var other = !picked && (pending || !filter.PendingOnly) && lacks?.Invoke(point) == true;
+            if (faint && !filter.Confirmed && !other)
                 continue;
-            if (!picked && (!filter.ShowsStatus(status) || filter.PendingOnly && !pending))
+            if (!picked && !other && (!filter.ShowsStatus(status) || filter.PendingOnly && !pending))
                 continue;
             var condition = conditions.Evaluate(point);
-            if (!filter.Shows(status, condition, pending, picked))
+            if (other ? !pending && !SpawnsNow.Shows(filter.SpawnsNowOnly, condition, false) : !filter.Shows(status, condition, pending, picked))
                 continue;
             var dx = point.X - player.X;
             var dz = point.Z - player.Z;
             var group = bozja && !faint && !pending && !picked && !session.IsOccupied(point);
             var marker = new MapPoint(point, status, faint || condition == ConditionState.Unavailable, pending, picked,
-                dx * dx + dz * dz, CampMember: group);
+                dx * dx + dz * dz, CampMember: group, NotUp: condition == ConditionState.Unavailable);
             points[count++] = marker;
             if (group)
                 camps?.Add(marker);
@@ -353,7 +357,7 @@ internal readonly record struct MapFilter(
     };
 
     /// <summary>
-    /// One point: its status box is ticked; with "Spawns now only" its condition is not known to be unmet now (an
+    /// One point: its status box is ticked; with "Only show what's up now" its condition is not known to be unmet now (an
     /// unknown condition still shows); with "Pending respawn only" it waits for a respawn after a recent kill. The
     /// picked point is always shown.
     /// </summary>
@@ -370,7 +374,7 @@ internal readonly record struct MapFilter(
 }
 
 /// <summary>
-/// The "Spawns now only" rule shared by the map (9), the nearby list (1) and the world markers (5, 6): a point whose
+/// The "Only show what's up now" rule shared by the map (9), the nearby list (1) and the world markers (5, 6): a point whose
 /// condition (night, weather, FATE) is known to be unmet now is left out; an unknown condition stays; the picked point
 /// always stays.
 /// </summary>

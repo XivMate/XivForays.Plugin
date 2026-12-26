@@ -53,7 +53,12 @@ internal sealed class CoveragePoint
     public bool Area { get; init; }
     public float? AreaSize { get; init; }
     public bool CanGuide => HasPosition && !Area;
-    public uint Level { get; init; }
+
+    /// <summary>
+    /// The level a player knows (see <see cref="PlayerLevel"/>), from the file. 0: the enemy has none. Null: nobody has
+    /// recorded it, or the file is an older one that does not say.
+    /// </summary>
+    public byte? Level { get; init; }
 
     /// <summary>False when the row's height comes from a home position (unreliable): list only, no marker or ring.</summary>
     public bool HeightKnown { get; init; }
@@ -82,8 +87,13 @@ internal sealed class CoverageSnapshot
 {
     private static readonly CoveragePoint[] NoPoints = [];
 
-    public CoverageSnapshot(uint territory, string dataThrough, IReadOnlyList<CoveragePoint> points)
+    public CoverageSnapshot(uint territory, string dataThrough, IReadOnlyList<CoveragePoint> points,
+        IReadOnlyDictionary<uint, byte>? levels = null, IReadOnlySet<uint>? notShown = null,
+        IReadOnlyDictionary<uint, RespawnEstimate>? backAfter = null)
     {
+        this.backAfter = backAfter ?? new Dictionary<uint, RespawnEstimate>();
+        this.levels = levels ?? new Dictionary<uint, byte>();
+        this.notShown = notShown ?? new HashSet<uint>();
         Territory = territory;
         DataThrough = dataThrough;
         Points = points;
@@ -97,6 +107,9 @@ internal sealed class CoverageSnapshot
         {
             byKey[point.Key] = point;
             (point.Event ? events : ordinary).Add(point.BnpcId);
+            if (!point.Event)
+                whens[point.BnpcId] = whens.TryGetValue(point.BnpcId, out var other) && other != point.Condition ? "" : point.Condition;
+            knowsWhen |= point.Condition.StartsWith("night", StringComparison.Ordinal) || point.Condition.StartsWith("weather ", StringComparison.Ordinal);
             if (!point.HasPosition)
                 unplaced.Add(point);
             if (!point.CanGuide)
@@ -115,9 +128,36 @@ internal sealed class CoverageSnapshot
     }
 
     private readonly HashSet<uint> eventOnly;
+    private readonly Dictionary<uint, string> whens = new();
+    private readonly bool knowsWhen;
+    private readonly IReadOnlyDictionary<uint, RespawnEstimate> backAfter;
+    private readonly IReadOnlyDictionary<uint, byte> levels;
+    private readonly IReadOnlySet<uint> notShown;
+
+    /// <summary>The file carries the levels a player knows. An older file does not: then nothing may be called missing.</summary>
+    public bool HasLevels => levels.Count > 0;
+
+    /// <summary>The level of an enemy by the file: 0 when it has none, null when nobody has recorded it.</summary>
+    public byte? LevelOf(uint bnpcId) => levels.TryGetValue(bnpcId, out var level) ? level : null;
+
+    /// <summary>No enemy of a place: it walks with a player, or it is a training dummy. It gets no mark anywhere.</summary>
+    public bool NotShown(uint bnpcId) => notShown.Contains(bnpcId);
 
     /// <summary>The file lists this enemy in events and nowhere else.</summary>
     public bool OnlyInEvents(uint bnpcId) => bnpcId != 0 && eventOnly.Contains(bnpcId);
+
+    /// <summary>
+    /// When an enemy can be up: by its place, else by all its places outside events when they agree, else "" (not known). A
+    /// file of the Horns made before 24 December 2026 calls every enemy "any time", the night ones too: that counts as not known.
+    /// </summary>
+    public string WhenOf(uint bnpcId, CoveragePoint? point = null)
+    {
+        var when = point?.Condition ?? whens.GetValueOrDefault(bnpcId, "");
+        return when == "any time" && !knowsWhen && ForayZones.IsOccultCrescent(Territory) ? "" : when;
+    }
+
+    /// <summary>The file's own respawn time of an enemy. It goes before the times built in here. Null when it says nothing.</summary>
+    public RespawnEstimate? BackAfter(uint bnpcId) => backAfter.TryGetValue(bnpcId, out var time) ? time : null;
 
     public uint Territory { get; }
 
@@ -189,16 +229,6 @@ internal static class CoverageStatusMap
         return true;
     }
 
-    /// <summary>The short word shown with the colour and shape.</summary>
-    public static string Label(CoverageStatus status) => status switch
-    {
-        CoverageStatus.Confirmed => "Confirmed",
-        CoverageStatus.ToConfirm => "To confirm",
-        CoverageStatus.WalkPast => "Walk-past",
-        CoverageStatus.NeverSeen => "Never seen",
-        _ => "Unknown"
-    };
-
     /// <summary>Default colours (ABGR for ImGui): teal, amber, sky blue, lavender, grey.</summary>
     public static uint Colour(CoverageStatus status) => status switch
     {
@@ -266,11 +296,30 @@ internal static class CoverageParser
             if (count > MaxRows)
                 return Fail("too many rows", out error);
 
-            var names = new Dictionary<uint, (string Name, uint Level)>();
+            var names = new Dictionary<uint, string>();
+            var levels = new Dictionary<uint, byte>();
+            var backAfter = new Dictionary<uint, RespawnEstimate>();
             if (root.TryGetProperty("enemies", out var enemies) && enemies.ValueKind == JsonValueKind.Array)
                 foreach (var enemy in enemies.EnumerateArray())
-                    if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id && Str(enemy, "name") is { } name)
-                        names[id] = (name.Length > 64 ? name[..64] : name, UInt(enemy, "level") ?? 0);
+                    if (enemy.ValueKind == JsonValueKind.Object && UInt(enemy, "bnpcId") is { } id)
+                    {
+                        if (Str(enemy, "name") is { } name)
+                            names[id] = name.Length > 64 ? name[..64] : name;
+                        if (LevelIn(enemy, territoryId) is { } level)
+                            levels[id] = level;
+                        // Seconds from its death. 0: not known, whatever the plugin has built in.
+                        if (UInt(enemy, "backAfterSeconds") is <= 7200 and var seconds)
+                            backAfter[id] = new RespawnEstimate((int)seconds, 1, seconds > 0)
+                            {
+                                About = enemy.TryGetProperty("backAfterAbout", out var about) && about.ValueKind == JsonValueKind.True
+                            };
+                    }
+
+            var notShown = new HashSet<uint>();
+            if (root.TryGetProperty("notShown", out var hidden) && hidden.ValueKind == JsonValueKind.Array)
+                foreach (var value in hidden.EnumerateArray())
+                    if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var id))
+                        notShown.Add(id);
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
             var points = new List<CoveragePoint>(count);
@@ -296,7 +345,8 @@ internal static class CoverageParser
                         out var qualifier))
                     continue; // Duplicate
                 var bnpc = UInt(row, "bnpcId") ?? 0;
-                names.TryGetValue(bnpc, out var info);
+                if (notShown.Contains(bnpc))
+                    continue;
                 var rowStatus = Str(row, "status");
                 points.Add(new CoveragePoint
                 {
@@ -315,17 +365,26 @@ internal static class CoverageParser
                     Event = fromEvents,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",
                     Condition = Str(row, "condition") is { } condition ? (condition.Length > 80 ? condition[..80] : condition) : "",
-                    Name = info.Name ?? "",
-                    Level = UInt(row, "level") ?? info.Level
+                    Name = names.GetValueOrDefault(bnpc, ""),
+                    Level = levels.TryGetValue(bnpc, out var known) ? known : null
                 });
             }
 
-            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points);
+            return new CoverageSnapshot(territoryId, Str(root, "dataThrough") ?? "", points, levels, notShown, backAfter);
         }
         catch (JsonException)
         {
             return Fail("not JSON", out error);
         }
+    }
+
+    // The file's own "level" is for older versions of the plugin and was the engine's combat level before: not read.
+    private static byte? LevelIn(JsonElement enemy, uint territory)
+    {
+        if (ForayZones.IsBozja(territory))
+            return Str(enemy, "rank") == "star" ? PlayerLevel.Star : UInt(enemy, "rank") is >= 1 and <= 5 and var rank ? (byte)rank : null;
+        return UInt(enemy, ForayZones.IsOccultCrescent(territory) ? "knowledgeLevel" : "elementalLevel") is <= 99 and var level
+            ? (byte)level : null;
     }
 
     private static IEnumerable<(JsonElement Row, bool Area, bool Event)> EnumerateRows(JsonElement rows, JsonElement areas,

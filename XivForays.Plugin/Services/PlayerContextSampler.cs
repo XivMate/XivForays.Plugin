@@ -111,11 +111,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         if (reason == 0)
             return;
 
-        var observation = context with
-        {
-            Kind = ObservationKind.PlayerContext,
-            Situation = current with { Reason = reason, Changed = changed }
-        };
+        var observation = SignalRecords.Context(context, current, reason, changed);
         last = current;
         lastTop = context;
         lastMs = now;
@@ -256,13 +252,9 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         // Group: the OTHER members as numbers only (no names, content ids, object ids, worlds): job, level, role and
         // their foray level / effective level / sync flag, read from the GroupManager PartyMember content key/values
         // (a plain field read; the same data the party list shows in foray zones).
-        var group = new List<int[]>();
-        var self = local.EntityId;
-        Span<(uint, uint)> values = stackalloc (uint, uint)[3];
-        foreach (var member in partyList)
+        var group = SignalRecords.Group(partyList, local.EntityId, member => member.EntityId, member =>
         {
-            if (member.EntityId == self)
-                continue;
+            Span<(uint, uint)> values = stackalloc (uint, uint)[3];
             var job = member.ClassJob.RowId;
             var count = 0;
             var party = (NativePartyMember*)member.Address;
@@ -270,9 +262,9 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
                 foreach (var pair in party->ContentKeyValueData)
                     if (count < values.Length)
                         values[count++] = (pair.Item1, pair.Item2);
-            group.Add(ContextRules.MemberRow(context.TerritoryId, (int)job, member.Level,
-                roles.Value.TryGetValue(job, out var role) ? role : 0, values[..count]));
-        }
+            return ContextRules.MemberRow(context.TerritoryId, (int)job, member.Level,
+                roles.Value.TryGetValue(job, out var role) ? role : 0, values[..count]);
+        });
 
         var statuses = new List<int[]>();
         foreach (var status in local.StatusList)
@@ -310,7 +302,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             LastChainAtMs = sampledChain.LastAtMs,
             GroupSize = Math.Max(1, partyList.Length),
             Alliance = partyList.IsAlliance,
-            Group = ContextRules.SortRows(group),
+            Group = group,
             Statuses = statuses.OrderBy(s => s[0]).ToArray()
         };
     }

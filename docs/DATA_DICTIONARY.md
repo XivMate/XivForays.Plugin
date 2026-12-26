@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 77.**
+**Up to date with capture revision 91.**
 
 ## Rules for every kind
 
@@ -18,7 +18,7 @@ The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain s
 - Not collected, by decision: rewards to other players, and bag changes other than an opened lockbox and an appraised fragment.
 - Party size, jobs, levels and sync are facts about the party. No record says who somebody is.
 
-## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72)
+## The party number (`partyKey`, kinds 9, 13 and 36, from revision 72, and 14 from 85)
 
 In a party, one number for your party is sent too. It is the same for everyone in the party and new each day. Party members without the plugin are part of it. No names are sent.
 
@@ -201,9 +201,9 @@ One of your own rewards, and what the plugin thinks it came from.
 
 - **Since:** before the revision numbers; packet fields from the revisions in the capture specification
 - **Shared fields:** Basis, Zone, Recorder, Notice, Link, Packet
-- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull`
-- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. From 75 such a record carries `purseFull` (Southern Front and Zadnor from 76).
-- **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows.
+- **Own fields:** `gameId` `objectId` `quantity` `activeRelicQuests` `lootKillChainNumber` `lootChainTierCrossed` `fateRewardId` `fateRewardCandidateId` `lootSource` `encounterId` `encounterNumber` `encounterGapUs` `mettleGain` `expAtCap` `mettleBuffs` `linkRule` `linkTable` `linkKind` `killerInParty` `killerFromNotice` `cofferProof` `cofferCandidates` `dropAnswer` `challengeLogEntry` `fightPlaceId` `fightEndAgeMs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs` `purseFull` `pktGapMs`
+- **Known faults:** Up to 60 a reward during a teleport is missing, and the one held before it and the first after it lost packet fields. Before 58 two different fragments of one kill both have no enemy. In 58 and 59 a Bozja or Zadnor reward could be called certain while a party member was away and another own item came in between. Up to 73 some pot coffer items have no source (see the table above). When a purse is full the game says so instead of the award, and no amount is stored; when only part of an amount fits, the stored amount is that part, so it is not what the coffer held. Up to 77 fragments of Zadnor Wivre, Golem and Gagana have no enemy, because the drop table was wrong (`dropAnswer` 3, the kill is in `pktOrderDeathSeq`). From 75 such a record carries `purseFull` (Southern Front and Zadnor from 76).
+- **Use:** Amounts: in the Southern Front and Zadnor count only records with `noticeRow`. One without it comes from the chat alone and can be a second copy of the same reward. Outside those two fields a `quantity` of 1 can also mean that the line named no number. The enemy only when the link is certain: `dropAnswer` 1 where that rule runs, and 2 to 4 are open, never "no drop". `linkTable` 3 (from 78) is a certain link to an enemy the drop table lists with other fragments: the table may be wrong. In those two fields a link with `defeatAgeMs` above 150 stays out of rates, though the plugin allows 2 seconds. `chainNumber` 0 is no chain, absent is not known. The plugin's own link is a hint. Rates: only what the ledger allows. `pktGapMs` (from 84) is the measured time from the kill's death message to the reward, in milliseconds, for `pktOwnerSeq`, or for `pktOrderDeathSeq` where the link stayed open: with it a tighter or wider limit can be tried on old records.
 
 ### 10 Chain: Kill chain
 
@@ -233,7 +233,7 @@ State, place and time of an engagement.
 - **Shared fields:** Basis, Zone, FateFields
 - **Own fields:** `secondsLeft` `joinedEncounter` `activeRelicQuests`
 - **Known faults:** None known.
-- **Use:** Start, end, and whether you took part.
+- **Use:** Start, end, and whether you took part (`joinedEncounter`; in Bozja and Zadnor from 87, not seen in the game there yet). Absent is "not known".
 
 ### 13 SelfDefeat: A kill the game told you about
 
@@ -242,18 +242,18 @@ Your kill, a party member's or another player's, as a category only.
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone, Recorder, Enemy, Notice, Burst, Packet
 - **Own fields:** `stateConfidence` `stateAgeMs` `form` `enemyMatch` `enemyCandidates` `defeatBy` `noticeDefeatBy` `deathPacketDefeatBy` `activeRelicQuests` `encounterId` `syncWindow` `killerInParty`
-- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields.
-- **Use:** Who made the kill. Count deaths with kind 36, not with this.
+- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields. From 26 to 78 no damage fields in the Bozjan Southern Front and Zadnor.
+- **Use:** Who made the kill. Count deaths with kind 36, not with this. In the Bozjan Southern Front and Zadnor the damage fields are there only when the kill is tied to its own death message (`enemyMatch` 6 with `pktSeq`).
 
 ### 14 RecordingActive: Recording is on
 
 Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused. From revision 74 `awards` counts as recorded only the pickups that an award message came for (a coffer's item can come without one), so equal numbers mean that no award was lost.
 
-- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67
+- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67, `recordsLost`, `partyKey`, `partyTotal` and `serverOffsetMs` 85
 - **Shared fields:** Basis, Zone
-- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs`
+- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs` `recordsLost` `partyKey` `partyTotal` `serverOffsetMs`
 - **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you. The counts can start again within a visit. None is sent when the plugin closes.
-- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server.
+- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server. What the plugin itself had to drop is in `recordsLost`, counted since it was started: memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the limit of a visit. In 85 too large was counted under refused.
 
 ### 15 EnemySpawnPose: How an enemy stands
 
@@ -341,9 +341,10 @@ A line number with its numbers, where no other kind holds it.
 
 - **Since:** 5; counter lines raw from 56
 - **Shared fields:** Basis, Zone
-- **Own fields:** `noticeRow` `noticeParams` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs`
+- **Own fields:** `noticeRow` `noticeParams` `encounterId` `expAtCap` `mettleGain` `mettleBuffs` `lootSource` `fightPlaceId` `fightEndAgeMs` `pktSeq` `pktTickUs` `bundleStartSeq` `frontSeq` `frontCategory` `frontAgeUs`
 - **Known faults:** In Eureka the same line comes once a minute at most, and 12 lines a minute in all. Line 3980 about a fragment is here up to 66, only for results thrown away. From 67 it is in kind 38.
 - **Use:** To learn lines. Not for rates. In the Occult Crescent a job EXP line and a repeated payout line also carry `pktSeq` and `pktTickUs`: the same `pktSeq` as a kind 9 record is the same payout.
+- **EXP for the job's level (lines 588, 589 and 7300):** `noticeParams` is job, amount and bonus percent. The amount is stored since 56. From 87, `lootSource` 3 and `encounterId` name the engagement, duel or encounter that paid it. Without them it is a kill's, a FATE's (the same EXP is in kind 24, count one) or could not be told. At the level cap no line comes: then `expAtCap` is true on what the engagement did pay (kinds 9 and 23). Absent is "not known", never "below the cap".
 - **Not received (from 75):** a reward the player could not take, in every recorded zone, never thinned out. `noticeRow` says why and `noticeParams[0]` is the item (absent or 0: the line names none, so it is no drop by itself). Bag full: 460 1288 1289 1872 2075 4406 4658 7970 10755 10823 11596 11597. Unique item already owned: 461 1235 1241 1255 1268 1269 7002. At its cap: 1958 2173 2175 3539 4512 4575 4577. It is a drop that happened and counts in a chance, never in what was received. No amount is named. `pktSeq` and the bundle numbers link it like a pickup, when the game sent an award message.
 
 ### 24 FateReward: Reward of a FATE
@@ -470,11 +471,11 @@ Began or ended.
 
 Every enemy death near you, whoever made it, as a category.
 
-- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56
+- **Since:** 32; `deathPacketSecondBy` from 40, `serverOffsetMs` 51, `hitProof` and `enemyTrackId` 56, the damage fields 79 (Bozjan Southern Front and Zadnor only), the fight fields 84 (every ticked zone), the single hits and the own place 85, `fightAgainMs` 86
 - **Shared fields:** Basis, Zone
-- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId`
-- **Known faults:** Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
-- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known.
+- **Own fields:** `gameId` `pktSeq` `pktTickUs` `deathPacketDefeatBy` `deathPacketSecondBy` `deathDistance` `serverOffsetMs` `partyKey` `hitProof` `enemyTrackId` `dmgOwn` `dmgParty` `dmgOther` `dmgUnknown` `dmgMaxHp` `outsiderTouched` `firstTouch` `outsiderActions` `dmgCoverage` `dmgPath` `dmgPathWhy` `fightDamage` `fightShares` `fightBack` `fightTicks` `fightMaxHp` `fightHpFirst` `fightHealed` `fightMissing` `fightOthers` `fightSeen` `fightRoster` `fightHits` `fightHitsCut` `fightHeals` `fightHealsCut` `fightEndMs` `fightAgainMs` `playerX` `playerY` `playerZ`
+- **Known faults:** Up to 84 a heal on an enemy counted as damage in the `dmg` fields. Up to 60 missing during a loading screen. All revisions: at most 5,000 a visit. After that each new one takes the place of the oldest that was not sent yet, or is lost.
+- **Use:** The count of deaths near you. The same number in kind 14 `deathPackets` means that none was lost in the plugin. Not every death is one that could pay you: `hitProof` 1 to 3 is your side, 4 is others only, 5 to 7 is not known. The damage fields are there only with `hitProof` 1, and absent never means that nobody else hit it. For who did how much use the fight fields: the `dmg` fields count attacks only, not what an enemy got back from Reflect and not damage over time. `fightRoster` 1 and `fightSeen` 1 with `fightMissing` near 0 is a fight known whole. `fightHits` holds each hit as three numbers (ms since the first, attacker * 100 + side * 10 + how, amount): use it when a sum has the wrong rule in it, for example with or without reflected damage. With `fightHitsCut` the list is not whole and only the sums are. Attacker numbers hold within one record. With `fightAgainMs` the enemy gave up and was whole again: sums and `hitProof` count only what came later, the lists hold the earlier hits too. Up to 85 an earlier attempt counted in both, and `fightMissing` was too low by what the last blow was too big.
 
 ### 37 GameFact: What the game said
 
@@ -495,3 +496,55 @@ The fragment, the result, kept or thrown away, and how many are left.
 - **Own fields:** `fragmentId` `appraisalResultId` `quantity` `appraisalDiscarded` `fragmentsLeft` `appraisalNumber`
 - **Known faults:** In 67 the numbers start again when a tick changes. Up to 70 `appraisalDiscarded` can be false when it was not known. A reward of the same fragment within 2 ms leaves out the fragment. The last 1.5 seconds before the plugin closes are lost. All revisions: a record without `quantity` need not be a finished appraisal.
 - **Use:** Rates from records with `quantity` only, and per fragment only where the fragment is there. Never together with kind 23 or 37.
+
+### 39 EnemyCast: A skill an enemy casts
+
+Which skill, and how long the cast is. Never at whom.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `actionId` `actionType` `castMs`
+- **Known faults:** Skills without a cast bar are missed, short casts can be. A missing skill proves nothing.
+- **Use:** Which skills an enemy type has.
+
+### 40 EnemyEffect: An effect an enemy puts on itself
+
+A buff or state an enemy gave itself.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `statusId`
+- **Known faults:** Effects shorter than the scan can be missed. An effect the game gives no source is left out.
+- **Use:** Which effects an enemy type gives itself.
+
+### 41 EnemyLetGo: An enemy gave up a chase
+
+Where an enemy stopped being after someone, how far that is from its place and how long it took.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyTrackId` `layoutId` `x` `y` `z` `homePosition` `homeDistance` `pullDistance` `chaseMs`
+- **Known faults:** It also gives up when the one it was after falls or jumps down a ledge: a short chase is not its limit. A chase first seen halfway measures `pullDistance` and `chaseMs` short.
+- **Use:** How far each enemy type can be pulled.
+
+### 42 ChestPlaceEmpty: A chest place with no chest
+
+The player passed a known chest place and no chest stood there.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `chestPlace`
+- **Known faults:** Whether it was emptied by this player or never filled is not said. Coffer visibility was only measured from our records (about 100 yalms).
+- **Use:** With kind 11, how often a place holds a chest and how soon it respawns.
+
+### 43 LibraNothing: Libra cast and no weakness came
+
+The player's own Occult Libra left no weakness on an enemy.
+
+- **Since:** 91
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `enemyKnowledgeLevel`
+- **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
+- **Use:** Which enemy types to stop asking about.
+
+From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star respawning after more than 30 minutes; a star's death waits 35.

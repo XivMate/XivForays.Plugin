@@ -154,6 +154,7 @@ internal sealed partial class PacketLedger
         openings.Clear();
         openers.Clear();
         jobExp.Clear();
+        levelExp.Clear();
         notReceived.Clear();
         challenges.Clear();
         gilTaken.Clear();

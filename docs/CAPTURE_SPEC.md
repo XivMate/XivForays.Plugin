@@ -4,7 +4,7 @@
 
 Source audited at plugin `864a94d` and ingest `5658449`. This describes the checked-in code, not production records. The data flow is plugin → `web.xivforays.com/api/forays/` → MongoDB → BestiaryGeneration.
 
-Both uploads require **Allow crowdsourcing** (off on a fresh config) and game collection requires a loaded local player in a matching territory and map. The baseline uses localized place-name substring checks for Eureka, Zadnor, Bozjan Southern Front and South Horn. The base URL is configurable. Every POST uses JSON (camelCase on the wire), `X-Api-Key` and `User-Agent: XivForays/<assembly version>`. No durable upload spool exists.
+Both uploads require **Share what I see** (off on a fresh config) and game collection requires a loaded local player in a matching territory and map. The baseline uses localized place-name substring checks for Eureka, Zadnor, Bozjan Southern Front and South Horn. The base URL is configurable. Every POST uses JSON (camelCase on the wire), `X-Api-Key` and `User-Agent: XivForays/<assembly version>`. No durable upload spool exists.
 
 | Endpoint and shape | Trigger and frequency | JSON fields |
 | --- | --- | --- |
@@ -87,6 +87,8 @@ Kettle validation: release and development builds allow game builds `2026.11.03.
 requires the unverified-build gate. Neither listed version activates that path. Addresses stay local.
 See [kettle light](KETTLE_LIGHT.md) for checks.
 
+Capture revision 90 is not in a published build.
+
 Capture revision 40 adds [Occult Crescent payouts and award order](#occult-crescent-payouts-and-award-order-capture-revision-40) and `deathPacketSecondBy` on kind 36.
 
 Capture revision 39 adds [Occult Crescent collector capture](#occult-crescent-collector-capture-capture-revision-39).
@@ -99,6 +101,57 @@ in the item or mettle row's callback for kind 9, with the reward window for kind
 without a window, leaves it absent.
 
 Capture revision 73 is 72 with another `[hooks]` line in dalamud.log (docs/WHERE_IT_RUNS.md). No record or field changes.
+
+Capture revision 87 also adds quest 69565 (Let Me Holster That for You) to the open quests of the Bozja fields (`activeRelicQuests`): Garlean Synthetic Fabric
+(32201) only drops with it, so without it a clear could not count. An older record without it does not say that it was closed.
+
+Capture revision 89 is 88 with no sign and no count at a known place in Eureka and the Occult Crescent. No record or field changes.
+
+Capture revision 88 is 87 with other signs in the game and on the map. No record or field changes.
+
+Capture revision 87. The game's line "You gain N experience points" (LogMessage rows 588, 589 and 7300, `noticeParams` = job, amount, bonus percent, kind 23)
+names the engagement, duel or encounter that paid it, with `lootSource=3` and `encounterId`. The amount itself was already kept since revision 56, but without its event, and
+it was lost during a loading screen. The line is held for 1.25 s in the Bozja fields and 1.5 s in the Occult Crescent. A kill and a FATE print the same line, so it
+stays open unless all of this holds:
+
+- Southern Front and Zadnor: its mettle line, lockbox or coin is within 20 ms, exactly one engagement ended within 1 s after battle, no skirmish ended in that time.
+- Occult Crescent: silver or tomestones were awarded within 50 ms, exactly one engagement ended within 1.5 s after battle, no paying FATE within 150 ms and no FATE end within 1.5 s.
+- Both: no enemy died in the 150 ms before it, and no second such line, or in the Bozja fields a chain line, stands in the same 20 ms (50 ms in the Occult Crescent).
+
+At the level cap the game prints no line. Then everything the engagement paid (kinds 9 and 23, `lootSource=3`) has `expAtCap` true: the job stood at the highest level the
+account can reach and no such line had come in the last 5 s. Absent means not known. The server message behind the line is not known, because nobody below the cap was recorded yet. No hook is new.
+
+Capture revision 86. An enemy that gives up and is whole again starts a new fight, in the sums of the death record, in the `dmg` fields and in `hitProof`:
+who hit it only before that has no part in a later death. So it can leave a pickup open that 85 would have linked by an earlier attempt; every other link stays. `fightAgainMs` says when.
+`fightMissing` no longer hides behind a last blow that was bigger than the health left. `fightRoster` is 0 whenever the party could not be read during the fight,
+and notices a member who leaves while others are in another zone. A member who joins counts as party at once, not after up to a second. A drain by the enemy's own attack is in
+`fightHeals`. `recordsLost` counts a record that is too large as too large, not as refused. `pktGapMs` stays on an open pickup when the journal was cleared. No hook is new.
+
+Capture revision 85. The death record (kind 36) also has [every single hit](#the-single-hits), healing apart, and the player's own place
+(`playerX`, `playerY`, `playerZ`). Kind 14 has `partyKey`, `partyTotal` (1 solo) and `serverOffsetMs` every 30 seconds, and `recordsLost`: records the plugin had
+to drop since it was started, `[memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the
+limit of a visit]`. The `dmg` fields and `hitProof` no longer take a heal on an enemy, or an enemy that drains health, for damage. No hook is new, and nothing here decides a link.
+
+Capture revision 84. The death record (kind 36) of every enemy that dies in sight, in every ticked zone, says how the whole fight went
+([fight fields](#the-whole-fight-on-the-death-record)). A pickup (kind 9) keeps the measured time between the kill and its reward in `pktGapMs`:
+milliseconds with three decimals from the death message to the award message, for the kill in `pktOwnerSeq`, else for the one in
+`pktOrderDeathSeq`, so also when the link stayed open. `defeatAgeMs` stays as it was, rounded up. No hook is new, and no link or `dmg` field changes. 82 and 83 had a
+gap of 150 ms and were never used.
+
+Capture revision 81. Bozja and Zadnor loot up to 20 ms behind a death counts as straight behind it ([step 8](#bozja-field-attribution)), 2 ms before.
+With the damage by side of 79. No field, hook or reading is new.
+
+Capture revision 79. In the Southern Front and Zadnor a kill (kind 13) carries the [damage by side](#per-kill-damage-by-side) again, which
+revisions 26 to 78 left out. Only a kill tied to its own death message (`enemyMatch` 6, `pktSeq`) has it, from the hits on that very enemy;
+when the tie is lost before the record leaves, the numbers go too. The death record (kind 36) carries the same fields there when the player or the
+party damaged the enemy (`hitProof` 1), so a kill that a stranger finished has them as well. When the killer's side in the hits is another one
+than in the record, because the party has just changed, both stay empty. No hook, reading, name or id is new, and the numbers decide no link.
+
+Capture revision 78. A Bozja or Zadnor fragment straight behind its kill is linked also when the drop table lists other fragments
+for that enemy, and says so with `linkTable` 3 ([step 7](#bozja-field-attribution)). The defeat notice of that kill is tied the same way.
+The table now holds Compassion for Zadnor Wivre, Golem and Gagana (12969 to 12971; it said Desperation) and Preparation for Zadnor
+Bhoot and Dullahan (12925, 12928; they were missing). Up to revision 77 the pickups of the first three were answer 3 with their
+death in `pktOrderDeathSeq`, so processing can restore them. No field, hook or reading is new.
 
 Capture revision 77. Kind 37 has a [fact 8](#what-the-game-said-kind-37): the number, category and arrival of every message of a
 payout run, of the one in front and of the one right behind (`Core/PayoutOrder.cs`). No other record changes and none waits for it. No new hook
@@ -215,6 +268,7 @@ Capture revision 51 adds numbers for lining up the records of two players in one
   It is meant to be the same for all members; this and what `PartyId` does when members change are not yet checked in game.
 - `partyFarthest` (kinds 9 and 13): 3D distance in whole yalms, rounded up, to the farthest other party member. Absent when
   solo or when the position of any member is unknown.
+- `recordsLost`, `partyKey`, `partyTotal`, `serverOffsetMs` (kind 14): see capture revision 85. The extra one of a visit that ended has none of them.
 - `sinceHeartbeatMs` (kind 14): only on the extra one of a visit that ended, see capture revision 64.
 - `gains` (kind 14): the same for own mettle and elemental EXP gains, see capture revision 63.
 - `appraisals` (kind 14): forgotten fragments of this visit, `[gone from the bags, results shown, stored, record not taken]`, see [kind 38](#appraisal-of-a-forgotten-fragment-kind-38). Absent before the first one.
@@ -586,7 +640,8 @@ Untested in game: the South Horn records up to 22 Dec 2026 hold no coffer notice
   started in one of the two in all 37 logged hunts. Before, North Horn hunts were never linked. Notice 10996 (carrot bunny) and Eureka notices are never linked.
 - **Carrots.** Event object 2010139 is treasure kind 4. The game names it only "destination"; the id comes from the
   third-party BOCCHI plugin and its model path is in the Occult Crescent asset folder.
-- **Joined engagements (`joinedEncounter`, kind 12).** True on the end record of a South or North Horn critical
+- **Joined engagements (`joinedEncounter`, kind 12).** From capture revision 87 also in the Southern Front and Zadnor, from the
+  same field of the game, but not seen there yet. If payouts come without the mark, the game does not fill that field there. True on the end record of a South or North Horn critical
   engagement when the game named it as the player's own event while it was being fought. Absent otherwise.
 - **Listed quests (`activeRelicQuests`).** On Occult Crescent item receipts (kind 9), FATE rewards (kind 24) and
   joined engagement ends, the open quests from the list below. Empty when none is open, absent when the journal is
@@ -824,6 +879,57 @@ snapshot, cache age for 2, or time since the death packet for 3 (absent without 
 These fields describe state separately from `enemyMatch`. See [enemy state capture](DEATH_STATE_CAPTURE.md)
 for provider guards, failure isolation, coherent fallback state and validation boundaries.
 
+### The whole fight on the death record
+
+Kind 36, from revision 84. The arrays have six places: own, party, alliance outside the party, other players, NPCs, unknown. Pets, chocobos and
+other summons count for their owner.
+
+| Field | Meaning |
+| --- | --- |
+| `fightDamage` | All damage on the enemy by side: attacks, attacks that came back to it, damage over time |
+| `fightShares` | The same as parts of its full health (3 decimals). The last blow counts whole, so the sum is often a little above 1 |
+| `fightBack` | The part of `fightDamage` that came back: the enemy's own attack hurt the enemy (Reflect, thorns, counters). It belongs to the one the attack was meant for. Absent: none |
+| `fightTicks` | The part of `fightDamage` that was damage over time, for the one the game names as its maker. Absent: none |
+| `fightMaxHp`, `fightHpFirst` | Full health, and health right before the first damage we saw |
+| `fightHealed` | Health it got back since then, summed over every rise seen. From 86 without what it got back by giving up |
+| `fightMissing` | Health it lost since then that no damage explains: a fall, or a hit the game did not report to this PC. Nobody's. Up to revision 85 it was too low by what the last blow was too big |
+| `fightAgainMs` | From 86: the enemy gave up, and was whole again this many ms after the first hit in `fightHits`. The fields above and `fightOthers` hold only what came later. Absent: it never gave up |
+| `fightOthers` | Different players outside the party who damaged it, 48 at most |
+| `fightSeen` | 1 seen from full health, 2 first seen later, 0 no damage seen (then no other fight field). Absent: hits were not being read |
+| `fightRoster` | 1 the party list was whole and stayed the same, 2 somebody came or went during the fight, 0 it could not be read whole |
+
+- A returned attack is an effect with bit 7 of its flags set, inside the enemy's own action and in the group of the player it was meant for. The game does
+  not say whether Reflect or thorns did it.
+- One tick is control message 1541 on the enemy: status, amount, source. Several makers come as several messages.
+- When the party list can't be read whole, a player who is not on it is unknown, never "other". A member without an id who is in another zone is no gap.
+- An alliance member is told apart only while loaded and marked as such by the game. Else they are "other".
+- The `dmg` fields keep their meaning (attacks only) and leave out parried hits. Up to revision 84 they also counted the rare heal on an enemy as
+  damage, and `hitProof` 2 could come from an enemy that drained health. The fight fields never did.
+- **Given up** means: it was below full health, is full again, has no target, and nobody hurt it for 3 seconds. In doubt (a target, a hit just before) the fight goes on.
+  In 14 ACT logs of December (18,168 deaths) that ended the proof "we hit it" on 4 enemies. Two of them our side killed, which is proof by itself; the other two were a stranger's kill of a fresh enemy.
+- The fight fields decide no link.
+
+### The single hits
+
+Kind 36, from revision 85. Every hit behind the sums, so that a rule about damage can be worked out again from old records.
+
+| Field | Meaning |
+| --- | --- |
+| `fightHits` | One flat list, three numbers a hit, in order: milliseconds since the first hit, who and how, amount |
+| `fightHitsCut` | Hits after the last one listed: 600 are kept. The sums in `fightDamage`, `fightBack` and `fightTicks` hold them all. Absent: none |
+| `fightHeals`, `fightHealsCut` | Healing in the same form, 60 are kept. `fightHealed` is the whole sum of the rises (since `fightAgainMs`). Absent: none |
+| `fightEndMs` | Milliseconds from the first hit to the death message. The first hit was at `captureTickUs` / 1000 - `fightEndMs` |
+
+- With `fightAgainMs` the lists also hold the hits and heals before the enemy gave up: those with a smaller time. The sums don't.
+- Who and how is attacker * 100 + side * 10 + how. 231 is attacker 2, another player, came back.
+- **Attacker:** 1, 2, 3 in the order they came, for this one enemy only. The same number on another enemy is somebody else. A pet has its owner's number. 0:
+  nobody named, or more than 100 attackers. Never an id.
+- **Side:** the place in `fightDamage`: 0 own, 1 party, 2 alliance, 3 other players, 4 NPCs, 5 unknown. It is the side at the moment of the hit.
+- **How:** 0 attack, 1 came back (Reflect, thorns), 2 over time, 3 to 5 the same three by a pet or chocobo. In `fightHeals` 6 is a heal the game
+  reported, with its maker (the enemy itself when it drained somebody, from 86), and 7 a rise of the enemy's health. One heal can be there as both, so never add 6 and 7.
+- Several effects of one action on one enemy are one hit. An action without damage (a miss, a debuff) is no hit.
+- Memory: 2 MB, taken once when the plugin starts. Adding a hit allocates nothing.
+
 ### Per-kill damage by side
 
 Release and development builds share one read-only `ActionEffectHandler.Receive` installation in
@@ -860,6 +966,10 @@ paired death sequence; rewards use a Linked owner death. Chain ends and FATE-sou
 even if they retain an earlier notice's packet fields. Kind 9 uses the
 same defeat ordinal mapping as kill-chain propagation, including a sole candidate. Multiple candidates do not
 choose an enemy. No defeat, loot, reward or chain link is changed by damage capture.
+In the [two Bozja fields](#bozja-field-attribution) only kind 13 tied to its own death message and, from revision 79, kind 36 with damage by the
+player or the party carry them. Every other record there has none of these fields, not even `dmgPath`. A tied kill without readable hits has
+`dmgPath` 0 and the reason. `outsiderTouched` there is absent when any action, the killer or the claim could not be put to a side, which is
+usual in a party: read `outsiderActions`, `firstTouch` and `dmgCoverage` with it.
 
 | Field | Meaning |
 | --- | --- |
@@ -969,6 +1079,13 @@ check selected producers and player-target omissions. These tests cannot establi
 numeric values, verify native tagging or guarantee that a command note contains no names. The reviewed text
 exceptions are command notes and NPC dialogue that the game's files hold, plus game names and element strings on legacy routes.
 
+`NobodyElsesNameOrChatIsSentTests` runs the record builders of every kind, and of the two older routes, over a made-up
+world with another player's name, ids, job and a chat line, and searches what would be sent. The game reads themselves
+are not run. Waiting records stay in memory, so there is no upload file. A few values are sent exactly as handed in and
+are listed by name in the test: the FATE's name on the older route, numbers of fixed game messages and packets, and in
+developer builds the maintainer's own typed note. None is a place where the game hands over a player or a chat line.
+On 26 Dec 2026 the maintainer's own records held no number in the player id range in these number fields.
+
 ### What the game said (kind 37)
 
 From capture revision 56, in every recorded zone. One record per message, written before the original handler runs and never held
@@ -1046,7 +1163,7 @@ The treasure spawn hook was removed: it recorded zero calls in field use and no 
 Each line is `seq=<n> tick=<us> wall=<unix-ms> hook=<name> th=<managed-thread-id> key=value ...`. Sort by `seq` to recover entry order, including nested callbacks that publish after the original returns. `tick` is monotonic and `wall` is UTC. Neither is packet time.
 
 - `ac` retains the category, eight raw arguments and target from the shared hook for local diagnostics.
-- `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage types 3, 4 and 5 expand the high amount byte; source-applied damage is represented as `0:0` so replay does not charge it to the listed target. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
+- `fx` logs the action, action sequences and up to 32 targets with up to 8 effect type and value pairs per target. Damage (3, 5, 6) and heals (4) have their whole amount. What comes back to the one who acted (Reflect, thorns, a drain) has 128 added to its type, `131:500`, so replay does not charge it to the listed target. Up to revision 85 it was `0:0`, and a heal was `4:0` in 85. Other values retain their effect-specific meanings. This observer uses the shared damage hook.
 - `inv` and `invu` check main bags 0 to 3 before both reads. They log context, slot, item, quantity, flags, condition, bond or collectability, glamour, materia, grades and stains, omitting the routing target and crafter account identifier. Quantity is the reported slot quantity.
 - `npc` logs numeric NPC spawn fields. There is no active treasure spawn hook. `evp` logs event and scene fields with up to 32 numeric scene parameters. Capped lists report `trunc=1`.
 - `pkt` stays off while the installed packet binding lacks a verified header exposing opcode, size and sequence.
@@ -1195,7 +1312,7 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
   identify a shared kill. Enqueue the resolved defeat before linking its pickup. Without a match,
   release the original open notice once. Opting out drops held observations.
 - Rows 557 and 549 bypass ordered ledger pairing here. A chain row describes only the notice. Field notices
-  carry no damage, first touch, outsider flag or inferred kill chain. A missing hit or an outdated party snapshot cannot establish
+  carry no inferred kill chain, and damage, first touch and outsider flag only from revision 79 and only when tied to their death. A missing hit or an outdated party snapshot cannot establish
   a negative result. `syncWindow` is 1 for positive sync or party prompt evidence and otherwise absent.
   A live unsynced reading overrides an old sync row. The party prompt window remains 60 seconds.
 
@@ -1283,8 +1400,16 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
     the kill that fits is in `pktOrderDeathSeq`. Never count answers 2 to 4 as "no drop".
   - `linkKind`: 1 own, 2 party, 3 another player's, 4 not named. An empty killer field takes 1 or 2 from the single defeat
     notice under the conditions below (`killerFromNotice=1`), else 4. The notice never moves or removes the link.
-  - The plugin answers 3 instead of 1 or 2 when the enemy was never seen, has two identities, or the drop table lists other
-    fragments for it. An engagement's own reward block (below) keeps its credit, with answer 5.
+  7. The drop table lists other fragments for that enemy: answer 3. From revision 78 not for an award straight behind its death as
+     in step 6 (at most 2 ms, nothing between, hit by the player or the party): the order of the messages proves it and the table can be old.
+     So the table only decides where the order leaves a doubt: two different items behind one death, and later awards. Measured on
+     812 pickups of one evening whose kill was known from three plugins: 649 linked, none wrong, with the old and the new table alike.
+  8. How long "straight behind" in steps 6 and 7 lasts is one number, `directUs` in `Core/Resources/loot-gap.json` (microseconds, 2000 up to revision 79, 20000 in revision 81,
+     150000 at most; an unusable file counts as 0). A larger number links an award that comes later than 2 ms only when it stands right behind
+     the death of an enemy that was hit, no other death of the last 100 ms (or of the number, if larger) still without such an award could have
+     paid it, it is the only such award behind that death, and the drop table does not speak against it. Else it keeps the answer it had.
+     The 2 ms of step 3 for two items of one kill stay, and so do those of Eureka and Delubrum: a longer gap was never measured there.
+  - The plugin answers 3 instead of 1 or 2 when the enemy was never seen or has two identities. An engagement's own reward block (below) keeps its credit, with answer 5.
 - **Enemy** (`lootSource=1`) on cluster row 4576 requires no kind 12 end in that second on either side. On rows
   1232 and 1233 an end blocks it only when the item is in that engagement's reward block (below). Up to revision 40
   any end in the zone blocked it.
@@ -1324,7 +1449,8 @@ between the two, even if only one enemy died nearby. A party award can arrive fr
     gives `linkTable=1`. An unknown or unlisted enemy base or unavailable table gives `linkTable=2`.
     For an unlisted item on a listed base, Bozjan Clusters (31135) and key items get `linkTable=2`.
     So do the three items of quest 69506 (31573, 31574 and 31575, arguments RITEM0 to RITEM2 in its Quest
-    row) while it is in `activeRelicQuests`. Before revision 36 that quest excused every item. Other mismatches leave the reward open.
+    row) while it is in `activeRelicQuests`. Before revision 36 that quest excused every item. Other mismatches leave the reward open,
+    except under step 7 above, which gives `linkTable=3` (revision 78).
   - Set `defeatAgeMs` to the time from the death packet to the award packet, in ms, rounded up (from
     revision 36). The 2 s limit admits rewards whose own death was never seen, so consumers should leave
     links above 150 ms out of drop rates. Earlier records: `pktTickUs` minus the owner's kind 36 tick.
@@ -1409,7 +1535,7 @@ New nullable fields, omitted when absent:
 | `pktSeq`, `pktTickUs`, `pktAmbiguous` | The paired packet capture sequence and hook-entry tick in microseconds, plus ambiguity at pairing. Kind 13 can reference a death. Kind 36 carries the death itself and omits pairing ambiguity. |
 | `pktVerdict`, `pktOwnerSeq`, `pktCandidates` | Verdict 0 none, 1 linked, 2 several deaths, 3 death and FATE, 4 FATE associated, 5 open; owner death capture sequence only for linked; candidate death capture sequences, up to 8, oldest first. In Eureka from revision 50, verdict 1 can come with several candidates. |
 | `killerInParty` | [Bozja field](#bozja-field-attribution) kinds 9 and 13. Death packet killer on the roster (1 yes, 0 no). The accompanying `partyTotal` includes the recorder from revision 34. Unknown values omitted. |
-| `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
+| `linkRule`, `linkKind`, `linkTable` | Kind 9 [Bozja field enemy links](#bozja-field-attribution) only. From revision 33 the plugin writes `link-v3`, kill kind (1 own, 2 party) and drop table verdict (1 agrees, 2 unknown, from revision 78 also 3: lists other fragments, but the award came straight behind the kill). Older records can carry `link-v1` or `link-v2` without a kill kind. From revision 41 Southern Front fragments, memories and clusters carry `link-v4`, which adds kinds 3 (another player's) and 4 (not named). |
 | `dropAnswer` | Kind 9, fragments, memories and clusters of the Southern Front from revision 41 and of Zadnor from revision 49: 1 linked, 2 likely, 3 open, 4 out of sight, 5 event payout. Only 1 is a link. From revision 49 an item straight behind its death is 1 also while a member is away, and answer 2 carries `hitProof`. From revision 58 two different items right behind one death can both be 1. |
 | `hitProof` | Kind 9 from revision 48: whether the dead enemy in question [can have paid](#only-an-enemy-that-was-hit-can-pay-capture-revision-48). 1 to 3 allow a link, 4 to 7 leave it open. |
 | `cofferProof`, `cofferCandidates` | Kind 9, Occult Crescent, from revision 48: why a coffer was named (1, 2) or not (3 to 8), and the coffers it can have been when the source stays open. |
@@ -1649,3 +1775,31 @@ resets; raw history, links and baselines reset. Overflow forces settlement befor
 Alarm, quiet and unmatched-notice audit lists are independently capped at 2048 and survive visit resets with
 their session counters. Replay feeds raw recorded inventory updates, without synthesizing deltas or loot notices,
 and appends `quiet_packets` as the last statistics TSV column. No disk queue, game operation or record delay is added.
+
+### Extra records (capture revision 91)
+
+Each has its own switch in `Core/ExtraRecording.cs`, on in every build. A switch that is off adds no record and no field. All are read from what the client already holds; no new hook. "Once per visit" also starts again when a Record in box is changed. Only enemies that are hostile, targetable and belong to nobody count.
+
+#### 39 EnemyCast
+
+Switch `EnemyCasts`. When a scan (every 500 ms) sees an enemy casting: `gameId` (enemy type), `actionId`, `actionType`, `castMs` (the whole cast time). Once per visit for each enemy type and skill, at most 600 a visit. The target is not read. No place, no enemy instance. Skills without a cast bar, and casts shorter than the scan, are missed.
+
+#### 40 EnemyEffect
+
+Switch `EnemyEffects`. When a scan sees an effect on an enemy whose source is that same enemy: `gameId` (enemy type) and `statusId`. Once per visit for each enemy type and effect, at most 600 a visit. An effect from a player, from another enemy or from no known source is not recorded and not counted. No place, no enemy instance, no strength or time left.
+
+#### 41 EnemyLetGo
+
+Switch `LetGo`. A field enemy (no FATE) that had a target, got at least 10 yalms (flat) from where it stood when the fight was first seen, and then had no target in two scans while alive: `gameId`, `enemyTrackId`, `layoutId`, `x` `y` `z` (where it gave up, the first scan without a target), `homePosition` and `homeDistance` when the game gives a spawn place, `pullDistance` (from where the fight was first seen), `chaseMs`. One per chase, at most 300 a visit. Whether there is a target is read; who it is, is not. Why it gave up is not recorded. An enemy that dies or leaves view gives none.
+
+#### 42 ChestPlaceEmpty
+
+Switch `EmptyChestPlaces`. South and North Horn, on the field map. When the player stayed 3 seconds within 30 yalms (flat) of one of the 68 chest places of the zone and no coffer was within 6 yalms of it: `chestPlace`, the place's number in `Core/Resources/occult-chest-places.csv` (numbers are never given to another place). Once per place and visit. A coffer seen on an approach silences that place until the player has been 45 yalms away. No player position, no path; the list is part of the build, without it nothing is recorded.
+
+#### 43 LibraNothing
+
+Switch `LibraNothing`. In the Horns, when the player's own Occult Libra (action 49094, seen in the action hook the plugin already has) hit an enemy that 3 seconds later is alive, in view and carries none of the statuses 5322 to 5325: `gameId` and `enemyKnowledgeLevel`. A weakness at any scan in between, a death or the enemy leaving view gives nothing. Other players' casts are not looked at. Once per visit for each type and level, at most 100 a visit. Which entity was hit stays in memory.
+
+#### Stars respawning
+
+Switch `StarsComingBack`. No new record or field. A death of one of the 18 Bozja and Zadnor stars waits 35 minutes, not 30, for its `respawn` (they take 30:10); a full list of 512 deaths drops another death before a star's. `maxPlayerDistance` is kept up over the whole wait. Everything else waits 30 minutes as before. The waiting deaths are forgotten on leaving, as before.

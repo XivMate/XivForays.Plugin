@@ -1,0 +1,42 @@
+using System.Numerics;
+using XivMate.DataGathering.Forays.Dalamud.Core;
+using Xunit;
+
+namespace XivForays.Plugin.Tests;
+
+public class SignsTests
+{
+    [Theory]
+    [InlineData(732u, false)] // Anemos
+    [InlineData(763u, false)] // Pagos
+    [InlineData(795u, false)] // Pyros
+    [InlineData(827u, false)] // Hydatos
+    [InlineData(920u, true)] // Bozjan Southern Front
+    [InlineData(975u, true)] // Zadnor
+    [InlineData(ForayZones.SouthHorn, false)]
+    [InlineData(ForayZones.NorthHorn, false)]
+    public void OnlyBozjaAndZadnorCountDrops(uint zone, bool counted) => Assert.Equal(counted, Signs.Counted(zone));
+
+    [Theory]
+    [InlineData(732u, 20u, 0u, 19, false)]
+    [InlineData(732u, 20u, 0u, 20, true)]
+    [InlineData(827u, 60u, 40u, 40, true)]
+    [InlineData(827u, 60u, 40u, 39, false)]
+    [InlineData(827u, 0u, 0u, 1, true)] // own level not known: nothing is claimed
+    [InlineData(827u, 60u, 0u, 0, true)] // its level not known
+    [InlineData(ForayZones.SouthHorn, 60u, 0u, 1, true)]
+    [InlineData(ForayZones.NorthHorn, 60u, 0u, 1, true)]
+    [InlineData(975u, 60u, 0u, 1, true)]
+    public void OnlyEurekaHasEnemiesThatCantDrop(uint zone, uint own, uint synced, int level, bool can) =>
+        Assert.Equal(can, new CollectorSession { Territory = zone, OwnLevel = own, SyncedLevel = synced }.CanDrop((byte)level));
+
+    [Fact]
+    public void AFateEnemyWithoutAFixedPointHasNoSign()
+    {
+        Assert.True(Signs.NoPlaceToFind(975, MatchKind.None, 0, true));
+        Assert.False(Signs.NoPlaceToFind(975, MatchKind.None, 0, false));
+        Assert.True(Signs.NoPlaceToFind(827, MatchKind.Taken, 5, false));
+        Assert.False(Signs.NoPlaceToFind(975, MatchKind.Taken, 5, false));
+        Assert.False(Signs.NoPlaceToFind(827, MatchKind.NewSpot, 5, false));
+    }
+}
