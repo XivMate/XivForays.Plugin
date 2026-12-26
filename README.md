@@ -124,6 +124,7 @@ If nothing appears, check the **World** and **Map** counts and reasons in the co
 | [docs/WHAT_WE_COLLECT.md](docs/WHAT_WE_COLLECT.md) | You want the full list of what the plugin records and sends. |
 | [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md) | You use the records: each kind, its fields, since when, known faults, and what it is good for. |
 | [docs/WHERE_IT_RUNS.md](docs/WHERE_IT_RUNS.md) | You want to know where the plugin is on and where it is off. |
+| [docs/LIVE_TRACKER.md](docs/LIVE_TRACKER.md) | You want to know what the live tracker does and sends. Not in the published build. |
 | [docs/CAPTURE_SPEC.md](docs/CAPTURE_SPEC.md) | You need the exact capture rules and record formats. |
 | [docs/CAPTURE_DESIGN.md](docs/CAPTURE_DESIGN.md) | You want the reasoning behind how capture is structured. |
 | [docs/INSTANCE_MATCHING.md](docs/INSTANCE_MATCHING.md) | You are working on how observations are matched to an instance. |

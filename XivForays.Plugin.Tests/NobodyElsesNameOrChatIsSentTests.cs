@@ -628,7 +628,7 @@ public class NobodyElsesNameOrChatIsSentTests
         Assert.DoesNotContain(files, f => f.Name is "Core/UnsentQueue.cs" or "Core/ObservationBatcher.cs" or
             "Core/ObservationUploader.cs" or "Core/UploadRequest.cs" && Regex.IsMatch(f.Text, @"\b(File|Directory|FileStream)\b\s*[.(]"));
         // A new way out of the PC has to be added here and looked at.
-        Assert.Equal(["Services/ApiService.cs", "Services/CoverageHttp.cs"],
+        Assert.Equal(["Services/ApiService.cs", "Services/CoverageHttp.cs", "Services/LiveTrackerHttp.cs"],
             Having(@"new HttpClient\b|HttpClient \w+\s*=\s*new|\bClientWebSocket\b|\bTcpClient\b|\bUdpClient\b"));
     }
 }

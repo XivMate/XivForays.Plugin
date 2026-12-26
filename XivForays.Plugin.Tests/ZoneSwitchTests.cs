@@ -277,7 +277,11 @@ public class ZoneSwitchTests
         "Plugin..ctor IUiBuilder.add_Draw",
         "Plugin..ctor IUiBuilder.add_OpenMainUi",
         "Plugin..ctor IUiBuilder.add_OpenConfigUi",
-        "ChecklistWindow.OnOpen IFramework.add_Update" // While its window is open.
+        "ChecklistWindow.OnOpen IFramework.add_Update", // While its window is open.
+        // From a press on the live tracker's buttons until the instance is left (docs/LIVE_TRACKER.md). Not in the published build.
+        "LiveTrackerService.Listen IFramework.add_Update",
+        "LiveTrackerService.Listen IClientState.add_TerritoryChanged",
+        "LiveTrackerService.Listen IClientState.add_Logout"
     ];
 
     [Fact]

@@ -43,6 +43,16 @@
         <DefineConstants>$(DefineConstants);XIVFORAYS_ROUTE</DefineConstants>
     </PropertyGroup>
 
+    <!-- The live tracker (docs/LIVE_TRACKER.md) is in the maintainer's builds only. The published build has no type, text or
+         address of it (FriendsAssemblyTests). -->
+    <PropertyGroup Condition="$(DefineConstants.Contains('XIVFORAYS_DEV')) Or $(DefineConstants.Contains('XIVFORAYS_ROUTE'))">
+        <LiveTracker>true</LiveTracker>
+        <DefineConstants>$(DefineConstants);XIVFORAYS_LIVE</DefineConstants>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(LiveTracker)' != 'true'">
+        <Compile Remove="**\LiveTracker*.cs;**\Configuration.LiveTracker.cs" />
+    </ItemGroup>
+
     <!-- DEVELOPER-ONLY value scanner. Compiled only with -p:DevScanner=true. The published Release build never
          sets it, so Dev\ is not even compiled and no scanner type reaches the released dll. -->
     <Target Name="CheckDevScanner" BeforeTargets="PrepareForBuild;CoreCompile"

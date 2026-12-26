@@ -39,6 +39,11 @@ public class MainWindow : Window, IDisposable
         {
             Plugin.ToggleConfigUI();
         }
+#if XIVFORAYS_LIVE
+        ImGui.SameLine();
+        if (ImGui.Button("Live tracker"))
+            Plugin.ToggleLiveTracker();
+#endif
 
         ImGui.Spacing();
 

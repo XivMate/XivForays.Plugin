@@ -39,6 +39,9 @@ The timers run 15 seconds longer after you leave, to finish rewards that were wa
 - sending what is still waiting, while **Share what I see** is ticked, and one line about memory in the log every ten minutes. Neither runs on the game's thread;
 - the "Data capturing" window reads your level once a second while it is open.
 
+**Only after a press, in the maintainer's builds:** the [live tracker](LIVE_TRACKER.md) runs once a second and listens for leaving the zone, from the moment you press its
+button (or put in a ffxiv-eureka tracker) until you leave the instance. It has no hook, and it doesn't depend on the ticks. The published build does not contain it.
+
 **How a hook stays out of the way.** No hook is made before your first visit to a ticked zone. A hook that was made once cannot be taken
 out completely before the game closes: Dalamud leaves a jump in place that leads past the plugin. Each hook also looks at one flag before
 anything else and passes the message straight on when it is off.

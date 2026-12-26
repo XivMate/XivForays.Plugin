@@ -35,6 +35,7 @@
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\occult-chest-places.csv" LogicalName="occult-chest-places.csv" />
         <EmbeddedResource Include="..\XivForays.Plugin\Core\Resources\weakness-known.csv" LogicalName="weakness-known.csv" />
         <Compile Include="..\XivForays.Plugin\Services\CoverageHttp.cs" Link="Plugin\Services\CoverageHttp.cs" />
+        <Compile Include="..\XivForays.Plugin\Services\LiveTrackerHttp.cs" Link="Plugin\Services\LiveTrackerHttp.cs" />
         <Compile Include="..\XivForays.Plugin\Services\PackFolder.cs" Link="Plugin\Services\PackFolder.cs" Condition="'$(RouteOnMap)' == 'true'" />
         <Compile Include="..\XivForays.Plugin\Services\GameLinesReader.cs" Link="Plugin\Services\GameLinesReader.cs" Condition="$(DefineConstants.Contains('HAS_LUMINA'))" />
         <Compile Include="..\XivForays.Plugin\Gathering\NoticeGate.cs" Link="Plugin\Gathering\NoticeGate.cs" />

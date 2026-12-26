@@ -92,6 +92,10 @@ public sealed class Plugin : IDalamudPlugin
     private ChecklistWindow ChecklistWindow { get; init; }
     private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
+#if XIVFORAYS_LIVE
+    private readonly LiveTrackerWindow? liveTracker;
+    internal void ToggleLiveTracker() => liveTracker?.Toggle();
+#endif
 #if XIVFORAYS_ROUTE
     internal CollectorOverlayService RouteOverlay => CollectorOverlay;
 #endif
@@ -182,6 +186,10 @@ public sealed class Plugin : IDalamudPlugin
             WindowSystem.AddWindow(MainWindow);
             WindowSystem.AddWindow(ApiKeyWindow);
             WindowSystem.AddWindow(ChecklistWindow);
+#if XIVFORAYS_LIVE
+            liveTracker = new LiveTrackerWindow(this, provider.GetRequiredService<LiveTrackerService>());
+            WindowSystem.AddWindow(liveTracker);
+#endif
             lifetime.OnStop(() => Framework.Update -= ChecklistWindow.RefreshContext);
 
             // Install UI entry points last so shutdown detaches them before removing any window.
@@ -328,6 +336,9 @@ public sealed class Plugin : IDalamudPlugin
                           "/xivforays checklist opens Data capturing 1 to 60. " +
                           "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
                           $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
+#if XIVFORAYS_LIVE
+                          + " /xivforays tracker opens the live tracker."
+#endif
 #if XIVFORAYS_DEV
                           + " /xivforays quest <note> records a short quest note while recording. " + Core.QuestNote.Hint
                           + " /xivforays observer [on|off] reports or sets the local observer state."
@@ -412,6 +423,9 @@ public sealed class Plugin : IDalamudPlugin
             { SnapshotProvider = enemies.SnapshotEnemyState, RecordFact = observations.Record };
         });
         services.AddSingleton<CollectorOverlayService>();
+#if XIVFORAYS_LIVE
+        services.AddSingleton<LiveTrackerService>();
+#endif
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();
         services.AddSingleton<ChecklistService>();
@@ -473,6 +487,14 @@ public sealed class Plugin : IDalamudPlugin
             ChecklistWindow.Toggle();
             return;
         }
+
+#if XIVFORAYS_LIVE
+        if (string.Equals(args.Trim(), "tracker", StringComparison.OrdinalIgnoreCase))
+        {
+            ToggleLiveTracker();
+            return;
+        }
+#endif
 
         // in response to the slash command, just toggle the display status of our main ui
         if (args == "config")

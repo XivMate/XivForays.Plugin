@@ -30,6 +30,9 @@ public class FriendsAssemblyTests
             Assert.NotEqual("LineAppender", name);
             Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
 #if !XIVFORAYS_ROUTE
+            Assert.DoesNotContain("LiveTracker", name); // the live tracker, until its release is decided
+#endif
+#if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
             Assert.DoesNotContain("PackFolder", name); // the list from the folder
             Assert.DoesNotContain("Tether", name); // the reset warning
@@ -53,9 +56,11 @@ public class FriendsAssemblyTests
 #if XIVFORAYS_ROUTE
         Assert.Contains("Paste a route", UserStrings(metadata)); // So the check below looks for something that is really there.
         Assert.True(drops);
+        Assert.Contains("api/live/find", UserStrings(metadata));
         foreach (var text in new[] { "More kills for drop statistics", "118/300", "drop-rolls", "Use the test list" })
             Assert.Contains(text, UserStrings(metadata));
 #else
+        Assert.DoesNotContain("api/live", UserStrings(metadata));
         Assert.False(drops); // Settings, hooks of the kill, texts: none of it.
         foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "More kills for drop statistics", "118/300", "drop-rolls", "pack-test", "Use the test list" })
             Assert.DoesNotContain(text, UserStrings(metadata));
