@@ -110,6 +110,10 @@ internal class GeneralTab(
                 v => configuration.OverlayEnemyMarkers = v, "The signs explained below.");
             changed |= Box("Pack watch helper##OverlayPackWatch", configuration.OverlayPackWatch,
                 v => configuration.OverlayPackWatch = v, "Shows where to stand to watch as many of the pack's respawns as possible.");
+#if XIVFORAYS_ROUTE
+            changed |= Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether,
+                v => configuration.OverlayResetTether = v, "Yalms from the spawn place; at the limit the enemy gives up.");
+#endif
             ImGui.Unindent();
         }
 
