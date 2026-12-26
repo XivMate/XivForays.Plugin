@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Numerics;
+using System.Text;
 using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Core;
@@ -26,15 +26,15 @@ internal sealed class ChestPlaceNotes(bool on, IReadOnlyList<ChestPlace> places)
         using var stream = typeof(ChestPlaceNotes).Assembly.GetManifestResourceStream("occult-chest-places.csv");
         if (stream == null)
             return [];
-        using var reader = new StreamReader(stream);
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
         var list = new List<ChestPlace>();
         var culture = CultureInfo.InvariantCulture;
-        reader.ReadLine();
-        while (reader.ReadLine() is { } line)
+        foreach (var line in Encoding.UTF8.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var cell = line.Split(',');
-            if (cell.Length == 5)
-                list.Add(new(uint.Parse(cell[0], culture), uint.Parse(cell[1], culture), ushort.Parse(cell[2], culture),
+            var cell = line.Trim().Split(',');
+            if (cell.Length == 5 && uint.TryParse(cell[0], NumberStyles.None, culture, out var territory))
+                list.Add(new(territory, uint.Parse(cell[1], culture), ushort.Parse(cell[2], culture),
                     float.Parse(cell[3], culture), float.Parse(cell[4], culture)));
         }
 
