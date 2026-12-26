@@ -677,7 +677,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         return pickup.Row switch
         {
             { Id: 2071 or 2072 } row => FromSkirmish(record, row, nowUs),
-            { Id: 1232 or 1233 or ClusterRow } row => Proven(FromAward(record, row, pickup), row),
+            { Id: 1232 or 1233 or ClusterRow } row => Proven(Unmixed(FromAward(record, row, pickup), row), row),
             _ => record
         };
     }
@@ -692,14 +692,31 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
         var proof = ProofOf(death);
         if (HitRule.Links(proof))
             return result with { HitProof = (byte)proof };
-        return Open(result) with
-        {
-            DefeatTrackId = null, DefeatAgeMs = null, PktVerdict = (byte)LinkVerdict.Open, PktOwnerSeq = null,
-            PktOrderDeathSeq = owner, LinkRule = null, LinkTable = null, LinkKind = null, FieldLootDeath = null,
-            KillerFromNotice = null, LootOwnerTrackId = null, HitProof = (byte)proof,
-            DropAnswer = result.DropAnswer == null ? null : (byte)DropRule.Answer.Open
-        };
+        return Unlinked(result, owner) with { HitProof = (byte)proof };
     }
+
+    // No link after all. The kill it would have gone to stays on the record as its candidate, and it stays spent.
+    private static Observation Unlinked(Observation result, long owner) => Open(result) with
+    {
+        DefeatTrackId = null, DefeatAgeMs = null, PktVerdict = (byte)LinkVerdict.Open, PktOwnerSeq = null,
+        PktOrderDeathSeq = owner, LinkRule = null, LinkTable = null, LinkKind = null, FieldLootDeath = null,
+        KillerFromNotice = null, LootOwnerTrackId = null,
+        DropAnswer = result.DropAnswer == null ? null : (byte)DropRule.Answer.Open
+    };
+
+    // Whatever linked it: a kill with another killer's kill within 20 ms is never sure, and not likely either. Asked when the
+    // row has been held, so the deaths behind it are in too. Deaths of every killer count, whether they paid anything or not.
+    private Observation Unmixed(Observation result, Row row)
+    {
+        var owner = result.PktOwnerSeq ??
+            (result.DropAnswer == (byte)DropRule.Answer.Likely ? result.PktOrderDeathSeq : null);
+        return owner is { } seq && deaths.FindLast(d => d.In == row.In && d.Seq == seq) is { } death && Mixed(death)
+            ? Unlinked(result, seq) with { DropMixed = 1 }
+            : result;
+    }
+
+    private bool Mixed(Death death) => deaths.Any(d => d.In == death.In && d.Seq != death.Seq &&
+        Math.Abs(d.TickUs - death.TickUs) <= DropRule.MixedUs && !DropRule.OneKiller(d.Killer, death.Killer));
 
     // The roster and the summon's owner read for this route name the killer as well as the hook does.
     private static HitProof ProofOf(Death death) =>
@@ -899,7 +916,7 @@ internal sealed class BozjaPickups(Action<Observation> emit, Func<uint, bool>? m
             pickup.Defeat = null;
             emit(BozjaDefeats.ByPickup(pending, seq, ordered.TickUs, ordered.Killer, paired.Recipient, paired.Item,
                 reserveDeath, record.ActiveRelicQuests,
-                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.AtOnceUs));
+                straight: ruled && paired.TickUs - ordered.TickUs <= DropRule.AtOnceUs && !Mixed(ordered)));
         }
         if (ruled)
             return Ruled(result, row, paired, died);
