@@ -25,6 +25,7 @@ internal sealed class LiveTrackerService : IDisposable
     private readonly IPluginLog log;
     private readonly LiveTrackerHttp http = new();
     private readonly LiveTracker tracker;
+    private readonly LiveTrackerPublic publicTrackers;
     private bool listening, failed;
     private long nextLookMs;
     private string site = "";
@@ -35,6 +36,7 @@ internal sealed class LiveTrackerService : IDisposable
         (this.framework, this.fateTable, this.clientState, this.condition) = (framework, fateTable, clientState, condition);
         (this.objectTable, this.data, this.log) = (objectTable, data, log);
         tracker = new LiveTracker(http, m => log.Information(m));
+        publicTrackers = new LiveTrackerPublic(http);
     }
 
     public LiveView View => tracker.View;
@@ -55,6 +57,19 @@ internal sealed class LiveTrackerService : IDisposable
         return true;
     }
 
+    public PublicView PublicTrackers => publicTrackers.View;
+
+    /// <summary>One press, one question: which public trackers are there for this data center and zone?</summary>
+    public void AskPublicTrackers(Configuration.Configuration configuration)
+    {
+        if (publicTrackers.Ask(configuration.LiveTrackerService, ZoneHere, DataCenter()))
+            Listen(); // To see the NMs that tell which one fits. They stay on this PC.
+    }
+
+    /// <summary>The one the player is on now, also when their home is on another.</summary>
+    private string? DataCenter() => objectTable.LocalPlayer is { CurrentWorld.ValueNullable: { } world } && world.DataCenter.ValueNullable is { } dc
+        ? dc.Name.ExtractText() : null;
+
     public void ForgetEurekaTracker()
     {
         eureka = null;
@@ -69,9 +84,9 @@ internal sealed class LiveTrackerService : IDisposable
     public void Open(Configuration.Configuration configuration)
     {
         site = configuration.LiveTrackerSite;
-        if (tracker.View is { State: LiveState.Live } live)
-            OpenPage(LiveTrackerProtocol.Link(site, live.Zone, live.Code));
-        else if (tracker.Press(clientState.TerritoryType, configuration.LiveTrackerService, Environment.TickCount64))
+        if (PageLink(site) is { } link)
+            OpenPage(link);
+        else if (tracker.Press(clientState.TerritoryType, configuration.LiveTrackerService, Environment.TickCount64, DataCenter()))
         {
             tracker.GiveEureka(EurekaTracker);
             Listen();
@@ -83,6 +98,14 @@ internal sealed class LiveTrackerService : IDisposable
         tracker.Stop();
         StopListeningWhenIdle();
     }
+
+    /// <summary>The tracker's page, also while it is still being checked. Null without a tracker or a page address.</summary>
+    public string? PageLink(string siteAddress) => tracker.View switch
+    {
+        { State: LiveState.Live } v => LiveTrackerProtocol.Link(siteAddress, v.Zone, v.Code),
+        { State: LiveState.Checking, MaybeCode.Length: > 0 } v => LiveTrackerProtocol.Link(siteAddress, v.Zone, v.MaybeCode, v.Check),
+        _ => null
+    };
 
     public static void OpenPage(string? link)
     {
@@ -103,7 +126,7 @@ internal sealed class LiveTrackerService : IDisposable
 
     private void StopListeningWhenIdle()
     {
-        if (!listening || tracker.Running || eureka != null)
+        if (!listening || tracker.Running || eureka != null || publicTrackers.Wanted)
             return;
         listening = false;
         framework.Update -= OnUpdate;
@@ -118,6 +141,7 @@ internal sealed class LiveTrackerService : IDisposable
     private void Left()
     {
         eureka = null;
+        publicTrackers.Clear();
         tracker.Leave();
         StopListeningWhenIdle();
     }
@@ -132,8 +156,8 @@ internal sealed class LiveTrackerService : IDisposable
         {
             Look(now);
             _ = tracker.Send(now, () => Environment.TickCount64);
-            if (tracker.TakeOpen(now) && tracker.View is { State: LiveState.Live } live)
-                OpenPage(LiveTrackerProtocol.Link(site, live.Zone, live.Code));
+            if (tracker.TakeOpen(now))
+                OpenPage(PageLink(site));
             StopListeningWhenIdle();
         }
         catch (Exception e)
@@ -146,7 +170,7 @@ internal sealed class LiveTrackerService : IDisposable
 
     private void Look(long now)
     {
-        if (!tracker.Running)
+        if (!tracker.Running && !publicTrackers.Wanted)
             return;
         var territory = clientState.TerritoryType;
         if (condition[ConditionFlag.BetweenAreas] || condition[ConditionFlag.BetweenAreas51] || objectTable.LocalPlayer == null)
@@ -166,6 +190,7 @@ internal sealed class LiveTrackerService : IDisposable
             if (fate.TerritoryType.RowId == territory)
                 fates.Add(new FateSnapshot(fate.FateId, (byte)fate.State, fate.Progress, fate.StartTimeEpoch,
                     fate.Position.X, fate.Position.Y, fate.Position.Z, fate.Radius));
+        publicTrackers.Look(fates);
         var pcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         tracker.Look(territory, fates, Encounters(territory), pcMs + (GameClock.ServerOffsetMs() ?? 0), now);
     }
@@ -196,6 +221,7 @@ internal sealed class LiveTrackerService : IDisposable
     public void Dispose()
     {
         eureka = null;
+        publicTrackers.Dispose();
         tracker.Dispose();
         StopListeningWhenIdle();
         http.Dispose();

@@ -52,7 +52,7 @@ internal sealed class LiveTrackerWindow : Window
         ImGui.TextWrapped(LiveTrackerWords.About);
         ImGui.Spacing();
 
-        var link = view.State == LiveState.Live ? LiveTrackerProtocol.Link(configuration.LiveTrackerSite, view.Zone, view.Code) : null;
+        var link = service.PageLink(configuration.LiveTrackerSite);
         ImGui.BeginDisabled(on ? link == null : !hasService || service.ZoneHere == null);
         if (ImGui.Button("Open live tracker"))
             service.Open(configuration);
@@ -107,13 +107,17 @@ internal sealed class LiveTrackerWindow : Window
             ImGui.SameLine();
             DrawEurekaButtons(configuration, id);
         }
-        if ((own != null || given.Count > 0) && LiveTrackerProtocol.Address(configuration.LiveTrackerSite) == null)
+        var open = service.PublicTrackers;
+        if ((own != null || given.Count > 0 || open.Trackers.Count > 0) && LiveTrackerProtocol.Address(configuration.LiveTrackerSite) == null)
             GeneralTab.Small(LiveTrackerWords.NoSite);
         if (own != null)
         {
             GeneralTab.Small(LiveTrackerWords.EurekaSends);
-            return;
         }
+
+        DrawPublic(configuration, open, id => id == own || given.Contains(id));
+        if (own != null)
+            return;
 
         ImGui.TextWrapped(LiveTrackerWords.EurekaHow);
         ImGui.SetNextItemWidth(220);
@@ -127,6 +131,39 @@ internal sealed class LiveTrackerWindow : Window
         if (noTracker)
             ImGui.TextWrapped(LiveTrackerWords.NoEurekaTracker);
         GeneralTab.Small(LiveTrackerWords.EurekaSends);
+    }
+
+    /// <summary>The one that fits first. The rest is for the player to pick from.</summary>
+    private void DrawPublic(Configuration.Configuration configuration, PublicView open, Func<string, bool> shown)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (open.Trackers.FirstOrDefault(t => t.Id == open.Looks && !shown(t.Id)) is { } fits)
+        {
+            ImGui.TextUnformatted(LiveTrackerWords.PublicFits);
+            Row(fits);
+        }
+        var rest = open.Trackers.Where(t => t.Id != open.Looks && !shown(t.Id)).ToList();
+        if (rest.Count > 0)
+            ImGui.TextWrapped(LiveTrackerWords.PublicOthers);
+        foreach (var tracker in rest)
+            Row(tracker);
+
+        ImGui.BeginDisabled(open.State == PublicState.Asking || LiveTrackerProtocol.Address(configuration.LiveTrackerService) == null);
+        if (ImGui.Button("Show public trackers"))
+            service.AskPublicTrackers(configuration);
+        ImGui.EndDisabled();
+        if (open.Trackers.Count == 0 && open.State != PublicState.NotAsked)
+        {
+            ImGui.SameLine();
+            ImGui.TextUnformatted(LiveTrackerWords.Public(open.State));
+        }
+        GeneralTab.Small(LiveTrackerWords.PublicHow);
+
+        void Row(PublicTracker tracker)
+        {
+            ImGui.TextWrapped(tracker.Id + ": " + LiveTrackerWords.Tracker(tracker, now));
+            DrawEurekaButtons(configuration, tracker.Id);
+        }
     }
 
     private void DrawEurekaButtons(Configuration.Configuration configuration, string id)

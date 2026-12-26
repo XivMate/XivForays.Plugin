@@ -10,9 +10,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 internal enum LiveState
 {
     Off,
-    /// <summary>Fewer than two FATE starts known: nothing is sent yet.</summary>
+    /// <summary>Too few FATE starts known, or asked for the first time. With too few nothing is sent yet.</summary>
     Waiting,
-    /// <summary>Asked, no clear answer yet.</summary>
+    /// <summary>One FATE agrees, or none could be told yet. The page may be open already, but nothing is written.</summary>
     Checking,
     Live,
     LeftInstance,
@@ -21,11 +21,18 @@ internal enum LiveState
 }
 
 /// <summary>What the window shows. A copy, so drawing never waits for the network.</summary>
-internal readonly record struct LiveView(LiveState State, string Zone, string Code, int Fates, bool Trouble, bool Paused, IReadOnlyList<string> Eureka);
+internal readonly record struct LiveView(LiveState State, string Zone, string Code, int Fates, bool Trouble, bool Paused, IReadOnlyList<string> Eureka)
+{
+    /// <summary>A tracker that is still being checked: to look at, not to pass on. Empty when there is none.</summary>
+    public string MaybeCode { get; init; } = "";
+    public string Check { get; init; } = "";
+    /// <summary>What was looked at while checking was another instance.</summary>
+    public bool WasOther { get; init; }
+}
 
 /// <summary>
 /// Fills our live tracker for the instance the player is in. Off until <see cref="Press"/>, off again when the instance is left.
-/// It sends nothing until two FATE starts tell which instance this is, and then only changes. One request at a time, never on
+/// It asks which tracker belongs to this instance, writes nothing until two FATE starts agree or the tracker is new, and then only changes. One request at a time, never on
 /// the game's own thread. It has nothing to do with the recording: no key, no visit, no place.
 /// </summary>
 internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : IDisposable
@@ -38,16 +45,19 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
     /// <summary>The page may open by itself this long after the press. Later it would cover the game in the middle of something.</summary>
     public const long OpenWithinMs = 15_000;
     public const int MaxKept = 64;
+    /// <summary>A FATE alone is asked about only when it is this old, so another plugin in the instance had the time to report it.</summary>
+    public const long LoneFateSeconds = 5;
 
     private readonly Lock gate = new();
     private Session? session;
     private LiveState ended = LiveState.Off;
     private bool disposed;
 
-    private sealed class Session(uint territory, string zone, Uri address, long nowMs)
+    private sealed class Session(uint territory, string zone, string? dataCenter, Uri address, long nowMs)
     {
         public readonly uint Territory = territory;
         public readonly string Zone = zone;
+        public readonly string? DataCenter = dataCenter;
         public readonly Uri Address = address;
         public readonly CancellationTokenSource Stop = new();
         public readonly FateLifecycle Lifecycle = new();
@@ -56,7 +66,9 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
         /// <summary>The latest of each event, oldest change first.</summary>
         public readonly List<LiveEvent> Events = [];
         public readonly HashSet<LiveEvent> Unsent = new(ReferenceEqualityComparer.Instance);
-        public string Code = "", Ticket = "";
+        public string Code = "", Ticket = "", MaybeCode = "", Check = "";
+        public bool WasOther;
+        public long SeenUnix;
         /// <summary>The player's own ffxiv-eureka tracker, to pass on once. And all that were given in this instance, newest first.</summary>
         public string? OwnEureka, EurekaToSend;
         public IReadOnlyList<string> Eureka = [];
@@ -73,14 +85,15 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
             lock (gate)
                 return session is not { } s ? new(ended, "", "", 0, false, false, []) : new(
                     s.Code.Length > 0 ? LiveState.Live : s.Checking ? LiveState.Checking : LiveState.Waiting,
-                    s.Zone, s.Code, s.Fates.Count, s.Failures > 0, s.Paused, s.Eureka);
+                    s.Zone, s.Code, s.Fates.Count, s.Failures > 0, s.Paused, s.Eureka)
+                    { MaybeCode = s.MaybeCode, Check = s.Check, WasOther = s.WasOther };
         }
     }
 
     public bool Running { get { lock (gate) return session != null; } }
 
     /// <summary>The button. False without a usable address or outside the zones with FATEs: then nothing starts.</summary>
-    public bool Press(uint territory, string? address, long nowMs)
+    public bool Press(uint territory, string? address, long nowMs, string? dataCenter = null)
     {
         lock (gate)
         {
@@ -88,7 +101,7 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
                 return false;
             if (session != null)
                 return true;
-            session = new Session(territory, zone, uri, nowMs);
+            session = new Session(territory, zone, LiveTrackerProtocol.DataCenter(dataCenter), uri, nowMs);
             return true;
         }
     }
@@ -130,7 +143,7 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
     {
         lock (gate)
         {
-            if (session is not { OpenWhenReady: true, Code.Length: > 0 } s)
+            if (session is not { OpenWhenReady: true } s || s.Code.Length + s.MaybeCode.Length == 0)
                 return false;
             s.OpenWhenReady = false;
             return nowMs - s.PressedMs <= OpenWithinMs;
@@ -164,6 +177,7 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
             s.Paused = false;
             if (nowMs < s.SettledMs)
                 return;
+            s.SeenUnix = unixMs / 1000;
             s.Lifecycle.Sample(new Observation { ObservedAtMs = unixMs }, fates, change => Note(s, change, unixMs / 1000));
             if (encounters != null)
                 NoteEncounters(s, encounters, unixMs / 1000);
@@ -242,11 +256,12 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
                 return Task.CompletedTask;
             if (s.Code.Length == 0)
             {
-                if (s.Fates.Count < LiveTrackerProtocol.MinFates)
+                if (s.Fates.Count < LiveTrackerProtocol.FatesNeeded(s.Zone) || s.Fates.Count == 1 && s.SeenUnix - s.Fates[0].Start < LoneFateSeconds)
                     return Task.CompletedTask;
                 LiveFate[] fates = [.. s.Fates.OrderBy(f => f.Start).TakeLast(LiveTrackerProtocol.MaxFates)];
                 s.AskedWith = s.Fates.Count;
-                return Start(s, "api/live/find", LiveTrackerProtocol.Find(s.Zone, fates), (answer, now) => TakeFind(s, fates, answer, now), clock);
+                return Start(s, "api/live/find", LiveTrackerProtocol.Find(s.Zone, s.DataCenter, fates, s.Check.Length > 0 ? s.Check : null),
+                    (answer, now) => TakeFind(s, fates, answer, now), clock);
             }
 
             LiveEvent[] events = [.. s.Events.Where(s.Unsent.Contains).Take(LiveTrackerProtocol.MaxEvents)];
@@ -289,18 +304,25 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
     {
         if (answer.Status is 200 or 201)
         {
-            var (found, code, ticket) = LiveTrackerProtocol.ReadFind(answer.Body, sent);
-            if (found == LiveTrackerProtocol.Found.Tracker)
+            var result = LiveTrackerProtocol.ReadFind(answer.Body, sent);
+            if (result.Found == LiveTrackerProtocol.Found.Tracker)
             {
-                (s.Code, s.Ticket, s.Checking, s.Failures, s.NextMs, s.LastSentMs) = (code, ticket, false, 0, now, now);
+                s.WasOther |= s.MaybeCode.Length > 0 && s.MaybeCode != result.Code;
+                (s.Code, s.Ticket, s.MaybeCode, s.Check) = (result.Code, result.Ticket, "", "");
+                (s.Checking, s.Failures, s.NextMs, s.LastSentMs) = (false, 0, now, now);
                 // A new tracker knows nothing yet, so all we know goes there.
                 s.Unsent.UnionWith(s.Events);
                 s.EurekaToSend = s.OwnEureka;
                 TakeEureka(s, answer);
                 return;
             }
-            if (found == LiveTrackerProtocol.Found.Checking)
+            if (result.Found == LiveTrackerProtocol.Found.Checking)
             {
+                if (result.Code.Length > 0 && !LiveTrackerProtocol.IsEureka(s.Zone))
+                {
+                    s.WasOther |= s.MaybeCode.Length > 0 && s.MaybeCode != result.Code;
+                    (s.MaybeCode, s.Check) = (result.Code, result.Check);
+                }
                 (s.Checking, s.Failures) = (true, 0);
                 s.NextMs = s.Fates.Count > s.AskedWith ? now : now + AskAgainMs;
                 return;
@@ -331,7 +353,7 @@ internal sealed class LiveTracker(ILiveTrackerHttp http, Action<string> log) : I
                 End(LiveState.OtherInstance);
                 break;
             case 403 or 404:
-                (s.Code, s.Ticket, s.Failures, s.NextMs) = ("", "", 0, now + FindAfterLossMs);
+                (s.Code, s.Ticket, s.WasOther, s.Failures, s.NextMs) = ("", "", false, 0, now + FindAfterLossMs);
                 break;
             case var status when IsNo(status):
                 log($"Live tracker: a message was refused ({status}).");

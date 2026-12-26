@@ -56,34 +56,50 @@ internal static partial class LiveTrackerProtocol
         _ => null
     };
 
-    private sealed record FindBody(int V, string Zone, IReadOnlyList<LiveFate> Fates);
+    private sealed record FindBody(int V, string Zone,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Dc, IReadOnlyList<LiveFate> Fates,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Check);
     private sealed record EventsBody(int V, string Ticket, string Zone, IReadOnlyList<LiveEvent> Events,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Eureka);
-    private sealed record AnswerBody(string? Status, string? Code, string? Ticket, LiveFate[]? Agreed, string[]? Eureka);
+    private sealed record AnswerBody(string? Status, string? Code, string? Ticket, LiveFate[]? Agreed, string[]? Eureka, string? Check);
 
-    public static byte[] Find(string zone, IReadOnlyList<LiveFate> fates) =>
-        JsonSerializer.SerializeToUtf8Bytes(new FindBody(Version, zone, fates), Json);
+    public static bool IsEureka(string zone) => zone is "anemos" or "pagos" or "pyros" or "hydatos";
+
+    /// <summary>In Eureka two FATEs can be far apart, and one is not looked at alone. Elsewhere one opens the page as "checking".</summary>
+    public static int FatesNeeded(string zone) => IsEureka(zone) ? MinFates : 1;
+
+    /// <summary>The data center as it is sent: its name in small letters, for example "light". Null when the game's list gave something else.</summary>
+    public static string? DataCenter(string? name) => name?.Trim().ToLowerInvariant() is { } dc && DataCenterShape().IsMatch(dc) ? dc : null;
+
+    /// <param name="check">What the service gave with a tracker that is still being checked, so its page hears how it ended.</param>
+    public static byte[] Find(string zone, string? dataCenter, IReadOnlyList<LiveFate> fates, string? check = null) =>
+        JsonSerializer.SerializeToUtf8Bytes(new FindBody(Version, zone, dataCenter, fates, check), Json);
 
     public static byte[] Events(string ticket, string zone, IReadOnlyList<LiveEvent> events, string? eureka) =>
         JsonSerializer.SerializeToUtf8Bytes(new EventsBody(Version, ticket, zone, events, eureka), Json);
 
     public enum Found { Unclear, Checking, Tracker }
 
+    /// <summary>With <see cref="Found.Checking"/> the code may be empty. When it isn't, that tracker may be looked at, and nothing written into it.</summary>
+    public readonly record struct FindResult(Found Found, string Code = "", string Ticket = "", string Check = "");
+
     /// <summary>
     /// Reads the answer to <see cref="Find"/>. A tracker of others is only taken when at least two of the FATEs we sent
     /// ourselves are named as agreeing: the service's word alone is not enough.
     /// </summary>
-    public static (Found Found, string Code, string Ticket) ReadFind(byte[]? body, IReadOnlyCollection<LiveFate> sent)
+    public static FindResult ReadFind(byte[]? body, IReadOnlyCollection<LiveFate> sent)
     {
         if (Read(body) is not { } answer)
-            return (Found.Unclear, "", "");
+            return new(Found.Unclear);
+        var agreed = (answer.Agreed ?? []).Distinct().Count(sent.Contains);
         if (answer.Status == "checking")
-            return (Found.Checking, "", "");
+            return agreed >= 1 && CodeShape().IsMatch(answer.Code ?? "") && TicketShape().IsMatch(answer.Check ?? "")
+                ? new(Found.Checking, answer.Code!, Check: answer.Check!) : new(Found.Checking);
         if (answer.Status is not ("joined" or "opened") || !CodeShape().IsMatch(answer.Code ?? "") || !TicketShape().IsMatch(answer.Ticket ?? ""))
-            return (Found.Unclear, "", "");
-        if (answer.Status == "joined" && (answer.Agreed ?? []).Distinct().Count(sent.Contains) < MinFates)
-            return (Found.Checking, "", "");
-        return (Found.Tracker, answer.Code!, answer.Ticket!);
+            return new(Found.Unclear);
+        if (answer.Status == "joined" && agreed < MinFates)
+            return new(Found.Checking);
+        return new(Found.Tracker, answer.Code!, answer.Ticket!);
     }
 
     public static bool SaysOk(byte[]? body) => Read(body)?.Status == "ok";
@@ -103,6 +119,8 @@ internal static partial class LiveTrackerProtocol
     [GeneratedRegex(@"\A[A-Z0-9]{4,12}\z")] private static partial Regex CodeShape();
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{16,64}\z")] private static partial Regex TicketShape();
 
+    [GeneratedRegex(@"\A[a-z]{3,16}\z")] private static partial Regex DataCenterShape();
+
     /// <summary>An address typed in the settings, or null. Plain http is for a service on this PC only.</summary>
     public static Uri? Address(string? typed)
     {
@@ -112,9 +130,9 @@ internal static partial class LiveTrackerProtocol
         return uri.AbsoluteUri.EndsWith('/') ? uri : new Uri(uri.AbsoluteUri + "/");
     }
 
-    /// <summary>The page to look at. Only the short code is in it, never the right to write.</summary>
-    public static string? Link(string? site, string zone, string code) =>
-        Address(site) is { } page ? $"{page.AbsoluteUri}?live={code}#{zone}" : null;
+    /// <summary>The page to look at. Only the short code is in it, never the right to write. With <paramref name="check"/> the page says it isn't sure yet.</summary>
+    public static string? Link(string? site, string zone, string code, string check = "") =>
+        Address(site) is { } page ? $"{page.AbsoluteUri}?live={code}{(check.Length > 0 ? "&check=" + check : "")}#{zone}" : null;
 
     /// <summary>The page that follows a ffxiv-eureka tracker through our relay.</summary>
     public static string? EurekaLink(string? site, string zone, string tracker) =>

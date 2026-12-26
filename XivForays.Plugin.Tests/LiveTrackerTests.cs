@@ -49,6 +49,8 @@ public class LiveTrackerTests
                 {
                     var room = sent.Url.Split('/')[^2];
                     if (!Trackers.ContainsKey(room)) return Say(404, "{}");
+                    foreach (var e in sent.Json.GetProperty("events").EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "fate"))
+                        Trackers[room].Fates.Add((e.GetProperty("id").GetUInt32(), e.GetProperty("start").GetInt64()));
                     if (!Eureka.TryGetValue(room, out var given)) Eureka[room] = given = [];
                     if (sent.Json.TryGetProperty("eureka", out var id) && !given.Contains(id.GetString()!)) given.Insert(0, id.GetString()!);
                     return Say(200, JsonSerializer.Serialize(new { v = 1, status = "ok", eureka = given }));
@@ -58,7 +60,7 @@ public class LiveTrackerTests
                     .Select(f => (f.GetProperty("id").GetUInt32(), f.GetProperty("start").GetInt64())).ToArray();
                 var best = Trackers.Where(t => t.Value.Zone == zone).Select(t => (t.Key, Same: fates.Where(t.Value.Fates.Contains).ToArray()))
                     .OrderByDescending(t => t.Same.Length).FirstOrDefault();
-                if (best.Same is { Length: 1 } && fates.Length < 4) return Say(200, """{"v":1,"status":"checking"}""");
+                if (best.Same is { Length: 1 } && fates.Length < 4) return Checking(best.Key, best.Same);
                 var joined = best.Same is { Length: >= 2 };
                 var code = joined ? best.Key : "K7M4" + "XYWT"[Trackers.Count];
                 if (!joined) Trackers[code] = (zone, []);
@@ -69,6 +71,8 @@ public class LiveTrackerTests
 
         public static HttpResponseMessage Found(string status, string code, params (uint Id, long Start)[] agreed) =>
             Say(200, JsonSerializer.Serialize(new { v = 1, status, code, ticket = "ticket-ticket-ticket", agreed = agreed.Select(a => new { id = a.Id, start = a.Start }) }));
+        public static HttpResponseMessage Checking(string code, params (uint Id, long Start)[] agreed) =>
+            Say(200, JsonSerializer.Serialize(new { v = 1, status = "checking", code, check = "check-check-check-" + code, agreed = agreed.Select(a => new { id = a.Id, start = a.Start }) }));
         public static HttpResponseMessage Say(int status, string body) =>
             new((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
@@ -91,7 +95,7 @@ public class LiveTrackerTests
             Tracker = new LiveTracker(http, Log.Add);
         }
 
-        public bool Press(string address = Address) => Tracker.Press(Territory, address, Ms);
+        public bool Press(string address = Address) => Tracker.Press(Territory, address, Ms, "Light");
         public LiveView View => Tracker.View;
 
         /// <summary>One second of the game: a look at the lists, and the sender.</summary>
@@ -124,7 +128,7 @@ public class LiveTrackerTests
         Assert.Equal(LiveState.Off, player.View.State);
 
         Assert.True(player.Press());
-        Assert.Empty(service.Requests); // The press alone doesn't send either: two FATEs come first.
+        Assert.Empty(service.Requests); // The press alone doesn't send either.
         await player.Second();
         Assert.NotEmpty(service.Requests); // So the count above really counts.
     }
@@ -160,10 +164,10 @@ public class LiveTrackerTests
     }
 
     [Fact]
-    public async Task OneFateIsNotEnoughToAsk()
+    public async Task InEurekaOneFateIsNotEnoughToAsk()
     {
         var service = new Service();
-        using var player = new Player(service) { Fates = [A] };
+        using var player = new Player(service) { Fates = [A], Territory = ForayZones.EurekaPagos };
         player.Press();
         await player.Second(300);
         Assert.Empty(service.Requests);
@@ -201,13 +205,90 @@ public class LiveTrackerTests
         using var stranger = new Player(service) { Fates = [B, C] };
         stranger.Press();
         await stranger.Second(30);
-        Assert.Equal((LiveState.Checking, ""), (stranger.View.State, stranger.View.Code));
+        Assert.Equal((LiveState.Checking, "", first.View.Code), (stranger.View.State, stranger.View.Code, stranger.View.MaybeCode));
         Assert.DoesNotContain(service.Events, r => r.Body.Contains(C.FateId.ToString())); // Not a word into the wrong tracker.
 
         stranger.Fates = [B, C, D, E];
         await stranger.Second(20);
         Assert.Equal(LiveState.Live, stranger.View.State);
         Assert.NotEqual(first.View.Code, stranger.View.Code);
+        Assert.True(stranger.View.WasOther);
+        Assert.Equal("The first one was another instance. This one is yours.", LiveTrackerWords.Status(stranger.View));
+    }
+
+    [Fact]
+    public async Task TheFirstFateOpensThePageAsCheckingAndTheSecondSettlesIt()
+    {
+        var service = new Service();
+        using var first = new Player(service) { Fates = [A] };
+        first.Press();
+        await first.Second(2);
+        Assert.Equal(LiveState.Live, first.View.State); // Nobody has this FATE: a new tracker, so it can't be a wrong one.
+        first.Fates = [A, B];
+        await first.Second();
+
+        using var friend = new Player(service) { Fates = [B] };
+        friend.Press();
+        await friend.Second(2);
+        var view = friend.View;
+        Assert.Equal((LiveState.Checking, "", first.View.Code), (view.State, view.Code, view.MaybeCode));
+        Assert.True(friend.Tracker.TakeOpen(friend.Ms));
+        Assert.Equal($"https://site.example/?live={view.MaybeCode}&check={view.Check}#north-horn",
+            LiveTrackerProtocol.Link("https://site.example", view.Zone, view.MaybeCode, view.Check));
+        var events = service.Events.Count();
+        await friend.Second(12);
+        Assert.Equal(events, service.Events.Count()); // Not a word into it before it is sure.
+
+        first.Fates = [A, B, C]; // The first player's plugin sees it too.
+        await first.Second();
+        friend.Fates = [B, C];
+        await friend.Second(16);
+        Assert.Equal((LiveState.Live, first.View.Code, false), (friend.View.State, friend.View.Code, friend.View.WasOther));
+        Assert.Equal(view.Check, service.Finds.Last().Json.GetProperty("check").GetString());
+    }
+
+    [Fact]
+    public async Task AFateAloneIsAskedAboutWhenItIsAFewSecondsOld()
+    {
+        var service = new Service();
+        using var player = new Player(service);
+        player.UnixMs = () => T0 * 1000 + player.Ms;
+        player.Fates = [Fate(2072, T0 + player.Ms / 1000 + 1)];
+        player.Press();
+        await player.Second(5);
+        Assert.Empty(service.Requests);
+        await player.Second(3);
+        Assert.Single(service.Finds);
+    }
+
+    [Fact]
+    public async Task ACheckingAnswerIsOnlyShownForAFateOfOurs()
+    {
+        var service = new Service { Instead = _ => Service.Checking("K7M4X", (9999, T0)) };
+        using var player = new Player(service) { Fates = [A] };
+        player.Press();
+        await player.Second(3);
+        Assert.Equal((LiveState.Checking, ""), (player.View.State, player.View.MaybeCode));
+        Assert.False(player.Tracker.TakeOpen(player.Ms));
+
+        service.Instead = _ => Service.Checking("K7M4X", (A.FateId, A.StartedAt));
+        using var eureka = new Player(service) { Fates = [A, B], Territory = ForayZones.EurekaPagos };
+        eureka.Press();
+        await eureka.Second(3);
+        Assert.Equal("", eureka.View.MaybeCode);
+    }
+
+    [Fact]
+    public async Task TheDataCenterGoesOutAfterThePressAndOnlyToFindTheTracker()
+    {
+        var service = new Service();
+        using var player = new Player(service) { Fates = [A, B] };
+        player.Press();
+        await player.Second(65);
+        Assert.Equal("light", Assert.Single(service.Finds).Json.GetProperty("dc").GetString());
+        Assert.DoesNotContain(service.Events, r => r.Body.Contains("light", StringComparison.OrdinalIgnoreCase));
+        foreach (var odd in new[] { null, "", "Some One", "Light7", new string('a', 17) })
+            Assert.Null(LiveTrackerProtocol.DataCenter(odd));
     }
 
     [Theory]
@@ -247,7 +328,7 @@ public class LiveTrackerTests
             Collect(request.Json, "");
         }
         Assert.Equal(["events", "events.end", "events.id", "events.kind", "events.start", "events.state", "events.until",
-            "fates", "fates.id", "fates.start", "ticket", "v", "zone"], names);
+            "fates", "fates.id", "fates.start", "ticket", "v", "zone"], names.Where(n => n != "dc"));
         var all = string.Concat(service.Requests.Select(r => r.Body));
         Assert.DoesNotContain("123.5", all); // where the FATE is
         Assert.DoesNotContain("678.25", all);
@@ -490,7 +571,7 @@ public class LiveTrackerTests
         Assert.True(quick.Tracker.TakeOpen(quick.Ms));
         Assert.False(quick.Tracker.TakeOpen(quick.Ms));
 
-        using var slow = new Player(service) { Fates = [A] };
+        using var slow = new Player(service) { Fates = [A], Territory = ForayZones.EurekaPagos };
         slow.Press();
         await slow.Second(20);
         slow.Fates = [A, B];
@@ -613,7 +694,8 @@ public class LiveTrackerTests
         using var oneFateOnly = In(ForayZones.EurekaPagos, (1351, t), (1352, t + 61));
         using var elsewhere = In(ForayZones.EurekaPagos, (1351, t + 5), (1352, t + 70));
         using var horn = In(ForayZones.NorthHorn, (2072, t), (2073, t + 300));
-        var all = new[] { one, two, oneFateOnly, elsewhere, horn };
+        using var hornChecking = In(ForayZones.NorthHorn, (2072, t));
+        var all = new[] { one, two, oneFateOnly, elsewhere, horn, hornChecking };
         foreach (var player in all)
         {
             player.UnixMs = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -621,9 +703,14 @@ public class LiveTrackerTests
             await player.Second(2);
             Assert.False(player.View.Trouble, string.Join(" ", player.Log));
         }
-        Assert.Equal([LiveState.Live, LiveState.Live, LiveState.Checking, LiveState.Live, LiveState.Live], all.Select(p => p.View.State));
+        Assert.Equal([LiveState.Live, LiveState.Live, LiveState.Checking, LiveState.Live, LiveState.Live, LiveState.Checking], all.Select(p => p.View.State));
         Assert.Equal(one.View.Code, two.View.Code);
         Assert.Equal(3, new[] { one, elsewhere, horn }.Select(p => p.View.Code).Distinct().Count());
+
+        Assert.Equal(horn.View.Code, hornChecking.View.MaybeCode);
+        hornChecking.Fates = [.. horn.Fates];
+        await hornChecking.Second(2);
+        Assert.Equal((LiveState.Live, horn.View.Code), (hornChecking.View.State, hornChecking.View.Code));
 
         horn.Encounters = [new(49, 1, t + 400, 170)];
         horn.Fates = [horn.Fates[0]];
@@ -662,4 +749,106 @@ public class LiveTrackerTests
     [InlineData("", null)]
     [InlineData(null, null)]
     public void OnlyATrackerLinkIsTakenFromWhatWasCopied(string? text, string? id) => Assert.Equal(id, LiveTrackerProtocol.EurekaId(text));
+
+    // ---- the public ffxiv-eureka trackers. All answers are made up: no test asks the real site.
+
+    private const long Now = T0 + 9000;
+
+    private static string List(params (string Id, long Updated, (uint, long)[] Pops)[] trackers) => JsonSerializer.Serialize(new
+    {
+        v = 1, status = "ok", at = Now,
+        trackers = trackers.Select(t => new { id = t.Id, created = t.Updated - 60, updated = t.Updated, pops = t.Pops.Select(p => new { id = p.Item1, at = p.Item2 }) })
+    });
+
+    [Fact]
+    public async Task OnePressAsksOnceForTheDataCenterAndTheZone()
+    {
+        var service = new Service { Instead = _ => Service.Say(200, List(("abc123", Now - 1500, []))) };
+        using var http = new LiveTrackerHttp(service, TimeSpan.FromSeconds(5));
+        using var list = new LiveTrackerPublic(http);
+        list.Look([A, B]);
+        Assert.False(list.Ask("", "pagos", "Light"));
+        Assert.False(list.Ask(Address, "north-horn", "Light"));
+        Assert.False(list.Ask(Address, "pagos", null));
+        Assert.False(list.Wanted);
+        Assert.Empty(service.Requests);
+
+        service.Hold = new TaskCompletionSource();
+        Assert.True(list.Ask(Address, "pagos", "Light"));
+        Assert.False(list.Ask(Address, "pagos", "Light")); // Still asking.
+        list.Look([A, B]);
+        service.Hold.SetResult();
+        await list.Answered;
+        var sent = Assert.Single(service.Requests);
+        Assert.Equal((Address + "/api/live/public", """{"v":1,"zone":"pagos","dc":"light"}"""), (sent.Url, sent.Body));
+        Assert.Equal((PublicState.Shown, null), (list.View.State, list.View.Looks));
+        Assert.Equal("changed 25 min ago, 0 NMs popped in the last 2 hours", LiveTrackerWords.Tracker(Assert.Single(list.View.Trackers), Now));
+        list.Clear();
+        Assert.Equal((PublicState.NotAsked, 0), (list.View.State, list.View.Trackers.Count));
+    }
+
+    [Theory]
+    [InlineData(503, PublicState.SwitchedOff)]
+    [InlineData(500, PublicState.NoAnswer)]
+    [InlineData(400, PublicState.NoAnswer)]
+    [InlineData(200, PublicState.NoAnswer)]
+    public async Task AFailedQuestionIsNotAskedAgain(int status, object state)
+    {
+        var service = new Service { Instead = _ => Service.Say(status, "{}") };
+        using var http = new LiveTrackerHttp(service, TimeSpan.FromSeconds(5));
+        using var list = new LiveTrackerPublic(http);
+        Assert.True(list.Ask(Address, "pagos", "Light"));
+        await list.Answered;
+        for (var i = 0; i < 100; i++) list.Look([A]);
+        Assert.Single(service.Requests);
+        Assert.Equal((PublicState)state, list.View.State);
+    }
+
+    [Fact]
+    public async Task LeavingTheZoneCutsTheQuestionOff()
+    {
+        var service = new Service { Hold = new TaskCompletionSource() };
+        using var http = new LiveTrackerHttp(service, TimeSpan.FromSeconds(20));
+        using var list = new LiveTrackerPublic(http);
+        list.Ask(Address, "pagos", "Light");
+        list.Clear();
+        await list.Answered.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(PublicState.NotAsked, list.View.State);
+    }
+
+    [Fact]
+    public async Task OneLooksLikeYoursOnlyWhenTwoNmsFit()
+    {
+        (uint, long) a = (A.FateId, A.StartedAt), b = (B.FateId, B.StartedAt), c = (C.FateId, C.StartedAt);
+        (uint, long) Late((uint Id, long At) pop, long by) => (pop.Id, pop.At + by);
+        async Task<string?> Looks(params (string, long, (uint, long)[])[] trackers)
+        {
+            var service = new Service { Instead = _ => Service.Say(200, List(trackers)) };
+            using var http = new LiveTrackerHttp(service, TimeSpan.FromSeconds(5));
+            using var list = new LiveTrackerPublic(http);
+            list.Ask(Address, "pagos", "Light");
+            await list.Answered;
+            list.Look([A, B]);
+            list.Look([C]); // A and B are over by now and still count.
+            return list.View.Looks;
+        }
+
+        Assert.Null(await Looks());
+        Assert.Null(await Looks(("one001", Now, [a])));
+        Assert.Null(await Looks(("one001", Now, [a, Late(b, 121)])));
+        Assert.Null(await Looks(("one001", Now, [a, Late(a, 5)]))); // The same NM twice is one NM.
+        Assert.Equal("two002", await Looks(("one001", Now, [a]), ("two002", Now - 900, [Late(a, 90), Late(b, -120)])));
+        Assert.Equal("all003", await Looks(("two002", Now, [a, b]), ("all003", Now - 900, [a, b, c])));
+        Assert.Equal("new004", await Looks(("old004", Now - 900, [a, b]), ("new004", Now, [a, b])));
+    }
+
+    [Fact]
+    public void AnOddEntryOfTheListIsLeftOut()
+    {
+        static IReadOnlyList<PublicTracker>? Read(string json) => LiveTrackerPublic.Read(Encoding.UTF8.GetBytes(json));
+        Assert.Equal(["abc123"], Read("""{"status":"ok","trackers":[null,{"id":null},{"id":"a/../b"},{"id":"abc123","pops":[null]},{"id":"abc123"}]}""")!.Select(t => t.Id));
+        Assert.Null(Read("""{"status":"off","trackers":[]}"""));
+        Assert.Null(Read("""{"status":"ok"}"""));
+        Assert.Null(Read("<html>"));
+    }
 }

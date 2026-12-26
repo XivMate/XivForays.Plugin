@@ -8,6 +8,9 @@ In **Recording**, under **Record in**, you can untick Eureka, Bozja (incl. Zadno
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.
 
+The maintainer's builds also have a [live tracker](LIVE_TRACKER.md): off until you press its button, and the only part that sends your
+data center. The published build does not contain it.
+
 ## What it sends
 
 - **Enemies you can see:** which monster it is (game ids), where it stands and how it is posed, its level, element,
