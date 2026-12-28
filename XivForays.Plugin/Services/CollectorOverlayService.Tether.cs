@@ -1,4 +1,3 @@
-#if XIVFORAYS_ROUTE
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -28,7 +27,8 @@ internal sealed partial class CollectorOverlayService
             if (members[i] is { } member)
                 tether.InParty(member.EntityId);
         foreach (var enemy in session.LiveValues)
-            tether.Know(enemy.ObjectId, enemy);
+            tether.Know(enemy.ObjectId, enemy,
+                session.Snapshot is { } file && !file.OnlyInEvents(enemy.BnpcId), session.Snapshot, session.LiveValues);
     }
 
     // Every frame: the live position and target of each enemy, so the number doesn't lag behind the pull.
@@ -54,6 +54,7 @@ internal sealed partial class CollectorOverlayService
                 HudScale.Distance(CoverageMatcher.DistanceXz(lines[i].Enemy.X, lines[i].Enemy.Z, player.X, player.Z)));
     }
 
+    // A place that is a walker's or worked out is always dashed.
     // Fine: white and thin. Close: amber and thicker. About to reset: red, thickest and dashed.
     private static (uint Colour, float Width) TetherLook(TetherState state) => state switch
     {
@@ -67,7 +68,7 @@ internal sealed partial class CollectorOverlayService
         var (rgb, width) = TetherLook(line.State);
         var colour = Colour(rgb, alpha);
         var shadow = Colour(0xFF000000u, alpha * 0.6f);
-        var dashed = line.State == TetherState.AboutToReset;
+        var dashed = line.State == TetherState.AboutToReset || line.Mark != TetherMark.Seen;
         var previousOk = Front(line.Enemy, out var previous);
         for (var i = 1; i <= TetherSteps; i++)
         {
@@ -92,7 +93,7 @@ internal sealed partial class CollectorOverlayService
             return;
         var (rgb, _) = TetherLook(line.State);
         var grow = line.State switch { TetherState.AboutToReset => 1.75f, TetherState.Close => 1.4f, _ => 1.15f };
-        var text = tether.Text(line.Distance, line.Limit);
+        var text = tether.Text(line.Distance, line.Limit, line.Mark);
         var fontSize = MathF.Max(HudScale.LeastFont, ImGui.GetFontSize() * grow * scale);
         var size = ImGui.CalcTextSize(text) * (fontSize / ImGui.GetFontSize());
         var pad = new Vector2(5, 2);
@@ -111,4 +112,3 @@ internal sealed partial class CollectorOverlayService
         list.AddText(ImGui.GetFont(), fontSize, min + pad, colour, text);
     }
 }
-#endif

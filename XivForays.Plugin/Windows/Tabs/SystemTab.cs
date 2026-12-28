@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using XivMate.DataGathering.Forays.Dalamud.Services;
 
@@ -10,6 +11,7 @@ internal sealed class SystemTab(Plugin plugin, ObservationService observations) 
 {
     private string apiUrl = plugin.Configuration.SystemConfiguration.ApiUrl;
     private string apiKey = plugin.Configuration.SystemConfiguration.ApiKey;
+    private string seenKey = plugin.Configuration.SystemConfiguration.ApiKey;
     private string message = "";
 
     public int Index => 999;
@@ -17,10 +19,26 @@ internal sealed class SystemTab(Plugin plugin, ObservationService observations) 
 
     public void Draw(Configuration.Configuration configuration)
     {
-        ImGui.InputText("API URL", ref apiUrl, 512);
-        ImGui.InputText("API key", ref apiKey, 64, ImGuiInputTextFlags.Password);
+        // A key saved in the home window shows here too.
+        var saved = configuration.SystemConfiguration.ApiKey;
+        if (saved != seenKey)
+            apiKey = seenKey = saved;
 
-        if (ImGui.Button("Save"))
+        ImGui.InputText("API URL", ref apiUrl, 512);
+        ImGui.SetNextItemWidth(300 * ImGuiHelpers.GlobalScale);
+        ImGui.InputText("API key", ref apiKey, 64);
+        ImGui.SameLine();
+        var save = ImGui.Button("Save");
+        ImGui.SameLine();
+        var web = Home.MineAddress(saved);
+        ImGui.BeginDisabled(web == null);
+        if (ImGui.Button("Browse on web"))
+            MainWindow.OpenMine(web!);
+        ImGui.EndDisabled();
+        if (web != null && apiKey.Trim() != saved)
+            ImGui.TextUnformatted(Home.UnsavedKey);
+
+        if (save)
         {
             var system = configuration.SystemConfiguration;
             var url = apiUrl.Trim();

@@ -8,6 +8,9 @@ namespace XivMate.DataGathering.Forays.Dalamud.Configuration;
 /// </summary>
 public partial class Configuration
 {
+    /// <summary>"Full notes in the log": every capture note goes into dalamud.log again. Off unless ticked.</summary>
+    public bool FullLogNotes { get; set; }
+
     internal UploadScope Consent(bool sharing) => new(sharing, RecordEureka, RecordBozja, RecordOccultCrescent,
         RecordLockboxesInKugane, RecordQuestNpcsOutsideEureka);
 

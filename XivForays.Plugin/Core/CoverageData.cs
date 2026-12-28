@@ -71,6 +71,10 @@ internal sealed class CoveragePoint
     /// Nothing is missing here, but it is never a confirmation: a real spawn recorded here goes first.
     /// </summary>
     public bool WorkedOut { get; init; }
+
+    /// <summary>The row's "mayBeWrong": a place only old logs have, and the server doubts it. The server decides.</summary>
+    public bool MayBeWrong { get; init; }
+
     public CoverageQualifier Qualifier { get; init; }
 
     /// <summary>From the file's "events" list: it belongs to a FATE, a skirmish or a critical engagement.</summary>
@@ -376,6 +380,8 @@ internal static class CoverageParser
                     HeightKnown = !area && !unplaced && HeightKnown(Str(row, "ySource")),
                     Status = area ? CoverageStatus.WalkPast : status,
                     WorkedOut = worked,
+                    // A worked-out position replaces the old mark, so the doubt about that mark does not go with it.
+                    MayBeWrong = !worked && row.TryGetProperty("mayBeWrong", out var doubt) && doubt.ValueKind == JsonValueKind.True,
                     Qualifier = qualifier,
                     Event = fromEvents,
                     PhotoNeeded = rowStatus is "partial" or "needs-pose",

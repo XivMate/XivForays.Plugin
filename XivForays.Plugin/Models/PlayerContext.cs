@@ -1,7 +1,7 @@
 namespace XivMate.DataGathering.Forays.Dalamud.Models;
 
 // Kind 19 PlayerContext (task 2026-11-08-1300): the local player's foray context while recording. Numbers and bools
-// only. Group members are job / level / role / foray level / effective foray level / synced only: never names,
+// only. Group members are job / level / role / foray level / effective foray level / synced / tank stance only: never names,
 // content ids, object ids or worlds. Player statuses are an allow-list (Core.ContextRules.IsAllowedStatusName).
 
 internal sealed record PlayerContext
@@ -72,7 +72,8 @@ internal sealed record PlayerContext
     /// Other members: [[classJobId, level, role, forayLevel, effectiveForayLevel, synced]] (role from the ClassJob
     /// sheet), sorted; no names or ids. Foray columns: Eureka elemental level / effective elemental level / synced;
     /// Bozja resistance rank / 0 / 0; Occult knowledge level / effective knowledge level / synced; 0 when not loaded
-    /// (Core.ContextRules.MemberRow). Rows had only the first three columns before captureRevision 3.
+    /// (Core.ContextRules.MemberRow). Rows had only the first three columns before captureRevision 3. From 95 a 7th: tank
+    /// stance 1 or 0, left out when not known (Core.ContextRules.WithStance).
     /// </summary>
     public int[][] Group { get; init; } = [];
 

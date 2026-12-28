@@ -13,7 +13,7 @@ An opt-in, passive Dalamud plugin that contributes world observations from Eurek
    ```
 
 3. Open `/xlplugins`, find **XivMate Foray Data Gathering** and choose **Install**. Version 0.0.0.31 needs a Dalamud build that supports API 15.
-4. Get your own API key from the maintainer. Enter it in the first-run window or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Tick **Share what I see** in **General** when you want to contribute.
+4. Get your own API key from the maintainer. Enter it in the window that opens by itself (`/xivforays`) or under **System** in `/xivforays config`. Keep the default API URL `https://web.xivforays.com/api/forays/`. Tick **Share what I see** in **General** when you want to contribute.
 
 To update, open `/xlplugins` and install the available update. Keep the same repository URL; the older `XivMate/XivForays` address still works too. If you previously loaded a developer copy or used an older repository entry for this plugin, remove that entry before installing from the Friends feed.
 
@@ -72,8 +72,8 @@ a ring means something is missing here, go and get it. Without a ring it is some
 - **Where to stand to see a pack respawn** follows your kills and your party's kills by default. The best spot disappears when the
   last point clears, even without a spawn map.
 
-**FATE and engagement enemies** in **Advanced** is off by default and counts everywhere: enemies that only come with a FATE,
-a skirmish or a critical engagement are left out, live ones too. A point you picked stays. They are recorded either way.
+**FATE and engagement enemies** in **Advanced** is off by default. With it off, enemies of FATEs, skirmishes and critical
+engagements are left out except for known weaknesses over living enemies when **Weakness** is on. A point you picked stays. They are recorded either way.
 In Eureka the spawn map alone decides, so notorious monsters stay.
 
 Pick a row in the list to get directions with the signs in the game on. **Close window** leaves the game and the map alone.
@@ -97,13 +97,13 @@ and the matching **Record in** area. Choosing a display never turns on sharing. 
 screen. It cannot move you, target enemies or change the game.
 
 With any display on, the plugin checks for a public spawn map and a public list of the enemies for your current supported field when you enter it,
-after 45 and 90 seconds, and then every three minutes. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
+after 45 and 90 seconds, and then about every minute. It keeps the last good copy for offline use. The download is anonymous and includes no API key,
 character, world or position. Switch off all three displays to stop downloads, drawing and extra scan work.
 Your recording choices stay the same.
 
-**Advanced** has distances, sizes, opacity and limits, which places the map shows, **Count kills from**, **Ring at each spawn point** and
-**Hide while in combat**. For the packs, choose **Me and my party** or **Everyone nearby**. The second option includes other players' kills
-and deaths with an unknown killer at mapped points that still need a spawn check. Known points never move the best spot.
+**Advanced** has distances, sizes, opacity and limits, which places the map shows, **Ring at each spawn point** and
+**Hide while in combat**. The packs count everyone's kills nearby: other players' kills, and deaths with an unknown killer at mapped points
+that still need a spawn check, count too. Known points never move the best spot.
 **Recording** has the zones and **Capture pass**.
 
 **Upgrading** keeps every setting. [Where each one is now](docs/SIGNS.md#every-setting-and-where-it-is). From much older versions it keeps the displays your settings used, including the window if it showed map or timer
@@ -111,7 +111,7 @@ information. If you never used the old overlay, all three displays stay off afte
 **On the map** to see the spawn places. The old **Hide overlay** setting is cleared once, so previously hidden displays can reappear.
 If you had the master switch off, all three stay off. Your combat setting still applies.
 Overlay settings version 3 switches off the single-point watch and photo rings once and hides their
-checkbox. Your Pack watch distance and separate ring setting carry over. **Count kills from** starts at **Me and my party**.
+checkbox. Your Pack watch distance and separate ring setting carry over.
 
 **Debug** opens with a **Summary** of the zone, recording status, last upload, records and last error.
 In Bozja it also counts numeric pickup notices for clusters, fragments and other items. Counts are for this

@@ -1,4 +1,4 @@
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 

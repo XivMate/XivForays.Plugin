@@ -90,12 +90,21 @@ public sealed class Plugin : IDalamudPlugin
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private ChecklistWindow ChecklistWindow { get; init; }
-    private ApiKeyWindow ApiKeyWindow { get; set; }
     private CollectorOverlayService CollectorOverlay { get; init; }
-#if XIVFORAYS_LIVE
-    private readonly LiveTrackerWindow? liveTracker;
-    internal void ToggleLiveTracker() => liveTracker?.Toggle();
-#endif
+    private readonly LiveTrackerPanel? liveTracker;
+    internal LiveTrackerPanel? TrackerPanel => liveTracker;
+    internal LiveTrackerService Tracker => provider.GetRequiredService<LiveTrackerService>();
+
+    // Straight to the browser. Where no page can open yet, the home window says why.
+    private void OpenLiveTracker()
+    {
+        var ready = Tracker.ZoneHere != null && Configuration.CanCrowdsourceData && Configuration.TrackerOn();
+        if (ready)
+            Tracker.Open(Configuration);
+        // Switched off, the window has the tick box.
+        if (!ready || Tracker.PageLink(Tracker.PageAddress(Configuration)) == null)
+            MainWindow.IsOpen = true;
+    }
 #if XIVFORAYS_ROUTE
     internal CollectorOverlayService RouteOverlay => CollectorOverlay;
 #endif
@@ -135,6 +144,7 @@ public sealed class Plugin : IDalamudPlugin
                             new Configuration.Configuration();
             if (Configuration.MigrateOverlay() | Configuration.MigrateHud())
                 PluginInterface.SavePluginConfig(Configuration);
+            Core.LogNotes.Full = Configuration.FullLogNotes;
 
             lifetime.OnStop(Zones.Add(Core.ZonePart.Lease, TurnOnLease, () => Framework.Update -= TickRecorderLease, jobs: 1));
             SetupServices();
@@ -180,16 +190,13 @@ public sealed class Plugin : IDalamudPlugin
             var tabs = provider.GetServices<ITab>();
             ConfigWindow = new ConfigWindow(this, tabs, Log);
             lifetime.OnStop(ConfigWindow.Dispose);
-            ApiKeyWindow = new ApiKeyWindow(this);
             lifetime.OnStop(WindowSystem.RemoveAllWindows);
             WindowSystem.AddWindow(ConfigWindow);
             WindowSystem.AddWindow(MainWindow);
-            WindowSystem.AddWindow(ApiKeyWindow);
             WindowSystem.AddWindow(ChecklistWindow);
-#if XIVFORAYS_LIVE
-            liveTracker = new LiveTrackerWindow(this, provider.GetRequiredService<LiveTrackerService>());
-            WindowSystem.AddWindow(liveTracker);
-#endif
+            var liveService = provider.GetRequiredService<LiveTrackerService>();
+            liveService.Follow(Configuration);
+            liveTracker = new LiveTrackerPanel(this, liveService);
             lifetime.OnStop(() => Framework.Update -= ChecklistWindow.RefreshContext);
 
             // Install UI entry points last so shutdown detaches them before removing any window.
@@ -209,9 +216,8 @@ public sealed class Plugin : IDalamudPlugin
 
             if (string.IsNullOrWhiteSpace(Configuration.SystemConfiguration.ApiKey))
             {
-                Log.Info("No API key found, opening API key window");
-                if (!ApiKeyWindow.IsOpen)
-                    ApiKeyWindow.Toggle();
+                Log.Info("No API key found, opening the home window");
+                MainWindow.IsOpen = true;
             }
         }
         catch (Exception)
@@ -292,11 +298,22 @@ public sealed class Plugin : IDalamudPlugin
         var services = ConfigureServices();
         provider = services.BuildServiceProvider();
         lifetime.OnStop(provider.Dispose);
-        var memoryReport = new Core.MemoryReport("XivForays", m => Log.Information(m)
+        Core.SlowPart.Warn = message => Log.Warning(message);
+        // The first use of the record's JSON form builds it, which took too long to happen on the first record.
+        _ = System.Threading.Tasks.Task.Run(() => Core.ObservationBatcher.SerializedSize(new Models.Observation()));
+        var quiet = Core.QuietSummary.Shared;
+        // Read every ten minutes; written once an hour unless full notes are on.
+        var memoryReport = new Core.MemoryReport("XivForays", m =>
+            {
+                if (quiet.Due(Environment.TickCount64) || Core.LogNotes.Full)
+                    Log.Information(quiet.Take() is { } held ? m + "; " + held : m);
+            }
 #if XIVFORAYS_DEV
             , Core.HookMeter.Take
 #endif
         );
+        // Registered first, so it runs after the report has stopped: what was still held is not lost.
+        lifetime.OnStop(() => { if (quiet.Take() is { } held) Log.Information("XivForays stopping; " + held); });
         lifetime.OnStop(memoryReport.Dispose);
         memoryReport.Start();
     }
@@ -332,17 +349,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         return CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open XivForays main window. /xivforays config opens the settings. " +
-                          "/xivforays checklist opens Data capturing 1 to 60. " +
-                          "/xivforays mark <experiment> <step> records a field test mark (two whole numbers, " +
-                          $"{Core.FieldworkRows.MarkMin} to {Core.FieldworkRows.MarkMax}) while recording."
-#if XIVFORAYS_LIVE
-                          + " /xivforays tracker opens the live tracker."
-#endif
-#if XIVFORAYS_DEV
-                          + " /xivforays quest <note> records a short quest note while recording. " + Core.QuestNote.Hint
-                          + " /xivforays observer [on|off] reports or sets the local observer state."
-#endif
+            HelpMessage = Core.PluginCommands.Help
         });
     }
 
@@ -410,6 +417,7 @@ public sealed class Plugin : IDalamudPlugin
             var observations = sp.GetRequiredService<ObservationService>();
             var damage = sp.GetRequiredService<ActionDamageHook>();
             damage.OwnLibra = enemies.LibraCast;
+            damage.OwnUses = (observations.GetContext, observations.Record);
             return new ActorDeathHook(GameInterop, Framework, sp.GetRequiredService<ForayService>(),
                 () => Configuration.CanCrowdsourceData, Log, sp.GetRequiredService<Core.PacketLedger>(), damage,
                 (seq, tick, target, killer, second, proof) =>
@@ -423,9 +431,7 @@ public sealed class Plugin : IDalamudPlugin
             { SnapshotProvider = enemies.SnapshotEnemyState, RecordFact = observations.Record };
         });
         services.AddSingleton<CollectorOverlayService>();
-#if XIVFORAYS_LIVE
         services.AddSingleton<LiveTrackerService>();
-#endif
         services.AddAllTypesImplementing<ITab>();
         services.AddSingleton<ObservationService>();
         services.AddSingleton<ChecklistService>();
@@ -449,59 +455,47 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
+#pragma warning disable CS8524 // A number without a name never comes out of Read. A command without an answer (CS8509) is an error.
+        Action answer = Core.PluginCommands.Read(args) switch
+        {
+            Core.PluginCommand.Main => ToggleMainUI,
+            Core.PluginCommand.Unknown => () => ChatGui.Print(Core.PluginCommands.UnknownReply),
+            Core.PluginCommand.Config => ToggleConfigUI,
+            Core.PluginCommand.Checklist => Configuration.ShowChecklist
+                ? ChecklistWindow.Toggle
+                : () => ChatGui.Print("XivForays: the Eureka checklist is off. Turn it on in /xivforays config."),
+            Core.PluginCommand.Mark => () => RecordMark(Core.FieldMark.Parse(args) ?? default),
+            Core.PluginCommand.Tracker => OpenLiveTracker,
+#if XIVFORAYS_OWN
+            Core.PluginCommand.Quest => () => RecordQuestNote(Core.QuestNote.Parse(args) ?? ""),
+#endif
 #if XIVFORAYS_DEV
-        var parts = args.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length > 0 && parts[0].Equals("observer", StringComparison.OrdinalIgnoreCase))
-        {
-            if (parts.Length == 2 && parts[1].Equals("on", StringComparison.OrdinalIgnoreCase))
-                observerLog.Enabled = true;
-            else if (parts.Length == 2 && parts[1].Equals("off", StringComparison.OrdinalIgnoreCase))
-            {
-                observerLog.Enabled = false;
-                observerHooks.InScope = false;
-            }
-            else if (parts.Length != 1)
-            {
-                ChatGui.Print("Usage: /xivforays observer [on|off]");
-                return;
-            }
-            ChatGui.Print((observerLog.Enabled ? "Observer: on" : "Observer: off") + "\n" + observerHooks.Messages?.Status);
-            return;
-        }
-        // Developer builds only: a typed note can hold any player's name, and a name the plugin does not know stays in it.
-        if (Core.QuestNote.Parse(args) is { } note)
-        {
-            RecordQuestNote(note);
-            return;
-        }
+            Core.PluginCommand.Observer => () => SetObserver(args),
 #endif
-
-        if (Core.FieldMark.Parse(args) is { } mark)
-        {
-            RecordMark(mark);
-            return;
-        }
-
-        if (string.Equals(args.Trim(), "checklist", StringComparison.OrdinalIgnoreCase))
-        {
-            ChecklistWindow.Toggle();
-            return;
-        }
-
-#if XIVFORAYS_LIVE
-        if (string.Equals(args.Trim(), "tracker", StringComparison.OrdinalIgnoreCase))
-        {
-            ToggleLiveTracker();
-            return;
-        }
-#endif
-
-        // in response to the slash command, just toggle the display status of our main ui
-        if (args == "config")
-            ToggleConfigUI();
-        else
-            ToggleMainUI();
+        };
+#pragma warning restore CS8524
+        answer();
     }
+
+#if XIVFORAYS_DEV
+    private void SetObserver(string args)
+    {
+        var parts = args.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2 && parts[1].Equals("on", StringComparison.OrdinalIgnoreCase))
+            observerLog.Enabled = true;
+        else if (parts.Length == 2 && parts[1].Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            observerLog.Enabled = false;
+            observerHooks.InScope = false;
+        }
+        else if (parts.Length != 1)
+        {
+            ChatGui.Print("Usage: /xivforays observer [on|off]");
+            return;
+        }
+        ChatGui.Print((observerLog.Enabled ? "Observer: on" : "Observer: off") + "\n" + observerHooks.Messages?.Status);
+    }
+#endif
 
     /// <summary>
     /// Kind 27 (field work P6): "/xivforays mark E S" records the two numbers with the shared context, only while
@@ -533,7 +527,7 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
     /// <summary>Kind 31: "/xivforays quest note". One local chat line says whether it was recorded; it is never sent.</summary>
     private void RecordQuestNote(string note)
     {
@@ -556,7 +550,7 @@ public sealed class Plugin : IDalamudPlugin
     // Job 1350F: warns (rate limited) when the UiBuilder draw handlers take over 2 ms.
     private System.Action? drawWindows, drawOverlay; // cached: no delegate allocation per frame
     private Core.HandlerTimer? drawTimerField;
-    private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message));
+    private Core.HandlerTimer drawTimer => drawTimerField ??= new Core.HandlerTimer(message => Log.Warning(message), quiet: Core.QuietSummary.Shared);
 
     private Core.UploadScope lastUploadScope;
 
@@ -580,7 +574,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (IsDisposed)
             return;
-        drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
+        using (Core.SlowPart.Draw("all windows"))
+            drawTimer.Measure("windows", drawWindows ??= WindowSystem.Draw);
         if (IsDisposed) // A settings change can fail while restarting modules inside the draw callback.
             return;
         RefreshUploadScope();
@@ -592,7 +587,8 @@ public sealed class Plugin : IDalamudPlugin
         CollectorOverlay.DrawnOnMap = 0;
         var meter = Core.HookMeter.Start();
 #endif
-        drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
+        using (Core.SlowPart.Draw("collector overlay"))
+            drawTimer.Measure("collector overlay", drawOverlay ??= CollectorOverlay.Draw);
 #if XIVFORAYS_DEV
         Core.HookMeter.Stop(CollectorOverlay.DrawnOnMap switch
         {

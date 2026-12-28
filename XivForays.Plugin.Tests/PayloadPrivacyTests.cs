@@ -55,6 +55,22 @@ public partial class PayloadPrivacyTests
         }
     }
 
+    [Fact]
+    public void ADefeatSaysJobLevelAndDistanceOfEachMemberAndNothingElse()
+    {
+        Vector3?[] others = [null, new Vector3(0, 30.2f, 0), new Vector3(4, 0, 0)];
+        (int, int)[] who = [(24, 40), (19, 41), (19, 41)];
+        var defeat = NoticeSnapshot.Apply(Context with { Kind = ObservationKind.SelfDefeat }, Vector3.Zero, others, true, who);
+        Assert.Equal(new int?[][] { [19, 41, 4], [19, 41, 31], [24, 40, null] }, defeat.PartyNear);
+        Assert.Equal((byte)1, defeat.PartyWithin30);
+        AssertReviewed(PacketStamp.AtEnqueue(defeat, PacketPath.Off, PacketPathWhy.Gap));
+        Assert.Null(NoticeSnapshot.Apply(Context with { Kind = ObservationKind.Loot }, Vector3.Zero, others, true, who).PartyNear);
+        Assert.Null(NoticeSnapshot.Apply(Context with { Kind = ObservationKind.SelfDefeat }, Vector3.Zero, others, false, who).PartyNear);
+        Assert.Null(NoticeSnapshot.Apply(Context with { Kind = ObservationKind.SelfDefeat }, Vector3.Zero, [], true).PartyNear);
+        Assert.Equal(40, ContextRules.PayLevel(ForayZones.EurekaPagos, [24, 70, 4, 45, 40, 1]));
+        Assert.Equal(25, ContextRules.PayLevel(ForayZones.Zadnor, [21, 80, 1, 25, 0, 0]));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -247,7 +263,8 @@ public partial class PayloadPrivacyTests
 
     // Game data ids whose names contain a personal fragment but are not personal: a BNpcName row and a nameplate icon.
     // currentworldid: the local player's OWN current world (kind 19, instance matching); no other player's world is sent.
-    private static readonly string[] AllowedNames = ["chainnumber", "nameid", "nameplateiconid", "currentworldid"];
+    private static readonly string[] AllowedNames = ["chainnumber", "nameid", "nameplateiconid", "currentworldid",
+        "characternumber", "characternumbering"]; // 1, 2, 3 on this PC and a random number (Core/CharacterNumbers.cs).
 
     [Theory]
     [InlineData(typeof(Observation))]
@@ -292,6 +309,16 @@ public partial class PayloadPrivacyTests
             var t = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             while (t.IsArray)
                 t = t.GetElementType()!;
+            if (type == typeof(Observation) && property.Name is nameof(Observation.PartyNear))
+            {
+                Assert.Equal(typeof(int?[][]), property.PropertyType); // Job, level and distance of each member, no identity.
+                continue;
+            }
+            if (type == typeof(Observation) && property.Name is nameof(Observation.PartyDamage))
+            {
+                Assert.Equal(typeof(int[][]), property.PropertyType); // Job, level and damage of each member, no identity.
+                continue;
+            }
             if (type == typeof(Observation) &&
                 property.Name is nameof(Observation.DialogueSpeaker) or nameof(Observation.DialogueText) or nameof(Observation.NoteText)
                     or nameof(Observation.LinkRule))
@@ -403,6 +430,9 @@ public partial class PayloadPrivacyTests
     [InlineData(41, "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs")]
     [InlineData(42, "chestPlace")]
     [InlineData(43, "gameId enemyKnowledgeLevel")]
+    [InlineData(44, "gameId actionId useSequence useResult useDamage useEffects[] enemyCombatLevel enemyElementalLevel enemyKnowledgeLevel " +
+        "enemyHp enemyMaxHp x y z enemyRotation playerX playerY playerZ playerRotation essenceStatusId essenceParam")]
+    [InlineData(45, "gameId actionId useSequence useEnd useEndMs useHpNext useHpNextMs")]
     public void ExtraRecordsNameAndNumberNoOtherPlayer(int kind, string own)
     {
         var shared = Names(Basis + Zone);
@@ -445,6 +475,8 @@ public partial class PayloadPrivacyTests
         Assert.Equal(41, (int)ObservationKind.EnemyLetGo);
         Assert.Equal(42, (int)ObservationKind.ChestPlaceEmpty);
         Assert.Equal(43, (int)ObservationKind.LibraNothing);
-        Assert.Equal(Enumerable.Range(1, 43), Enum.GetValues<ObservationKind>().Select(k => (int)k));
+        Assert.Equal(44, (int)ObservationKind.OwnUse);
+        Assert.Equal(45, (int)ObservationKind.OwnUseEnd);
+        Assert.Equal(Enumerable.Range(1, 45), Enum.GetValues<ObservationKind>().Select(k => (int)k));
     }
 }

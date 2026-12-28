@@ -17,6 +17,9 @@ internal static class PlaceWords
     /// <summary>How a place is known whose spawn nobody has seen: said in the list and under the pointer on the map.</summary>
     public const string WorkedOut = "Place worked out.";
 
+    /// <summary>Said wherever a place is described that the coverage file marks as doubtful (<see cref="CoveragePoint.MayBeWrong"/>).</summary>
+    public const string MayBeWrong = "This place may be wrong.";
+
     /// <param name="standing">The enemy stands here right now, so there is nothing left to look for.</param>
     public static string Do(CoverageStatus status, bool standing = false) => status switch
     {
@@ -86,6 +89,7 @@ internal static class PlaceWords
         var qualifier = CoverageStatusMap.QualifierText(point.Qualifier);
         var place = point.Area ? point.AreaSize is > 0 ? FormattableString.Invariant($"{point.AreaSize:0.#} y area") : "area" :
             point.HeightKnown ? "" : "height uncertain";
-        return qualifier.Length > 0 && place.Length > 0 ? qualifier + ", " + place : qualifier + place;
+        var extra = qualifier.Length > 0 && place.Length > 0 ? qualifier + ", " + place : qualifier + place;
+        return !point.MayBeWrong ? extra : extra.Length > 0 ? "may be wrong, " + extra : "may be wrong";
     }
 }

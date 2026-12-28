@@ -1,3 +1,4 @@
+using XivMate.DataGathering.Forays.Dalamud.Core;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
@@ -17,12 +18,10 @@ public class HudSettingsTests
         ["RecordLockboxesInKugane"] = true, ["RecordQuestNpcsOutsideEureka"] = true,
         ["OverlayGameEnabled"] = false, ["OverlayMapEnabled"] = false, ["OverlayWindowEnabled"] = true, ["OverlayPointer"] = false,
         ["OverlayRespawn"] = false, ["OverlayEnemyMarkers"] = false, ["OverlayShowConfirmed"] = true, ["OverlayPackWatch"] = false,
-        ["OverlayPackEveryoneNearby"] = true, ["OverlayPackRadius"] = 72f, ["OverlayPackRings"] = true,
+        ["OverlayPackRadius"] = 72f, ["OverlayPackRings"] = true,
         ["OverlayMapConfirmed"] = true, ["OverlayMapToConfirm"] = false, ["OverlayMapWalkPast"] = false, ["OverlayMapNeverSeen"] = false,
         ["OverlayMapSpawnsNow"] = false, ["OverlayListSpawnsNow"] = false, ["OverlayWorldSpawnsNow"] = false,
-#if XIVFORAYS_ROUTE
-        ["OverlayResetTether"] = false,
-#endif
+        ["OverlayResetTether"] = !OwnBuild.Yes,
         ["OverlayWeaknessMissing"] = false, ["OverlayDropRolls"] = false, ["OverlayWeaknessKnown"] = false,
         ["OverlayEventEnemies"] = true, ["OverlayMapPendingOnly"] = true, ["OverlayMapMaxMarkers"] = 1500, ["OverlayDisplayYalms"] = 150f,
         ["OverlayMarkerScale"] = 1.2f, ["OverlayOpacity"] = 0.58f, ["OverlayMaxMarkers"] = 40, ["OverlayListRows"] = 6,
@@ -100,7 +99,11 @@ public class HudSettingsTests
         Assert.True(config.Hud is { Times: true, KnownWeakness: true });
 #if XIVFORAYS_ROUTE
         Assert.False(config.HudTestList);
+#endif
+#if XIVFORAYS_OWN
         Assert.True(config.HudResetLine);
+#else
+        Assert.False(config.HudResetLine); // Its own box, not ticked.
 #endif
     }
 
@@ -112,7 +115,7 @@ public class HudSettingsTests
         var config = Load(Profile(("OverlayRespawn", respawn)));
         Assert.Equal(respawn, config.OverlayRespawn);
         Assert.Equal(respawn, config.HudAskRespawn);
-#if XIVFORAYS_ROUTE
+#if XIVFORAYS_OWN
         Assert.Equal(respawn, config.HudKnown);
 #else
         Assert.False(config.HudKnown);
@@ -120,7 +123,7 @@ public class HudSettingsTests
         Assert.False(config.OverlayPackWatch); // Never asked for: it doesn't turn up by itself.
     }
 
-#if XIVFORAYS_ROUTE
+#if XIVFORAYS_OWN
     [Theory]
     [InlineData("OverlayWeaknessKnown")]
     [InlineData("OverlayResetTether")]

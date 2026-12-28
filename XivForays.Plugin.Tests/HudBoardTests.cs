@@ -34,11 +34,11 @@ public class HudBoardTests
         return Prepare(now, player);
     }
 
-    private List<HudMark> Prepare(long now, Vector3 player = default)
+    private List<HudMark> Prepare(long now, Vector3 player = default, string? pinnedKey = null)
     {
         rows.PrepareCatalogue(session, session.Territory, now);
-        board.PrepareClocks(session, now, Noon + now);
-        board.PrepareWorld(rows, player, config.OverlayFeatures, new SpawnConditions(), null);
+        board.PrepareClocks(session, now, Noon + now, pinnedKey);
+        board.PrepareWorld(rows, player, config.OverlayFeatures, new SpawnConditions(), pinnedKey);
         return board.World;
     }
 
@@ -175,6 +175,110 @@ public class HudBoardTests
         session.ShowEventEnemies = true;
         Kill(1000, 1, Vector3.One, fate: 9);
         Assert.Empty(Tick(1500));
+    }
+
+    private Guid HornFoe(ushort fate = 9)
+    {
+        session.Territory = ForayZones.SouthHorn;
+        var track = Guid.NewGuid();
+        session.BeginScan(1000, Vector3.Zero);
+        session.Seen(track, 1, 2, Vector3.One, Vector3.One, Vector3.One, false, fate);
+        session.IdentifyFoe(track, 100, true, 1.25f);
+        session.EndScan();
+        return track;
+    }
+
+    [Fact]
+    public void AFateEnemyShowsOnlyKnownElementsEvenWhenTheListAsksForMore()
+    {
+        var track = HornFoe();
+        board.Rules.WeaknessOf = _ => 1;
+        board.Rules.Pack = Good("""{"id":1,"known":{"weak":["wind"]},"want":[{"kind":"weakness"},{"kind":"night"},{"kind":"drops"}]}""", session.Territory);
+        Assert.True(session.Hides(session.Live[track]));
+        var mark = Assert.Single(Prepare(1000));
+        Assert.Equal(1.25f, mark.Up); // The middle of its body.
+        Assert.Equal("Fire+Wind", One(mark));
+        Assert.Equal(["Weak to fire.", "Weak to wind."], mark.Row.Select(i => i.Words));
+    }
+
+    [Fact]
+    public void AHiddenFateShowsNeitherAnInferredWeaknessNorAFlash()
+    {
+        var track = HornFoe();
+        board.Rules.WeaknessOf = _ => 0;
+        board.Rules.WeaknessElsewhere = (_, _) => 4;
+        board.Rules.Pack = Good("""{"id":1,"want":[{"kind":"weakness"}]}""", session.Territory);
+        Assert.Empty(Prepare(1000));
+        Assert.NotNull(session.Evidence(new Observation
+        {
+            Kind = ObservationKind.EnemyAppeared, TerritoryId = session.Territory, MapId = 1, GameId = 1, LayoutId = 2,
+            EnemyTrackId = track, HomePosition = [1, 1, 1], SeenSpawning = true
+        }));
+        board.Rules.WeaknessOf = _ => 2;
+        Assert.Equal("Ice", One(Assert.Single(Prepare(1500))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NotShownHidesEvenAKnownWeakness(bool show)
+    {
+        session.ShowEventEnemies = show;
+        session.SetSnapshot(new CoverageSnapshot(ForayZones.SouthHorn, "", [], notShown: new HashSet<uint> { 1 }));
+        HornFoe();
+        board.Rules.WeaknessOf = _ => 1;
+        Assert.Empty(Prepare(1000));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFieldEnemyAndAnEnabledFateKeepTheirPlaceAndWeakness(bool fate)
+    {
+        session.ShowEventEnemies = fate;
+        HornFoe(fate ? (ushort)9 : (ushort)0);
+        board.Rules.WeaknessOf = _ => 4;
+        Assert.Equal("Place+Lightning", One(Assert.Single(Prepare(1000))));
+    }
+
+    [Fact]
+    public void EventWeaknessFollowsTheSameSwitchesDistanceAndScanAsAFieldSign()
+    {
+        HornFoe();
+        board.Rules.WeaknessOf = _ => 1;
+        config.HudKnown = false;
+        board.Rules.Settings = config.Hud;
+        Assert.Empty(Prepare(1000));
+        config.HudKnown = true;
+        config.OverlayWeaknessKnown = false;
+        board.Rules.Settings = config.Hud;
+        Assert.Empty(Prepare(1000));
+        config.OverlayWeaknessKnown = true;
+        config.HudCollect = false;
+        board.Rules.Settings = config.Hud;
+        config.OverlayEnemyMarkers = false;
+        Assert.Empty(Prepare(1000));
+        config.OverlayEnemyMarkers = true;
+        config.OverlayDisplayYalms = 50;
+        Assert.Empty(Prepare(1000, new Vector3(52, 1, 1)));
+        Assert.Equal("Fire", One(Assert.Single(Prepare(1000, new Vector3(51, 1, 1)))));
+        Assert.Empty(Prepare(3000));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEngagementOnlyInEventsShowsItsListedWeaknessWithoutAFateId(bool matched)
+    {
+        var point = new CoveragePoint { Key = "e", BnpcId = 1, LayoutId = matched ? 2u : 3u, X = 80, Event = true };
+        session.SetSnapshot(new CoverageSnapshot(ForayZones.SouthHorn, "", [point]));
+        var track = HornFoe(0);
+        Assert.Equal(matched, session.Live[track].Match.Point != null);
+        board.Rules.WeaknessOf = _ => 0;
+        board.Rules.Pack = Good("""{"id":1,"known":{"weak":["ice"],"respawn":41},"want":[{"kind":"night"}]}""", session.Territory);
+        Assert.Equal("Ice", One(Assert.Single(Prepare(1000))));
+        session.Died(track, 1, 2, Vector3.One, Vector3.One, 0);
+        Assert.Empty(Prepare(1500));
     }
 
     [Fact]

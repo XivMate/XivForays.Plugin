@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using XivMate.DataGathering.Forays.Dalamud.Core;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
@@ -145,7 +146,7 @@ internal sealed unsafe class ScannerHost : IDisposable
     {
         var word = args.Trim().ToLowerInvariant();
         var result = controller.Execute("slash", word == "stop" ? "scanStop" : "scanStatus", []);
-        log.Information($"[scanner] {JsonSerializer.Serialize(result)}");
+        LogNotes.Note(log, $"[scanner] {JsonSerializer.Serialize(result)}");
     }
 
     private void Tick(IFramework _)
@@ -182,7 +183,7 @@ internal sealed unsafe class ScannerHost : IDisposable
                 id = g;
             var cmd = root["cmd"]?.GetValue<string>() ?? throw new InvalidOperationException("missing cmd");
             var args = root["args"] as JsonObject ?? [];
-            log.Information($"[scanner] {id}: {cmd} {args.ToJsonString()}");
+            LogNotes.Note(log, $"[scanner] {id}: {cmd} {args.ToJsonString()}");
             details = cmd switch
             {
                 "scanAddons" => ListAddons(args["filter"]?.GetValue<string>()),

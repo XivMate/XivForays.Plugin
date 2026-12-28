@@ -40,8 +40,8 @@ public class NobodyElsesNameOrChatIsSentTests
         "CarrotHint.noticeParams", "Chain.chainNumber", "ElementalExp.expAfter", "ElementalExp.noticeParams",
         "ElementalExp.pktExpBonus", "ElementalExp.pktExpTotalAfter", "ElementalExp.pktFateStates", "LightGain.noticeParams",
         "Loot.gameId", "QuestState.noticeParams",
-#if XIVFORAYS_DEV
-        // The maintainer's own typed note, developer build only: a line typed or pasted into the command is sent.
+#if XIVFORAYS_OWN
+        // The maintainer's own typed note, never in the friends' build: a line typed or pasted into the command is sent.
         "QuestNote.noteText",
 #endif
     ];
@@ -119,6 +119,10 @@ public class NobodyElsesNameOrChatIsSentTests
             var libra = new LibraNotes(true);
             libra.Cast(Peer, 0);
             rows.Add(libra.See(island, Peer, 7, 20, false, LibraNotes.WaitMs)!);
+            var uses = new OwnUseNotes(true);
+            rows.Add(uses.Use(here, 23914, 1, [new UseEffect(3, 1, 0, 0)], new UseEnemy(7, 80, 0, 1, 2, 1, 2, 3, 0), new UsePlayer(1, 2, 3, 0, 2324, 1))!);
+            uses.Watch(Enemy, 1, 7, 23914, 1, 1, 0);
+            rows.Add(uses.See(0, 1, 7, 0, OwnUseNotes.WatchMs, () => here)!);
         }
 
         private void Rewards()
@@ -247,7 +251,7 @@ public class NobodyElsesNameOrChatIsSentTests
             rows.Add(QuestRecords.Interaction(here, target, QuestInteractionTrigger.Talk, null, null));
             rows.Add(QuestRecords.Interaction(here, QuestTarget.Create(1, true, (ulong)Content, 7, Point),
                 QuestInteractionTrigger.Journal, null, null));
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
             var note = QuestNote.Prepare($"{Own} helped {Other} Zzyzx Qwertyson <t>", Own, [Other]);
             rows.Add(target.Apply(QuestRecords.Note(here, note)));
             // The command accepts free text. Also try the exact line copied into the command.
@@ -473,8 +477,8 @@ public class NobodyElsesNameOrChatIsSentTests
     private static void AssertAllKinds(IEnumerable<ObservationKind> actual)
     {
         var kinds = actual.ToHashSet();
-#if !XIVFORAYS_DEV
-        // Core/QuestRecords.cs Note and the command that calls it exist only in development builds.
+#if !XIVFORAYS_OWN
+        // Core/QuestRecords.cs Note and the command that calls it exist only in the maintainer's builds.
         Assert.DoesNotContain(ObservationKind.QuestNote, kinds);
         kinds.Add(ObservationKind.QuestNote);
 #endif
@@ -526,6 +530,8 @@ public class NobodyElsesNameOrChatIsSentTests
             Core/LetGoNotes.cs See EnemyLetGo
             Core/LibraNotes.cs See LibraNothing
             Core/LightGain.cs Build LightGain
+            Core/OwnUseNotes.cs See OwnUseEnd
+            Core/OwnUseNotes.cs Use OwnUse
             Core/PayoutOrder.cs Finish GameFact
             Core/PortalTracker.cs Build Portal
             Core/QuestRecords.cs Cutscene Cutscene
@@ -628,7 +634,8 @@ public class NobodyElsesNameOrChatIsSentTests
         Assert.DoesNotContain(files, f => f.Name is "Core/UnsentQueue.cs" or "Core/ObservationBatcher.cs" or
             "Core/ObservationUploader.cs" or "Core/UploadRequest.cs" && Regex.IsMatch(f.Text, @"\b(File|Directory|FileStream)\b\s*[.(]"));
         // A new way out of the PC has to be added here and looked at.
-        Assert.Equal(["Services/ApiService.cs", "Services/CoverageHttp.cs", "Services/LiveTrackerHttp.cs"],
+        Assert.Equal(["Services/ApiService.cs", "Services/CoverageHttp.cs", "Services/LiveTrackerHttp.cs",
+            "Services/TrackerPageHttp.cs"],
             Having(@"new HttpClient\b|HttpClient \w+\s*=\s*new|\bClientWebSocket\b|\bTcpClient\b|\bUdpClient\b"));
     }
 }

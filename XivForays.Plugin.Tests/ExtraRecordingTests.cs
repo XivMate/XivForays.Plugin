@@ -9,10 +9,10 @@ namespace XivForays.Plugin.Tests;
 public class ExtraRecordingTests
 {
     [Fact]
-    public void SixSwitchesAllOnInEveryBuild()
+    public void SevenSwitchesAllOnInEveryBuild()
     {
         var switches = typeof(ExtraRecording).GetFields().Where(f => f.FieldType == typeof(bool)).ToArray();
-        Assert.Equal(6, switches.Length);
+        Assert.Equal(7, switches.Length);
         Assert.All(switches, s => Assert.Equal(true, s.GetValue(null)));
     }
 }

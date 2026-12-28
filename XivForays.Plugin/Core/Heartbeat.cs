@@ -18,7 +18,7 @@ internal static class Heartbeat
     public static Observation Create(Observation context, Vector3 position, long? gameVersion = null,
         bool? lootListening = null, ChatFilterCheck.Status filters = default, int? deathPackets = null, int[]? awards = null,
         int[]? gains = null, int[]? appraisals = null, long? partyKey = null, byte? partyTotal = null,
-        int? serverOffsetMs = null, int[]? recordsLost = null) => new()
+        int? serverOffsetMs = null, int[]? recordsLost = null, (long? AsOfMs, ListNone? None) list = default) => new()
     {
         Kind = ObservationKind.RecordingActive,
         ObservedAtMs = context.ObservedAtMs,
@@ -50,6 +50,8 @@ internal static class Heartbeat
         PartyTotal = partyTotal,
         ServerOffsetMs = serverOffsetMs,
         RecordsLost = recordsLost,
+        ListAsOfMs = list.AsOfMs,
+        ListNone = list.None,
         ZoneServerId = ServerNumber.For(context.VisitId)
     };
 

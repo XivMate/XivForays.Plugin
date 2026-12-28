@@ -4,6 +4,8 @@ The checklist window (`/xivforays checklist`) helps two players collect comparab
 
 ## Version 1 (built): local, auto-ticking
 
+**Show the Eureka checklist** (Settings, General; on by default) turns the window off. Off, the command only says so; ticks stay and automatic ticks go on.
+
 Everything below happens on your PC. The only thing that is sent is the numbers-only field mark of a manual button (kind 27, see below). Ticks are kept in the plugin settings under `ChecklistCounts`.
 
 ### Tasks at elemental level L

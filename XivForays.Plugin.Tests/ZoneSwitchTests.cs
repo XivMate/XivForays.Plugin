@@ -278,10 +278,10 @@ public class ZoneSwitchTests
         "Plugin..ctor IUiBuilder.add_OpenMainUi",
         "Plugin..ctor IUiBuilder.add_OpenConfigUi",
         "ChecklistWindow.OnOpen IFramework.add_Update", // While its window is open.
-        // From a press on the live tracker's buttons until the instance is left (docs/LIVE_TRACKER.md). Not in the published build.
+        // One look a second in Eureka and the Horns, so the live tracker knows the whole visit (docs/LIVE_TRACKER.md). Not in the published build.
         "LiveTrackerService.Listen IFramework.add_Update",
-        "LiveTrackerService.Listen IClientState.add_TerritoryChanged",
-        "LiveTrackerService.Listen IClientState.add_Logout"
+        "LiveTrackerService..ctor IClientState.add_TerritoryChanged",
+        "LiveTrackerService..ctor IClientState.add_Logout"
     ];
 
     [Fact]

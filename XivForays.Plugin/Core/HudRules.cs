@@ -148,10 +148,16 @@ internal sealed class HudRules
     private int OrderOf(string kind, int fallback) => Pack != null && Pack.Kinds.TryGetValue(kind, out var known) ? known.Order : fallback;
 
     /// <summary>Everything about it, the most important first. The list is used again by the next call.</summary>
-    public IReadOnlyList<HudItem> All(in HudSubject subject)
+    public IReadOnlyList<HudItem> All(in HudSubject subject, bool knownWeaknessOnly = false)
     {
         all.Clear();
         var entry = Entry(subject.Enemy);
+        if (knownWeaknessOnly)
+        {
+            AddWeakness(subject, entry, knownOnly: true);
+            return all;
+        }
+
         if (Settings.Places && subject.PlaceMissing)
             all.Add(new HudItem(HudSign.Place, "", "Spawn not known. " + subject.Task, OrderOf(HudPack.Place, PlaceOrder)));
 
@@ -171,7 +177,7 @@ internal sealed class HudRules
         return all;
     }
 
-    private void AddWeakness(in HudSubject subject, HudEnemy? entry)
+    private void AddWeakness(in HudSubject subject, HudEnemy? entry, bool knownOnly = false)
     {
         if (WeaknessOf == null || !ForayZones.IsOccultCrescent(Territory) || !subject.Foe)
             return;
@@ -180,6 +186,8 @@ internal sealed class HudRules
         var bits = (byte)(WeaknessOf(subject.Enemy) | (entry?.Weak ?? 0));
         if (bits == 0)
         {
+            if (knownOnly)
+                return;
             // Another level of the name is weak to something: said as "probably", and this level still asks for its cast.
             var probably = entry?.Weak == null ? Probably(subject.NameId != 0 ? subject.NameId : entry?.NameId ?? 0, subject.Enemy) : 0;
             // What was just seen here counts before the file does. "weak: []" in the file: cast, and it has none.

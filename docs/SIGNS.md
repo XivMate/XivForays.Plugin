@@ -19,7 +19,9 @@ One set of signs, the same over the enemy, on the map and in the settings. `Core
 ## Rules
 
 - At most two over one enemy, the order comes from the list. Two weaknesses of one enemy count as one.
+- With "FATE and engagement enemies" off, the only signs over living enemies of FATEs, skirmishes and critical engagements are their known weaknesses. These follow the same settings and distance as for field enemies. If the weakness is unknown for this level, nothing shows. Enemies hidden by the coverage file stay hidden.
 - Further away than 40 yalms a sign has no text, and a white square isn't there.
+- Over a living enemy the signs stand at the middle of its body: halfway between the lowest and the highest point of what the game draws. That height is measured ten times in two seconds per model and size and then kept, so nothing bobs. Not measurable: half the height the game has for it, else 2.5 yalms. Middle outside the screen: no sign (`Core/BodyMiddle.cs`). The game's name and target arrow have no part in it.
 - A dead enemy has one sign: its clock. It never covers the signs of a living one.
 - On the map each place has its most important sign. Where nothing is missing there is nothing. Point at it for the rest.
 - Every Knowledge level of a name is its own enemy. One Occult Libra is enough for all of one level, so the map has its question mark once, at the place nearest to you.
@@ -42,7 +44,15 @@ The time comes from the list, else from the times built in (`Core/RespawnTable.c
 
 ## The list
 
-`https://beta.xivforays.com/live/pack-<zone>.json`, beside the coverage files, for every build (`Core/PackFeed.cs`). Asked for on entering the zone and then every three minutes, with the last file's tag. After a failure again after 15, 30, 60, 120 and 180 seconds; the last good list stays. Without a list no weakness and no kill is asked for. No key, name or position is in the request.
+`https://beta.xivforays.com/live/pack-<zone>.json`, beside the coverage files, for every build (`Core/PackFeed.cs`). Asked for on entering the zone and then about every minute, with the last file's tag. After a failure again after 15, 30, 60, 120 and 180 seconds; the last good list stays. Without a list no weakness and no kill is asked for. No key, name or position is in the request.
+
+Two optional fields, which versions before 0.0.0.32 ignore:
+
+- `"pollSeconds"`: the wait between two checks of this list and of the coverage file, 30 to 600. Missing or no number: 60.
+- `"leash"`: where enemies of the zone give up, for "Reset line in fights" (`Core/LeashRules.cs`, fallback `Core/Tether.cs`):
+  `{"v":1,"rules":[{"ids":[BNpc ids],"from":level,"to":level,"yalms":150,"close":105,"about":120},{"yalms":"none"}],"areas":[{"x1":0,"z1":0,"x2":1,"z2":1},{"x":0,"z":0,"r":40,"id":BNpc id}]}`.
+  The first rule that fits an enemy counts (`ids`, `from` and `to` are optional; a level rule needs a known level). `yalms` is held to 20 to 300, `"none"` draws no line.
+  An enemy no rule names, a missing block, another `v` or anything unreadable: the plugin's own table. `areas` (places with no line), when given, replaces the plugin's.
 
 ```json
 {"format":1,"zone":"bozja","territoryId":920,"asOf":"2026-12-26T05:41:00Z",
@@ -83,7 +93,8 @@ Saved names never change, so an older version finds its settings as they were.
 | `HudKnown` | new | General: Show me what's known |
 | `OverlayRespawn` | General: Show respawn countdown | General: Respawn timer |
 | `OverlayWeaknessKnown` | General: Show known weakness | General: Weakness |
-| `OverlayResetTether` | General: Reset line in fights | General, the same, under Show me what's known |
+| `OverlayResetTether` | General: Reset line in fights | General, the same, under Show me what's known; in the published build its own box, off until ticked |
+| `FullLogNotes` | new | Debug, under Details: Full notes in the log |
 | `OverlayGameEnabled` | General: Enable Collector Game Overlay | General: In the game |
 | `OverlayMapEnabled` | General: Enable Collector Map Overlay | General: On the map |
 | `OverlayWindowEnabled` | General: Enable Collector Window | General: In a list |
@@ -107,13 +118,13 @@ Saved names never change, so an older version finds its settings as they were.
 | `OverlayMaxMarkers` | Advanced: Max markers | Advanced, the same |
 | `OverlayListRows` | Advanced: List rows | Advanced, the same |
 | `OverlayMapMaxMarkers` | Advanced: Max map markers | Advanced, the same |
-| `OverlayPackEveryoneNearby` | Advanced: Count kills from | Advanced, the same |
 | `OverlayPackRadius` | Advanced: Pack watch: keep within | Advanced: Keep within |
 | `OverlayPackRings` | Advanced: Pack watch: ring at each spawn point | Advanced: Ring at each spawn point |
 | `HudTestList` | new | Advanced: Use the lists on this PC. Not in a published build |
 | `OverlayShowConfirmed` | Advanced: Show confirmed enemies too | Gone: what is finished has no sign. The saved value stays |
+| `ShowChecklist` | new | General: Show the Eureka checklist. On by default |
 
-Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `WeaknessSeenByEnemy`, `WeaknessNameOfEnemy`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
+Without a box, before and now: `ChecklistCounts`, `WeaknessSeen`, `WeaknessSeenByEnemy`, `WeaknessNameOfEnemy`, `BozjaOptOuts`, `RecordingVersion`, `LegacyEnemySnapshots`, `Characters` (which number each of your characters has, docs/CAPTURE_SPEC.md revision 95), `Version`, `OverlaySettingsVersion`, `HudSettingsVersion`, `OverlayRings`. Read only from very old profiles: `OverlayEnabled`, `OverlayNearbyList`, `OverlayRange`, `OverlayLocalConfirm`, `OverlayMap`, `OverlayConditions`, `OverlayHidden`, `OverlayEmptyPoints`. `SystemConfiguration` is on the System page as before.
 
 Not about signs, in the live tracker's own window ([LIVE_TRACKER.md](LIVE_TRACKER.md)): `LiveTrackerService`, `LiveTrackerSite`.
 

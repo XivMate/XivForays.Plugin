@@ -1,0 +1,205 @@
+# The places of each entry in OWN_BUILD.md, checked by OwnBuildListTests: file | condition | first line wrapped.
+
+[route]
+Core/RoutePlan.cs | XIVFORAYS_ROUTE | whole file
+Plugin.cs | XIVFORAYS_ROUTE | internal CollectorOverlayService RouteOverlay => CollectorOverlay;
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | Route = new RouteOnMap(pluginInterface);
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | internal RouteOnMap Route { get; }
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | var walker = clientState.IsLoggedIn ? objectTable.LocalPlayer?.Position : null;
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | if ((ready || Route.Here && !updateFailed) && features.Map)
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | var routeShown = agent != null && Route.Shows(territory, mapId, agent->CurrentMapId, clientState.Map
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | var routeView = model == MapModels.MapCentre ? raw : view;
+Services/CollectorOverlayService.cs | XIVFORAYS_ROUTE | if (routeShown)
+Services/RouteOnMap.cs | XIVFORAYS_ROUTE | whole file
+Windows/Tabs/DebugTab.cs | XIVFORAYS_ROUTE | RenderRoute(plugin.RouteOverlay);
+Windows/Tabs/DebugTab.cs | XIVFORAYS_ROUTE | private static void RenderRoute(CollectorOverlayService overlay)
+XivForays.Plugin.csproj | '$(RouteOnMap)' == 'true' And ('$(CI)' == 'true' Or '$(GITHUB_ACTIONS)' == 'true' Or '$(ContinuousIn | Target CheckRouteOnMap, Error
+XivForays.Plugin.csproj | '$(RouteOnMap)' == 'true' | PropertyGroup, DefineConstants $(DefineConstants);XIVFORAYS_ROUTE
+
+[local-lists]
+Configuration/Configuration.Hud.cs | XIVFORAYS_ROUTE | public bool HudTestList { get; set; }
+Services/CollectorOverlayService.Hud.cs | XIVFORAYS_ROUTE | private readonly PackFolder packFolder = new();
+Services/CollectorOverlayService.Hud.cs | XIVFORAYS_ROUTE | testList ? packFolder.Error :
+Services/CollectorOverlayService.Hud.cs | XIVFORAYS_ROUTE | testList = configuration.HudTestList;
+Services/CollectorOverlayService.Hud.cs | XIVFORAYS_ROUTE | if (testList)
+Services/PackFolder.cs | XIVFORAYS_ROUTE | whole file
+Windows/Tabs/AdvancedTab.cs | XIVFORAYS_ROUTE | changed |= Box("Use the lists on this PC##HudTestList", configuration.HudTestList, v => configuratio
+
+[quest-note]
+XivForays.Plugin.csproj | $(DefineConstants.Contains('XIVFORAYS_DEV')) Or $(DefineConstants.Contains('XIVFORAYS_ROUTE')) | PropertyGroup, DefineConstants $(DefineConstants);XIVFORAYS_OWN
+Core/PluginCommands.cs | XIVFORAYS_OWN | Quest,
+Core/PluginCommands.cs | XIVFORAYS_OWN | (PluginCommand.Quest, QuestNote.Verb, "<note>", "records a short quest note while recording. " + Que
+Core/QuestNote.cs | XIVFORAYS_OWN | whole file
+Core/QuestRecords.cs | XIVFORAYS_OWN | public static Observation Note(Observation context, QuestNoteText prepared) => context with
+Gathering/ForaySignalModule.Quest.cs | XIVFORAYS_OWN | internal QuestNoteOutcome RecordQuestNote(string note)
+Plugin.cs | XIVFORAYS_OWN | Core.PluginCommand.Quest => () => RecordQuestNote(Core.QuestNote.Parse(args) ?? ""),
+Plugin.cs | XIVFORAYS_OWN | private void RecordQuestNote(string note)
+
+[developer-notes]
+Core/PluginCommands.cs | XIVFORAYS_DEV | Observer,
+Core/PluginCommands.cs | XIVFORAYS_DEV | (PluginCommand.Observer, "observer", "[on|off]", "reports or sets the local observer state."),
+Plugin.cs | XIVFORAYS_DEV | Core.PluginCommand.Observer => () => SetObserver(args),
+Plugin.cs | XIVFORAYS_DEV | private void SetObserver(string args)
+Core/BozjaDefeats.cs | XIVFORAYS_DEV | ObserverNameId = rows.NameId, ObserverBaseId = rows.GameId,
+Core/BuildInfo.cs | XIVFORAYS_DEV | true;
+Core/CaptureKey.cs | XIVFORAYS_DEV | public static long Last => Interlocked.Read(ref sequence);
+Core/ContainerOpen.cs | XIVFORAYS_DEV | public static string DevCountLine(uint itemId, IEnumerable<SlotChange> changes, byte place)
+Core/CoverageFeed.cs | XIVFORAYS_DEV | LocalDev,
+Core/CoverageFeed.cs | XIVFORAYS_DEV | internal Func<string, Stream?>? OpenLocal { get; init; }
+Core/CoverageFeed.cs | XIVFORAYS_DEV | if (ReadLocal(requestZone, requestTerritory) is { } local)
+Core/CoverageFeed.cs | XIVFORAYS_DEV | if (State == CoverageFeedState.LocalDev && !done.Local)
+Core/CoverageFeed.cs | XIVFORAYS_DEV | if (done.Local)
+Core/CoverageFeed.cs | XIVFORAYS_DEV | public bool Local { get; init; }
+Core/DeathTracker.cs | XIVFORAYS_DEV | internal string DevLine(DeathSample sample, Observation? finished)
+Core/DebugStatus.cs | XIVFORAYS_DEV | internal readonly record struct Recorder(bool Enabled, bool InScope, bool HasFile, long Records, lon
+Core/DebugStatus.cs | XIVFORAYS_DEV | Recorder recorder, IEnumerable<string> unattachedHooks,
+Core/DebugStatus.cs | XIVFORAYS_DEV | yield return FormatRecorder(recorder, recordingLine.Ok);
+Core/DebugStatus.cs | XIVFORAYS_DEV | var hooks = string.Join(", ", unattachedHooks);
+Core/DebugStatus.cs | XIVFORAYS_DEV | private static Line FormatRecorder(Recorder recorder, bool inScope)
+Core/DropLinker.cs | XIVFORAYS_DEV | public int Attempts { get; set; }
+Core/DropLinker.cs | XIVFORAYS_DEV | entry.Record = entry.Record with { ObserverResolveAttempts = ++entry.Attempts, ObserverResolveMs = n
+Core/ElementalExp.cs | XIVFORAYS_DEV | public static string DevLine(Observation o)
+Core/FateRewards.cs | XIVFORAYS_DEV | using System.Runtime.InteropServices;
+Core/FateRewards.cs | XIVFORAYS_DEV | public uint[]? RawWords { get; init; }
+Core/FateRewards.cs | XIVFORAYS_DEV | internal static class FateRewardRawDump
+Core/FateRewards.cs | XIVFORAYS_DEV | if (filePath == null)
+Core/FateRewards.cs | XIVFORAYS_DEV | public static string RawLine(uint fateId, uint[] words) =>
+Core/HookMeter.cs | XIVFORAYS_DEV | whole file
+Core/KettleLightChain.cs | XIVFORAYS_DEV | return gameVersion == "2026.11.25.0000.0000" && Array.IndexOf(AllowedVersions, gameVersion) < 0;
+Core/LightGain.cs | XIVFORAYS_DEV | private readonly string? csvPath = filePath == null ? null : Path.ChangeExtension(filePath, ".csv");
+Core/LightGain.cs | XIVFORAYS_DEV | if (csvPath != null)
+Core/LightGain.cs | !XIVFORAYS_DEV | _ = filePath; // release builds keep the table in memory only
+Core/LineAppender.cs | XIVFORAYS_DEV | whole file
+Core/LogNotices.cs | XIVFORAYS_DEV | public static bool IsSelfDefeat(string text) => text.StartsWith("You defeat ", StringComparison.Ordi
+Core/ObservationUploader.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Core/ObservationUploader.cs | XIVFORAYS_DEV | HookMeter.Stop("packing under the record lock", meter);
+Core/ObservationUploader.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Core/ObserverField.cs | XIVFORAYS_DEV | whole file
+Core/ObserverFiles.cs | XIVFORAYS_DEV | whole file
+Core/ObserverLine.cs | XIVFORAYS_DEV | whole file
+Core/ObserverLog.cs | XIVFORAYS_DEV | whole file
+Core/ObserverMessages.cs | XIVFORAYS_DEV | whole file
+Core/ObserverSeq.cs | XIVFORAYS_DEV | whole file
+Core/SignalRecords.cs | XIVFORAYS_DEV | ObserverNameId = enemyNameId,
+Gathering/Fate/FateModule.cs | XIVFORAYS_DEV | observation = ObserverLog.NoteObservation(observation);
+Gathering/ForaySignalModule.Bozja.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Gathering/ForaySignalModule.Bozja.cs | XIVFORAYS_DEV | HookMeter.Stop("object scan for a defeat line", meter);
+Gathering/ForaySignalModule.Bozja.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.SelfDefeat, "logmessage", LogNotices.DefeatRow,
+Gathering/ForaySignalModule.Bozja.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Loot, row != null ? "logmessage" : "chat", row, itemId, quanti
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | using Dalamud.Game.Text;
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | if (ObserverLog.Recording)
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | LogNotes.Note(log, ContainerMatcher.DevCountLine(itemId, slotChanges, place));
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.ContainerOpened, "logmessage", message.LogMessageId, item, qua
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: item);
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.ContainerOpened, "chat", gameId: exchange.Item, quantity: exch
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | LogNotes.Note(log, ContainerMatcher.DevResultLine(result));
+Gathering/ForaySignalModule.Container.cs | XIVFORAYS_DEV | record = ObserverLog.NoteObservation(record);
+Gathering/ForaySignalModule.Exp.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.ElementalExp, "logmessage", row, parameters: parameters, ordin
+Gathering/ForaySignalModule.Exp.cs | XIVFORAYS_DEV | LogNotes.Note(log, ElementalExp.DevLine(record));
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | if (lightSource.IsUnverified)
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row, parameters: parameters);
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | if (lightSource.IsUnverified)
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | if (!lightSource.IsUnverified)
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.ElementalExp, "memory", quantity: sample.Experience,
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | lightSource.IsUnverified && lightSource.IsOn ? "kettle value read: unverified" :
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | line += lastPacketComparison;
+Gathering/ForaySignalModule.Light.cs | XIVFORAYS_DEV | lastPacketComparison = $" old={kill?.Kill.TrackId?.ToString() ?? "none"} pkt={record.PktVerdict.GetV
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | private string lastPacketComparison = "";
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | ComparePacketOwner(record, owner);
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | lightLog.Add(FormattableString.Invariant($"chain old={old} pkt={packet}"));
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | if (result.PacketPath == 1 && result.Kind is ObservationKind.Chain or ObservationKind.ElementalExp)
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | private void ComparePacketOwner(Observation record, Observation? owner)
+Gathering/ForaySignalModule.Packet.cs | XIVFORAYS_DEV | ObserverLog.Write(line + " seqs=" + string.Join(",", report.Groups.SelectMany(g => g.PacketSeqs)
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | , ObserverSampler observerSampler
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | HookMeter.Stop("line", meter);
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (ObserverLog.Recording && (recordable || LogNotices.IsExchange(message.LogMessageId)))
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Notice, "logmessage", row);
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Chain, "logmessage", LogNotices.ChainRow,
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (ui != null && ObserverLog.Recording)
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (chainEnd.LastTrace is { } t)
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (LogNotices.IsOwnOrParty(by))
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.SelfDefeat, "logmessage", row,
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note((int)ObservationKind.Loot, noticeRow != null ? "logmessage" : "chat", noticeRow,
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | HookMeter.Stop("object scan for a raid pickup", meter);
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.O
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | observation = ObserverLog.NoteObservation(observation);
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (ObserverLog.Recording && NoticeGate.Observed(kind) &&
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note(0, "chat", gameId: capItemId);
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | ObserverLog.Note(0, "chat");
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (firstWindow && read.RawWords is { } words)
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | if (!coffers.Seen(sighting))
+Gathering/ForaySignalModule.cs | XIVFORAYS_DEV | record = ObserverLog.NoteObservation(record);
+Gathering/NoticeGate.cs | XIVFORAYS_DEV | if (Observed(kind))
+Gathering/NoticeGate.cs | XIVFORAYS_DEV | public static bool Observed(XivChatType kind) =>
+Models/Observation.cs | XIVFORAYS_DEV | [System.Text.Json.Serialization.JsonIgnore]
+Plugin.cs | XIVFORAYS_DEV | using System.Collections.Generic;
+Plugin.cs | XIVFORAYS_DEV | [PluginService]
+Plugin.cs | XIVFORAYS_DEV | private readonly Core.ObserverLog observerLog;
+Plugin.cs | XIVFORAYS_DEV | observerForays = provider.GetRequiredService<ForayService>();
+Plugin.cs | XIVFORAYS_DEV | private void TurnOnObserverScope()
+Plugin.cs | XIVFORAYS_DEV | , Core.HookMeter.Take
+Plugin.cs | XIVFORAYS_DEV | private static string? DevLogPath(string name)
+Plugin.cs | XIVFORAYS_DEV | Core.LineAppender.Warnings = warnings;
+Plugin.cs | XIVFORAYS_DEV | services.AddSingleton(_ => new Core.FateRewardLog(DevLogPath("fate-rewards.log")));
+Plugin.cs | XIVFORAYS_DEV | services.AddSingleton(_ => new Core.LightGainLog(DevLogPath("light-gains.log")));
+Plugin.cs | XIVFORAYS_DEV | CollectorOverlay.DrawnOnMap = 0;
+Plugin.cs | XIVFORAYS_DEV | Core.HookMeter.Stop(CollectorOverlay.DrawnOnMap switch
+Plugin.cs | XIVFORAYS_DEV | observerHooks.InScope = false;
+Services/ActionDamageHook.cs | XIVFORAYS_DEV | private int observerWarned;
+Services/ActionDamageHook.cs | XIVFORAYS_DEV | public delegate void ActionEffectObserver(long seq, long tick, uint source, Character* caster, Vecto
+Services/ActionDamageHook.cs | !XIVFORAYS_DEV | if (autoOff) return; // Its own faults keep it off until the plugin loads again.
+Services/ActionDamageHook.cs | !XIVFORAYS_DEV | intercept = false;
+Services/ActionDamageHook.cs | XIVFORAYS_DEV | long seq = 0, tick = 0;
+Services/ActionDamageHook.cs | XIVFORAYS_DEV | HookMeter.Stop("action", meter);
+Services/ActorDeathHook.cs | XIVFORAYS_DEV | private long offThreadDrops;
+Services/ActorDeathHook.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Services/ActorDeathHook.cs | XIVFORAYS_DEV | System.Threading.Interlocked.Increment(ref offThreadDrops);
+Services/ActorDeathHook.cs | XIVFORAYS_DEV | HookMeter.Stop("control", meter);
+Services/ActorDeathHook.cs | XIVFORAYS_DEV | if (Observed is { } observers)
+Services/CollectorOverlayService.cs | XIVFORAYS_DEV | OpenLocal = CoverageFeed.OpenDevFile
+Services/CollectorOverlayService.cs | XIVFORAYS_DEV | feed.State == CoverageFeedState.LocalDev ? "Coverage: local dev file" :
+Services/CollectorOverlayService.cs | XIVFORAYS_DEV | DrawnOnMap = drawn;
+Services/CollectorOverlayService.cs | XIVFORAYS_DEV | internal int DrawnOnMap { get; set; }
+Services/EnemyTrackingService.cs | XIVFORAYS_DEV | return result.Record with { ObserverResolveAttempts = defeat.ObserverResolveAttempts, ObserverResolv
+Services/EnemyTrackingService.cs | XIVFORAYS_DEV | ObserverNameId = chosen.NameId,
+Services/FateRewardReader.cs | XIVFORAYS_DEV | var tail = new ReadOnlySpan<byte>((byte*)Unsafe.AsPointer(ref reward) + FateRewardRawDump.BaseOffset
+Services/ObservationService.cs | XIVFORAYS_DEV | var meter = HookMeter.Start();
+Services/ObservationService.cs | XIVFORAYS_DEV | HookMeter.Stop("record lock wait", meter);
+Services/ObserverHooks.cs | XIVFORAYS_DEV | whole file
+Services/ObserverMessageHook.cs | XIVFORAYS_DEV | whole file
+Services/ObserverSampler.cs | XIVFORAYS_DEV | whole file
+Services/PlayerContextSampler.cs | XIVFORAYS_DEV | if (open != null)
+Services/PlayerContextSampler.cs | XIVFORAYS_DEV | if (ObserverLog.Recording)
+Windows/Tabs/DebugTab.cs | XIVFORAYS_DEV | ImGui.TextUnformatted(plugin.ObserverStatus);
+Windows/Tabs/DebugTab.cs | XIVFORAYS_DEV | plugin.RecorderStatus, plugin.UnattachedObserverHooks,
+XivForays.Plugin.csproj | '$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true' | PropertyGroup, XivForaysDev true
+XivForays.Plugin.csproj | '$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true' | PropertyGroup, DefineConstants $(DefineConstants);XIVFORAYS_DEV
+
+[built-in-weaknesses]
+XivForays.Plugin.csproj | '$(XivForaysDev)' == 'true' Or '$(RouteOnMap)' == 'true' | EmbeddedResource Core\Resources\weakness-known.csv
+
+[value-scanner]
+Dev/KettleDevLog.cs | DEV_SCANNER | whole file
+Dev/PointerScan.cs | DEV_SCANNER | whole file
+Dev/ScanCore.cs | DEV_SCANNER | whole file
+Dev/ScannerController.cs | DEV_SCANNER | whole file
+Dev/ScannerHost.cs | DEV_SCANNER | whole file
+Dev/StructProbe.cs | DEV_SCANNER | whole file
+Dev/Usings.cs | DEV_SCANNER | whole file
+Gathering/ForaySignalModule.cs | DEV_SCANNER | private Dev.KettleDevLog? kettleDev = new(commands, chatGui, log);
+Gathering/ForaySignalModule.cs | DEV_SCANNER | kettleDev?.Record(evt);
+Gathering/ForaySignalModule.cs | DEV_SCANNER | kettleDev?.Dispose();
+Plugin.cs | DEV_SCANNER | private Dev.ScannerHost? devScanner;
+Plugin.cs | DEV_SCANNER | devScanner = new Dev.ScannerHost(Framework, CommandManager, Log, GameGui, System.IO.Path.Combine(Plu
+XivForays.Plugin.csproj | '$(DevScanner)' == 'true' And ('$(XivForaysDev)' != 'true' Or '$(CI)' == 'true' Or '$(GITHUB_ACTIONS | Target CheckDevScanner, Error
+XivForays.Plugin.csproj | '$(DevScanner)' == 'true' | PropertyGroup, DefineConstants $(DefineConstants);DEV_SCANNER, AllowUnsafeBlocks true
+XivForays.Plugin.csproj | '$(DevScanner)' != 'true' | ItemGroup, Compile Dev\**
+[party-kill-details]
+Core/PartyFields.cs | XIVFORAYS_ROUTE || XIVFORAYS_DEV | public static readonly bool Send = true;
+[starts-on]
+Core/OwnBuild.cs | XIVFORAYS_OWN | public static readonly bool Yes = true;
+[own-page-address]
+XivForays.Plugin.csproj | '$(TrackerPage)' != '' | ItemGroup, AssemblyAttribute System.Reflection.AssemblyMetadataAttribute, _Parameter1 TrackerPage, _Parameter2 $(TrackerPage)

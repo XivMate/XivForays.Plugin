@@ -19,7 +19,11 @@ internal static class ContextRules
     /// Revision 10 records FATE elemental EXP in kind 24 and matches it to kind 25 gains. Bump on any capture change.
     /// Revision 30 adds independent numeric loot and defeat silence flags to kind 14 when known.
     /// </summary>
-    public const int CaptureRevision = 92;
+    public const int CaptureRevision = 95;
+    // 95: the own tank stance is on the status list; a group row says it for each member (7th number).
+    //     Kind 13 says who was near: partyNear. And who hit: partyDamage.
+    //     Kind 14 says once a visit which of this PC's characters it is: characterNumber, characterNumbering.
+    // 93: kind 14 says whether the zone's list from the server is there: listAsOfMs (the list's own date) or listNone (one word).
     // 92: Bozja and Zadnor: the own resistance rank (playerResistanceRank). A reward whose kill had another killer's kill within
     //     20 ms is linked to nothing and says so (dropMixed, dropAnswer 3).
     // 91: the extra records of Core.ExtraRecording (enemy casts and own effects, letting go, empty chest places, Libra without a
@@ -231,7 +235,9 @@ internal static class ContextRules
         // Eureka EXP buffs (status ids 1732, 1461, 1587): they change the printed EXP bonus.
         "Elemental EXP Up", "Elemental Blessing: EXP", "Elemental Harmony",
         // Bozja mettle buff (status 2365): raises mettle from skirmishes and critical engagements.
-        "High Morale"
+        "High Morale",
+        // Tank stances (status ids 79, 91, 743, 1833): to see how a party's EXP is shared.
+        "Iron Will", "Defiance", "Grit", "Royal Guard"
     ];
 
     /// <summary>
@@ -272,6 +278,25 @@ internal static class ContextRules
             if (k == key)
                 return v > int.MaxValue ? 0 : (int)v;
         return 0;
+    }
+
+    /// <summary>The level of a group row that EXP goes by: resistance rank in Bozja, elsewhere the effective foray level. 0 unknown.</summary>
+    public static int PayLevel(uint territory, int[] row) => ForayZones.IsBozja(territory) ? row[3] : row[4];
+
+    /// <summary>
+    /// A member's row with a 7th number: 1 a tank stance is on, 0 none is. The row stays at six numbers when that is not
+    /// known: no stance listed, and the member is in another zone, or is out of sight with no status listed at all.
+    /// </summary>
+    public static int[] WithStance(int[] row, bool sameZone, bool inSight, System.Collections.Generic.IEnumerable<uint> statusIds)
+    {
+        var listed = false;
+        foreach (var id in statusIds)
+        {
+            if (id is 79 or 91 or 743 or 1833) // Iron Will, Defiance, Grit, Royal Guard
+                return [.. row, 1];
+            listed |= id != 0;
+        }
+        return sameZone && (inSight || listed) ? [.. row, 0] : row;
     }
 
     /// <summary>Group rows sorted by every column, so the same group always gives the same order.</summary>

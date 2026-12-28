@@ -99,6 +99,29 @@ internal static class DamageRecords
         loot is { PktCandidates: { } kills, PktCandidateTicksUs: { } ticks } && Array.IndexOf(kills, seq) is >= 0 and var place && place < ticks.Length
             ? ticks[place] : null;
 
+    /// <summary>
+    /// [job, level, damage] for each other member, sorted. Party damage that none of them dealt (a member who has left
+    /// since) is one row [0, 0, damage], so the rows add up to the party's damage. Null when there is neither.
+    /// </summary>
+    public static int[][]? MemberDamage(ReadOnlySpan<(uint Id, int Job, int Level)> members,
+        ReadOnlySpan<(uint Id, long Amount)> shares, long party)
+    {
+        var rows = new List<int[]>(members.Length + 1);
+        var rest = party;
+        foreach (var (id, job, level) in members)
+        {
+            long dealt = 0;
+            foreach (var share in shares)
+                if (share.Id == id && id is not (0 or 0xE0000000))
+                    dealt = share.Amount;
+            rest -= dealt;
+            rows.Add([job, level, DamageTotals.Clamp(dealt)]);
+        }
+        if (rest > 0)
+            rows.Add([0, 0, DamageTotals.Clamp(rest)]);
+        return rows.Count == 0 ? null : ContextRules.SortRows(rows);
+    }
+
     private static bool? OutsiderTouched(Observation record, DamageTotals? totals, byte why)
     {
         var bozjaKill = record.Kind is ObservationKind.SelfDefeat or ObservationKind.DeathPacket && ForayZones.IsBozjaField(record.TerritoryId);
@@ -115,7 +138,7 @@ internal static class DamageRecords
     {
         DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,
         DmgCoverage = null, DmgPath = null, DmgPathWhy = null, FirstTouch = null,
-        OutsiderTouched = null, OutsiderActions = null
+        OutsiderTouched = null, OutsiderActions = null, PartyDamage = null
     };
 
     public static Observation Apply(Observation record, DamageTotals? totals, byte why)
@@ -133,9 +156,10 @@ internal static class DamageRecords
         var outsiderTouched = OutsiderTouched(record, totals, why);
         if (totals is not { } t || why != 0)
             return record with { DmgOwn = null, DmgParty = null, DmgOther = null, DmgUnknown = null, DmgMaxHp = null,
-                FirstTouch = null, OutsiderActions = null, OutsiderTouched = outsiderTouched,
+                FirstTouch = null, OutsiderActions = null, OutsiderTouched = outsiderTouched, PartyDamage = null,
                 DmgCoverage = null, DmgPath = 0, DmgPathWhy = why == 0 ? (byte)3 : why };
-        return record with { DmgOwn = DamageTotals.Clamp(t.Own), DmgParty = DamageTotals.Clamp(t.Party),
+        return record with { PartyDamage = record.Kind == ObservationKind.SelfDefeat ? t.Members : null,
+            DmgOwn = DamageTotals.Clamp(t.Own), DmgParty = DamageTotals.Clamp(t.Party),
             DmgOther = DamageTotals.Clamp(t.Other), DmgUnknown = DamageTotals.Clamp(t.Unknown),
             DmgMaxHp = t.MaxHp == 0 ? null : DamageTotals.Clamp(t.MaxHp), DmgCoverage = t.Coverage,
             OutsiderTouched = outsiderTouched,

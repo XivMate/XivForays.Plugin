@@ -184,10 +184,8 @@ public sealed partial class EnemyTrackingService(
                     current.FirstPosition, new Vector3(current.Position.X, current.Position.Y, current.Position.Z),
                     current.Position.IsInCombat, current.FateId, current.Position.MobName,
                     current.ForayLevel));
-#if XIVFORAYS_ROUTE
             if (Overlay != null)
                 OverlaySafe(() => overlay!.Identify(current.Id, id));
-#endif
             poseCapture.Observe(enemy, current.Id, replacedTrackId, current.Position.IsMutated, current.Position.IsAdapted,
                 current.LayoutId, context, record);
 
@@ -202,7 +200,8 @@ public sealed partial class EnemyTrackingService(
             if (ForayService.IsOccultCrescent(context.TerritoryId) && current.Weakness != 0)
                 Weaknesses?.Note(current.Position.MobIngameId, current.Weakness, current.NameId);
             if (Overlay != null)
-                OverlaySafe(() => overlay!.IdentifyFoe(current.Id, current.NameId, current.Foe));
+                OverlaySafe(() => overlay!.IdentifyFoe(current.Id, current.NameId, current.Foe,
+                    MiddleOf(enemy, current.ModelCharaId ?? 0, current.ModelScale ?? 1f)));
             if (previous == null)
             {
                 var flags = poseCapture.SpawnFlags(id, current.Id);
@@ -522,15 +521,8 @@ public sealed partial class EnemyTrackingService(
             id => objectTable.SearchByEntityId(id) is IPlayerCharacter);
     }
 
-    private bool ClaimDefeat(Guid track, byte? by)
-    {
-        if (!defeatLinked.TryAdd(track, Environment.TickCount64))
-            return false;
-        if (Overlay is { } session && (LogNotices.IsOwnOrParty(by) || by == (byte)ObjectCategory.OwnPet ||
-            session.PackEveryoneNearby && by == (byte)ObjectCategory.OtherPlayer))
-            OverlaySafe(() => session.DefeatLinked(track, by.GetValueOrDefault()));
-        return true;
-    }
+    private bool ClaimDefeat(Guid track, byte? by) =>
+        CollectorSession.ClaimDefeat(defeatLinked, Overlay, track, by, Environment.TickCount64, OverlaySafe);
 
     private unsafe Observation FillDefeat(Observation defeat, TrackedEnemy chosen, IBattleNpc? target, EnemyMatch match,
         byte candidates, EnemyStateSnapshot? snapshot = null, long? deathTickUs = null)

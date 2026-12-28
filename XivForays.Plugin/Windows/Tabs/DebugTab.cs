@@ -66,6 +66,14 @@ internal class DebugTab(
 
         if (ImGui.Checkbox("##CrowdsourceData", ref Debug)) { }
 
+        var fullNotes = configuration.FullLogNotes;
+        if (ImGui.Checkbox("Full notes in the log##FullLogNotes", ref fullNotes))
+        {
+            configuration.FullLogNotes = fullNotes;
+            LogNotes.Full = fullNotes;
+            configuration.Save();
+        }
+
         var capturePass = configuration.CapturePass;
         if (ImGui.Checkbox("Capture pass: 60 s idle tracks after each spawn pose (kind 17)##CapturePass", ref capturePass))
         {

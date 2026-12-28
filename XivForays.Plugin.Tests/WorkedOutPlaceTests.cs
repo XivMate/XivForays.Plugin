@@ -69,6 +69,30 @@ public class WorkedOutPlaceTests
     }
 
     [Fact]
+    public void ADoubtfulOldPlaceSaysSoAndAGivenUpOneIsNoPoint()
+    {
+        var doubtful = Row("a").TrimEnd('}') + ",\"mayBeWrong\":true}";
+        var json = "{\"schemaVersion\":\"1.0.0\",\"territoryId\":" + Horn + ",\"rows\":[" + doubtful + "," + Row("b", layout: 2) +
+                   "],\"hidden\":[{\"key\":\"c\",\"bnpcId\":8000,\"x\":1,\"z\":1}]}";
+        var snapshot = CoverageParser.Parse(Encoding.UTF8.GetBytes(json), Horn, out _)!;
+        Assert.Equal(["a", "b"], snapshot.Points.Select(p => p.Key));
+        Assert.Equal((true, false), (snapshot.ByKey["a"].MayBeWrong, snapshot.ByKey["b"].MayBeWrong));
+        Assert.Equal("may be wrong", PlaceWords.Extra(snapshot.ByKey["a"]).Split(", ")[0]);
+        var session = new CollectorSession();
+        session.SetSnapshot(snapshot);
+        var board = new HudBoard { Rules = { Settings = HudRulesTests.Everything } };
+        board.PrepareClocks(session, 0, 0);
+        string Words(string key) => string.Join(" ",
+            board.Lines(snapshot.ByKey[key], board.AtPlace(snapshot.ByKey[key], snapshot.ByKey[key].Status, false)));
+        Assert.Contains(PlaceWords.MayBeWrong, Words("a"));
+        Assert.DoesNotContain(PlaceWords.MayBeWrong, Words("b"));
+
+        // A worked-out position replaces the old mark, and the doubt goes with the mark.
+        var worked = Parse(doubtful, "[" + Worked("a") + "]").ByKey["a"];
+        Assert.False(worked.MayBeWrong);
+    }
+
+    [Fact]
     public void ARealSpawnWatchedThereGoesFirst()
     {
         var session = new CollectorSession();

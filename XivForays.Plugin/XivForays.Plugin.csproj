@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
     <PropertyGroup>
-        <Version>0.0.0.31</Version>
+        <Version>0.0.0.32</Version>
         <Description>Share opt-in enemy, event and treasure observations from Eureka, Bozja, Zadnor and Occult Crescent. Open /xivforays config for settings.</Description>
         <PackageProjectUrl>https://github.com/XivMate/XivForays</PackageProjectUrl>
         <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -21,6 +21,11 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.3"/>
         <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.3"/>
     </ItemGroup>
+
+    <!-- A command this build knows and Plugin.OnCommand does not answer stops the build. -->
+    <PropertyGroup>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
+    </PropertyGroup>
 
     <!-- Dev builds (job 2318S): every local build is a dev build unless -p:XivForaysDev=false; the release workflow
          (GitHub Actions, GITHUB_ACTIONS=true) and -p:XivForaysDev=false are not. Only dev builds define XIVFORAYS_DEV,
@@ -43,14 +48,18 @@
         <DefineConstants>$(DefineConstants);XIVFORAYS_ROUTE</DefineConstants>
     </PropertyGroup>
 
-    <!-- The live tracker (docs/LIVE_TRACKER.md) is in the maintainer's builds only. The published build has no type, text or
-         address of it (FriendsAssemblyTests). -->
+    <!-- XIVFORAYS_OWN: the owner's own builds (docs/OWN_BUILD.md). The quest note is compiled only there. -->
     <PropertyGroup Condition="$(DefineConstants.Contains('XIVFORAYS_DEV')) Or $(DefineConstants.Contains('XIVFORAYS_ROUTE'))">
-        <LiveTracker>true</LiveTracker>
-        <DefineConstants>$(DefineConstants);XIVFORAYS_LIVE</DefineConstants>
+        <DefineConstants>$(DefineConstants);XIVFORAYS_OWN</DefineConstants>
     </PropertyGroup>
-    <ItemGroup Condition="'$(LiveTracker)' != 'true'">
-        <Compile Remove="**\LiveTracker*.cs;**\Configuration.LiveTracker.cs" />
+
+    <!-- The tracker's page is not in the source: the owner's build gets it with -p:TrackerPage=<address>, every
+         other build reads it from a file on our site (Core/TrackerPage.cs). -->
+    <ItemGroup Condition="'$(TrackerPage)' != ''">
+        <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+            <_Parameter1>TrackerPage</_Parameter1>
+            <_Parameter2>$(TrackerPage)</_Parameter2>
+        </AssemblyAttribute>
     </ItemGroup>
 
     <!-- DEVELOPER-ONLY value scanner. Compiled only with -p:DevScanner=true. The published Release build never

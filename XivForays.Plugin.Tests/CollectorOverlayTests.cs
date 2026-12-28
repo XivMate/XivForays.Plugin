@@ -718,16 +718,14 @@ public class CollectorOverlayTests
     }
 
     [Fact]
-    public void ExistingPackSettingsDefaultToPartyAndSaveEveryoneNearby()
+    public void PackSettingsFromBeforeStillLoad()
     {
         var config = JsonConvert.DeserializeObject<PluginConfiguration>(
-            """{"OverlaySettingsVersion":3,"OverlayPackWatch":true,"OverlayPackRadius":70}""")!;
+            """{"OverlaySettingsVersion":3,"OverlayPackWatch":true,"OverlayPackEveryoneNearby":false,"OverlayPackRadius":70}""")!;
         Assert.False(config.MigrateOverlay());
         Assert.True(config.OverlayFeatures.PackWatch);
-        Assert.False(config.OverlayFeatures.PackEveryoneNearby);
-        config.OverlayPackEveryoneNearby = true;
         var saved = JsonConvert.DeserializeObject<PluginConfiguration>(JsonConvert.SerializeObject(config))!;
-        Assert.True(saved.OverlayFeatures.PackEveryoneNearby);
+        Assert.DoesNotContain("EveryoneNearby", JsonConvert.SerializeObject(config));
         Assert.Equal(70f, saved.OverlayFeatures.PackRadius);
     }
 
@@ -1021,7 +1019,7 @@ public class CoverageFeedTests
         Assert.All(fetcher.Requests, request => Assert.Equal("1", request.ETag));
         Assert.Same(cached, feed.SnapshotForOverlay(16_001));
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(16_001)));
-        const long due = 16_001 + CoverageFeed.HornKeepMs;
+        const long due = 16_001 + (CoverageFeed.PollMs + CoverageFeed.HornGraceMs);
         Assert.Same(cached, feed.SnapshotForOverlay(due));
         Assert.Null(feed.SnapshotForOverlay(due + 1));
     }
@@ -1352,7 +1350,7 @@ public class CoverageFeedTests
         Assert.False(LiveFieldMarkers.Applies(zone, feed.SnapshotForOverlay(nextPoll + 1)));
         Assert.True(store.Files.ContainsKey(slug));
         fetcher.Answers.Enqueue(() => Task.FromResult(new CoverageResponse(404, null, null, null)));
-        const long late = nextPoll + CoverageFeed.HornKeepMs + 10;
+        const long late = nextPoll + (CoverageFeed.PollMs + CoverageFeed.HornGraceMs) + 10;
         Run(feed, late, zone);
         Assert.Equal(CoverageFeedState.OfflineCached, feed.State);
         Assert.Single(feed.Snapshot.Points);
@@ -1408,7 +1406,7 @@ public class CoverageFeedTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AZoneIsCheckedAtOnceThenAt45And90SecondsThenEveryThreeMinutes(bool withStore)
+    public void AZoneIsCheckedAtOnceThenAt45And90SecondsThenEveryMinute(bool withStore)
     {
         var fetcher = new FakeFetcher();
         var feed = new CoverageFeed(fetcher, withStore ? new MemoryStore() : null);
@@ -1463,7 +1461,7 @@ public class CoverageFeedTests
         var fetcher = new FakeFetcher();
         var feed = new CoverageFeed(fetcher, new MemoryStore());
         Answer(fetcher, 1, () => new CoverageResponse(200, Body(ForayZones.NorthHorn, "1"), "\"v1\"", null));
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 1000; i++)
             Answer(fetcher, 1, everySecondFails && i % 2 == 0 ? () => new CoverageResponse(503, null, null, null)
                 : () => new CoverageResponse(304, null, "\"v1\"", null));
         for (long t = 0; t <= 8 * 3_600_000; t += 500) // A long evening: the wait differs each time.
@@ -1483,7 +1481,7 @@ public class CoverageFeedTests
         var fetcher = new FakeFetcher();
         var feed = new CoverageFeed(fetcher, new MemoryStore());
         Answer(fetcher, 1, () => new CoverageResponse(200, Body(zone, "1"), "\"v1\"", null));
-        for (long t = 0; t <= 180_000; t += 500) // From 45 seconds on every check fails.
+        for (long t = 0; t <= 120_000; t += 500) // From 45 seconds on every check fails. Kept a minute past the pace.
         {
             feed.Tick(t, zone);
             Assert.True(!feed.Busy || feed.WaitForCompletion(5000));

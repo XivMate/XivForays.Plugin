@@ -39,8 +39,9 @@ The timers run 15 seconds longer after you leave, to finish rewards that were wa
 - sending what is still waiting, while **Share what I see** is ticked, and one line about memory in the log every ten minutes. Neither runs on the game's thread;
 - the "Data capturing" window reads your level once a second while it is open.
 
-**Only after a press, in the maintainer's builds:** the [live tracker](LIVE_TRACKER.md) runs once a second and listens for leaving the zone, from the moment you press its
-button (or put in a ffxiv-eureka tracker, or ask for the public ones) until you leave the instance. It has no hook, and it doesn't depend on the ticks. The published build does not contain it.
+**Only in the maintainer's builds:** the [live tracker](LIVE_TRACKER.md) looks at the game's lists once a second in Eureka and the Horns, from coming
+in until leaving, and keeps ids and times in memory. It sends nothing before you press its button. Everywhere else it only hears that the
+zone changed or you logged out. It has no hook, and it doesn't depend on the ticks. The published build does not contain it.
 
 **How a hook stays out of the way.** No hook is made before your first visit to a ticked zone. A hook that was made once cannot be taken
 out completely before the game closes: Dalamud leaves a jump in place that leads past the plugin. Each hook also looks at one flag before
@@ -52,3 +53,13 @@ a frame job is started without the switch, or when a hook does anything before i
 ## Seeing it in dalamud.log
 
 When the number of hooks, frame jobs or listeners on this switch changes, one Information line says so, for example `[hooks] on 2, frame jobs 6, listeners 4` on entering and `[hooks] on 0, frame jobs 0, listeners 0, 15 s after leaving` once the closing timers have ended. Parts added or taken out inside a zone (a tick, sharing, the map overlay) are in the line at the next frame. Hooks are counted by asking each hook whether it is enabled. Frame jobs and listeners are counted from the parts that are on: listeners are game chat, game lines, the reward window, bag changes, the quest windows, and in a developer build the observer's. Not counted, because they are not on the switch: the checklist window's own job while that window is open, noticing a change of zone and logging in or out, and drawing the plugin's windows.
+
+## What the log gets
+
+By default dalamud.log gets errors, warnings that matter, start, stop, the `[hooks]` line and the `[memory]` line once an hour.
+If something was slow or the packet ledger raised alarms, one summary is added to the memory line. "Full notes in the log"
+(Debug tab, under Details, off by default) brings back the rest. Nothing recorded or sent depends on it.
+
+Tick it before using anything that reads the other lines: in the game repo `tools/fieldwork/check_log.py`, and
+`--dalamud` of `observer_merge.py` and `compare_act.py`, and `replay_links.py` (its dalamud-dev-lines.log); the pose lines of
+CAPTURE_DESIGN.md, the map view line of COLLECTOR_OVERLAY_TEST.md and the Debug tab check of RELEASE_CHECKLIST.md.

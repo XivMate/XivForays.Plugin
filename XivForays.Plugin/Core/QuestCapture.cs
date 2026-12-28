@@ -93,23 +93,26 @@ internal sealed class QuestStateTracker
     }
 }
 
-internal readonly record struct CutsceneEdge(byte State, uint? EventId, long? DurationMs);
+internal readonly record struct CutsceneEdge(byte State, uint? EventId, long? DurationMs, uint? CutsceneId = null);
 
 internal sealed class QuestCutsceneTracker
 {
     private bool? watching;
     private long? startedAt;
-    private uint? eventId;
+    private uint? eventId, cutsceneId;
 
     public void Clear()
     {
         watching = null;
         startedAt = null;
-        eventId = null;
+        eventId = cutsceneId = null;
     }
 
-    public CutsceneEdge? Observe(bool active, long now, uint? currentEventId)
+    public CutsceneEdge? Observe(bool active, long now, uint? currentEventId, uint? currentCutsceneId = null)
     {
+        // The game may load the cutscene after its flag is set: the first number seen while it runs is kept.
+        if (active && startedAt != null && currentCutsceneId != null)
+            cutsceneId ??= currentCutsceneId;
         if (watching == active)
             return null;
 
@@ -119,14 +122,15 @@ internal sealed class QuestCutsceneTracker
         {
             startedAt = now;
             eventId = currentEventId;
-            return new CutsceneEdge(1, eventId, null);
+            cutsceneId = currentCutsceneId;
+            return new CutsceneEdge(1, eventId, null, cutsceneId);
         }
 
         if (!active && startedAt is { } start)
         {
-            var end = new CutsceneEdge(2, eventId, now - start);
+            var end = new CutsceneEdge(2, eventId, now - start, cutsceneId);
             startedAt = null;
-            eventId = null;
+            eventId = cutsceneId = null;
             return end;
         }
 

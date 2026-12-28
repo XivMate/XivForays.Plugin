@@ -25,7 +25,8 @@ public interface ITab
     {
         if (ImGui.BeginTabItem($"{TabTitle}###{Index}"))
         {
-            Draw(configuration);
+            using (Core.SlowPart.Draw("settings tab " + TabTitle))
+                Draw(configuration);
             ImGui.EndTabItem();
         }
         else

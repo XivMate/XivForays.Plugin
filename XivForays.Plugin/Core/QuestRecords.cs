@@ -10,7 +10,7 @@ internal static class QuestRecords
     public static Observation Cutscene(Observation context, CutsceneEdge edge) => context with
     {
         Kind = ObservationKind.Cutscene, EventId = edge.EventId,
-        CutsceneState = edge.State, CutsceneDurationMs = edge.DurationMs
+        CutsceneState = edge.State, CutsceneDurationMs = edge.DurationMs, CutsceneId = edge.CutsceneId
     };
 
     public static Observation State(Observation context, QuestStep step, QuestChange change) => context with
@@ -25,7 +25,7 @@ internal static class QuestRecords
         NoticeRow = row, NoticeParams = parameters
     };
 
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
     public static Observation Note(Observation context, QuestNoteText prepared) => context with
     {
         Kind = ObservationKind.QuestNote, NoteText = prepared.Text, NoteHadTargetToken = prepared.HadTargetToken

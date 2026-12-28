@@ -28,30 +28,44 @@ public class FriendsAssemblyTests
             Assert.DoesNotContain("Observer", name);
             Assert.DoesNotContain("RawDump", name);
             Assert.NotEqual("LineAppender", name);
-            Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
 #if !XIVFORAYS_ROUTE
-            Assert.DoesNotContain("LiveTracker", name); // the live tracker, until its release is decided
+            Assert.DoesNotContain("QuestNote", name); // a typed note can hold any player's name
 #endif
 #if !XIVFORAYS_ROUTE
             Assert.False(name.StartsWith("Route", StringComparison.Ordinal) && name != "Route", name); // the walk on the map
             Assert.DoesNotContain("PackFolder", name); // the lists on this PC; every build reads them from the server
-            Assert.DoesNotContain("Tether", name); // the reset warning
 #endif
         }
+        // The commands of the built plugin itself, as its enum names them.
+        var commands = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Single(t => metadata.GetString(t.Name) == "PluginCommand")
+            .GetFields().Select(f => metadata.GetString(metadata.GetFieldDefinition(f).Name)).Where(n => n != "value__");
+        var notes = metadata.MethodDefinitions.Where(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) == "RecordQuestNote").Count();
+#if XIVFORAYS_ROUTE
+        Assert.Equal(["Main", "Unknown", "Config", "Checklist", "Mark", "Tracker", "Quest"], commands);
+        Assert.Equal(2, notes); // The command and the module that writes the record.
+        Assert.Contains("records a short quest note", UserStrings(metadata));
+#else
+        Assert.Equal(["Main", "Unknown", "Config", "Checklist", "Mark", "Tracker"], commands);
         // Nothing in a release build sets the note text of a record, so no typed text can leave.
+        Assert.Equal(0, notes);
         foreach (var handle in metadata.MethodDefinitions)
             Assert.DoesNotContain("QuestNote", metadata.GetString(metadata.GetMethodDefinition(handle).Name));
+        Assert.DoesNotContain("quest note", UserStrings(metadata), StringComparison.OrdinalIgnoreCase);
+#endif
         var drops = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name) is var m &&
             (m.Contains("DropRolls", StringComparison.Ordinal) || m.Contains("ListAge", StringComparison.Ordinal) || m.Contains("OwnKill", StringComparison.Ordinal)));
-        Assert.DoesNotContain("/xivforays quest", UserStrings(metadata));
-        var tether = metadata.MethodDefinitions.Any(h => metadata.GetString(metadata.GetMethodDefinition(h).Name)
+        // The leash line and the live tracker are in every build; FriendsSwitchTests holds that both start off for friends.
+        Assert.Contains(metadata.MethodDefinitions, h => metadata.GetString(metadata.GetMethodDefinition(h).Name)
             .Contains("Tether", StringComparison.Ordinal));
-#if XIVFORAYS_ROUTE
-        Assert.True(tether);
-        Assert.Contains("Reset line in fights", UserStrings(metadata));
-#else
-        Assert.False(tether);
-        Assert.DoesNotContain("Reset line", UserStrings(metadata));
+        foreach (var text in new[] { "Reset line in fights", "api/live/find", "Live tracker##LiveTrackerSwitch", "https://beta.xivforays.com/live/tracker-page.json" })
+            Assert.Contains(text, UserStrings(metadata));
+#if !XIVFORAYS_ROUTE
+        // The friends' build is given no page, and names none but the file that names it.
+        var raw = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(folder.FullName, "XivForays.Plugin", "bin", "x64",
+            "Release", "XivForays.Plugin.dll")));
+        Assert.DoesNotContain("\u000bTrackerPage", raw); // the attribute the build of the owner gets its page in
+        Assert.DoesNotContain("live/spike", raw);
+        Assert.DoesNotContain("live/spike", UserStrings(metadata));
 #endif
         // From 0.0.0.31 in every build: weakness signs, kill counts, what we ask for, and the list from the server.
         Assert.True(drops);
@@ -64,10 +78,8 @@ public class FriendsAssemblyTests
         foreach (var text in new[] { "drop-rolls", "Use the lists on this PC" })
             Assert.Contains(text, UserStrings(metadata));
 #else
-        Assert.DoesNotContain("api/live", UserStrings(metadata));
         foreach (var text in new[] { "Paste a route", "routes.json", "route-folder", "drop-rolls", "pack-test", "Use the lists on this PC" })
             Assert.DoesNotContain(text, UserStrings(metadata));
-        Assert.DoesNotContain(metadata.MemberReferences, h => metadata.GetString(metadata.GetMemberReference(h).Name) == "GetClipboardText");
 #endif
         // Job 2044C: the raw message recorder reaches the game through these. None may be named in a release build.
         foreach (var handle in metadata.MemberReferences)

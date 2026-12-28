@@ -9,7 +9,7 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 internal sealed class SchedulerService(IFramework framework, IPluginLog log, Core.ZoneSwitch zones) : IDisposable
 {
     // Job 1350F: warns (rate limited, once per handler) when a framework handler takes over 2 ms.
-    private readonly Core.HandlerTimer timer = new(message => log.Warning(message));
+    private readonly Core.HandlerTimer timer = new(message => log.Warning(message), quiet: Core.QuietSummary.Shared);
     private readonly Dictionary<Delegate, Action> stopActions = new();
 
     /// <summary>Runs only where the part belongs, and a moment longer to finish what is held.</summary>
@@ -25,7 +25,8 @@ internal sealed class SchedulerService(IFramework framework, IPluginLog log, Cor
 
             nextTick = now + intervalMs;
             zones.CloseDue();
-            timer.Measure(name, action);
+            using (Core.SlowPart.Tick(name))
+                timer.Measure(name, action);
         }
 
         void TurnOnTimer()

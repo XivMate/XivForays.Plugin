@@ -19,6 +19,9 @@ internal readonly record struct DamageTotals(long Own, long Party, long Other, l
     DamageSide? Killer = null, int OutsiderActions = 0, byte FirstTouch = 0, bool ClaimOutsider = false, int Touches = 0,
     bool UnresolvedTouch = false, bool UnresolvedClaim = false, bool OurTouch = false)
 {
+    /// <summary>Set at death: [job, level, damage] for each other party member (<see cref="DamageRecords.MemberDamage"/>).</summary>
+    public int[][]? Members { get; init; }
+
     public bool OutsiderPlayerTouched => Killer == DamageSide.Other || OutsiderActions > 0 || ClaimOutsider;
     public bool OutsiderTouched => Other > 0 || Killer == DamageSide.Npc || OutsiderPlayerTouched;
 
@@ -48,6 +51,9 @@ internal sealed class DamageAccumulator(int capacity = 256)
     }
     private readonly Entry[] entries = new Entry[capacity > 0 ? capacity : throw new ArgumentOutOfRangeException(nameof(capacity))];
     private readonly Dictionary<uint, int> indices = new(capacity);
+    // Beside each entry: the party side's damage by the member who dealt it. The totals are not made from this.
+    private const int MemberSlots = 8;
+    private readonly (uint Id, long Amount)[] shares = new (uint, long)[capacity * MemberSlots];
     // Retain target-level keys, since one action can arrive in separate target groups.
     private readonly (uint Sequence, uint Entity)[] recent = new (uint, uint)[8192];
     private readonly HashSet<(uint Sequence, uint Entity)> sequences = new(8192);
@@ -69,14 +75,24 @@ internal sealed class DamageAccumulator(int capacity = 256)
     }
 
     public static DamageSide ResolveSide<T>(uint source, uint player, ReadOnlySpan<uint> party, T owners)
+        where T : struct, IDamageOwners => ResolveSide(source, player, party, owners, out _);
+
+    /// <param name="actor">For <see cref="DamageSide.Own"/> and <see cref="DamageSide.Party"/>: the player behind the source.</param>
+    public static DamageSide ResolveSide<T>(uint source, uint player, ReadOnlySpan<uint> party, T owners, out uint actor)
         where T : struct, IDamageOwners
     {
+        actor = 0;
         // Bound ownership traversal, including cycles. A known party owner need not be loaded.
         for (var depth = 0; depth < 8; depth++)
         {
             if (!owners.TryOwner(source, out var owner)) return DamageSide.Unknown;
             var side = Classify(source, owner, true, player, party);
-            if (side is DamageSide.Own or DamageSide.Party || owner is 0 or 0xE0000000) return side;
+            if (side is DamageSide.Own or DamageSide.Party)
+            {
+                actor = owner is 0 or 0xE0000000 ? source : owner;
+                return side;
+            }
+            if (owner is 0 or 0xE0000000) return side;
             source = owner;
         }
         return DamageSide.Unknown;
@@ -92,7 +108,7 @@ internal sealed class DamageAccumulator(int capacity = 256)
     /// source is damage "other" but never an outsider touch).
     /// </summary>
     public void Hit(uint entity, DamageSide side, uint amount, uint maxHp, bool firstHit,
-        uint sequence = 0, ulong address = 0, uint baseId = 0, DamageSide? touch = null)
+        uint sequence = 0, ulong address = 0, uint baseId = 0, DamageSide? touch = null, uint member = 0)
     {
         if (entity is 0 or 0xE0000000) return;
         if (amount != 0 && !Seen(sequences, recent, ref nextSequence, sequence, entity))
@@ -109,6 +125,13 @@ internal sealed class DamageAccumulator(int capacity = 256)
                 DamageSide.Other or DamageSide.Npc => t with { Other = Add(t.Other, amount) },
                 _ => t with { Unknown = Add(t.Unknown, amount) }
             };
+            if (side == DamageSide.Party && member != 0)
+                foreach (ref var share in shares.AsSpan(index * MemberSlots, MemberSlots))
+                {
+                    if (share.Id != member && share.Id != 0) continue;
+                    share = (member, Add(share.Amount, amount));
+                    break;
+                }
         }
         if (Seen(touchSequences, recentTouch, ref nextTouch, sequence, entity)) return;
         var slot = Slot(entity, maxHp, firstHit, address, baseId);
@@ -155,8 +178,11 @@ internal sealed class DamageAccumulator(int capacity = 256)
         }
         ref var entry = ref entries[index];
         if (entry.Entity != entity || entry.Address != address || entry.BaseId != baseId)
+        {
             entry = new Entry { Entity = entity, Address = address, BaseId = baseId, Order = ++order,
                 Totals = new DamageTotals(0, 0, 0, 0, maxHp, firstHit) };
+            Array.Clear(shares, index * MemberSlots, MemberSlots);
+        }
         else if (maxHp != 0 && maxHp != entry.Totals.MaxHp)
             entry.Totals = entry.Totals with { MaxHp = maxHp, FirstHit = false };
         return index;
@@ -181,6 +207,10 @@ internal sealed class DamageAccumulator(int capacity = 256)
         (param4 & 0x80) != 0 && Decode(type, value, param3, param4) > 0;
 
     public DamageTotals? Find(uint entity) => indices.TryGetValue(entity, out var index) ? entries[index].Totals : null;
+
+    /// <summary>The party side's damage on an enemy by member; unused places have id 0. Ids never leave the PC.</summary>
+    public ReadOnlySpan<(uint Id, long Amount)> Shares(uint entity) =>
+        indices.TryGetValue(entity, out var index) ? shares.AsSpan(index * MemberSlots, MemberSlots) : [];
 
     public bool Matches(uint entity, ulong address, uint baseId) => indices.TryGetValue(entity, out var index) &&
         entries[index].Address == address && entries[index].BaseId == baseId;

@@ -287,16 +287,6 @@ internal sealed class PackWatch
 
     public void Clear() => points.Clear();
 
-    public void KeepOwnAndParty()
-    {
-        for (var i = points.Count - 1; i >= 0; i--)
-            if (points[i].Death is { OwnOrParty: false } death)
-            {
-                death.InPack = false; // a late party link can still bring this death back
-                points.RemoveAt(i);
-            }
-    }
-
     public int PendingCount
     {
         get

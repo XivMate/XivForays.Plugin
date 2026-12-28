@@ -5,6 +5,7 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using XivMate.DataGathering.Forays.Dalamud.Core;
+using XivMate.DataGathering.Forays.Dalamud.Models;
 
 namespace XivMate.DataGathering.Forays.Dalamud.Services;
 
@@ -47,6 +48,9 @@ internal sealed unsafe class ActionDamageHook : IDisposable
     internal Action<uint>? OwnLibra { get; set; }
     internal bool Missing => guard is { Attempted: true, Installed: false };
     public byte Why => autoOff ? (byte)2 : !Installed ? (byte)1 : !active ? (byte)4 : (byte)0;
+    private readonly OwnUseNotes uses = new(ExtraRecording.OwnUses);
+    /// <summary>Where kinds 44 and 45 get their shared fields and go to. No new hook: read in this one.</summary>
+    internal (Func<Observation> Context, Action<Observation> Record)? OwnUses { get; set; }
 #if XIVFORAYS_DEV
     public delegate void ActionEffectObserver(long seq, long tick, uint source, Character* caster, Vector3* position,
         ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets);
@@ -115,6 +119,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
         fightParty.Reset();
         Array.Clear(fightDeaths);
         nextFight = 0;
+        uses.Clear();
         Array.Clear(deaths);
         Array.Clear(partyIds);
         nextDeath = partyCount = 0;
@@ -173,6 +178,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                     obj->OwnerId is not (0 or 0xE0000000)) damage.Drop(entity);
                 else damage.Observe(entity, (ulong)obj, obj->BaseId, ((BattleChara*)obj)->Health);
             }
+            SeeUses(now);
             var at = fights.Count > 0 ? CaptureKey.TickUs() : 0;
             for (var i = 0; i < fights.Capacity && fights.Count > 0; i++)
             {
@@ -186,6 +192,60 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             }
         }
         catch (Exception) { Fault(); }
+    }
+
+    private void SeeUses(long now)
+    {
+        if (OwnUses is not { } sink) return;
+        for (var i = 0; i < uses.Capacity; i++)
+        {
+            var entity = uses.EntityAt(i);
+            if (entity == 0) continue;
+            var obj = Enemy(entity);
+            if (uses.See(i, (ulong)obj, obj == null ? 0 : obj->BaseId, obj == null ? 0 : obj->Health, now, sink.Context) is { } note)
+                sink.Record(note);
+        }
+    }
+
+    // One record per enemy the own watched action hit. The health is read before the game applies the result.
+    private void NoteUses(Character* caster, ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects,
+        GameObjectId* targets, int count)
+    {
+        if (OwnUses is not { } sink) return;
+        uint essence = 0;
+        ushort essenceParam = 0;
+        foreach (ref var status in ((BattleChara*)caster)->StatusManager.Status)
+            if (OwnUseNotes.IsEssence(status.StatusId))
+            {
+                essence = status.StatusId;
+                essenceParam = status.Param;
+                break;
+            }
+        var at = caster->Position;
+        var player = new UsePlayer(at.X, at.Y, at.Z, caster->Rotation, essence, essenceParam);
+        var context = sink.Context();
+        Span<UseEffect> entries = stackalloc UseEffect[8];
+        var noted = 0;
+        for (var i = 0; i < count && noted < OwnUseNotes.MaxTargets; i++)
+        {
+            var target = targets[i].ObjectId;
+            // Enemies only: players and pets are never recorded. An enemy already gone from view keeps its use, without its state.
+            if (targets[i].Type != 0 || target >> 28 != 4) continue;
+            var found = Find(target);
+            var enemy = Enemy(target);
+            if (found != null && enemy == null) continue;
+            var length = 0;
+            foreach (ref var effect in effects[i].Effects)
+                entries[length++] = new UseEffect(effect.Type, effect.Value, effect.Param3, effect.Param4);
+            UseEnemy? state = enemy == null ? null : new UseEnemy(enemy->BaseId, enemy->Level, enemy->ForayInfo.Level, enemy->Health,
+                enemy->MaxHealth, enemy->Position.X, enemy->Position.Y, enemy->Position.Z, enemy->Rotation);
+            if (uses.Use(context, header->ActionId, header->GlobalSequence, entries[..length], state, player) is not { } note) return;
+            sink.Record(note);
+            noted++;
+            if (enemy != null)
+                uses.Watch(target, (ulong)enemy, enemy->BaseId, header->ActionId, header->GlobalSequence, enemy->Health,
+                    Environment.TickCount64);
+        }
     }
 
     // Binary search the current native table, creating no managed wrappers or retained dereferenceable pointers.
@@ -340,12 +400,18 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 if (ExtraRecording.LibraNothing && source == player && header->ActionId == LibraNotes.ActionId &&
                     header->NumTargets > 0 && targets[0].Type == 0)
                     OwnLibra?.Invoke(targets[0].ObjectId);
-                var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : Side(source);
+                uint actor = 0;
+                var side = caster == null || caster->EntityId != source ? DamageSide.Unknown : DamageAccumulator.ResolveSide(
+                    source, player, partyIds.AsSpan(0, partyCount), new NativeOwners(), out actor);
                 var touchSide = TouchSide(source, side);
                 // Only a player's side takes the damage back to an enemy: the enemy is the caster, the player or party member its target.
                 var attacker = caster != null && caster->EntityId == source && source >> 28 == 4 ? Find(source) : null;
                 var count = Math.Min((int)header->NumTargets, 32);
                 var striker = source >> 28 == 4 ? Enemy(source) : null;
+                if (source == player && caster != null && caster->EntityId == source &&
+                    header->ActionType == (byte)FFXIVClientStructs.FFXIV.Client.Game.ActionType.Action &&
+                    OwnUseNotes.IsWatched(header->ActionId))
+                    NoteUses(caster, header, effects, targets, count);
                 for (var i = 0; i < count; i++)
                 {
                     if (targets[i].Type != 0) continue;
@@ -381,7 +447,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                     Blow(enemy, source, FightBlow.Hit, sums.Hurt, header->GlobalSequence, 0);
                     Heal(enemy, source, sums.Healed, header->GlobalSequence);
                     damage.Hit(obj->EntityId, side, amount, enemy->MaxHealth, first, header->GlobalSequence,
-                        (ulong)obj, obj->BaseId, touchSide);
+                        (ulong)obj, obj->BaseId, touchSide, actor);
                 }
             }
             else if (!framework.IsInFrameworkUpdateThread && active) Fault();
@@ -410,6 +476,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             if (!framework.IsInFrameworkUpdateThread || !Scope() || autoOff || !Installed || player == 0 || seq == 0)
                 return HitRule.At(null, false, named, partyRead, false);
             CloseFight(seq, entity);
+            uses.Death(entity, Environment.TickCount64);
             var obj = Find(entity);
             var reflected = obj != null && damage.Reflected(entity, (ulong)obj, obj->BaseId);
             if (obj != null && !damage.Matches(entity, (ulong)obj, obj->BaseId)) damage.Drop(entity);
@@ -428,7 +495,7 @@ internal sealed unsafe class ActionDamageHook : IDisposable
                 }
                 var killerSide = Side(killer);
                 if (ForayZones.IsBozjaField(forays.TerritoryId)) killerSide = TouchSide(killer, killerSide);
-                totals = t.AtDeath(killerSide, claim);
+                totals = t.AtDeath(killerSide, claim) with { Members = MemberDamage(entity, t.Party) };
             }
             deaths[nextDeath] = (seq, totals);
             nextDeath = (nextDeath + 1) % deaths.Length;
@@ -440,6 +507,25 @@ internal sealed unsafe class ActionDamageHook : IDisposable
             Fault();
             return HitRule.At(null, false, named, partyRead, false);
         }
+    }
+
+    // Job, level and damage of each other member now; the ids are only used to match them and go no further.
+    private int[][]? MemberDamage(uint entity, long total)
+    {
+        try
+        {
+            Span<(uint, int, int)> members = stackalloc (uint, int, int)[8];
+            var count = 0;
+            var size = Math.Min(party.Length, members.Length);
+            for (var i = 0; i < size; i++)
+            {
+                if (party[i] is not { } member || member.EntityId == player) continue;
+                var (job, level) = PlayerContextSampler.JobAndPayLevel(forays.TerritoryId, member);
+                members[count++] = (member.EntityId, job, level);
+            }
+            return DamageRecords.MemberDamage(members[..count], damage.Shares(entity), total);
+        }
+        catch (Exception) { return null; }
     }
 
     // The game's own lists at this moment: a member who joined a moment ago counts.

@@ -6,7 +6,7 @@ Kept with every capture revision. `DataDictionaryTests` fails when a kind, a fie
 The exact rules are in the [capture specification](CAPTURE_SPEC.md), the plain summary in [what we collect](WHAT_WE_COLLECT.md).
 "Before the revision numbers" means it is older than the numbered revisions. A record says its own revision in its batch.
 
-**Up to date with capture revision 92.**
+**Up to date with capture revision 95.**
 
 ## Rules for every kind
 
@@ -241,19 +241,19 @@ Your kill, a party member's or another player's, as a category only.
 
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone, Recorder, Enemy, Notice, Burst, Packet
-- **Own fields:** `stateConfidence` `stateAgeMs` `form` `enemyMatch` `enemyCandidates` `defeatBy` `noticeDefeatBy` `deathPacketDefeatBy` `activeRelicQuests` `encounterId` `syncWindow` `killerInParty`
-- **Known faults:** Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields. From 26 to 78 no damage fields in the Bozjan Southern Front and Zadnor.
+- **Own fields:** `stateConfidence` `stateAgeMs` `form` `enemyMatch` `enemyCandidates` `defeatBy` `noticeDefeatBy` `deathPacketDefeatBy` `activeRelicQuests` `encounterId` `syncWindow` `killerInParty` `partyNear` `partyDamage`
+- **Known faults:** `partyNear` (from 95) is where members stood when the game told of the kill; level 0 when the party list had none loaded. `partyDamage` (from 95) has the limits of `dmgParty` (direct hits only, no damage over time); job and level are as at the death. Up to 62 missing during a loading screen. From 63 such a kill has no enemy outside the two Bozja fields. From 26 to 78 no damage fields in the Bozjan Southern Front and Zadnor.
 - **Use:** Who made the kill. Count deaths with kind 36, not with this. In the Bozjan Southern Front and Zadnor the damage fields are there only when the kill is tied to its own death message (`enemyMatch` 6 with `pktSeq`).
 
 ### 14 RecordingActive: Recording is on
 
 Every 30 seconds: your place, and counts of what reached the plugin next to what it recorded. `awards` and `gains` are: came, recorded, not readable, refused. From revision 74 `awards` counts as recorded only the pickups that an award message came for (a coffer's item can come without one), so equal numbers mean that no award was lost.
 
-- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67, `recordsLost`, `partyKey`, `partyTotal` and `serverOffsetMs` 85
+- **Since:** before the revision numbers; `deathPackets` from 51, `awards` 61, `gains` 63, `sinceHeartbeatMs` 64, `appraisals` 67, `recordsLost`, `partyKey`, `partyTotal` and `serverOffsetMs` 85, `listAsOfMs` and `listNone` 93, `characterNumber` and `characterNumbering` 95
 - **Shared fields:** Basis, Zone
-- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs` `recordsLost` `partyKey` `partyTotal` `serverOffsetMs`
+- **Own fields:** `x` `y` `z` `gameVersion` `lootListening` `lootSilent` `defeatSilent` `captureRevision` `bozjaLootRows` `zoneServerId` `deathPackets` `awards` `gains` `appraisals` `sinceHeartbeatMs` `recordsLost` `partyKey` `partyTotal` `serverOffsetMs` `listAsOfMs` `listNone` `characterNumber` `characterNumbering`
 - **Known faults:** In 63 the extra one at the end of a visit looks like a regular one. No `zoneServerId` in 68, and from 69 only after the first actions near you. The counts can start again within a visit. None is sent when the plugin closes.
-- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server. What the plugin itself had to drop is in `recordsLost`, counted since it was started: memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the limit of a visit. In 85 too large was counted under refused.
+- **Use:** Time watched: about 30 seconds each, without those that have `sinceHeartbeatMs`. Equal counts mean that the plugin lost nothing between hearing and recording. They say nothing about what the game never sent to this player, or what was lost on the way to the server. What the plugin itself had to drop is in `recordsLost`, counted since it was started: memory full, enemy samples for the same reason, refused by the server, too large, unreadable, deaths over the limit of a visit. In 85 too large was counted under refused. `listAsOfMs` is the date of the zone's list from the server that the plugin holds; `listNone` says in one word why it holds none (`notAsked`, `waiting`, `404`, `failed`, `unreadable`, see the capture specification). The first heartbeat of a visit often says `notAsked` or `waiting`: judge a visit by its later ones. `characterNumber` (1, 2, 3... in the order first seen) and `characterNumbering` are on one heartbeat of a visit only, normally the first; give the number to the whole visit (from its time on, if a visit holds two). The pair and the upload key name one character. A new `characterNumbering` means another PC or a lost settings file: its numbers start at 1 again and are not the old ones.
 
 ### 15 EnemySpawnPose: How an enemy stands
 
@@ -297,7 +297,7 @@ Distance and state when it turned on somebody, as a category.
 
 ### 19 PlayerContext: Your state
 
-Job, levels, statuses, and party members as job, level and role.
+Job, levels, statuses, and party members as job, level, role, foray levels and (from 95) whether a tank stance is on.
 
 - **Since:** before the revision numbers
 - **Shared fields:** Basis, Zone
@@ -421,7 +421,7 @@ Direction and distance step of the hint.
 
 A typed text.
 
-- **Since:** 12; developer builds only
+- **Since:** 12; the maintainer's own builds only
 - **Shared fields:** Basis, Quest, Target
 - **Own fields:** `noteText` `noteHadTargetToken`
 - **Known faults:** Can hold a name. No release from 0.0.0.27 sends it.
@@ -463,8 +463,8 @@ Began or ended.
 
 - **Since:** 12
 - **Shared fields:** Basis, Quest
-- **Own fields:** `eventId` `cutsceneState` `cutsceneDurationMs`
-- **Known faults:** None known.
+- **Own fields:** `eventId` `cutsceneState` `cutsceneDurationMs` `cutsceneId`
+- **Known faults:** None known. From 94 `cutsceneId` is read from the game\'s cutscene scheduler; not yet checked in game.
 - **Use:** Quest steps.
 
 ### 36 DeathPacket: An enemy died, from the game's message
@@ -546,5 +546,25 @@ The player's own Occult Libra left no weakness on an enemy.
 - **Own fields:** `gameId` `enemyKnowledgeLevel`
 - **Known faults:** One cast can be resisted by chance, if the game does that: one record is not proof. A cast while the game loads is missed.
 - **Use:** Which enemy types to stop asking about.
+
+### 44 OwnUse: An own use that can kill outright
+
+The player used Lost Assassination, Lost Death, Death L or Eagle Eye Shot L on an enemy.
+
+- **Since:** 94
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `actionId` `useSequence` `useResult` `useDamage` `useEffects` `enemyCombatLevel` `enemyElementalLevel` `enemyKnowledgeLevel` `enemyHp` `enemyMaxHp` `x` `y` `z` `enemyRotation` `playerX` `playerY` `playerZ` `playerRotation` `essenceStatusId` `essenceParam`
+- **Known faults:** `enemyHp` is what the client holds when the result arrives; that it is from before this hit is reasoned, not yet checked in game. It can lag behind other players' hits. Places and facings are the client's own picture, not the server's. The place at the button press is not recorded. An enemy already gone from view has no state.
+- **Use:** The chance to kill by health and side.
+
+### 45 OwnUseEnd: What became of that enemy
+
+The enemy died, left view or was still alive 5 s after the use.
+
+- **Since:** 94
+- **Shared fields:** Basis, Zone
+- **Own fields:** `gameId` `actionId` `useSequence` `useEnd` `useEndMs` `useHpNext` `useHpNextMs`
+- **Known faults:** Missing when the zone is left, sharing is switched off or the plugin closes within 5 s. A death does not say who dealt it.
+- **Use:** Checks `useResult` and `enemyHp` of kind 44.
 
 From 91 `respawn` of kind 1 can also tell a Bozja or Zadnor star respawning after more than 30 minutes; a star's death waits 35.

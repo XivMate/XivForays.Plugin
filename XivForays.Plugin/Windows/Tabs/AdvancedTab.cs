@@ -11,7 +11,6 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
     public int Index => 3;
     public string TabTitle => "Advanced";
 
-    private static readonly IReadOnlyList<string> PackKillSources = ["Me and my party", "Everyone nearby"];
     private readonly SaveGate edits = new();
 
     public void Flush(Configuration.Configuration configuration)
@@ -85,14 +84,6 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
         ImGui.Separator();
         ImGui.TextUnformatted("Where to stand to see a pack respawn");
         ImGui.SetNextItemWidth(200);
-        var killSource = configuration.OverlayPackEveryoneNearby ? 1 : 0;
-        if (ImGui.Combo("Count kills from", ref killSource, PackKillSources))
-        {
-            configuration.OverlayPackEveryoneNearby = killSource == 1;
-            changed = true;
-        }
-
-        ImGui.SetNextItemWidth(200);
         var radius = configuration.OverlayPackRadius;
         if (ImGui.SliderFloat("Keep within (y)##OverlayPackRadius", ref radius, PackWatch.MinRadius, PackWatch.MaxRadius, "%.0f"))
         {
@@ -117,7 +108,7 @@ internal sealed class AdvancedTab(CollectorOverlayService collectorOverlay) : IT
         var changed = Box("Signs at living enemies in the game##OverlayEnemyMarkers", configuration.OverlayEnemyMarkers,
             v => configuration.OverlayEnemyMarkers = v, "Off: in the game only the clocks of dead enemies are left.");
         changed |= Box("FATE and engagement enemies##OverlayEventEnemies", configuration.OverlayEventEnemies, v => configuration.OverlayEventEnemies = v,
-            "Also show enemies that only come with a FATE, skirmish or critical engagement: on the map, in the game and in the list. They are recorded either way.");
+            "Show enemies of FATEs, skirmishes and critical engagements on the map, in the game and in the list. With Weakness on, known weaknesses show over living enemies either way. Recording stays the same.");
         changed |= Box("Point to the picked row##OverlayPointer", configuration.OverlayPointer, v => configuration.OverlayPointer = v,
             "With \"In the game\" and \"In a list\" on, show a guide to the place you pick in the list.");
         changed |= Box("Hide while in combat##OverlayHideInCombat", configuration.OverlayHideInCombat, v => configuration.OverlayHideInCombat = v,

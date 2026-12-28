@@ -43,6 +43,12 @@ internal sealed class ChecklistWindow : Window
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
+    public override void PreOpenCheck()
+    {
+        if (!plugin.Configuration.ShowChecklist)
+            IsOpen = false;
+    }
+
     // Runs with the game's frames only while the window is open.
     public override void OnOpen() => framework.Update += RefreshContext;
 
@@ -80,6 +86,7 @@ internal sealed class ChecklistWindow : Window
 
     public override void Draw()
     {
+        using var _ = Core.SlowPart.Draw("checklist window");
         CheckMarkResult();
 
         var currentLevel = playerLevel;

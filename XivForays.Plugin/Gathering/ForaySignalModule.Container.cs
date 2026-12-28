@@ -188,7 +188,7 @@ internal sealed partial class ForaySignalModule
             foreach (var (itemId, net) in LockboxChanges.Net(slotChanges))
             {
 #if XIVFORAYS_DEV
-                log.Information(ContainerMatcher.DevCountLine(itemId, slotChanges, place));
+                LogNotes.Note(log, ContainerMatcher.DevCountLine(itemId, slotChanges, place));
 #endif
                 if (!LockboxChanges.IsOpening(net))
                     continue;
@@ -377,7 +377,7 @@ internal sealed partial class ForaySignalModule
         foreach (var result in results)
         {
 #if XIVFORAYS_DEV
-            log.Information(ContainerMatcher.DevResultLine(result));
+            LogNotes.Note(log, ContainerMatcher.DevResultLine(result));
 #endif
             if (result.Record is not { } record)
                 continue;

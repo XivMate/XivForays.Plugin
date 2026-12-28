@@ -8,8 +8,16 @@ In **Recording**, under **Record in**, you can untick Eureka, Bozja (incl. Zadno
 Records from an earlier visit to an enabled area can finish and upload after you leave, including while you are in an unticked area.
 A request already on its way cannot be recalled.
 
-The maintainer's builds also have a [live tracker](LIVE_TRACKER.md): off until you press its button, and the only part that sends your
-data center. The published build does not contain it.
+## Live tracker (off until you tick it)
+
+The home window has a [live tracker](LIVE_TRACKER.md) for your instance. It is **off** until you tick **Live tracker**. Off, nothing of it is read,
+kept or sent. Ticked, and while **Share what I see** is ticked too, it starts by itself in each visit to a zone with a tracker (**Stop** holds it, and
+unticking ends it at once). It sends to our tracker service, https://tracker.xivforays.com, not to the upload server: your data center, the zone, the
+numbers of its FATEs and critical engagements with their state and times, a star enemy seen dead, a "still here" once a minute, and a fingerprint made
+from your upload key, which only lets listed players fill a tracker and cannot be turned back into the key. No names, no places. It is the only part that
+sends your data center. [LIVE_TRACKER.md](LIVE_TRACKER.md#what-is-sent) has the whole list, with what the buttons send (making a public
+ffxiv-eureka tracker is one press and makes a real one). **Use the one I copied** reads your clipboard at that press only.
+Once after the plugin loads, a ticked tracker also reads the page's address from `https://beta.xivforays.com/live/tracker-page.json`; nothing about you goes with it.
 
 ## What it sends
 
@@ -226,7 +234,7 @@ data center. The published build does not contain it.
   This setting sends the lockbox, the items received or the full-inventory flag, the time, and the zone and map
   numbers for an opening.
 - **Eureka quest activity:** the plugin records NPC and event object interactions, short NPC dialogue lines,
-  changes in your Eureka quests and cutscene starts and ends. Quest changes include six progress numbers. This activity
+  changes in your Eureka quests and cutscene starts and ends, with the game's number of the cutscene that ran. Quest changes include six progress numbers. This activity
   names only four quests: And We Shall Call It Eureka, Pagos, Pyros and Hydatos.
   For the "challenge log category unlocked" notice, the plugin records the game message number and its integer
   parameters, using zero for any non-numeric slot. It skips the notice text. These records include your location and your
@@ -290,6 +298,8 @@ data center. The published build does not contain it.
   A missed notice can have other causes. Check Log Filters in Character Configuration.
 - **Every 30 seconds also:** the number of your party (the same daily number as on defeats, made without names), its size, the difference between your clock and
   the server's, and how many records the plugin had to throw away since it was started.
+- **Whether our list arrived** (from capture revision 93): with the same record, the date of the zone's list from our server that your plugin holds, or in one word
+  why it holds none (not asked, waiting, 404, failed, unreadable). No address and no name.
 - **Your own foray state:** your position every 30 seconds, job and level, elemental/knowledge level, resistance rank in Bozja and Zadnor (from capture revision 92), the magia board,
   the chain timer, whether you are dead or mounted, and a short list of foray buffs (sprint, sneak, logos/lost/phantom
   actions, food, raise/weakness) and, from 0.0.0.18, your Eureka EXP buffs (Elemental EXP Up,
@@ -392,9 +402,9 @@ wait are only in the game's memory.
 The signs (General) download public coverage. They send no recording data of their own.
 
 - While it is on in Anemos, Pagos, Pyros, Hydatos (excluding the Baldesion Arsenal), the Bozjan Southern
-  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then every three minutes.
-  At the same times it downloads the zone's public list `pack-<zone>.json` from the same address: what is known about each enemy and what is still asked for. After a failed try it asks again after 15 seconds, then less and less often.
-  The coverage file also carries each enemy's level as a player knows it, and which actors get no mark. This changes nothing in what is recorded.
+  Front, Zadnor, South Horn or North Horn (field maps only), it downloads the field's public coverage file from beta.xivforays.com when you enter it, after 45 and 90 seconds, and then about every minute (the zone's list can set 30 seconds to 10 minutes).
+  At the same pace it downloads the zone's public list `pack-<zone>.json` from the same address: what is known about each enemy, what is still asked for, and where enemies give up a chase. After a failed try it asks again after 15 seconds, then less and less often.
+  The coverage file also carries each enemy's level as a player knows it, and which actors get no mark. A place the file marks as doubtful says "may be wrong", and places the file has given up are not drawn. This changes nothing in what is recorded.
   A field without a coverage file yet shows only what your own plugin sees. In development builds a valid local file skips the download.
   The request includes the plugin version and can include the previous file's tag or date to check for updates.
   The site sees the zone requested and your network address. The request contains no key, cookies,
@@ -432,6 +442,12 @@ observer and these development file writers.
 ## Only one copy records
 
 If two copies of this plugin are loaded in the same game, only one of them records; the other waits and takes over if the first is unloaded. Two game clients each record on their own. To do this the plugin keeps two plain numbers in the game's memory (a random number and a clock reading). Nothing about your character or account is used, and nothing new is sent.
+
+## Your key and your data on the web
+
+The settings show your API key as plain text, so anybody who sees your screen (a stream, a screenshot) can read it.
+
+**Your data on the web** in the home window and **Browse on web** in the settings open `https://web.xivforays.com/mine` in your own browser, only when you press. The plugin makes no request for it and writes the address into no log. Your key stands behind the `#` of the address, which a browser does not send along with the page request. The page then takes it out of the address bar and sends it to our server to fetch your own data. Your browser may keep the address you opened in its history.
 
 ## Turning it off
 
@@ -502,6 +518,18 @@ From 0.0.0.31. In the Occult Crescent, when an enemy near you carries the fire, 
 ### Libra without a result
 
 When you cast Occult Libra on an enemy and no weakness appears, the plugin notes the enemy type and its level, once per visit, so nobody keeps being asked to try it. Casts by other players are not looked at.
+
+### Your own uses of a few finishing actions
+
+When you use Lost Assassination, Lost Death, Death L or Eagle Eye Shot L, the plugin notes the action, the enemy type and level, its health before and its full health, the damage, whether the game said it was killed, had no effect or missed, where you and the enemy stood and which way both faced, and which essence you had. A few seconds later it notes whether that enemy died. Uses by other players are not looked at, and no name or number of another player is recorded. This is for working out how likely these actions are to work.
+
+### Your tank stance
+
+From capture revision 95: whether your Iron Will, Defiance, Grit or Royal Guard is on, with your other listed statuses. The code can also read your party members' stances, and their job, level, distance and damage at a kill; that is switched off in the published plugin and is not sent.
+
+### Which of your characters
+
+From capture revision 95: once per visit, a number for the character you are on (1 for the first one your PC saw, 2 for the next, and so on) and a random number for your PC's list, so levelling on several characters does not get mixed up; no name, no game ID and nothing made from them is sent. To know a character again, your settings file keeps a random number and, for each character, a scrambled mark made from it and the character's game ID. These stay on your PC.
 
 ### Stars respawning
 

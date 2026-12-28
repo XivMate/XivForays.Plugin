@@ -486,7 +486,7 @@ public sealed class PoseCaptureService(IObjectTable objectTable, IPartyList part
         if ((int)observation.Kind < countsByKind.Length)
             countsByKind[(int)observation.Kind]++;
         var line = PoseLog.Line(observation);
-        log.Information(line);
+        LogNotes.Note(log, line);
         lock (recent)
         {
             recent.Enqueue(DateTimeOffset.FromUnixTimeMilliseconds(observation.ObservedAtMs).ToLocalTime().ToString("HH:mm:ss") + " " + line);

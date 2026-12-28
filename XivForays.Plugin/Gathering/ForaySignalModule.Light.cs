@@ -45,7 +45,7 @@ internal sealed partial class ForaySignalModule
                 unverified: true, kettle: trace);
             var line = FormattableString.Invariant($"kettle {source} row={row} director={trace?.Director} block={trace?.Block} yield={trace?.Yield} bar={trace?.Bar} unverified=1");
             lightLog.Add(line);
-            log.Information(line);
+            LogNotes.Note(log, line);
         }
 #endif
         return value;
@@ -303,7 +303,7 @@ internal sealed partial class ForaySignalModule
                 line += " unverified=1";
 #endif
             lightLog.Add(line, MakeRow(display));
-            log.Information(line);
+            LogNotes.Note(log, line);
         }
     }
 

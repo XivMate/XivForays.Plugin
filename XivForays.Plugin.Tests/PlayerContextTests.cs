@@ -139,6 +139,20 @@ public class PlayerContextTests
     private const uint Hydatos = 827, Southern = 920, SouthHorn = 1252, Limsa = 129;
 
     [Fact]
+    public void AMemberRowSaysTheTankStanceAndSaysNothingWhenItIsNotKnown()
+    {
+        int[] row = [19, 70, 1, 40, 40, 0];
+        foreach (var stance in new uint[] { 79, 91, 743, 1833 })
+            Assert.Equal(1, ContextRules.WithStance(row, true, true, [48u, stance])[6]);
+        Assert.Equal(1, ContextRules.WithStance(row, true, false, [79u])[6]);
+        Assert.Equal(new[] { 19, 70, 1, 40, 40, 0, 0 }, ContextRules.WithStance(row, true, true, [48u]));
+        Assert.Equal(0, ContextRules.WithStance(row, true, true, [])[6]);
+        Assert.Equal(0, ContextRules.WithStance(row, true, false, [48u])[6]);
+        Assert.Equal(row, ContextRules.WithStance(row, true, false, [0u]));
+        Assert.Equal(row, ContextRules.WithStance(row, false, false, []));
+    }
+
+    [Fact]
     public void EurekaMemberRowsCarryElementalLevelEffectiveLevelAndSync()
     {
         // PartyMember content key/values in Eureka: 2 effective elemental level, 3 synced, 4 elemental level.

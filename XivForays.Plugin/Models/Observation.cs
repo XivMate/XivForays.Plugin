@@ -99,7 +99,24 @@ internal enum ObservationKind
     ChestPlaceEmpty = 42,
 
     /// <summary>The own Occult Libra left no weakness on an enemy (<see cref="Core.LibraNotes"/>).</summary>
-    LibraNothing = 43
+    LibraNothing = 43,
+
+    /// <summary>An own use of a watched action on an enemy (<see cref="Core.OwnUseNotes"/>).</summary>
+    OwnUse = 44,
+
+    /// <summary>What became of that enemy within 5 s (<see cref="Core.OwnUseNotes"/>).</summary>
+    OwnUseEnd = 45
+}
+
+/// <summary>Kind 14: why the plugin holds no list of the zone. A fixed set, so no other text can be sent.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ListNone>))]
+internal enum ListNone : byte
+{
+    [JsonStringEnumMemberName("notAsked")] NotAsked,
+    [JsonStringEnumMemberName("waiting")] Waiting,
+    [JsonStringEnumMemberName("404")] NotThere,
+    [JsonStringEnumMemberName("failed")] Failed,
+    [JsonStringEnumMemberName("unreadable")] Unreadable
 }
 
 /// <summary>FATE result on FateEnded: from the end state (Ended/Failed), else from the last progress (100 = success).</summary>
@@ -177,6 +194,8 @@ internal sealed record Observation
     public int[]? QuestVariables { get; init; }
     public byte? CutsceneState { get; init; }
     public long? CutsceneDurationMs { get; init; }
+    /// <summary>Kind 35: which cutscene ran, the game's own number.</summary>
+    public uint? CutsceneId { get; init; }
     public Guid? EnemyTrackId { get; init; }
     public float? X { get; init; }
     public float? Y { get; init; }
@@ -219,6 +238,34 @@ internal sealed record Observation
     public uint? ActionId { get; init; }
     public byte? ActionType { get; init; }
     public uint? CastMs { get; init; }
+
+    /// <summary>Kinds 44 and 45: the game's running number of the result message. It joins the two records of one use.</summary>
+    public uint? UseSequence { get; init; }
+
+    /// <summary>Kind 44: 1 killed outright, 2 no effect, 3 miss, 4 damage only, by the message's own effect entries.</summary>
+    public byte? UseResult { get; init; }
+    public uint? UseDamage { get; init; }
+    /// <summary>Kind 44: the effect types on the enemy, as they came.</summary>
+    public uint[]? UseEffects { get; init; }
+
+    /// <summary>Kind 44: the enemy's health while the result message is handled, before it is applied.</summary>
+    public uint? EnemyHp { get; init; }
+    public uint? EnemyMaxHp { get; init; }
+
+    /// <summary>Kind 44: facing in radians, as the game holds it.</summary>
+    public float? EnemyRotation { get; init; }
+    public float? PlayerRotation { get; init; }
+
+    /// <summary>Kind 44: the own essence status ("Spirit of the ...") and its parameter.</summary>
+    public uint? EssenceStatusId { get; init; }
+    public ushort? EssenceParam { get; init; }
+
+    /// <summary>Kind 45: 1 the enemy died, 2 alive after 5 s, 3 it left view first; and how long after the use.</summary>
+    public byte? UseEnd { get; init; }
+    public uint? UseEndMs { get; init; }
+    /// <summary>Kind 45: the first other health value seen after the use, and when. Checks <see cref="EnemyHp"/>.</summary>
+    public uint? UseHpNext { get; init; }
+    public uint? UseHpNextMs { get; init; }
 
     /// <summary>Enemy ModelChara row ID (Character.ModelContainer.ModelCharaId).</summary>
     public int? ModelCharaId { get; init; }
@@ -473,6 +520,21 @@ internal sealed record Observation
     /// </summary>
     public int[]? RecordsLost { get; init; }
 
+    /// <summary>Kind 14, since capture revision 93: the date (asOf) of the zone's list from the server that the plugin holds.</summary>
+    public long? ListAsOfMs { get; init; }
+
+    /// <summary>Kind 14, since capture revision 93, when it holds none, as one word from a fixed set.</summary>
+    public ListNone? ListNone { get; init; }
+
+    /// <summary>
+    /// Kind 14, once a visit, since capture revision 95: which of this PC's characters it is, 1 the first one seen
+    /// (<see cref="Core.CharacterBook"/>). Absent when the game gives no character.
+    /// </summary>
+    public int? CharacterNumber { get; init; }
+
+    /// <summary>Kind 14, beside <see cref="CharacterNumber"/>: the random number of this PC's list of characters.</summary>
+    public int? CharacterNumbering { get; init; }
+
     /// <summary>Kind 38: the fragment handed in. Absent when only the result was seen.</summary>
     public uint? FragmentId { get; init; }
 
@@ -648,6 +710,8 @@ internal sealed record Observation
     public int? DmgOther { get; init; }
     public int? DmgUnknown { get; init; }
     public int? DmgMaxHp { get; init; }
+    /// <summary>Kind 13: [job, level EXP goes by, damage] for each other party member; [0, 0, damage] is the rest of <see cref="DmgParty"/>.</summary>
+    public int[][]? PartyDamage { get; init; }
     public bool? OutsiderTouched { get; init; }
 
     /// <summary>Kill records: side of the first action seen on the enemy, 1 own, 2 party, 3 outsider, 0 unknown.</summary>
@@ -1100,6 +1164,8 @@ internal sealed record Observation
     public byte? PartyTotal { get; init; }
     /// <summary>Kinds 9 and 13: whole yalms, rounded up, to the farthest other party member. Absent when solo or when any position is unknown.</summary>
     public int? PartyFarthest { get; init; }
+    /// <summary>Kind 13, in a party: each other member as [job, level EXP goes by (0 unknown), whole yalms or null when not in sight].</summary>
+    public int?[][]? PartyNear { get; init; }
     /// <summary>Kinds 9 and 23, Castrum Lacus Litore, the Dalriada and Delubrum Reginae, with <see cref="LootSource"/> 6: PlaceName row of the arena whose fight paid, the lowest when two arenas are one fight.</summary>
     public uint? FightPlaceId { get; init; }
     /// <summary>With <see cref="FightPlaceId"/>: milliseconds from the end of that fight to the item or mettle.</summary>

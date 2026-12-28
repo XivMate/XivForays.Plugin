@@ -40,7 +40,7 @@ public class QuestCaptureTests
     {
         const string own = "Y'aria Tester";
         var speech = QuestCapture.CapDialogue(QuestCapture.Redact(text, own, ["Someone Else"]));
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
         var note = QuestNote.Prepare(text, own, ["Someone Else"]).Text;
         Assert.Equal(expected, note);
 #else
@@ -77,9 +77,9 @@ public class QuestCaptureTests
         }
     }
 
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
     [Fact]
-    public void ATypedNameNobodyCanSeeStaysInANote() => // why only developer builds have the note command
+    public void ATypedNameNobodyCanSeeStaysInANote() => // why only the maintainer's builds have the note command
         Assert.Equal("Ask Unseen Person", QuestNote.Prepare("Ask Unseen Person", "Aria Test", []).Text);
 #endif
 
@@ -334,6 +334,18 @@ public class QuestCaptureTests
         tracker.Clear();
         Assert.Null(tracker.Observe(true, 3500, 105));
         Assert.Null(tracker.Observe(false, 4000, null));
+    }
+
+    [Fact]
+    public void TheCutsceneNumberIsKeptAlsoWhenItComesAfterTheStart()
+    {
+        var tracker = new QuestCutsceneTracker();
+        tracker.Observe(false, 100, null);
+        Assert.Null(tracker.Observe(true, 200, null)!.Value.CutsceneId);
+        Assert.Null(tracker.Observe(true, 300, null, 900));
+        Assert.Null(tracker.Observe(true, 400, null, 901));
+        Assert.Equal(900u, tracker.Observe(false, 500, null)!.Value.CutsceneId);
+        Assert.Equal(902u, tracker.Observe(true, 600, null, 902)!.Value.CutsceneId);
     }
 
     [Theory]

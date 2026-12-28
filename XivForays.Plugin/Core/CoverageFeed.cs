@@ -53,21 +53,28 @@ internal enum CoverageFeedState : byte
 
 /// <summary>
 /// The per-zone coverage download: last-good cache, ETag / If-None-Match (If-Modified-Since as fallback), a check at once on
-/// entering a zone, again 45 and 90 seconds later, then a poll about every 3 minutes with jitter, one request in flight,
+/// entering a zone, again 45 and 90 seconds later, then a poll about every minute with jitter (the list can set another pace, HudPack.PollMs), one request in flight,
 /// increasing retry delays, cancellation on zone change and disable, and late answers of a previous zone or request dropped. <see cref="Tick"/> and <see cref="Stop"/> run on
 /// the framework thread; the request and the parse run on the thread pool and hand back a finished snapshot.
 /// </summary>
 internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? store, string baseUrl = CoverageFeed.DefaultBaseUrl)
 {
     public const string DefaultBaseUrl = "https://beta.xivforays.com/live/";
-    public const long PollMs = 180_000;
-    public const long PollJitterMs = 15_000;
+    public const long PollMs = 60_000;
+    public const long PollJitterMs = 5_000;
 
     /// <summary>
-    /// How long the Occult Crescent shows a file after its last good check: the longest wait for the next one, one that fails
-    /// (15 s), its second try (15 s later) and time for the answer. Any shorter and the dots blink before a late check.
+    /// How long past one wait the Occult Crescent still shows a file after its last good check: the jitter, one check that
+    /// fails (15 s), its second try (15 s later) and time for the answer. Any shorter and the dots blink before a late check.
     /// </summary>
-    public const long HornKeepMs = 240_000;
+    public const long HornGraceMs = 60_000;
+
+    /// <summary>The wait between two checks, from the list of the zone. Framework thread.</summary>
+    public long PaceMs { get; set; } = PollMs;
+
+    private long waitingPaceMs = PollMs; // the pace the next check was set with
+
+    public long HornKeepMs => Math.Max(PaceMs, waitingPaceMs) + HornGraceMs;
 
     /// <summary>Extra checks this long after entering a zone: a zone nobody played in gets its new file only then.</summary>
     internal static readonly long[] EarlyMs = [45_000, 90_000];
@@ -203,6 +210,7 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
         failures = 0;
         Snapshot = null;
         LastCheckedMs = null;
+        PaceMs = waitingPaceMs = PollMs; // another zone, another list
         LastError = "";
         enteredMs = nowMs;
         nextCheckMs = nowMs;
@@ -381,7 +389,8 @@ internal sealed class CoverageFeed(ICoverageFetcher fetcher, ICoverageStore? sto
 #endif
             }
 
-            nextCheckMs = NextCheck(nowMs, PollMs + (long)(random.NextDouble() * PollJitterMs));
+            waitingPaceMs = PaceMs;
+            nextCheckMs = NextCheck(nowMs, PaceMs + (long)(random.NextDouble() * PollJitterMs));
             return;
         }
 

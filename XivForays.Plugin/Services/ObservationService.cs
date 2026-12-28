@@ -257,7 +257,7 @@ internal sealed class ObservationService(
         // Every upload record passes here, so no quest outside the list can be queued from any route (job 1832R).
         if (EurekaQuests.Keep(observation) is not { } kept)
             return false;
-        observation = kept;
+        observation = PartyFields.Apply(kept, PartyFields.Send);
         // Quest signals are tied to the current visit and its recording toggle. Outside Eureka, other signals
         // require the existing independent Kugane lockbox path.
         if (QuestCapture.IsQuestKind(observation.Kind))

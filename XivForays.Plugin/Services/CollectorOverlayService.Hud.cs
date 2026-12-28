@@ -61,9 +61,9 @@ internal sealed partial class CollectorOverlayService
     private void UseHudSettings(Configuration.Configuration configuration)
     {
         board.Rules.Settings = configuration.Hud;
+        tetherOn = configuration.HudResetLine;
 #if XIVFORAYS_ROUTE
         testList = configuration.HudTestList;
-        tetherOn = configuration.HudResetLine;
 #endif
     }
 
@@ -71,6 +71,10 @@ internal sealed partial class CollectorOverlayService
     private void PrepareHud(long now)
     {
         board.Rules.Pack = ListNow(now);
+        // The list says how often both files are asked for, and where enemies give up.
+        if (feed != null)
+            feed.PaceMs = board.Rules.Pack?.PollMs ?? CoverageFeed.PollMs;
+        tether.Rules = board.Rules.Pack?.Leash;
         board.Forecast = ForecastOf(territory);
         board.PrepareClocks(session, now, unixNow, pinnedKey);
     }

@@ -8,7 +8,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Core;
 /// A cheap per-handler timing log: Measure(name, work) runs the work and, when it took more than the threshold
 /// (2 ms by default), warns once per quiet period per handler, counting the slow runs it held back. Numbers only.
 /// </summary>
-internal sealed class HandlerTimer(Action<string> warn, double thresholdMs = 2.0, double quietSeconds = 10.0, Func<long>? clock = null)
+internal sealed class HandlerTimer(Action<string> warn, double thresholdMs = 2.0, double quietSeconds = 10.0, Func<long>? clock = null,
+    QuietSummary? quiet = null)
 {
     private readonly Func<long> now = clock ?? Stopwatch.GetTimestamp;
     private readonly double frequency = clock is null ? Stopwatch.Frequency : 1000.0; // a test clock counts milliseconds
@@ -31,6 +32,11 @@ internal sealed class HandlerTimer(Action<string> warn, double thresholdMs = 2.0
     {
         if (ms <= thresholdMs)
             return;
+        if (quiet is not null && !LogNotes.Full)
+        {
+            quiet.Slow(name, ms);
+            return;
+        }
         lock (state)
         {
             state.TryGetValue(name, out var s);

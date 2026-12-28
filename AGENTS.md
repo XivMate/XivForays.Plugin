@@ -8,6 +8,7 @@ Scope: the opt-in friends plugin. Checked 23 Nov 2026 on `feature/collector-over
 |---|---|
 | Product, privacy, setup and build | `README.md` |
 | What is recorded and sent | `docs/WHAT_WE_COLLECT.md` |
+| What only the maintainer's own build has (a new `#if` goes there, or the tests fail) | `docs/OWN_BUILD.md` |
 | Exact capture fields, limits and evidence gaps | `docs/CAPTURE_SPEC.md` |
 | Capture structure and reasoning | `docs/CAPTURE_DESIGN.md` |
 | Instance matching and uncertainty | `docs/INSTANCE_MATCHING.md` |

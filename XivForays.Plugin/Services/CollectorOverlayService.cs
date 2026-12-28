@@ -190,7 +190,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
                 OpenLocal = CoverageFeed.OpenDevFile
 #endif
             };
-            packFeed = new PackFeed(fetcher);
+            forayService.ListFeed = packFeed = new PackFeed(fetcher);
             scheduler.ScheduleOnFrameworkThread(ZonePart.MapTimer, Tick, TickMs);
         }
         else if (!features.Enabled && ticking)
@@ -200,7 +200,6 @@ internal sealed partial class CollectorOverlayService : IDisposable
 
         session.LocalOverrides = features.LocalConfirm;
         session.PackEnabled = features.PackWatch;
-        session.PackEveryoneNearby = features.PackEveryoneNearby;
         session.PackRadius = features.PackRadius;
         session.ShowEventEnemies = features.EventEnemies;
         if (!features.PackWatch)
@@ -232,7 +231,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
         feed?.Stop();
         feed = null;
         packFeed?.Stop();
-        packFeed = null;
+        forayService.ListFeed = packFeed = null;
         session.Clear();
         session.SetSnapshot(null);
         board.Clear();
@@ -337,9 +336,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
         BuildPack(now);
         BuildMarkers(prepareMap);
         board.PrepareWorld(liveMarkers, player, features, conditions, pinnedKey);
-#if XIVFORAYS_ROUTE
         BuildTether();
-#endif
     }
 
     private bool LiveOnly => LiveFieldMarkers.Applies(territory, session.Snapshot);
@@ -641,6 +638,8 @@ internal sealed partial class CollectorOverlayService : IDisposable
             (label, sign) = ListWords(point);
             if (session.IsWorkedOut(point))
                 label += " " + PlaceWords.WorkedOut;
+            if (point.MayBeWrong)
+                label += " " + PlaceWords.MayBeWrong;
             if (board.Rules.Settings.Times && PlaceWords.When(point.Condition) is { Length: > 0 } when)
                 label += " " + when;
         }
@@ -759,9 +758,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
             if (ready && features.DrawsWorld)
             {
                 DrawWorld();
-#if XIVFORAYS_ROUTE
                 DrawTether();
-#endif
             }
         }
         catch (Exception ex)
@@ -1368,7 +1365,7 @@ internal sealed partial class CollectorOverlayService : IDisposable
             var arrowText = hasArrow
                 ? arrow.X.ToString("0", CultureInfo.InvariantCulture) + "/" + arrow.Y.ToString("0", CultureInfo.InvariantCulture)
                 : "not read";
-            log.Information(string.Create(CultureInfo.InvariantCulture,
+            LogNotes.Note(log, string.Create(CultureInfo.InvariantCulture,
                 $"Collector overlay map view: map {mapId}, size factor {sizeFactor}, offset {offsetX}/{offsetY} (sheet; agent size factor {agent->SelectedMapSizeFactor}, offset {agent->SelectedOffsetX}/{agent->SelectedOffsetY}), image {image->Width}x{image->Height} at {imageMin.X:0}/{imageMin.Y:0} to {imageMax.X:0}/{imageMax.Y:0}, transform {image->Transform.M11:0.###}/{image->Transform.M22:0.###}, walked scale {walked.X:0.###}/{walked.Y:0.###}, addon scale {addon->AtkUnitBase.Scale:0.###}, part {part.X}/{part.Y} {part.Z}x{part.W}, frame {frameMin.X:0}/{frameMin.Y:0} to {frameMax.X:0}/{frameMax.Y:0}, zoom {frame.Zoom:0.####}, pan {frame.Pan.X:0.#}/{frame.Pan.Y:0.#}, component zoom {component->MapScale:0.####} pan {component->MapOffsetX:0.#}/{component->MapOffsetY:0.#} size {component->MapWidth:0.#}x{component->MapHeight:0.#}, map centre {frame.MapCentre.X:0}/{frame.MapCentre.Y:0}, arrow {arrowText}, player {playerOnMap.X:0}/{playerOnMap.Y:0}, model {MapModels.Name(model)}, map check {gap} px{(aligned ? " (aligned)" : "")}; model gaps: {gapText}"));
         }
 

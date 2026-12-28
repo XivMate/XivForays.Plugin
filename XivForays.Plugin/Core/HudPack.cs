@@ -78,6 +78,14 @@ internal sealed class HudPack
 
     public required uint Territory { get; init; }
 
+    public const int LeastPollSeconds = 30, MostPollSeconds = 600;
+
+    /// <summary>"pollSeconds": the wait between two checks of this list and the coverage file. Missing or no number: a minute.</summary>
+    public long PollMs { get; init; } = CoverageFeed.PollMs;
+
+    /// <summary>"leash": where enemies of this zone give up. Null: the table in the plugin (Core/Tether.cs).</summary>
+    public LeashRules? Leash { get; init; }
+
     /// <summary>Counted up to here, Unix ms.</summary>
     public required long AsOfMs { get; init; }
 
@@ -128,7 +136,11 @@ internal sealed class HudPack
             return new HudPack
             {
                 Territory = territory, AsOfMs = asOf, Kinds = kinds, Enemies = enemies, Places = places,
-                Unlisted = root.TryGetProperty("unlisted", out var unlisted) ? WantsOf(unlisted, kinds) : []
+                Unlisted = root.TryGetProperty("unlisted", out var unlisted) ? WantsOf(unlisted, kinds) : [],
+                PollMs = root.TryGetProperty("pollSeconds", out var poll) && poll.ValueKind == JsonValueKind.Number &&
+                         poll.TryGetDouble(out var seconds) && double.IsFinite(seconds)
+                    ? (long)(Math.Clamp(seconds, LeastPollSeconds, MostPollSeconds) * 1000) : CoverageFeed.PollMs,
+                Leash = root.TryGetProperty("leash", out var leash) ? LeashRules.Read(leash) : null
             };
         }
         catch (Exception e) when (e is FormatException or JsonException or KeyNotFoundException or InvalidOperationException or

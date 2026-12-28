@@ -21,6 +21,9 @@ internal static class ExtraRecording
     /// <summary>Kind 43: the own Occult Libra was cast and no weakness came.</summary>
     public static readonly bool LibraNothing = true;
 
+    /// <summary>Kinds 44 and 45: an own use of a watched action, and what became of the enemy.</summary>
+    public static readonly bool OwnUses = true;
+
     /// <summary>Bozja and Zadnor stars are watched for 35 minutes after their death, not 30: they take 30:10.</summary>
     public static readonly bool StarsComingBack = true;
 }

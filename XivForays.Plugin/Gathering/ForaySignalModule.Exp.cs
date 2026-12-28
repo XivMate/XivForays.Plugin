@@ -143,7 +143,7 @@ internal sealed partial class ForaySignalModule
         {
             Emit(record);
 #if XIVFORAYS_DEV
-            log.Information(ElementalExp.DevLine(record));
+            LogNotes.Note(log, ElementalExp.DevLine(record));
 #endif
         }
     }

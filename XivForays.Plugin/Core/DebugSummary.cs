@@ -62,27 +62,37 @@ internal static class DebugSummary
         _ => Reason(error.Outcome)
     };
 
+    /// <summary>Why nothing is recorded, or null while recording. The Debug tab and the home window say the same.</summary>
+    private static string? Off(bool sharing, bool recordedZone, bool ticked, bool otherCopy, bool ready) =>
+        !sharing ? "sharing off" : !recordedZone ? "standby" : !ticked ? "zone not ticked" :
+        otherCopy ? "another copy recording" : !ready ? "standby" : null;
+
+    internal static string? ZoneName(uint territory, bool ticked) => territory switch
+        {
+        ForayZones.EurekaAnemos => "Eureka Anemos",
+        ForayZones.EurekaPagos => "Eureka Pagos",
+        ForayZones.EurekaPyros => "Eureka Pyros",
+        ForayZones.EurekaHydatos => "Eureka Hydatos",
+        ForayZones.BozjanSouthernFront => "Bozjan Southern Front",
+        ForayZones.Zadnor => "Zadnor",
+        ForayZones.DelubrumReginae => "Delubrum Reginae",
+        ForayZones.SouthHorn => "Occult Crescent South Horn",
+        ForayZones.NorthHorn => "Occult Crescent North Horn",
+        FieldworkRows.Kugane when ticked => "Kugane",
+        ForayZones.RhalgrsReach when ticked => "Rhalgr's Reach",
+        _ => null
+    };
+
+    /// <summary>The same reason as <see cref="Lines"/>, for a place where only that one is wanted.</summary>
+    internal static string? RecordingOff(uint territory, bool sharing, bool ticked, bool ready, bool otherCopy) =>
+        Off(sharing, ZoneName(territory, ticked) != null, ticked, otherCopy, ready);
+
     internal static IEnumerable<string> Lines(uint territory, bool sharing, bool ticked, bool ready, bool otherCopy,
         UploadStatus uploads, Drops drops, Error? poseError = null, Activity activity = default)
     {
-        var zone = territory switch
-        {
-            ForayZones.EurekaAnemos => "Eureka Anemos",
-            ForayZones.EurekaPagos => "Eureka Pagos",
-            ForayZones.EurekaPyros => "Eureka Pyros",
-            ForayZones.EurekaHydatos => "Eureka Hydatos",
-            ForayZones.BozjanSouthernFront => "Bozjan Southern Front",
-            ForayZones.Zadnor => "Zadnor",
-            ForayZones.DelubrumReginae => "Delubrum Reginae",
-            ForayZones.SouthHorn => "Occult Crescent South Horn",
-            ForayZones.NorthHorn => "Occult Crescent North Horn",
-            FieldworkRows.Kugane when ticked => "Kugane",
-            ForayZones.RhalgrsReach when ticked => "Rhalgr's Reach",
-            _ => null
-        };
+        var zone = ZoneName(territory, ticked);
         yield return "Zone: " + (zone ?? "not a recorded zone");
-        var off = !sharing ? "sharing off" : zone == null ? "standby" : !ticked ? "zone not ticked" :
-            otherCopy ? "another copy recording" : !ready ? "standby" : null;
+        var off = Off(sharing, zone != null, ticked, otherCopy, ready);
         yield return off == null ? "Recording: on" : $"Recording: off ({off})";
 
         yield return uploads.LastFailure is { } failure && uploads.LastOutcome != UploadOutcome.Accepted

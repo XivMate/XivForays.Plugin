@@ -36,12 +36,8 @@ public partial class Configuration
         HudSettingsVersion = CurrentHudVersion;
         HudAskRespawn = OverlayRespawn;
         packWatch ??= false;
-#if XIVFORAYS_ROUTE
-        // Whoever ticked one of the three keeps it. The switch only stands above them.
-        HudKnown = OverlayRespawn || weaknessKnown == true || resetLine == true;
-#else
-        HudKnown = false;
-#endif
+        // In the owner's build whoever ticked one of the three keeps it; the switch only stands above them.
+        HudKnown = OwnBuild.Yes && (OverlayRespawn || weaknessKnown == true || resetLine == true);
         return true;
     }
 
@@ -54,11 +50,6 @@ public partial class Configuration
         HudKnown && OverlayRespawn,
         HudKnown && OverlayWeaknessKnown);
 
-    /// <summary>The reset line belongs to what is known.</summary>
-    internal bool HudResetLine =>
-#if XIVFORAYS_ROUTE
-        HudKnown && OverlayResetTether;
-#else
-        false;
-#endif
+    /// <summary>For friends the reset line has its own box; in the owner's build it stays under what is known.</summary>
+    internal bool HudResetLine => OverlayResetTether && (HudKnown || !OwnBuild.Yes);
 }

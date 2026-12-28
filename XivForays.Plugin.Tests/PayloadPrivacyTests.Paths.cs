@@ -61,8 +61,8 @@ public partial class PayloadPrivacyTests
             ObservationKind.Treasure => "gameId objectId treasureKind treasureGrade x y z",
             ObservationKind.CriticalEncounter => FateFields + "secondsLeft joinedEncounter activeRelicQuests[]",
             ObservationKind.SelfDefeat => Recorder + Enemy + Notice + Burst + Packet + "stateConfidence stateAgeMs form enemyMatch enemyCandidates defeatBy " +
-                "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty",
-            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs partyKey partyTotal serverOffsetMs recordsLost[]",
+                "noticeDefeatBy deathPacketDefeatBy activeRelicQuests[] encounterId syncWindow killerInParty partyNear[][] partyDamage[][]",
+            ObservationKind.RecordingActive => "x y z gameVersion lootListening lootSilent defeatSilent captureRevision bozjaLootRows zoneServerId deathPackets awards[] gains[] appraisals[] sinceHeartbeatMs partyKey partyTotal serverOffsetMs recordsLost[] listAsOfMs listNone characterNumber characterNumbering",
             ObservationKind.EnemySpawnPose => Model + "fateId " + Under("pose", Pose),
             ObservationKind.EnemyFormChange => Model + "beforeTrackId " +
                 Under("formChange", "poseVersion captureRevision changed beforeAgeMs changeMs drawHeightDelta drawOffsetDelta afterSettled") +
@@ -103,7 +103,7 @@ public partial class PayloadPrivacyTests
             ObservationKind.NpcInteraction => Target + "eventId eventScene interactionTrigger",
             ObservationKind.Dialogue => "objectId dialogueSpeaker dialogueText dialogueChannel",
             ObservationKind.QuestState => "questId questSequence questChange questVariables[] noticeRow noticeParams[]",
-            ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs",
+            ObservationKind.Cutscene => "eventId cutsceneState cutsceneDurationMs cutsceneId",
             ObservationKind.DeathPacket => "gameId pktSeq pktTickUs deathPacketDefeatBy deathPacketSecondBy deathDistance serverOffsetMs partyKey hitProof enemyTrackId " +
                 "dmgOwn dmgParty dmgOther dmgUnknown dmgMaxHp outsiderTouched firstTouch outsiderActions dmgCoverage dmgPath dmgPathWhy " +
                 "fightDamage[] fightShares[] fightBack[] fightTicks[] fightMaxHp fightHpFirst fightHealed fightMissing fightOthers fightSeen fightRoster " +
@@ -115,6 +115,9 @@ public partial class PayloadPrivacyTests
             ObservationKind.EnemyLetGo => "gameId enemyTrackId layoutId x y z homePosition[] homeDistance pullDistance chaseMs",
             ObservationKind.ChestPlaceEmpty => "chestPlace",
             ObservationKind.LibraNothing => "gameId enemyKnowledgeLevel",
+            ObservationKind.OwnUse => "gameId actionId useSequence useResult useDamage useEffects[] enemyCombatLevel enemyElementalLevel " +
+                "enemyKnowledgeLevel enemyHp enemyMaxHp x y z enemyRotation playerX playerY playerZ playerRotation essenceStatusId essenceParam",
+            ObservationKind.OwnUseEnd => "gameId actionId useSequence useEnd useEndMs useHpNext useHpNextMs",
             _ => throw new InvalidOperationException("Unreviewed kind")
         });
 

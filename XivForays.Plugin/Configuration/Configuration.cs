@@ -35,6 +35,8 @@ public partial class Configuration : IPluginConfiguration
     /// </summary>
     public void Save()
     {
+        // Dalamud writes the live settings object, so this stays on the thread that changes it.
+        using var _ = Core.SlowPart.Draw("saving the settings");
         Plugin.PluginInterface.SavePluginConfig(this);
     }
 }

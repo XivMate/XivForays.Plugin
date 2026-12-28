@@ -237,15 +237,19 @@ internal sealed class HudBoard
             var distance2 = Vector3.DistanceSquared(enemy.Position, player);
             var point = enemy.Match.Point;
             var picked = point != null && point.Key == pinnedKey;
-            var (missing, flash) = PlaceOf(enemy, rows);
-            var items = Rules.All(SubjectOf(session, enemy, missing));
-            flash = JustLearned(enemy, items) || flash && settings.Places;
-            if (!(distance2 <= range2) || session.Hides(enemy) && !picked)
+            // Only the event filter has an exception, and only over a living enemy.
+            var weaknessOnly = session.Hides(enemy) && !picked;
+            if (weaknessOnly && (!settings.KnownWeakness || session.Snapshot?.NotShown(enemy.BnpcId) == true))
+                continue;
+            var (missing, flash) = weaknessOnly ? (false, false) : PlaceOf(enemy, rows);
+            var items = Rules.All(SubjectOf(session, enemy, missing), weaknessOnly);
+            flash = !weaknessOnly && (JustLearned(enemy, items) || flash && settings.Places);
+            if (!(distance2 <= range2))
                 continue;
             if (flash && features.EnemyMarkers)
             {
                 flashed |= session.LastConfirmation?.TrackId == enemy.TrackId;
-                World.Add(new HudMark(enemy.Position, 2.5f, point?.Key, [Finished], 0, distance2));
+                World.Add(new HudMark(enemy.Position, enemy.Middle, point?.Key, [Finished], 0, distance2));
                 continue;
             }
 
@@ -253,11 +257,7 @@ internal sealed class HudBoard
                 continue;
             HudRules.Row(items, MathF.Sqrt(distance2), row);
             if (row.Count > 0)
-#if XIVFORAYS_ROUTE
-                World.Add(new HudMark(enemy.Position, 2.5f, point?.Key, row.ToArray(), 1, distance2, enemy.ObjectId));
-#else
-                World.Add(new HudMark(enemy.Position, 2.5f, point?.Key, row.ToArray(), 1, distance2));
-#endif
+                World.Add(new HudMark(enemy.Position, enemy.Middle, point?.Key, row.ToArray(), 1, distance2, enemy.ObjectId));
         }
 
         // A place can be proven without its enemy being in the scan of the same moment.
@@ -408,6 +408,8 @@ internal sealed class HudBoard
             yield return item.Words;
         if (session.IsWorkedOut(point))
             yield return PlaceWords.WorkedOut;
+        if (point.MayBeWrong)
+            yield return PlaceWords.MayBeWrong;
         if (!Rules.Settings.Times)
             yield break;
         if (PlaceWords.When(ConditionOf(point.BnpcId, point)) is { Length: > 0 } when)

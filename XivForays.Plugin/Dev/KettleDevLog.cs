@@ -42,7 +42,7 @@ internal sealed class KettleDevLog : IDisposable
     public void Record(LightEvent e)
     {
         var line = Format(e);
-        log.Information("[kettle] " + line);
+        LogNotes.Note(log, "[kettle] " + line);
         last.Enqueue(line);
         while (last.Count > Keep)
             last.Dequeue();

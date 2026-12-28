@@ -16,6 +16,7 @@ using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.System.Scheduler;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel;
@@ -132,7 +133,8 @@ internal sealed partial class ForaySignalModule
 
             var watching = condition[ConditionFlag.OccupiedInCutSceneEvent] ||
                            condition[ConditionFlag.WatchingCutscene] || condition[ConditionFlag.WatchingCutscene78];
-            if (questCutscene.Observe(watching, now, watching ? CutsceneEventId(events) : null) is { } edge)
+            if (questCutscene.Observe(watching, now, watching ? CutsceneEventId(events) : null,
+                    watching ? CutsceneId() : null) is { } edge)
             {
                 observations.Record(QuestRecords.Cutscene(QuestContext(player), edge));
             }
@@ -168,7 +170,7 @@ internal sealed partial class ForaySignalModule
         observations.Record(QuestRecords.Notice(QuestContext(player), message.LogMessageId, parameters));
     }
 
-#if XIVFORAYS_DEV
+#if XIVFORAYS_OWN
     /// <summary>Kind 31: records a quest note with the shared quest context and the current target (a player only as a category).</summary>
     internal QuestNoteOutcome RecordQuestNote(string note)
     {
@@ -338,6 +340,14 @@ internal sealed partial class ForaySignalModule
 
     private static unsafe short? EventScene(EventFramework* events, EventState state) =>
         events != null && events->SceneGameObjectId.Id == state.ObjectId.Id && events->Scene >= 0 ? events->Scene : null;
+
+    // The number of the cutscene the game is running, from its own scheduler as FFXIVClientStructs describes it.
+    private static unsafe uint? CutsceneId()
+    {
+        var schedule = ScheduleManagement.Instance();
+        var controller = schedule == null ? null : schedule->CutSceneController;
+        return controller == null || controller->CutsceneId == 0 ? null : controller->CutsceneId;
+    }
 
     private static unsafe uint? CutsceneEventId(EventFramework* events)
     {

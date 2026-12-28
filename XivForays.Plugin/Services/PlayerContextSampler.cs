@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Party;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
@@ -20,8 +21,8 @@ namespace XivMate.DataGathering.Forays.Dalamud.Services;
 /// Kind 19 PlayerContext (task 2026-11-08-1300), sampled on the existing 1 s signal tick and recorded on change
 /// (at most every 5 s) or every 60 s. READ-ONLY: static-address structs (PlayerState, UIState, Framework,
 /// EventFramework, GroupManager party members) and the object table / party list; no game function calls, no hooks.
-/// Group members are job / level / role / foray level / effective foray level / synced only; own statuses are
-/// allow-listed.
+/// Group members are job / level / role / foray level / effective foray level / synced / tank stance only; own statuses
+/// are allow-listed.
 /// </summary>
 public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList partyList, IDataManager dataManager, IPluginLog log)
 {
@@ -118,7 +119,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         record(observation);
         Recorded++;
         LastLine = ContextLog.Line(observation);
-        log.Information(LastLine);
+        LogNotes.Note(log, LastLine);
     }
 
     /// <summary>Kind 28 (field work P5), on every signal tick before the recordable-zone gate (Core.DeathTracker.Close).</summary>
@@ -127,7 +128,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         var open = death.Close(currentVisitId, recordsTerritory);
 #if XIVFORAYS_DEV
         if (open != null)
-            log.Information($"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
+            LogNotes.Note(log, $"[dev fieldwork] death visit end ko={open.KoAtMs} revive={open.ReviveAtMs?.ToString() ?? "-"} raise={open.RaiseSeen} after={open.DeathLevelAfter?.ToString() ?? "-"}/{open.DeathExpAfter?.ToString() ?? "-"} lost={open.ExpLost?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
 #endif
         if (open != null)
             record(open);
@@ -146,7 +147,7 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
             ObserverLog.Note((int)ObservationKind.Death, "memory", quantity: sample.Exp,
                 parameters: [sample.Dead ? 1 : 0, BitConverter.SingleToInt32Bits(sample.HpPct), sample.Raise]);
         if (death.LastEdge != 0 || finished != null)
-            log.Information(death.DevLine(sample, finished));
+            LogNotes.Note(log, death.DevLine(sample, finished));
         if (finished != null)
             finished = ObserverLog.NoteObservation(finished);
 #endif
@@ -165,6 +166,25 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
 
     /// <summary>A fresh read of the player context now (light gain records), without recording it.</summary>
     internal PlayerContext? Snapshot(Observation context) => Read(context);
+
+    private static unsafe int[] Row(uint territory, IPartyMember member, int role)
+    {
+        Span<(uint, uint)> values = stackalloc (uint, uint)[3];
+        var count = 0;
+        var party = (NativePartyMember*)member.Address;
+        if (party != null)
+            foreach (var pair in party->ContentKeyValueData)
+                if (count < values.Length)
+                    values[count++] = (pair.Item1, pair.Item2);
+        return ContextRules.MemberRow(territory, (int)member.ClassJob.RowId, member.Level, role, values[..count]);
+    }
+
+    /// <summary>A member's job and the level EXP goes by (<see cref="ContextRules.PayLevel"/>), as the party list shows them.</summary>
+    internal static (int Job, int Level) JobAndPayLevel(uint territory, IPartyMember member)
+    {
+        var row = Row(territory, member, 0);
+        return (row[0], ContextRules.PayLevel(territory, row));
+    }
 
     private unsafe PlayerContext? Read(Observation context)
     {
@@ -254,16 +274,10 @@ public sealed class PlayerContextSampler(IObjectTable objectTable, IPartyList pa
         // (a plain field read; the same data the party list shows in foray zones).
         var group = SignalRecords.Group(partyList, local.EntityId, member => member.EntityId, member =>
         {
-            Span<(uint, uint)> values = stackalloc (uint, uint)[3];
-            var job = member.ClassJob.RowId;
-            var count = 0;
-            var party = (NativePartyMember*)member.Address;
-            if (party != null)
-                foreach (var pair in party->ContentKeyValueData)
-                    if (count < values.Length)
-                        values[count++] = (pair.Item1, pair.Item2);
-            return ContextRules.MemberRow(context.TerritoryId, (int)job, member.Level,
-                roles.Value.TryGetValue(job, out var role) ? role : 0, values[..count]);
+            var row = Row(context.TerritoryId, member,
+                roles.Value.TryGetValue(member.ClassJob.RowId, out var role) ? role : 0);
+            return ContextRules.WithStance(row, member.Territory.RowId == context.TerritoryId, member.GameObject != null,
+                member.Statuses.Select(s => s.StatusId));
         });
 
         var statuses = new List<int[]>();

@@ -53,7 +53,7 @@ internal sealed partial class CollectorOverlayService
             var wide = TextWidth(item.Text, font);
             if (wide > 0)
                 list.AddRectFilled(centre with { Y = centre.Y - size * 0.95f }, centre + new Vector2(size + 1 + wide, size * 0.95f),
-                    Colour(0xFF000000u, alpha * 0.72f), 4f);
+                    Colour(0xFF000000u, MathF.Max(0.75f, alpha * 0.85f)), 4f); // Dark enough on any floor.
             DrawHudSign(list, centre, size, item.Sign, alpha, item.Left);
             if (wide > 0)
                 list.AddText(ImGui.GetFont(), font, new Vector2(centre.X + size + 4, centre.Y - font / 2), Colour(HudColour(item.Sign), alpha), item.Text);

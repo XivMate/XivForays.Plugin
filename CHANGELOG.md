@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.0.0.32 (capture revision 95)
+
+What changes for you:
+
+- **`/xivforays` opens a home window:** whether it is recording (and what to press if not), when the last upload was, and **Your data on the web**. You paste your API key there, so you do not need the settings to begin. What the old window said about your job and map is behind **Debug**.
+- **Signs over a living enemy stand at the middle of its body,** and the box behind their words is darker, so they can be read on a bright floor.
+- **A known weakness also shows over a living FATE, skirmish or critical engagement enemy** when **FATE and engagement enemies** is unticked.
+- **A place only old logs have** says "may be wrong" when our server doubts it. Once the server gives it up, it is not drawn.
+- **Show the Eureka checklist** is a new tick box in the settings under General, on by default.
+- **Where to stand to see a pack respawn now counts everyone nearby.** The choice **Count kills from** is gone.
+- **Your API key shows as you type it,** no dots. **Browse on web** beside it in Settings opens your own page in your browser.
+- **The game's log is much quieter.** **Full notes in the log** (Debug tab, under Details) brings the rest back.
+- **A wrong word after `/xivforays`** now gets one chat line with the commands there are. Before, it opened or closed the window without a word.
+
+- **Reset line in fights:** a new tick box under General. A line from an enemy you fight back to where it came from, with the yalms; at the limit it gives up.
+- **Live tracker:** a new tick box in the home window (`/xivforays tracker`). See what is up in your instance on a second screen or a phone.
+- **What is still missing comes about every minute,** not every three.
+
+Both new tick boxes are off until you tick them. Your settings stay as they are.
+
+**What the live tracker sends** (only when you tick it, and only while **Share what I see** is ticked): your data center, the zone, its events and their times, to our tracker service, with a fingerprint of your upload key. No names, no places.
+
+**What it sends that 0.0.0.31 did not** (only while **Share what I see** is ticked):
+
+- **Whether our list arrived:** with the record every 30 seconds, the date of the zone's list from our server that your plugin holds, or in one word why it holds none. No address and no name.
+- **Your own uses of Lost Assassination, Lost Death, Death L and Eagle Eye Shot L:** the enemy, its health, the damage, what the game said, where you both stood and faced, your essence, and whether the enemy died. Never anybody else's uses.
+- **Which of your characters:** once a visit, a number (1, 2, 3...) and a random number for your PC's list. No name, no game ID, nothing made from them.
+- **Your own tank stance,** with your other statuses, to work out how EXP is shared.
+- **Which cutscene ran,** as the game's own number, with your Eureka quest activity.
+
 ## 0.0.0.31 (capture revision 92)
 
 What changes for you:

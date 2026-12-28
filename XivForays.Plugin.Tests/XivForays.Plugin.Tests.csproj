@@ -18,6 +18,7 @@
         <XivForaysDev Condition="'$(XivForaysDev)' == '' And '$(GITHUB_ACTIONS)' != 'true'">true</XivForaysDev>
         <DefineConstants Condition="'$(XivForaysDev)' == 'true' And '$(GITHUB_ACTIONS)' != 'true'">$(DefineConstants);XIVFORAYS_DEV</DefineConstants>
         <DefineConstants Condition="'$(RouteOnMap)' == 'true'">$(DefineConstants);XIVFORAYS_ROUTE</DefineConstants>
+        <DefineConstants Condition="$(DefineConstants.Contains('XIVFORAYS_DEV')) Or $(DefineConstants.Contains('XIVFORAYS_ROUTE'))">$(DefineConstants);XIVFORAYS_OWN</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -49,6 +50,7 @@
         <!-- The collector overlay settings (0.0.0.16), dependency-free like the recording toggles. -->
         <Compile Include="..\XivForays.Plugin\Configuration\Configuration.Overlay.cs" Link="Plugin\Configuration\Configuration.Overlay.cs" />
         <Compile Include="..\XivForays.Plugin\Configuration\Configuration.Hud.cs" Link="Plugin\Configuration\Configuration.Hud.cs" />
+        <Compile Include="..\XivForays.Plugin\Configuration\Configuration.LiveTracker.cs" Link="Plugin\Configuration\Configuration.LiveTracker.cs" />
     </ItemGroup>
 
     <!-- Developer-only scanner: its pure logic is tested only with -p:DevScanner=true (never part of the release build). -->

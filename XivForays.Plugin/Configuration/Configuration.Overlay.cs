@@ -60,9 +60,6 @@ public partial class Configuration
 
     private bool? packWatch;
 
-    /// <summary>Missing from older profiles, so they also start with just own and party kills.</summary>
-    public bool OverlayPackEveryoneNearby { get; set; } = false;
-
     /// <summary>Pack watch keep-within radius (yalms, 50 to 80, default 60: a margin under the 80 y rule).</summary>
     public float OverlayPackRadius { get; set; } = PackWatch.DefaultRadius;
 
@@ -131,12 +128,10 @@ public partial class Configuration
     /// <summary>"More kills for drop statistics" (docs/SIGNS.md).</summary>
     public bool OverlayDropRolls { get; set; } = true;
 
-#if XIVFORAYS_ROUTE
-    /// <summary>A line to the spawn place with the yalms, for enemies in a fight (Core/Tether.cs). Not in a published build.</summary>
-    public bool OverlayResetTether { get => resetLine ?? true; set => resetLine = value; }
+    /// <summary>A line to the spawn place with the yalms, for enemies in a fight (Core/Tether.cs). Off until ticked; on in the owner's build.</summary>
+    public bool OverlayResetTether { get => resetLine ?? OwnBuild.Yes; set => resetLine = value; }
 
     private bool? resetLine;
-#endif
 
     /// <summary>Enemies of FATEs, skirmishes and critical engagements on every display (off by default). They are recorded either way.</summary>
     public bool OverlayEventEnemies { get; set; } = false;
@@ -219,7 +214,6 @@ public partial class Configuration
         OverlayWindowEnabled && OverlayListSpawnsNow,
         OverlayGameEnabled && OverlayWorldSpawnsNow,
         OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackRings,
-        OverlayGameEnabled && OverlayPackWatch && HudCollect && OverlayPackEveryoneNearby,
         OverlayEventEnemies,
         HudScale.Clamp(HudSignScale));
 }
@@ -246,7 +240,6 @@ internal readonly record struct OverlayFeatures(
     bool ListSpawnsNow,
     bool WorldSpawnsNow,
     bool PackRings = false,
-    bool PackEveryoneNearby = false,
     bool EventEnemies = false,
     float SignScale = HudScale.Start)
 {

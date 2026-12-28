@@ -29,6 +29,8 @@ public sealed class ForayService : IDisposable
 
     public Guid VisitId { get; private set; } = Guid.NewGuid();
     internal DebugAttribution Attribution { get; } = new();
+    /// <summary>The overlay's request for the zone list, for the heartbeat; null while the overlay is off.</summary>
+    internal PackFeed? ListFeed { get; set; }
     private ChatFilterCheck chatFilters = new();
     private int filterVersion;
 
@@ -96,6 +98,8 @@ public sealed class ForayService : IDisposable
 
     internal static bool IsEureka(uint territory) => ForayZones.IsEureka(territory);
     internal static bool IsOccultCrescent(uint territory) => ForayZones.IsOccultCrescent(territory);
+
+    internal Configuration.Configuration Settings => plugin.Configuration;
 
     /// <summary>True when the user has ticked the content (Eureka, Bozja or Occult Crescent) this territory belongs to.</summary>
     public bool IsContentEnabled(uint territory) => plugin.Configuration.RecordsTerritory(territory);

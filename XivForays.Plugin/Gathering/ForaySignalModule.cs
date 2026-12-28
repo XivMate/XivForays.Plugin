@@ -102,6 +102,15 @@ internal sealed partial class ForaySignalModule(
     private readonly PortalTracker portals = new();
     private Guid visitId;
     private long lastHeartbeat;
+    private readonly CharacterStamp characterStamp = new();
+
+    /// <summary>The character's id goes into the local list only; the record gets the number (Core/CharacterNumbers.cs).</summary>
+    private unsafe Observation WithCharacter(Observation beat)
+    {
+        var state = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Instance();
+        var config = forayService.Settings;
+        return characterStamp.Apply(beat, config.Characters, state == null ? 0 : state->ContentId, config.Save);
+    }
     private (Observation Context, Vector3 Position, ushort? Server, long SinceHeartbeatMs)? lastSeen;
     private long lastPortalScan;
     private long lastContextRead;
@@ -184,6 +193,7 @@ internal sealed partial class ForaySignalModule(
             joinedEncounters.Clear();
             potHunt.Clear();
             lastHeartbeat = 0;
+            characterStamp.Reset();
             playerContext.Reset();
             syncWindow.Reset();
         }
@@ -595,7 +605,7 @@ internal sealed partial class ForaySignalModule(
         playerContext.NoteChainEnd(forayService.VisitId, ended.VisitId);
 #if XIVFORAYS_DEV
         if (chainEnd.LastTrace is { } t)
-            log.Information($"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}{ObserverSeq.Stamp()}");
+            LogNotes.Note(log, $"[dev fieldwork] chain end cause {t.Cause} number {t.Number?.ToString() ?? "-"} last evidence remaining {t.LastRemaining:0.00}/{t.LastMax:0.00} at {t.LastEvidenceMs}, end seen at {t.SeenEndedMs}, end estimated {t.EndAtMs}{ObserverSeq.Stamp()}");
 #endif
         Emit(ended);
     }
@@ -627,6 +637,7 @@ internal sealed partial class ForaySignalModule(
             if (size == 0)
                 return NoticeSnapshot.Apply(notice, origin, [], true);
             Span<Vector3?> others = stackalloc Vector3?[7];
+            Span<(int, int)> who = stackalloc (int, int)[7];
             var count = 0;
             var foundSelf = false;
             foreach (var member in partyList)
@@ -634,12 +645,15 @@ internal sealed partial class ForaySignalModule(
                 if (member.EntityId == self)
                     foundSelf = true;
                 else if (count < others.Length)
+                {
+                    who[count] = PlayerContextSampler.JobAndPayLevel(notice.TerritoryId, member);
                     others[count++] = member.GameObject?.Position;
+                }
                 else
                     return NoticeSnapshot.Apply(notice, origin, [], false);
             }
             return NoticeSnapshot.Apply(notice, origin, others[..count],
-                foundSelf && size == count + 1 && size == partyList.Length);
+                foundSelf && size == count + 1 && size == partyList.Length, who[..count]);
         }
         catch (Exception) { return NoticeSnapshot.Apply(notice, origin, [], false); }
     }
@@ -861,7 +875,7 @@ internal sealed partial class ForaySignalModule(
             return;
 #if XIVFORAYS_DEV
         if (observation.Kind == ObservationKind.SelfDefeat && observation.DefeatBy == (byte)ObjectCategory.OtherPlayer)
-            log.Information($"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
+            LogNotes.Note(log, $"[dev fieldwork] non-party defeat categorised {observation.DefeatBy}, enemy found {(observation.EnemyTrackId != null ? "yes" : "no")} match {observation.EnemyMatch?.ToString() ?? "-"}{ObserverSeq.Stamp()}");
 #endif
         // Kettle light: own and party kills only (a non-party kill, defeatBy 3, is recorded but never linked to light).
         if (observation.Kind == ObservationKind.SelfDefeat && LogNotices.IsOwnOrParty(observation.DefeatBy) &&
@@ -1444,12 +1458,13 @@ internal sealed partial class ForaySignalModule(
             {
                 lastHeartbeat = now;
                 var offset = GameClock.ServerOffsetMs();
-                observations.Record(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
+                observations.Record(WithCharacter(Heartbeat.Create(context, player.Position, gameVersion.Value, lootListening,
                     forayService.ChatFilters.Read(now), actorDeath.DeathsSeen(context.VisitId),
                     actorDeath.Awards.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Gains.For(context.VisitId, forayService.RecordingVersion, now),
                     actorDeath.Appraisals.Counts(context.VisitId), GameClock.PartyKey(partyList, offset),
-                    (byte)Math.Clamp(partyList.Length, 1, 8), offset, observations.Lost()));
+                    (byte)Math.Clamp(partyList.Length, 1, 8), offset, observations.Lost(),
+                    PackFeed.Tell(forayService.ListFeed, context.TerritoryId))));
             }
             lastSeen = (context, player.Position, ServerNumber.For(context.VisitId), now - lastHeartbeat);
             forayService.Own();
@@ -1549,7 +1564,7 @@ internal sealed partial class ForaySignalModule(
                     context.ObservedAtMs, mono);
 #if XIVFORAYS_DEV
                 if (!coffers.Seen(sighting))
-                    log.Information($"[dev fieldwork] coffer sighting rejected: objectId={id} distance={Vector3.Distance(position, playerPosition):F1}");
+                    LogNotes.Note(log, $"[dev fieldwork] coffer sighting rejected: objectId={id} distance={Vector3.Distance(position, playerPosition):F1}");
 #else
                 coffers.Seen(sighting);
 #endif

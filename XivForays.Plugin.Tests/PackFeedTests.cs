@@ -1,5 +1,8 @@
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using XivMate.DataGathering.Forays.Dalamud.Models;
+using XivMate.DataGathering.Forays.Dalamud.Configuration;
 using XivMate.DataGathering.Forays.Dalamud.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -24,7 +27,7 @@ public class PackFeedTests(ITestOutputHelper output)
     private readonly Server server = new();
     private PackFeed? made;
 
-    private PackFeed Feed => made ??= new PackFeed(server, "https://example.invalid/");
+    private PackFeed Feed => made ??= new PackFeed(server, "https://example.invalid/", () => 0);
 
     private void Round(long now, uint zone = 920)
     {
@@ -35,6 +38,28 @@ public class PackFeedTests(ITestOutputHelper output)
 
     private static CoverageResponse File(string enemies, string tag, uint zone = 920) =>
         new(200, Encoding.UTF8.GetBytes(HudPackTests.Json(enemies, zone)), tag, null);
+
+    [Theory]
+    [InlineData(ForayZones.EurekaAnemos, "anemos")]
+    [InlineData(ForayZones.EurekaPagos, "pagos")]
+    [InlineData(ForayZones.EurekaPyros, "pyros")]
+    [InlineData(ForayZones.EurekaHydatos, "hydatos")]
+    [InlineData(ForayZones.BozjanSouthernFront, "bozja")]
+    [InlineData(ForayZones.Zadnor, "zadnor")]
+    [InlineData(ForayZones.SouthHorn, "southhorn")]
+    [InlineData(ForayZones.NorthHorn, "northhorn")]
+    public void EveryZoneAsksOurServerForItsList(uint territory, string name)
+    {
+        // The feed as the plugin makes it: no address, no setting, no file.
+        var feed = new PackFeed(server, jitter: () => 0);
+        feed.Tick(1000, territory);
+        Assert.True(feed.WaitForCompletion(5000));
+        Assert.Equal("https://beta.xivforays.com/live/pack-" + name + ".json", Assert.Single(server.Asked).Url);
+    }
+
+    /// <summary>A new install has the displays on, so the list is asked for without a tick in the settings.</summary>
+    [Fact]
+    public void ANewInstallNeedsNoSwitchForTheList() => Assert.True(new Configuration().OverlayFeatures.Enabled);
 
     [Fact]
     public void AFailureKeepsTheLastGoodListAndIsTriedAgainLessAndLessOften()
@@ -63,7 +88,7 @@ public class PackFeedTests(ITestOutputHelper output)
 
         Assert.All(server.Asked.Skip(1), a => Assert.Equal("a", a.ETag)); // A broken file's tag is not remembered.
         server.Answer = () => new CoverageResponse(304, null, "a", null);
-        Round(now += CoverageFeed.PollMs);
+        Round(now += CoverageFeed.RetryMs[^1]);
         Assert.Equal((7u, ""), (Feed.Pack!.Enemies.Keys.Single(), Feed.Error));
         var last = server.Asked.Count;
         Round(now + CoverageFeed.PollMs - 1);
@@ -84,6 +109,57 @@ public class PackFeedTests(ITestOutputHelper output)
         Assert.Equal("offline", Feed.Error);
         Feed.Stop();
         Assert.Equal("", Feed.Error);
+    }
+
+    /// <summary>The half-minute sign of life says whether the list arrived: its date, or one word. No address and no error text.</summary>
+    [Fact]
+    public void TheHeartbeatSaysWhetherTheListArrived()
+    {
+        string Beat()
+        {
+            var beat = Heartbeat.Create(new Observation { TerritoryId = 920 }, default, list: PackFeed.Tell(made, 920));
+            PayloadPrivacyTests.AssertReviewed(beat);
+            var wire = JsonSerializer.SerializeToElement(beat, ObservationJson.Options);
+            Assert.DoesNotContain(wire.EnumerateObject(), p => p.Value.ValueKind == JsonValueKind.String && p.Name is not ("visitId" or "listNone"));
+            return (wire.TryGetProperty("listNone", out var none) ? none.GetString() : "") +
+                (wire.TryGetProperty("listAsOfMs", out var asOf) ? asOf.GetInt64().ToString() : "");
+        }
+
+        Assert.Equal(typeof(ListNone?), typeof(Observation).GetProperty(nameof(Observation.ListNone))!.PropertyType); // A fixed set of words.
+        Assert.Equal("notAsked", Beat()); // The overlay is off.
+        _ = Feed;
+        Assert.Equal("notAsked", Beat()); // On, not asked for this zone yet.
+        var now = 1000L;
+        Round(now);
+        Assert.Equal("404", Beat());
+        server.Answer = () => new CoverageResponse(500, null, null, null);
+        Round(now += CoverageFeed.RetryMs[0]);
+        Assert.Equal("failed", Beat());
+        server.Answer = () => throw new InvalidOperationException();
+        Round(now += CoverageFeed.RetryMs[1]);
+        Assert.Equal("failed", Beat());
+        server.Answer = () => new CoverageResponse(200, "{"u8.ToArray(), "b", null);
+        Round(now += CoverageFeed.RetryMs[2]);
+        Assert.Equal("unreadable", Beat());
+        server.Answer = () => File("{\"id\":7}", "a");
+        Round(now += CoverageFeed.RetryMs[^1]);
+        var date = Feed.Pack!.AsOfMs.ToString();
+        Assert.Equal(date, Beat());
+        server.Answer = () => new CoverageResponse(404, null, null, null);
+        Round(now += CoverageFeed.PollMs);
+        Assert.Equal(date, Beat()); // The last good list is still the one in use.
+        Feed.Stop();
+        Assert.Equal("notAsked", Beat());
+    }
+
+    [Fact]
+    public void AnAskThatIsStillOutSaysWaitingAndAZoneWithoutAListSaysNothing()
+    {
+        var feed = new PackFeed(server, jitter: () => 0);
+        feed.Tick(1000, 920);
+        Assert.Equal((null, ListNone.Waiting), PackFeed.Tell(feed, 920));
+        Assert.Equal((null, ListNone.NotAsked), PackFeed.Tell(feed, 975)); // Never another zone's.
+        Assert.Equal(default, PackFeed.Tell(feed, 936));
     }
 
     [Fact]

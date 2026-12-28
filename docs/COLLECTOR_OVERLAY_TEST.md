@@ -168,7 +168,7 @@ Run these checks on the Southern Front field (920, map 606) and Zadnor field (97
    Check that it requests `coverage-southhorn.json` or `coverage-northhorn.json`. A development build can use a
    valid local file as in the Southern Front checks. Other map layers remain unsupported.
    While the server has no file, expect live markers only, no error text and one request on entering, after 45 and
-   90 seconds, and then about every three minutes.
+   90 seconds, and then about every minute (the zone's list can set another pace).
 2. Check that **Seen in ACT** areas have a blue X. Their centres must never get a pointer or world marker. Live enemies remain visible.
 3. Check a missing or empty catalogue, a failed refresh and a cached file awaiting validation.
    Expect live records from the current session only. Also check this fallback when more than
@@ -204,7 +204,7 @@ What you should see:
 - When the spot is off screen (behind you or beyond the screen edge): a cyan arrow at the screen edge pointing the way
   to turn, with "<name>  142 y NE". It moves round the edge as you turn the camera and disappears when the spot is on
   screen again.
-- Unplug the network (or block the site) and wait 3 minutes: the line changes to "Coverage: offline / cached" and the
+- Unplug the network (or block the site) and wait 2 minutes: the line changes to "Coverage: offline / cached" and the
   list stays. Reload the plugin while offline: the list stays empty until the site can be reached (nothing is saved).
 
 Fail if:
@@ -361,14 +361,12 @@ Fail if:
 
 ## 7. Pack watch
 
-1. Tick **Where to stand to see a pack respawn** in General. In Advanced check that **Count kills from** starts at **Me and my party**
-   on a new install and on upgrade. Keep within defaults to 60 y and allows 50 to 80 y.
+1. Tick **Where to stand to see a pack respawn** in General. Keep within defaults to 60 y and allows 50 to 80 y.
 2. Kill 4 or 5 enemies at needed points, including a party kill. Walk away and follow the advice until all have
-   respawned. Check that another player's kill and a death with no known killer leave the best spot alone.
-3. Choose **Everyone nearby** and reopen settings to check the choice sticks. Other players' linked kills now
-   count. Deaths with no known killer count only at matched points that still need a spawn check. Switch back
-   during a pack and check that only your own and party kills remain.
-4. In both modes, kill at a Confirmed point and at a point your own plugin just confirmed.
+   respawned.
+3. Watch another player kill at a needed point: it counts too, with no choice to make. A death with no known killer
+   counts only at matched points that still need a spawn check.
+4. Kill at a Confirmed point and at a point your own plugin just confirmed.
    Neither moves the best spot. Only own and party kills can count as already done.
 5. In the Southern Front without a spawn map, kill Earth Sprites and watch them return. Repeat in Zadnor or
    Eureka without coverage. Each new sighting of the same enemy type within 1.5 y horizontally of a waiting
@@ -521,7 +519,7 @@ small window and one after resizing it larger).
   once. Marker scale and opacity also apply to the map markers (section 9).
 - **Hide while in combat**: window and markers vanish when you enter combat and return when it ends.
 - Check the defaults of 100 y, scale 1.0, opacity 0.9, 64 markers, 10 rows and 400 map markers.
-  Confirmed enemies, both ring options and combat hiding start off. Pack watch starts at 60 y with **Me and my party**.
+  Confirmed enemies, both ring options and combat hiding start off. Pack watch starts at 60 y.
 - Check that **Capture pass** is available and starts off on new installs. The Debug control reflects
   the same Capture pass preference. There is no Bozja quest sharing selector.
 

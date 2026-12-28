@@ -36,6 +36,11 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         }
 
         DrawSignSize(configuration);
+
+        ImGui.Separator();
+        if (Box("Show the Eureka checklist##ShowChecklist", configuration.ShowChecklist, v => configuration.ShowChecklist = v,
+                "Off, /xivforays checklist opens nothing. What is already ticked stays."))
+            configuration.Save();
     }
 
     private readonly SaveGate sizeEdits = new();
@@ -127,12 +132,12 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         changed |= SignBox(HudSign.Fire, "Weakness##OverlayWeaknessKnown", configuration.OverlayWeaknessKnown, v => configuration.OverlayWeaknessKnown = v,
             "South and North Horn. The game's own element icons.");
         DrawElementKey();
-#if XIVFORAYS_ROUTE
-        changed |= Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether, v => configuration.OverlayResetTether = v,
-            "Yalms from the spawn place; at the limit the enemy gives up.");
-#endif
+        if (OwnBuild.Yes)
+            changed |= ResetLineBox(configuration);
         ImGui.EndDisabled();
         ImGui.Unindent();
+        if (!OwnBuild.Yes)
+            changed |= ResetLineBox(configuration);
 
         ImGui.Separator();
         ImGui.TextUnformatted("Where");
@@ -153,6 +158,10 @@ internal class GeneralTab(Plugin plugin, CollectorOverlayService collectorOverla
         ImGui.Unindent();
         return changed;
     }
+
+    private static bool ResetLineBox(Configuration.Configuration configuration) =>
+        Box("Reset line in fights##OverlayResetTether", configuration.OverlayResetTether, v => configuration.OverlayResetTether = v,
+            "Yalms from the spawn place; at the limit the enemy gives up. Needs \"In the game\".");
 
     private static void DrawElementKey()
     {

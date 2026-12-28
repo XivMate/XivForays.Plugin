@@ -22,6 +22,9 @@ internal sealed class OverlayEnemy
     /// <summary>The home (DefaultPosition) as read when this instance first had one; never replaced later.</summary>
     public Vector3? Home { get; set; }
 
+    /// <summary>It was already fighting when its home was read: the home may then be where it was pulled to.</summary>
+    public bool HomeReadInFight { get; set; }
+
     public Vector3 Position { get; set; }
     public string Caption { get; set; } = "";
     public byte Level { get; set; }
@@ -36,10 +39,11 @@ internal sealed class OverlayEnemy
     public uint NameId { get; set; }
 
     public bool Foe { get; set; }
-#if XIVFORAYS_ROUTE
+
+    /// <summary>The middle of its body above its position, in yalms: there the signs stand.</summary>
+    public float Middle { get; set; } = BodyMiddles.Unknown;
     /// <summary>The client's object id, for the reset warning.</summary>
     public ulong ObjectId { get; set; }
-#endif
 }
 
 /// <summary>A death the overlay counts down for (feature 2).</summary>
@@ -141,19 +145,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// <summary>Pack watch on: kills are added to <see cref="Pack"/>.</summary>
     public bool PackEnabled { get; set; }
 
-    public bool PackEveryoneNearby
-    {
-        get;
-        set
-        {
-            if (field && !value)
-                Pack.KeepOwnAndParty();
-            field = value;
-        }
-    }
-
-    /// <summary>Off: enemies of FATEs, skirmishes and critical engagements are left out of every display. They are recorded
-    /// all the same.</summary>
+    /// <summary>Off: enemies of FATEs, skirmishes and critical engagements are left out, but for their known weakness over the
+    /// living enemy. They are recorded all the same.</summary>
     public bool ShowEventEnemies { get; set; }
 
     public bool Hides(CoveragePoint point) => point.Event && !ShowEventEnemies || snapshot?.NotShown(point.BnpcId) == true;
@@ -246,20 +239,19 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
             }
     }
 
-#if XIVFORAYS_ROUTE
     public void Identify(Guid trackId, ulong objectId)
     {
         if (live.TryGetValue(trackId, out var enemy))
             enemy.ObjectId = objectId;
     }
 
-#endif
-    public void IdentifyFoe(Guid trackId, uint nameId, bool foe)
+    public void IdentifyFoe(Guid trackId, uint nameId, bool foe, float middle = BodyMiddles.Unknown)
     {
         if (!live.TryGetValue(trackId, out var enemy))
             return;
         enemy.NameId = nameId;
         enemy.Foe = foe;
+        enemy.Middle = middle;
     }
 
     public void BeginScan(long nowMs, Vector3? player)
@@ -289,7 +281,11 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         enemy.LayoutId = layoutId;
         enemy.FateId = fateId;
         if (enemy.Home == null && home != null)
+        {
             enemy.Home = home;
+            enemy.HomeReadInFight = inCombat;
+        }
+
         var newAnchor = enemy.MatchedVersion < 0 || !enemy.AnchorIsHome && enemy.Home != null;
         if (newAnchor)
         {
@@ -394,8 +390,8 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// <summary>
     /// A non-FATE death joins the pack watch, anchored exactly like its countdown (the death's
     /// <see cref="OverlayDeath.Anchor"/>: the matched row, else the home, else the death spot flagged approximate). An
-    /// own or party kill always joins. Everyone nearby also includes other players' kills and deaths with an
-    /// unknown killer at needed rows. Only own and party kills can count as already done.
+    /// own or party kill always joins. So do other players' kills, and deaths with an unknown killer at needed rows.
+    /// Only own and party kills can count as already done.
     /// </summary>
     private void AddToPack(OverlayDeath death)
     {
@@ -405,7 +401,7 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
         if (death.PointKey != null)
             snapshot?.ByKey.TryGetValue(death.PointKey, out point);
         var alreadyDone = death.WatchedLocally || point != null && StatusOf(point, out _) == CoverageStatus.Confirmed;
-        if (!death.OwnOrParty && (!PackEveryoneNearby || alreadyDone || (death.DefeatBy == 0 && point == null)))
+        if (!death.OwnOrParty && (alreadyDone || (death.DefeatBy == 0 && point == null)))
             return;
         death.InPack = true;
         Pack.Killed(new PackPoint
@@ -453,6 +449,24 @@ internal sealed class CollectorSession(ConfirmationUploads? uploads = null)
     /// </summary>
     internal bool Counts(byte level) => !ForayZones.IsEureka(Territory) ||
         level != 0 && OwnLevel != 0 && level >= SyncedLevel && level <= OwnLevel + 7;
+
+    /// <summary>Which linked kills the overlay is told of. Another player's only matters to the pack watch.</summary>
+    public bool Hears(byte? by) => LogNotices.IsOwnOrParty(by) || by == (byte)ObjectCategory.OwnPet ||
+        PackEnabled && by == (byte)ObjectCategory.OtherPlayer;
+
+    /// <summary>
+    /// One record per tracked death: true the first time. The overlay is then told, and nothing that is recorded or sent
+    /// comes back from it, so what it listens to changes no record.
+    /// </summary>
+    public static bool ClaimDefeat(IDictionary<Guid, long> claimed, CollectorSession? overlay, Guid track, byte? by, long nowMs,
+        Action<Action> safely)
+    {
+        if (!claimed.TryAdd(track, nowMs))
+            return false;
+        if (overlay != null && overlay.Hears(by))
+            safely(() => overlay.DefeatLinked(track, by.GetValueOrDefault()));
+        return true;
+    }
 
     /// <summary>A kind 13 defeat notice linked to this track, before or after the scan sees the death.</summary>
     public void DefeatLinked(Guid trackId, byte defeatBy)

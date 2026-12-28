@@ -148,6 +148,11 @@ internal sealed partial class ForaySignalModule
             ObserverLog.Write(line + " seqs=" + string.Join(",", report.Groups.SelectMany(g => g.PacketSeqs)
                 .Concat(ledger.UnmatchedPackets.TakeLast(report.UnmatchedPackets)).Distinct()));
 #endif
+            if (!LogNotes.Full)
+            {
+                QuietSummary.Shared.Alarm(); // Told with the hourly memory line.
+                return;
+            }
             var now = CaptureKey.TickUs();
             if (lastLedgerWarningUs == null || now - lastLedgerWarningUs >= 60_000_000)
             {
